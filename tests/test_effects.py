@@ -338,7 +338,7 @@ def test_processed_effects_are_saved_in_the_scene_and_reused():
         saved = json.loads(path.read_text(encoding="utf-8"))
         assert len(saved["effect_cache"]) == 1
         entry = next(iter(saved["effect_cache"].values()))
-        assert entry["mime"] == "image/webp" and entry["data"]
+        assert entry["mime"] in ("image/webp", "image/png") and entry["data"]  # PNG where Qt has no WebP writer
         # Another computer: no memory, no disk cache. The scene has it.
         engine.disk.clear()
         h.run("open_scene", str(path))

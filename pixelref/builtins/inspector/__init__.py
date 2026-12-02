@@ -91,8 +91,10 @@ class Inspector(QWidget):
         self.layout_.addWidget(self.empty_box)
         self.layout_.addStretch()
 
-        self.sections: dict[str, Any] = {}
+        self.sections: dict[str, Any] = {}  # the sections built so far
         self._specs: dict[str, InspectorSection] = {}
+        self._failed: set[str] = set()
+        self._shown: set[str] = set()
         self.rows: dict[str, list[Any]] = {}
         self.empty_panels: list[Any] = []
         self.info: SelectionInfo | None = None
@@ -112,27 +114,13 @@ class Inspector(QWidget):
             panel.hide()
             panel.setParent(None)
             panel.deleteLater()
-        self.sections, self._specs, self.rows, self.empty_panels = {}, {}, {}, []
-        specs = sorted(self.ui.contributions("inspector.sections"), key=lambda s: s.order)
-        for spec in specs:
-            try:
-                section = spec.build(self.sections_box, self)
-            except Exception:  # noqa: BLE001
-                self.ui.log.exception("Building inspector section %s failed", spec.key)
-                continue
-            if hasattr(section, "set_expanded"):
-                section.set_expanded(spec.key not in self.collapsed)
-                section.toggled.connect(self._on_section_toggled)
-            self.sections_layout.addWidget(section)
-            self.sections[spec.key] = section
-            self._specs[spec.key] = spec
-        for rows in sorted(self.ui.contributions("inspector.rows"), key=lambda r: r.order):
-            section = self.sections.get(rows.section)
-            if section is None:
-                continue
-            widget = rows.build(section.body, self)
-            section.form.addRow(widget)
-            self.rows.setdefault(rows.section, []).append(widget)
+        self.sections, self.rows, self.empty_panels = {}, {}, []
+        # Sections are built the first time they are needed (a selection they apply to, or
+        # section(key)): most never show in a session, and building them all cost most of the
+        # panel's startup time.
+        self._specs = {spec.key: spec for spec in sorted(self.ui.contributions("inspector.sections"),
+                                                         key=lambda s: s.order)}
+        self._failed: set[str] = set()
         for panel_spec in sorted(self.ui.contributions("inspector.empty_panels"), key=lambda p: p.order):
             panel = panel_spec.build(self.empty_box, self)
             self.empty_layout.addWidget(panel)
@@ -140,7 +128,57 @@ class Inspector(QWidget):
         self.refresh()
 
     def section(self, key: str) -> Any:
-        return self.sections.get(key)
+        section = self._section(key)
+        if section is not None and key not in self._shown:
+            self._show(key, section, self.info)
+        return section
+
+    def _section(self, key: str) -> Any:
+        """The section for ``key``, built now if it wasn't yet (None if there is none)."""
+        section = self.sections.get(key)
+        if section is not None or key in self._failed:
+            return section
+        spec = self._specs.get(key)
+        if spec is None:
+            return None
+        try:
+            section = spec.build(self.sections_box, self)
+        except Exception:  # noqa: BLE001
+            self._failed.add(key)
+            self.ui.log.exception("Building inspector section %s failed", key)
+            return None
+        # Hidden explicitly before it's laid out: a widget added to a shown layout gets a queued
+        # show, which would pop up a section that doesn't apply.
+        section.hide()
+        if hasattr(section, "set_expanded"):
+            section.set_expanded(key not in self.collapsed)
+            section.toggled.connect(self._on_section_toggled)
+        order = list(self._specs)
+        index = sum(1 for built in self.sections if order.index(built) < order.index(key))
+        self.sections_layout.insertWidget(index, section)
+        self.sections[key] = section
+        for rows in sorted(self.ui.contributions("inspector.rows"), key=lambda r: r.order):
+            if rows.section == key:
+                widget = rows.build(section.body, self)
+                section.form.addRow(widget)
+                self.rows.setdefault(key, []).append(widget)
+        return section
+
+    def _show(self, key: str, section: Any, info: SelectionInfo | None) -> None:
+        """Show ``section`` (and refresh it) if it applies to ``info``, else hide it."""
+        visible = False
+        if info is not None:
+            try:
+                visible = bool(self._specs[key].applies(info))
+            except Exception:  # noqa: BLE001
+                visible = False
+        self._shown.add(key)
+        section.setVisible(visible)
+        if visible:
+            section.refresh(info)
+            for row in self.rows.get(key, []):
+                if hasattr(row, "refresh"):
+                    row.refresh(info)
 
     def _on_section_toggled(self, key: str, expanded: bool) -> None:
         if expanded:
@@ -163,6 +201,7 @@ class Inspector(QWidget):
     def refresh(self) -> None:
         info = self.selection_info()
         self.info = info
+        self._shown = set()
         if info is None:
             self.card.setVisible(False)
             self.sections_box.setVisible(False)
@@ -175,18 +214,16 @@ class Inspector(QWidget):
         self.sections_box.setVisible(True)
         self.empty_box.setVisible(False)
         self._populate_header(info)
-        for key, section in self.sections.items():
-            spec = self._specs[key]
-            try:
-                visible = bool(spec.applies(info))
-            except Exception:  # noqa: BLE001
-                visible = False
-            section.setVisible(visible)
-            if visible:
-                section.refresh(info)
-                for row in self.rows.get(key, []):
-                    if hasattr(row, "refresh"):
-                        row.refresh(info)
+        for key, spec in self._specs.items():
+            section = self.sections.get(key)
+            if section is None:
+                try:
+                    applies = bool(spec.applies(info))
+                except Exception:  # noqa: BLE001
+                    applies = False
+                if not applies or (section := self._section(key)) is None:
+                    continue
+            self._show(key, section, info)
 
     def on_item_changed(self, item: Any) -> None:
         selection = self.ui.session.selection

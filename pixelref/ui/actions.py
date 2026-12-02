@@ -38,6 +38,16 @@ logger = logging.getLogger(__name__)
 Condition = str | Callable[[], bool] | None
 
 
+def _remove_identical(items: list[Any], obj: Any) -> bool:
+    """Remove ``obj`` itself from ``items``. By identity, from the end: disposal runs newest first,
+    and ``list.remove`` would compare every older dataclass field by field (quadratic at shutdown)."""
+    for index in range(len(items) - 1, -1, -1):
+        if items[index] is obj:
+            del items[index]
+            return True
+    return False
+
+
 @dataclass
 class ActionSpec:
     key: str
@@ -63,6 +73,7 @@ class ActionRegistry:
         self.app = app
         self.specs: dict[str, ActionSpec] = {}
         self.actions: dict[str, QAction] = {}
+        self._shown_by: dict[str, set[str]] = {}  # key -> the entries showing its keys (keys_of)
         self._groups: dict[str, QActionGroup] = {}
         self._listeners: list[Callable[[], None]] = []
 
@@ -95,12 +106,16 @@ class ActionRegistry:
         action.triggered.connect(lambda *_a, k=key: self.app.trigger(k))
         self.specs[key] = spec
         self.actions[key] = action
+        if keys_of:
+            self._shown_by.setdefault(keys_of, set()).add(key)
         self.update_shortcut(key)
         self._changed()
 
         def remove() -> None:
             if self.specs.get(key) is spec:
                 del self.specs[key]
+                if keys_of:
+                    self._shown_by.get(keys_of, set()).discard(key)
                 removed = self.actions.pop(key)
                 group_obj = self._groups.get(group)
                 if group_obj is not None:
@@ -137,9 +152,12 @@ class ActionRegistry:
         action = self.actions.get(key)
         if action is not None:
             action.setShortcuts(self.app.keymap.sequences_for(self.specs[key].keys_of or key))
-        for other, spec in self.specs.items():  # entries that show this action's keys
-            if spec.keys_of == key and other in self.actions:
-                self.actions[other].setShortcuts(self.app.keymap.sequences_for(key))
+        shown_by = self._shown_by.get(key)
+        if shown_by:  # entries that show this action's keys
+            sequences = self.app.keymap.sequences_for(key)
+            for other in shown_by:
+                if other in self.actions:
+                    self.actions[other].setShortcuts(sequences)
 
     def update_all_shortcuts(self) -> None:
         for key in self.actions:
@@ -230,6 +248,7 @@ class Keymap:
     def __init__(self, app: "App") -> None:
         self.app = app
         self.bindings: list[Binding] = []
+        self._by_target: dict[str, list[Binding]] = {}  # the same bindings by target (sequences_for)
         self._serial = 0
         self._installed: list[tuple[QWidget, str]] = []
         self._shortcuts: dict[int, list[QShortcut]] = {}
@@ -262,11 +281,12 @@ class Keymap:
         binding = Binding(sequence=normalize_sequence(sequence), target=target, when=when, scope=scope,
                           mode=mode, plugin=plugin, user=user, serial=self._serial)
         self.bindings.append(binding)
+        self._by_target.setdefault(binding.target, []).append(binding)
         self._changed(binding.target)
 
         def remove() -> None:
-            if binding in self.bindings:
-                self.bindings.remove(binding)
+            if _remove_identical(self.bindings, binding):
+                _remove_identical(self._by_target.get(binding.target, []), binding)
                 self._changed(binding.target)
 
         return Disposable(remove)
@@ -280,7 +300,8 @@ class Keymap:
                     and (target is None or b.target == target)]
         for binding in affected:
             if binding.user:
-                self.bindings.remove(binding)
+                _remove_identical(self.bindings, binding)
+                _remove_identical(self._by_target.get(binding.target, []), binding)
         self.removed.append(entry)
         for target_key in {b.target for b in affected}:
             self._changed(target_key)
@@ -329,7 +350,7 @@ class Keymap:
             self.rebuild_shortcuts()
 
     def sequences_for(self, target: str, mode: str | None = None) -> list[QKeySequence]:
-        found = [b for b in self.bindings if b.target == target and b.mode == mode and self.is_live(b)]
+        found = [b for b in self._by_target.get(target, ()) if b.mode == mode and self.is_live(b)]
         found.sort(key=lambda b: (not b.user, b.serial))
         seen: list[str] = []
         for binding in found:
@@ -750,7 +771,7 @@ class MenuRegistry:
         item = MenuItem(menu=menu, path=path_tuple, action=action, builder=builder, text=text, icon=icon,
                         group=group, order=order, when=when, plugin=plugin, serial=self._serial)
         self.items.append(item)
-        return Disposable(lambda: item in self.items and self.items.remove(item))
+        return Disposable(lambda: _remove_identical(self.items, item))
 
     def place_submenu(self, menu: str, path: str, group: str, order: float = 0.0, *, when: Condition = None,
                       icon: str = "") -> Disposable:

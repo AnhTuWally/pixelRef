@@ -49,6 +49,10 @@ NATIVE_EVENTS = frozenset({"ctypes.dlopen", "ctypes.dlsym", "ctypes.dlsym/handle
 FILE_EVENTS = frozenset({"os.remove", "os.rename", "os.rmdir", "os.truncate", "shutil.rmtree"})
 WATCHED = (frozenset({"open", "exec", "compile"}) | NETWORK_EVENTS | PROCESS_EVENTS | NATIVE_EVENTS
            | FILE_EVENTS)
+# One call can raise two events: subprocess.Popen and then the os.posix_spawn/fork/exec it does,
+# or compile and then exec for exec("..."). The second, from the same call site, isn't recorded again.
+FOLLOW_UPS = {"os.posix_spawn": "subprocess.Popen", "os.fork": "subprocess.Popen", "os.exec": "subprocess.Popen",
+              "exec": "compile"}
 BUFFER = 500  # entries kept per plugin
 MAX_DEPTH = 80
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
@@ -246,6 +250,11 @@ class ActivityMonitor:
             if owner not in ("", "-"):
                 if kind == "dynamic_code" and not first:
                     return  # the standard library (dataclasses, namedtuple…) compiling its own code
+                site = (event, id(frame), frame.f_lasti)
+                last, self._local.last = getattr(self._local, "last", None), site
+                if last is not None and last[0] == FOLLOW_UPS.get(event) and last[1:] == site[1:]:
+                    self._local.last = None
+                    return
                 self._record(ActivityEntry(
                     time=time.time(), plugin=owner, kind=kind, event=event, detail=detail[:300],
                     file=frame.f_code.co_filename, line=frame.f_lineno, via_pixelref=via_pixelref,

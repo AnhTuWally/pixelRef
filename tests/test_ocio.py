@@ -6,7 +6,7 @@ from __future__ import annotations
 import importlib.util
 import os
 
-from harness import APP, TMP, make
+from harness import APP, TMP, make, skip
 from test_exr import _red, _wait_decoded, _write_exr
 
 HAVE_OCIO = all(importlib.util.find_spec(m) is not None for m in ("PyOpenColorIO", "numpy", "OpenEXR"))
@@ -59,7 +59,7 @@ def test_ocio_is_on_by_default():
 
 def test_display_snapshot_from_the_builtin_config():
     if not HAVE_OCIO:
-        return
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
     from pixelref.builtins.ocio import config as cfg
 
     display = cfg.make_display(cfg.BUILTIN, "nope", "nope", "nope", "nope")
@@ -86,7 +86,7 @@ def test_display_snapshot_from_the_builtin_config():
 
 def test_exr_view_through_ocio():
     if not HAVE_OCIO:
-        return
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
     from pixelref.builtins.exr.reader import ExrReader
     from pixelref.builtins.ocio import config as cfg
 
@@ -102,7 +102,7 @@ def test_exr_view_through_ocio():
 
 def test_board_switches_to_ocio_and_back():
     if not HAVE_OCIO:
-        return
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
     h = make()
     try:
         api = _fresh(h)
@@ -144,7 +144,7 @@ def test_board_switches_to_ocio_and_back():
 
 def test_settings_saved_with_the_board_win_and_round_trip():
     if not HAVE_OCIO:
-        return
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
     h = make()
     try:
         api = _fresh(h)
@@ -171,7 +171,7 @@ def test_settings_saved_with_the_board_win_and_round_trip():
 
 def test_missing_config_falls_back_and_env_var_is_used():
     if not HAVE_OCIO:
-        return
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
     h = make()
     previous = os.environ.get("OCIO")
     try:
@@ -199,7 +199,7 @@ def test_missing_config_falls_back_and_env_var_is_used():
 
 def test_open_a_config_file_with_the_file_dialog():
     if not HAVE_OCIO:
-        return
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
     import PyOpenColorIO as ocio
     from PySide6.QtWidgets import QFileDialog
 

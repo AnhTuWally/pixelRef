@@ -24,8 +24,7 @@ from . import (
     DEFAULT_SIZE, PRESET_VIEWS, PRIMITIVE_LABELS, PRIMITIVES, PROJECTIONS, SHADING_LABELS,
     SHADING_MODES, SUPPORTED_MODEL_EXTS, SUPPORTED_TEXTURE_EXTS, TYPE,
 )
-from .items import Model3DItem, _rgb_tuple, _rgba_tuple
-from .renderer import light_vector
+from .items import Model3DItem, _renderer, _rgb_tuple, _rgba_tuple
 
 _EDIT_3D_KEYS = frozenset({
     Qt.Key_Escape,
@@ -253,7 +252,7 @@ class Model3DInputHandler(InputHandler):
                 az = _normalize_deg(float(start.get("light_azimuth", 45.0)) + dx * 0.7)
                 el = max(-90.0, min(90.0, round(float(start.get("light_elevation", 35.0)) - dy * 0.7, 2)))
                 updates = {"light_azimuth": az, "light_elevation": el}
-                _lx, _ly, lz = light_vector(az, el)
+                _lx, _ly, lz = _renderer().light_vector(az, el)
                 cue = "front" if lz >= 0.0 else "behind"
                 self.ui.status(f"3D Key Light: azimuth {az:.0f}°, elevation {el:.0f}° ({cue})")
             elif mode == "zoom":

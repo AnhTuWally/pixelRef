@@ -140,6 +140,14 @@ def make_gif(name: str, w: int, h: int, colors: list[tuple[int, int, int]], dela
     return path
 
 
+def skip(reason: str) -> None:
+    """Skip the running test (an optional dependency is missing): reported as SKIP, not as a pass.
+    ``unittest.SkipTest`` is what both run_tests.py and pytest understand."""
+    import unittest
+
+    raise unittest.SkipTest(reason)
+
+
 def tmp_dir() -> Path:
     return Path(tempfile.mkdtemp(dir=TMP))
 
@@ -394,6 +402,14 @@ class Harness:
         self.session.mark_saved()
         self.app.close(force=True)
         APP.processEvents()
+        flush_deleted()
+
+
+def flush_deleted() -> None:
+    """Delete what ``deleteLater`` queued. Without a running event loop ``processEvents`` never does:
+    every closed App's windows and panels would stay alive, and each later test would pay for
+    delivering events to all of them (the suite got slower with every test it ran)."""
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 def wait_for_images() -> bool:

@@ -790,6 +790,10 @@ class PanelManager:
         """Called when the primary output window is created."""
         self.window = window
         self.sidebar = Sidebar(self)
+        # In the window before any panel goes in: the panels are then styled once, where they
+        # live, instead of again for the whole sidebar when it joins the (style-sheeted) window.
+        self.sidebar.hide()
+        window.body.insertWidget(0 if self.side == "left" else window.body.count(), self.sidebar)
         self.rail = PanelRail(self)
         window.body.splitterMoved.connect(lambda *_a: self._on_body_splitter_moved())
         area_filter = self._area_filter()
@@ -858,7 +862,8 @@ class PanelManager:
         docked: list[PanelSection] = []
         for ptype in self.ordered():
             mode = self.mode(ptype.id)
-            widget = self._main_widget(ptype)
+            # A hidden panel is built the first time it's shown (most start hidden: Find, Pages, Help).
+            widget = self._main_widget(ptype) if mode in ("docked", "floating") else self.mains.get(ptype.id)
             section = self.sections.get(ptype.id)
             card = self.cards.get(ptype.id)
             if mode == "docked":
@@ -866,6 +871,9 @@ class PanelManager:
                     card.take_widget()
                 if section is None:
                     section = self.sections[ptype.id] = PanelSection(self, ptype)
+                    if self.sidebar is not None:  # in place (hidden) before its panel goes in: styled once
+                        section.hide()
+                        self.sidebar.splitter.addWidget(section)
                 section.set_widget(widget)
                 docked.append(section)
             elif mode == "floating":
@@ -874,7 +882,7 @@ class PanelManager:
                 if card is None:
                     card = self.cards[ptype.id] = FloatCard(self, ptype, window.area)
                 card.set_widget(widget)
-            else:
+            elif widget is not None:
                 for host in (section, card):
                     if host is not None and host.widget is widget:
                         host.take_widget()

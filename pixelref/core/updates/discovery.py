@@ -8,9 +8,6 @@ from __future__ import annotations
 
 import json
 import re
-import socket
-import urllib.error
-import urllib.request
 from typing import Any, Callable
 from urllib.parse import urlparse
 
@@ -32,6 +29,10 @@ def default_fetch(url: str, timeout: float = TIMEOUT_SECONDS) -> FetchResponse:
     """GET ``url`` (https only). Network errors raise OSError; HTTP errors return their status."""
     if urlparse(url).scheme != "https":
         raise OSError(f"Refusing non-HTTPS URL: {url}")
+    import socket
+    import urllib.error
+    import urllib.request  # here, not at the top: it (http.client, email…) costs ~25 ms of every startup
+
     request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                    "User-Agent": "pixelRef-update-check"})
     try:

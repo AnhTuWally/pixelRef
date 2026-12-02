@@ -6,7 +6,7 @@ from __future__ import annotations
 import importlib.util
 import struct
 
-from harness import APP, TMP, make
+from harness import APP, TMP, make, skip
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QImage
 
@@ -161,7 +161,7 @@ def test_an_exr_without_the_plugin_shows_a_card_at_its_real_size():
 
 def test_exr_view_transform_values():
     if not HAVE_EXR:
-        return
+        skip("needs OpenEXR and numpy")
     from pixelref.builtins.exr.reader import ExrReader
 
     path = _write_exr("view.exr")
@@ -182,7 +182,7 @@ def test_exr_view_transform_values():
 
 def test_exr_levels_are_box_filtered_to_size():
     if not HAVE_EXR:
-        return
+        skip("needs OpenEXR and numpy")
     from pixelref.builtins.exr.reader import ExrReader
 
     path = _write_exr("levels.exr", 256, 128, layers=False)
@@ -195,7 +195,7 @@ def test_exr_levels_are_box_filtered_to_size():
 
 def test_exr_float_pixels_are_read_once_per_layer():
     if not HAVE_EXR:
-        return
+        skip("needs OpenEXR and numpy")
     from pixelref.builtins.exr import decode
     from pixelref.builtins.exr.reader import ExrReader
 
@@ -220,7 +220,7 @@ def _wait_decoded(h, name: str):
 
 def test_exr_image_nodes_linked_and_embedded():
     if not HAVE_EXR:
-        return
+        skip("needs OpenEXR and numpy")
     h = make_exr()
     try:
         path = _write_exr("board.exr")
@@ -241,7 +241,7 @@ def test_exr_image_nodes_linked_and_embedded():
 
 def test_exr_view_commands_are_undoable_and_sparse():
     if not HAVE_EXR:
-        return
+        skip("needs OpenEXR and numpy")
     h = make_exr()
     try:
         path = _write_exr("cmds.exr")
@@ -271,7 +271,7 @@ def test_exr_view_commands_are_undoable_and_sparse():
 
 def test_exr_view_section_shows_layers():
     if not HAVE_EXR:
-        return
+        skip("needs OpenEXR and numpy")
     h = make_exr()
     try:
         path = _write_exr("section.exr")

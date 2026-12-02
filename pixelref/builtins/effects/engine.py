@@ -175,10 +175,17 @@ class DiskCache:
 
 
 def encode(image: QImage) -> bytes:
-    buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
-    image.save(buffer, "WEBP", 100)  # quality 100 is lossless in Qt's WebP writer
-    return bytes(buffer.data())
+    """Lossless WebP, or PNG where Qt has no WebP writer (a Qt built without qt-imageformats)."""
+    for fmt, quality in (("WEBP", 100), ("PNG", -1)):  # quality 100 is lossless in Qt's WebP writer
+        buffer = QBuffer()
+        buffer.open(QIODevice.WriteOnly)
+        if image.save(buffer, fmt, quality):
+            return bytes(buffer.data())
+    return b""
+
+
+def mime_of(data: bytes) -> str:
+    return "image/webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else "image/png"
 
 
 def decode(data: bytes) -> QImage:
@@ -449,7 +456,7 @@ class EffectEngine(QObject):
                         if pixmap is None:
                             continue  # not processed yet: nothing to save
                         data = encode(pixmap.toImage())
-                    entry = {"mime": "image/webp", "encoding": "base64", "data": base64.b64encode(data).decode("ascii")}
+                    entry = {"mime": mime_of(data), "encoding": "base64", "data": base64.b64encode(data).decode("ascii")}
                 entries[key] = entry
         if entries:
             scene.sections[SCENE_SECTION] = entries

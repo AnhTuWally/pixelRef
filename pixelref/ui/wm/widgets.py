@@ -487,13 +487,28 @@ class _FramelessResizer(QObject):
         super().__init__(window)
         self.window = window
         self.cursor_set = False
-        QApplication.instance().installEventFilter(self)
+        self.active = False
+        self.set_active(self.frameless())
         window.destroyed.connect(lambda *_a: self._release())
+
+    def set_active(self, active: bool) -> None:
+        """Watch the application's events only while the window is frameless: the filter sees every
+        event of the application, and a framed window has the system's own edges and title bar."""
+        app = QApplication.instance()
+        if active == self.active or app is None:
+            return
+        self.active = active
+        if active:
+            app.installEventFilter(self)
+        else:
+            app.removeEventFilter(self)
+            self._set_cursor(None)
 
     def _release(self) -> None:
         app = QApplication.instance()
         if app is not None:
             app.removeEventFilter(self)
+        self.active = False
         self._set_cursor(None)
 
     def frameless(self) -> bool:

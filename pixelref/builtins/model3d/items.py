@@ -6,7 +6,7 @@ import math
 import time
 import weakref
 from pathlib import Path
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap
@@ -28,7 +28,15 @@ from .loader import (
     load_primitive,
     report_progress,
 )
-from .renderer import RenderParams, paint_axes_gizmo, paint_light_gizmo, render_mesh, resolve_mesh_texture
+if TYPE_CHECKING:
+    from .renderer import RenderParams
+
+
+def _renderer() -> Any:
+    """The software renderer (QtOpenGL, ctypes…): imported when a model is first drawn, not at startup."""
+    from . import renderer
+
+    return renderer
 
 # Items currently in interactive 3D View Mode (normally none or one).
 EDITING_3D: "weakref.WeakSet[Model3DItem]" = weakref.WeakSet()
@@ -76,7 +84,7 @@ def _prepared_load(load: Callable[[], MeshData]) -> Callable[[], MeshData]:
         if mesh.has_texture:
             report_progress(PROGRESS_TEXTURE[0], "Decoding texture")
             try:
-                resolve_mesh_texture(mesh)
+                _renderer().resolve_mesh_texture(mesh)
             except Exception:  # noqa: BLE001 - the paint path decodes (and reports) it again
                 pass
         report_progress(1.0, "Finishing")
@@ -427,7 +435,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
             str(attrs.get("texture_asset", "") or ""),
             str(attrs.get("texture_path", "") or ""),
         )
-        return RenderParams(
+        return _renderer().RenderParams(
             width=max(60, round(self._size.x())),
             height=max(60, round(self._size.y())),
             dpr=1.0 if self._interactive_drag else 1.5,
@@ -468,7 +476,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
             )
         else:
             ov_path, ov_bytes, ov_id = self._resolve_texture_override()
-            self._rendered = render_mesh(
+            self._rendered = _renderer().render_mesh(
                 self._mesh,
                 params,
                 override_tex_path=ov_path,
@@ -600,14 +608,15 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
         painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 4.0, 4.0)
 
         # Orientation XYZ axes and Key Light direction gizmos
-        paint_axes_gizmo(
+        renderer = _renderer()
+        renderer.paint_axes_gizmo(
             painter,
             rect,
             float(attrs.get("yaw", 35.0)),
             float(attrs.get("pitch", 20.0)),
             float(attrs.get("roll", 0.0)),
         )
-        paint_light_gizmo(
+        renderer.paint_light_gizmo(
             painter,
             rect,
             float(attrs.get("light_azimuth", 45.0)),

@@ -624,6 +624,7 @@ class WindowManager:
         if flags_changed:
             window.setWindowFlag(Qt.FramelessWindowHint, frameless)
             window.setWindowFlag(Qt.WindowStaysOnTopHint, on_top)
+            window.resizer.set_active(frameless)
             window.show()
         window.bar.setVisible(not (style and style.get("bar") is False))
         if doc.attr(output, "primary"):

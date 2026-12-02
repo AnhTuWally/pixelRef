@@ -131,7 +131,11 @@ def test_shortcut_editor_assigns_steals_resets_and_writes_the_file():
         app.run_command("help.show", "duplicate")
         from PySide6.QtWidgets import QApplication
 
-        dialog = next(w for w in QApplication.topLevelWidgets() if hasattr(w, "editor"))
+        from pixelref.builtins.help.editor import ShortcutEditor
+
+        # By the editor's type: other top-level widgets (left by earlier tests) can have an ``editor``.
+        dialog = next(w for w in QApplication.topLevelWidgets()
+                      if isinstance(getattr(w, "editor", None), ShortcutEditor))
         editor = dialog.editor
         tree = editor.tree
         visible = [tree.topLevelItem(i).child(j) for i in range(tree.topLevelItemCount())

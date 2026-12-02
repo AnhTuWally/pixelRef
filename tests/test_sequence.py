@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from harness import APP, make, tmp_dir
+from harness import APP, make, skip, tmp_dir
 from PySide6.QtCore import QMimeData, QPointF, QUrl
 from PySide6.QtGui import QColor, QImage
 
@@ -313,7 +313,7 @@ def test_exr_sequence_frames_use_the_exr_view():
     import importlib.util
 
     if not all(importlib.util.find_spec(m) for m in ("OpenEXR", "numpy")):
-        return
+        skip("needs OpenEXR and numpy")
     import numpy as np
     import OpenEXR
 

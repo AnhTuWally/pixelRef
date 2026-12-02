@@ -16,13 +16,14 @@ import sys
 import tempfile
 import time
 import traceback
+import unittest
 from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import harness  # noqa: E402,F401  (configures Qt before the test modules import it)
+import harness  # noqa: E402  (configures Qt before the test modules import it)
 
 
 def _jobs(argv: list[str]) -> tuple[int, list[str]]:
@@ -47,7 +48,7 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
     long ones don't end up last). Each writes to a file of its own: a pipe nobody reads would stall it."""
     queue = sorted(files, key=lambda f: f.stat().st_size, reverse=True)
     running: list[tuple[subprocess.Popen, Any, str]] = []
-    passed = total = 0
+    passed = total = skipped = 0
     failed: list[str] = []
     began = time.perf_counter()
 
@@ -70,14 +71,19 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
             print("\n".join(line for line in lines if not line.endswith(" passed in ")
                             and " passed in " not in line), flush=True)
             passed += sum(1 for line in lines if line.startswith("PASS  "))
+            skipped += sum(1 for line in lines if line.startswith("SKIP  "))
             total += sum(1 for line in lines if line.startswith(("PASS  ", "FAIL  ")))
-            failed.extend(line[6:] for line in lines if line.startswith("FAIL  "))
+            failed.extend(line[6:].rsplit("  (", 1)[0] for line in lines if line.startswith("FAIL  "))
             if process.returncode not in (0, 1):
                 failed.append(f"{stem} (its process exited with code {process.returncode})")
-    print(f"\n{passed}/{total} passed in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
+    print(f"\n{passed}/{total} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
     for label in failed:
         print(f"  failed: {label}")
     return 1 if failed else 0
+
+
+def _skips(count: int) -> str:
+    return f", {count} skipped" if count else ""
 
 
 def main(argv: list[str]) -> int:
@@ -104,9 +110,11 @@ def main(argv: list[str]) -> int:
                 if not filters or any(f in f"{path.stem}.{name}" for f in filters):
                     tests.append((f"{path.stem}.{name}", fn))
     failed = []
+    skipped = 0
     began = time.perf_counter()
     for label, fn in tests:
         scratch = None
+        t0 = time.perf_counter()
         try:
             # A test may ask for pytest's ``tmp_path`` fixture; give it a fresh folder, removed afterwards.
             if "tmp_path" in inspect.signature(fn).parameters:
@@ -114,16 +122,21 @@ def main(argv: list[str]) -> int:
                 fn(tmp_path=scratch)
             else:
                 fn()
-            print(f"PASS  {label}", flush=True)
+            print(f"PASS  {label}  ({time.perf_counter() - t0:.2f}s)", flush=True)
+        except unittest.SkipTest as reason:
+            skipped += 1
+            print(f"SKIP  {label}  ({reason})", flush=True)
         except Exception:  # noqa: BLE001
             failed.append(label)
-            print(f"FAIL  {label}", flush=True)
+            print(f"FAIL  {label}  ({time.perf_counter() - t0:.2f}s)", flush=True)
             traceback.print_exc()
         finally:
+            harness.flush_deleted()  # also what tests closed without the harness
             os.chdir(start_dir)
             if scratch is not None:
                 shutil.rmtree(scratch, ignore_errors=True)
-    print(f"\n{len(tests) - len(failed)}/{len(tests)} passed in {time.perf_counter() - began:.1f}s")
+    ran = len(tests) - skipped
+    print(f"\n{ran - len(failed)}/{ran} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s")
     for label in failed:
         print(f"  failed: {label}")
     return 1 if failed else 0

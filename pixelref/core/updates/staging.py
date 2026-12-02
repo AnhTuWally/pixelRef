@@ -20,8 +20,6 @@ import os
 import re
 import shutil
 import stat
-import urllib.error
-import urllib.request
 import uuid
 import zipfile
 from dataclasses import dataclass
@@ -131,22 +129,38 @@ def check_download_url(url: str) -> None:
         raise StagingError(f"download address is not allowed: {parsed.scheme}://{parsed.hostname}")
 
 
-class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
-    """Every redirect hop must be an allowlisted https address (TLS certificates are verified by urllib)."""
+_REDIRECT_HANDLER: type | None = None
 
-    max_redirections = MAX_REDIRECTS
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
-        try:
-            check_download_url(newurl)
-        except StagingError as exc:
-            raise urllib.error.URLError(f"redirect refused: {exc}") from exc
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+def checked_redirects() -> type:
+    """The urllib redirect handler that refuses any hop to an address that isn't allowed. Made on first
+    use: urllib.request (http.client, email…) costs ~25 ms, and most runs never download."""
+    global _REDIRECT_HANDLER
+    if _REDIRECT_HANDLER is None:
+        import urllib.error
+        import urllib.request
+
+        class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+            """Every redirect hop must be an allowlisted https address (TLS certificates are verified by urllib)."""
+
+            max_redirections = MAX_REDIRECTS
+
+            def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+                try:
+                    check_download_url(newurl)
+                except StagingError as exc:
+                    raise urllib.error.URLError(f"redirect refused: {exc}") from exc
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+        _REDIRECT_HANDLER = _CheckedRedirects
+    return _REDIRECT_HANDLER
 
 
 def default_opener(url: str, timeout: float = 30.0) -> tuple[BinaryIO, str]:
+    import urllib.request
+
     check_download_url(url)
-    opener = urllib.request.build_opener(_CheckedRedirects)
+    opener = urllib.request.build_opener(checked_redirects())
     response = opener.open(urllib.request.Request(url, headers={"User-Agent": "pixelRef-update"}), timeout=timeout)
     return response, response.geturl()
 
@@ -183,7 +197,7 @@ def download_archive(url: str, destination: Path, manifest: Manifest, *, opener:
                 close()
         verify_artifact(part, manifest)  # exact size and SHA-256
         os.replace(part, destination)
-    except (OSError, urllib.error.URLError) as exc:
+    except OSError as exc:  # (urllib's URLError is an OSError)
         part.unlink(missing_ok=True)
         raise StagingError(f"download failed: {exc}") from exc
     except BaseException:

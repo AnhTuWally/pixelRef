@@ -157,7 +157,7 @@ def test_download_urls_are_allowlisted_including_redirects():
     st.check_download_url("https://objects.githubusercontent.com/x")
     result, install, root = stage(data, opener=opener_for(data, final="https://evil.example/a.zip"))
     assert_rejected(result, install, root, "not allowed")
-    handler = st._CheckedRedirects()
+    handler = st.checked_redirects()()
     try:
         handler.redirect_request(urllib.request.Request(URL), None, 302, "Found", {}, "http://evil.example/x")
     except urllib.error.URLError as exc:

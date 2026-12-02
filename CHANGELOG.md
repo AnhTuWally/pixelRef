@@ -11,6 +11,38 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Performance — faster start
+
+- pixelRef opens about 30% sooner (1.45 s → 1.03 s to the first window here), and
+  a new window is ready in half the time. The Attribute Editor builds a section the
+  first time a selection needs it; hidden panels (Find, Pages, Help) are built when
+  first shown, and Pages no longer refreshes while hidden; the panel column is
+  styled once instead of twice; shortcut bookkeeping no longer slows down with the
+  number of commands; the update check's web code and the 3D renderer load when
+  first used.
+- A normal (framed) window no longer passes every event of the application through
+  the frameless edge-resize filter: it is on only while the window is frameless.
+- Closing a window or turning a plugin off is faster (shortcuts and menu entries are
+  removed in one step instead of comparing every older one).
+
+### Fixed
+
+- The plugin activity monitor recorded starting a program, and running code from a
+  string, twice (Python 3.14 reports both as two events): counts and violations
+  were doubled.
+- Processed effects were cached as empty files, and saved into boards empty, where
+  Qt has no WebP writer (a system Qt without its image-format plugins). They are
+  now stored as lossless PNG there.
+
+### Tests
+
+- The suite runs in about 4 minutes on 4 cores instead of over 23: each test's
+  windows are now really deleted (no event loop runs between tests, so
+  `deleteLater` never happened and every test got slower than the one before).
+- Each test's time is printed; tests needing an optional package that isn't
+  installed (OpenColorIO, OpenEXR) are reported as SKIP instead of passing
+  without running. `tests/conftest.py` gives pytest the same per-test cleanup.
+
 ### Changed — OCIO on by default
 
 - EXR images now show through **OCIO** by default (`$OCIO`'s config, else OCIO's
