@@ -11,6 +11,15 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Changed — EXR images work out of the box
+
+- OpenEXR and numpy are now pixelRef dependencies (`requirements.txt`) and
+  ship in the standalone build, so EXRs show their pixels without *Install EXR
+  Support…* first. They're still only imported when an EXR is decoded. A
+  source install without them keeps the install card.
+- The build's smoke test decodes a real EXR (`tests/data/GammaChart.exr`, from
+  the OpenEXR test images) with the bundled packages.
+
 ### Changed — Right-click menu: regrouped, with an icon on every command
 
 - The menu now runs in one order: clipboard, **what only the clicked thing can

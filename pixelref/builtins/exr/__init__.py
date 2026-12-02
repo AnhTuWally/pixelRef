@@ -13,9 +13,10 @@ shown through a per-node *view*:
 
 The attributes are sparse (only stored once changed) and live on image and
 sequence nodes. Reading EXRs needs the OpenEXR and numpy Python packages, which
-the plugin declares (``plugin.toml``); without them the plugin is off and EXR
-images show a card saying how to turn it on, at their real size (the size comes
-from the header, read without OpenEXR; see ``core/imagesize.py``).
+ship with pixelRef (``requirements.txt`` and the standalone build). A source install
+without them keeps the plugin on, and EXR images show a card saying how to install
+them, at their real size (the size comes from the header, read without OpenEXR;
+see ``core/imagesize.py``).
 """
 
 from __future__ import annotations

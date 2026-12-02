@@ -4,9 +4,10 @@ version = "1.0.0"
 api = 1
 requires = ["image"]
 optional = ["sequence", "inspector", "ocio"]
-description = "OpenEXR images and EXR frames of image sequences: a linear-to-sRGB view with per-image exposure, gamma, layer (AOV) and channel. Showing EXR pixels needs the OpenEXR and numpy Python packages: Image → Install EXR Support… (right-click menu or Ctrl+K) installs them."
+description = "OpenEXR images and EXR frames of image sequences: a linear-to-sRGB view with per-image exposure, gamma, layer (AOV) and channel. The OpenEXR and numpy packages it uses ship with pixelRef; a source install missing them can add them with Image → Install EXR Support… (right-click menu or Ctrl+K)."
 
 [python]
-# Optional, not required: the plugin is on by default for everyone (sizes, layers and the
-# view attributes work without them), and "install what plugins need" never pulls them in.
+# Bundled with the app (requirements.txt, packaging/pixelref.spec). Still optional here rather than
+# required, so a source install without them keeps the plugin on: sizes, layers and the view
+# attributes work, and EXRs show a card offering Install EXR Support….
 optional = ["OpenEXR>=3.3", "numpy>=1.26"]

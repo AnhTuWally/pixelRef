@@ -1,2 +1,5 @@
 PySide6>=6.9.0
 cryptography>=43
+# EXR images (the exr plugin). Imported only when an EXR is decoded, so startup doesn't pay for them.
+OpenEXR>=3.3
+numpy>=1.26

@@ -160,6 +160,18 @@ def smoke_test() -> None:
                      "multiprocessing", "email.mime.text", "decimal", "csv", "zoneinfo"):
             importlib.import_module(name)
         print("stdlib: ok")
+        # EXR support is bundled: decode a real EXR with the frozen OpenEXR + numpy. GammaChart.exr is
+        # from the OpenEXR test images (https://openexr.com/en/latest/test_images/index.html,
+        # openexr-images/TestImages/GammaChart.exr; source and licence in tests/data/README.md):
+        # 800x800, RGB half float, PXR24.
+        import numpy, OpenEXR
+        with OpenEXR.File({str(ROOT / "tests" / "data" / "GammaChart.exr")!r}, separate_channels=True) as exr:
+            channels = exr.channels()
+            assert set(channels) == {{"R", "G", "B"}}, sorted(channels)
+            green = channels["G"].pixels
+            assert green.shape == (800, 800) and green.dtype == numpy.float16, (green.shape, green.dtype)
+            assert float(green.min()) == 0.0 and float(green.max()) == 1.0
+        print("exr: ok (OpenEXR", OpenEXR.__version__ + ", numpy", numpy.__version__ + ")")
         print("frozen:", getattr(sys, "frozen", False))
     """), encoding="utf-8")
     print("2/6 batch mode + package install:")

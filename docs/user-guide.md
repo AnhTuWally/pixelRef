@@ -184,12 +184,11 @@ OpenEXR files (`.exr`) are shown through a *view* that turns their linear,
 high-dynamic-range values into screen colours: exposure (in stops), the sRGB
 curve and an extra display gamma.
 
-- **Install it once:** EXR support is on by default, but showing EXR pixels
-  needs the OpenEXR and numpy Python packages, which aren't part of pixelRef
-  itself. Right-click an EXR → *Image → Install EXR Support…* (or find it with
-  `Ctrl+K`) installs them in the background; EXRs show as soon as it's done,
-  no restart. Until then an EXR shows a card at its real size saying so (its
-  size, layers and the EXR View settings work without them).
+- **Works out of the box:** the OpenEXR and numpy Python packages EXRs need
+  ship with pixelRef. If you run pixelRef from source without them, an EXR
+  shows a card at its real size saying so (its size, layers and the EXR View
+  settings still work); right-click it → *Image → Install EXR Support…* (or
+  find it with `Ctrl+K`) installs them in the background, no restart.
 - **The EXR View section** of the Attribute Editor picks the **layer** (the
   render's AOVs: `diffuse`, `specular`, `Z`…, from every part of multi-part
   files), the **channel** (RGB, or red, green, blue, alpha or luminance as
