@@ -42,4 +42,5 @@ jobs:
       # so this step reports but does not block until they are fixed. Remove continue-on-error then.
       - name: Full test suite
         continue-on-error: true
-        run: python tests/run_tests.py
+        # One process per CPU on Linux (each with its own home folder); Windows runs them one at a time.
+        run: python tests/run_tests.py -j 0

@@ -368,6 +368,7 @@ pytest (pytest works too):
 
 ```bash
 python tests/run_tests.py              # everything (or: python -m pytest tests)
+python tests/run_tests.py -j 0         # everything, one process per CPU (Linux / macOS)
 python tests/run_tests.py test_kernel  # one module (or any name fragment)
 ```
 

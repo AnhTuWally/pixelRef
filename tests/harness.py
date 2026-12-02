@@ -30,6 +30,16 @@ try:
 except TypeError:
     _TMP = tempfile.TemporaryDirectory(prefix="pixelref_tests_")
 TMP = Path(_TMP.name)
+# Qt's test-mode folders (recovery snapshots, app data) live under $HOME/.qttest on Linux and macOS:
+# give each test process its own home, so test runs side by side (run_tests.py -j) never see each
+# other's files and none are left in the user's real home. Fonts and other caches keep their real
+# folders. (On Windows Qt asks the system for those folders, so runs there stay one at a time.)
+if os.name == "posix" and not os.environ.get("PIXELREF_TEST_REAL_HOME"):
+    _REAL_HOME = Path.home()
+    for _var, _sub in (("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share")):
+        os.environ.setdefault(_var, str(_REAL_HOME / _sub))
+    (TMP / "home").mkdir(exist_ok=True)
+    os.environ["HOME"] = str(TMP / "home")
 # Tests never touch the user's real Python package folder (core.packages).
 os.environ["PIXELREF_PACKAGES_DIR"] = str(TMP / "python")
 os.environ["PIXELREF_DISABLE_UPDATE_CHECK"] = "1"  # no automatic network check in tests
@@ -161,8 +171,14 @@ class Harness:
         self.window = self.app.wm.primary_window()
         self.window.resize(1400, 860)
         self.window.show()
-        QTest.qWaitForWindowExposed(self.window)
-        APP.processEvents()
+        # Offscreen the window is exposed after one round of events; QTest's wait sleeps in steps.
+        for _ in range(20):
+            APP.processEvents()
+            handle = self.window.windowHandle()
+            if handle is not None and handle.isExposed():
+                break
+        else:
+            QTest.qWaitForWindowExposed(self.window)
         self.reset_view()
 
     # ---- Views --------------------------------------------------------------------------

@@ -1,5 +1,7 @@
-"""Run every test without pytest: ``python tests/run_tests.py [name-filter ...]``.
+"""Run every test without pytest: ``python tests/run_tests.py [-j N] [name-filter ...]``.
 
+``-j N`` runs the test files in N processes side by side (each with its own temporary home, see
+``harness.py``); ``-j 0`` uses one per CPU. Windows always runs them one at a time.
 (``python -m pytest tests`` works too.)
 """
 
@@ -9,11 +11,13 @@ import importlib
 import inspect
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
 import traceback
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -21,11 +25,78 @@ sys.path.insert(0, str(HERE))
 import harness  # noqa: E402,F401  (configures Qt before the test modules import it)
 
 
+def _jobs(argv: list[str]) -> tuple[int, list[str]]:
+    """``-j N`` / ``-jN`` / ``--jobs N`` out of the arguments."""
+    jobs, rest, it = 1, [], iter(argv)
+    for arg in it:
+        if arg in ("-j", "--jobs"):
+            jobs = int(next(it, "0"))
+        elif arg.startswith("-j") and arg[2:].isdigit():
+            jobs = int(arg[2:])
+        else:
+            rest.append(arg)
+    if jobs <= 0:
+        jobs = os.cpu_count() or 1
+    if os.name != "posix":  # Qt's test folders are shared there: processes would see each other's files
+        jobs = 1
+    return jobs, rest
+
+
+def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
+    """Run each test file in a process of its own, ``jobs`` at a time (biggest files first, so the
+    long ones don't end up last). Each writes to a file of its own: a pipe nobody reads would stall it."""
+    queue = sorted(files, key=lambda f: f.stat().st_size, reverse=True)
+    running: list[tuple[subprocess.Popen, Any, str]] = []
+    passed = total = 0
+    failed: list[str] = []
+    began = time.perf_counter()
+
+    def start(path: Path) -> None:
+        log = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+        args = [sys.executable, str(Path(__file__).resolve()), "--files", path.stem, *filters]
+        running.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT), log, path.stem))
+
+    while queue or running:
+        while queue and len(running) < jobs:
+            start(queue.pop(0))
+        time.sleep(0.05)
+        for entry in [e for e in running if e[0].poll() is not None]:
+            running.remove(entry)
+            process, log, stem = entry
+            log.seek(0)
+            output = log.read()
+            log.close()
+            lines = output.splitlines()
+            print("\n".join(line for line in lines if not line.endswith(" passed in ")
+                            and " passed in " not in line), flush=True)
+            passed += sum(1 for line in lines if line.startswith("PASS  "))
+            total += sum(1 for line in lines if line.startswith(("PASS  ", "FAIL  ")))
+            failed.extend(line[6:] for line in lines if line.startswith("FAIL  "))
+            if process.returncode not in (0, 1):
+                failed.append(f"{stem} (its process exited with code {process.returncode})")
+    print(f"\n{passed}/{total} passed in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
+    for label in failed:
+        print(f"  failed: {label}")
+    return 1 if failed else 0
+
+
 def main(argv: list[str]) -> int:
+    jobs, argv = _jobs(argv)
+    only = None
+    if "--files" in argv:
+        index = argv.index("--files")
+        only = set(argv[index + 1].split(","))
+        argv = argv[:index] + argv[index + 2:]
     filters = [a for a in argv if not a.startswith("-")]
+    files = [p for p in sorted(HERE.glob("test_*.py")) if only is None or p.stem in only]
+    if jobs > 1 and only is None:
+        # Only files with a test the filters select (a filter can name a module or a test).
+        wanted = [f for f in files if not filters or any(flt in f.stem or flt in f.read_text(encoding="utf-8")
+                                                          for flt in filters)]
+        return _parallel(min(jobs, len(wanted)) or 1, filters, wanted)
     start_dir = os.getcwd()
     tests = []
-    for path in sorted(HERE.glob("test_*.py")):
+    for path in files:
         module = importlib.import_module(path.stem)
         for name in sorted(vars(module)):
             fn = getattr(module, name)
