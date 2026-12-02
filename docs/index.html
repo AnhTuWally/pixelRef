@@ -38,6 +38,7 @@
         <li><a href="#doc-map">Documentation Map</a></li>
         <li><a href="#shortcuts">Essential Shortcuts</a></li>
         <li><a href="#cli">CLI &amp; Batch Mode</a></li>
+        <li><a href="templates.html">Tutorial: Contact Sheets</a></li>
       </ul>
     </aside>
 
@@ -55,6 +56,18 @@
       <section id="doc-map">
         <h2>Documentation Map</h2>
         <div class="doc-grid">
+          <div class="doc-card">
+            <div class="doc-card-head">
+              <h3>Tutorial: Contact Sheets from a Template</h3>
+              <span class="badge">New</span>
+            </div>
+            <p>
+              Design a sheet once, mark what changes, then fill it from a form, a spreadsheet or JSON and render
+              every sheet with <code>python -m pixelref render</code>. Per-template values, EXRs and OCIO.
+              <a href="templates.html">Start the tutorial →</a>
+            </p>
+          </div>
+
           <div class="doc-card">
             <div class="doc-card-head">
               <h3>User Guide</h3>
@@ -215,6 +228,9 @@ python -m pixelref
 # Open the interactive onboarding board or the sample animals board
 python -m pixelref examples/scenes/onboard.pxref
 python -m pixelref examples/scenes/animals.pxref
+
+# Fill a template board from inputs files and render every sheet (see the Contact Sheets tutorial)
+python -m pixelref render board.pxref --inputs trinity.json --inputs morpheus.json --out renders
 
 # Run a Python script headlessly without opening a window
 python -m pixelref --batch script.py [scene.pxref] [--save out.pxref]

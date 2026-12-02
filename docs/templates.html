@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tutorial: Contact Sheets from a Template — pixelRef</title>
+  <meta
+    name="description"
+    content="Design a contact sheet once in pixelRef, mark what changes, then fill it from a form, a spreadsheet or JSON and render every sheet from the command line."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Docs</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Tutorial steps">
+      <h4>Tutorial</h4>
+      <ul>
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#look">1. Look at the template</a></li>
+        <li><a href="#fill">2. Fill it in the app</a></li>
+        <li><a href="#inputs">3. Write an inputs file</a></li>
+        <li><a href="#render">4. Render from the command line</a></li>
+        <li><a href="#cast">5. Many sheets, per-template values</a></li>
+        <li><a href="#settings">Which setting wins</a></li>
+        <li><a href="#color">6. EXRs &amp; colour (OCIO)</a></li>
+        <li><a href="#roundtrip">7. A render remembers its inputs</a></li>
+        <li><a href="./">← Documentation Hub</a></li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <section id="overview">
+        <div class="section-eyebrow">Tutorial</div>
+        <h1>Contact Sheets from a Template</h1>
+        <p class="lead">
+          A <strong>template</strong> is a render area whose images and texts change from sheet to sheet. You design
+          one real sheet by hand, mark which parts change, then fill it from a form, a spreadsheet, a folder or a
+          JSON file and render every sheet at once.
+        </p>
+        <p>
+          This tutorial uses the example in
+          <a href="https://github.com/AnhTuWally/pixelRef/tree/main/examples/templates" target="_blank" rel="noopener"><code>examples/templates/</code></a>:
+          a character board with two layouts of the same sheet, and turnarounds of two characters, Trinity and Morpheus.
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>examples/templates/</span></div>
+          <pre><code>contact_sheet.pxref        the template board (two templates)
+characters/
+  trinity/                 front, side, back, front_full, neutral, angry, surprised .png
+  morpheus/                (the same views)
+trinity.json               one sheet's inputs
+morpheus.json
+cast.json                  both sheets in one file, with per-template values
+renders/                   what the commands below write
+exr/
+  plate_review.pxref       a template with a grid of three captioned plates
+  plates/                  Cannon, Desk, MtTamWest .exr (OpenEXR test images)
+  shot_010.json            a colour space and an exposure per plate
+  renders/                 shot_010.png (built-in view), aces/shot_010.png (OCIO ACES)</code></pre>
+        </div>
+      </section>
+
+      <section id="look">
+        <h2>1. Look at the template</h2>
+        <div class="code-wrap">
+          <div class="code-header"><span>Open the board</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>python -m pixelref examples/templates/contact_sheet.pxref</code></pre>
+        </div>
+        <figure class="docs-figure">
+          <img src="../assets/img/templates_board.webp" alt="The template board: two render areas with their fields outlined in purple" data-zoomable />
+          <figcaption>Two templates, <code>contact_sheet_h</code> (800×600) and <code>contact_sheet_v</code> (600×800), with the same fields.</figcaption>
+        </figure>
+        <p>
+          Purple outlines mark the <strong>fields</strong>: <code>▣</code> is an image slot, <code>T</code> a text.
+          <em>Show Template Fields</em> in the View menu turns them off. Both templates use the same field names:
+          <code>asset_name</code>, <code>artist_name</code>, <code>front</code>, <code>side</code>, <code>back</code>
+          and <code>expression_1</code>–<code>3</code>. That matters in step 5.
+        </p>
+        <p>
+          To make your own, build a sheet with real images and text inside a render area, select it and choose
+          <strong>Make Template…</strong>. Tick what changes per sheet and give each part a plain name. Images that
+          are the same size are offered as a <strong>grid</strong> (tick <em>Repeat as a grid</em>): one field that
+          takes any number of images. To get the offer, make them the same size first with <em>Arrange › Match Size
+          to Last Picked</em>. The images you used stay as <strong>samples</strong>. On a template the same command
+          reads <strong>Edit Template…</strong>, and <strong>Clear Template</strong> makes it a plain render area
+          again.
+        </p>
+      </section>
+
+      <section id="fill">
+        <h2>2. Fill it in the app</h2>
+        <p>
+          Select a template and click <strong>Fill…</strong> in its inspector section. The form has a text box per
+          text and a drop well per image, and the board updates live. <strong>Save Inputs…</strong> writes what you
+          entered to a JSON file. <strong>Batch…</strong> opens a table of many sheets: paste rows from a spreadsheet,
+          or use <em>Fill from Folder</em> to make a sheet from each subfolder.
+        </p>
+      </section>
+
+      <section id="inputs">
+        <h2>3. Write an inputs file</h2>
+        <p>The form's JSON is short enough to write by hand.</p>
+        <div class="code-wrap">
+          <div class="code-header"><span>trinity.json</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>{
+  "asset_name": "Trinity",
+  "front": "characters/trinity/front.png",
+  "side": "characters/trinity/side.png",
+  "back": "characters/trinity/back.png",
+  "expression_2": "characters/trinity/neutral.png",
+  "expression_1": "characters/trinity/angry.png",
+  "expression_3": "characters/trinity/surprised.png"
+}</code></pre>
+        </div>
+        <p>
+          Image paths are relative to the JSON file. Fields you leave out keep their sample, which is why
+          <code>artist_name</code> still reads <em>Gemini 2</em>. <code>null</code> puts a field back to its sample.
+        </p>
+      </section>
+
+      <section id="render">
+        <h2>4. Render from the command line</h2>
+        <div class="code-wrap">
+          <div class="code-header"><span>Render two sheets</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>python -m pixelref render examples/templates/contact_sheet.pxref \
+    --inputs examples/templates/trinity.json \
+    --inputs examples/templates/morpheus.json \
+    --out examples/templates/renders</code></pre>
+        </div>
+        <div class="code-wrap">
+          <div class="code-header"><span>Output</span></div>
+          <pre><code>[1/2] trinity
+[2/2] morpheus
+…/renders/trinity - contact_sheet_h.png
+…/renders/trinity - contact_sheet_v.png
+…/renders/morpheus - contact_sheet_h.png
+…/renders/morpheus - contact_sheet_v.png</code></pre>
+        </div>
+        <p>
+          No window opens and the board file isn't changed. Every sheet is checked before anything is written, so a
+          typo stops the run and says where it is:
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>A mistake</span></div>
+          <pre><code>pixelref render: trinity: Unknown field 'frnt' (the templates have: artist_name, asset_name, back, …)</code></pre>
+        </div>
+        <table class="shortcut-table">
+          <thead><tr><th>Option</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>--inputs FILE</code></td><td>One sheet from a JSON file, named after the file (repeatable)</td></tr>
+            <tr><td><code>--sheets FILE</code></td><td>Many sheets from JSON (<code>{"sheets": [...]}</code>), CSV or TSV</td></tr>
+            <tr><td><code>--folder DIR</code></td><td>A sheet per subfolder, images matched to fields by name</td></tr>
+            <tr><td><code>--template NAME</code></td><td>Render only this template (a render area's title; repeatable)</td></tr>
+            <tr><td><code>--out DIR</code></td><td>Where the images go (default <code>renders</code>)</td></tr>
+            <tr><td><code>--format png|jpg|tif</code></td><td>Image format (default PNG)</td></tr>
+            <tr><td><code>--name PATTERN</code></td><td>Names for sheets without <code>"file"</code>: <code>{{asset_name}}_v{{#}}</code></td></tr>
+            <tr><td><code>--check</code></td><td>Only check the inputs; exit status 1 if something is wrong</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="cast">
+        <h2>5. One file for the whole cast, and values for one template</h2>
+        <p>
+          A field name fills <strong>every</strong> template that has it. To send something to just one template,
+          put the template's name in front. <code>cast.json</code> gives the tall layout a full-body front view,
+          with <code>contain</code> so the whole figure shows, and leaves the wide layout with the bust:
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>cast.json (shortened)</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>{
+  "defaults": { "fit": "cover" },
+  "sheets": [
+    {
+      "file": "trinity",
+      "asset_name": "Trinity",
+      "front": "characters/trinity/front.png",
+      "templates": {
+        "contact_sheet_v": {
+          "front": { "image": "characters/trinity/front_full.png", "fit": "contain" }
+        }
+      }
+    },
+    { "file": "morpheus", "asset_name": "Morpheus", "front": "characters/morpheus/front.png" }
+  ]
+}</code></pre>
+        </div>
+        <div class="code-wrap">
+          <div class="code-header"><span>Render the cast</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>python -m pixelref render examples/templates/contact_sheet.pxref \
+    --sheets examples/templates/cast.json --out examples/templates/renders</code></pre>
+        </div>
+        <figure class="docs-figure">
+          <img src="../assets/img/templates_renders.webp" alt="Trinity and Morpheus rendered into the wide and the tall layout" data-zoomable />
+          <figcaption>Both characters in both layouts. Only the tall layout got the full-body front.</figcaption>
+        </figure>
+        <p>
+          <code>"contact_sheet_v.front": …</code> means the same as the <code>templates</code> section, and it also
+          works as a spreadsheet column header. A template's own value always wins over the shared one, even when the
+          shared one is filled later. <code>null</code> in the template's section hands it back the shared value.
+        </p>
+      </section>
+
+      <section id="settings">
+        <h2>Which setting wins</h2>
+        <p>
+          Image settings (<code>fit</code>, <code>anchor</code>, <code>focus</code>, <code>upscale</code>) come from
+          the most specific place that gives one, from least to most specific:
+        </p>
+        <ol>
+          <li>the built-in default (fit whole image, centred)</li>
+          <li>the slot's own setting in the template</li>
+          <li>the shared <code>defaults</code></li>
+          <li>the shared item (<code>"front": {"image": …, "fit": …}</code>)</li>
+          <li>the template's <code>defaults</code></li>
+          <li>the template's own item</li>
+        </ol>
+        <p>A slot whose fit is locked in the template keeps it, whatever the inputs say.</p>
+      </section>
+
+      <section id="color">
+        <h2>6. EXRs &amp; colour (OCIO)</h2>
+        <p>
+          An EXR goes in a slot like any other image. An image's input can also say how to show it:
+          <code>colorspace</code> (the OCIO input colour space), <code>exposure</code> (stops), <code>gamma</code>,
+          <code>layer</code> (an AOV, <code>""</code> for the beauty) and <code>channel</code> (<code>rgb</code>,
+          <code>r</code>, <code>g</code>, <code>b</code>, <code>a</code>, <code>luma</code>). They follow the same
+          order as <code>fit</code>, so <code>defaults</code> can set them for every image.
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>exr/shot_010.json</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>{
+  "shot": "SHOT_010",
+  "defaults": { "colorspace": "Linear Rec.709 (sRGB)" },
+  "plates": [
+    { "image": "plates/Cannon.exr", "name": "Cannon" },
+    { "image": "plates/Desk.exr", "name": "Desk  ·  exposure −4", "exposure": -4 },
+    { "image": "plates/MtTamWest.exr", "name": "Mt Tam West  ·  exposure +0.5", "exposure": 0.5 }
+  ]
+}</code></pre>
+        </div>
+        <p>
+          EXRs render through the board's colour view: its saved colour settings, else your preferences, else
+          <code>$OCIO</code>. For a run that gives the same result on every machine, say it on the command line.
+          These options apply to that run only and change nothing you keep.
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>Built-in view, then OCIO ACES</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>python -m pixelref render examples/templates/exr/plate_review.pxref \
+    --inputs examples/templates/exr/shot_010.json --builtin-color \
+    --out examples/templates/exr/renders
+
+python -m pixelref render examples/templates/exr/plate_review.pxref \
+    --inputs examples/templates/exr/shot_010.json \
+    --ocio ocio://default --display "sRGB - Display" \
+    --view "ACES 2.0 - SDR 100 nits (Rec.709)" \
+    --out examples/templates/exr/renders/aces</code></pre>
+        </div>
+        <figure class="docs-figure">
+          <img src="../assets/img/templates_exr.webp" alt="The same three EXR plates through the built-in view and through ACES 2.0" data-zoomable />
+          <figcaption>The same inputs through the built-in linear → sRGB view (top) and the ACES 2.0 SDR view (bottom).</figcaption>
+        </figure>
+        <table class="shortcut-table">
+          <thead><tr><th>Colour option</th><th>What it does (this run only)</th></tr></thead>
+          <tbody>
+            <tr><td><code>--ocio CONFIG</code></td><td>An OCIO config: a path, or <code>ocio://default</code></td></tr>
+            <tr><td><code>--display</code> / <code>--view</code> / <code>--look</code></td><td>How EXRs are shown; a name the config lacks lists the ones it has</td></tr>
+            <tr><td><code>--input-colorspace NAME</code></td><td>The default input colour space for images without their own</td></tr>
+            <tr><td><code>--builtin-color</code></td><td>No colour management: linear → sRGB</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><strong>The slot keeps its view.</strong> What the inputs leave out comes from the EXR settings the
+            designer gave the slot's image. Inputs that set a value win.</li>
+          <li><strong>Checked first.</strong> A colour space the config doesn't have stops the run before anything
+            renders.</li>
+          <li><strong>Display-referred output.</strong> Renders are 8-bit PNG, JPEG or TIFF, as the view shows them.</li>
+          <li><strong>OCIO</strong> needs the <code>opencolorio</code> package: <code>pip install opencolorio</code>, or
+            <em>Image → Install OCIO Support…</em> in the app.</li>
+        </ul>
+      </section>
+
+      <section id="roundtrip">
+        <h2>7. A render remembers its inputs</h2>
+        <p>
+          Every PNG a template renders carries the inputs that made it, with image paths relative to the PNG. Give
+          the PNG back as inputs to make it again, from the command line or with <strong>Load Inputs…</strong> in
+          the Fill form. The Batch table loads renders too.
+        </p>
+        <div class="code-wrap">
+          <div class="code-header"><span>Render a sheet again from its PNG</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>python -m pixelref render examples/templates/contact_sheet.pxref \
+    --inputs "examples/templates/renders/morpheus - contact_sheet_v.png" --out again</code></pre>
+        </div>
+        <p>
+          The new renders match the old ones pixel for pixel, per-template values and defaults included. Programs
+          that re-save the picture drop the inputs, so an edited image never claims inputs it no longer shows.
+        </p>
+        <p><a href="./">← Back to the Documentation Hub</a></p>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>
