@@ -39,18 +39,21 @@ def _reference(red: float, input_space: str, view: str = "") -> int:
     return int(np.clip(pixel[0, 0, 0] * 255.0 + 0.5, 0, 255))
 
 
-def test_ocio_is_off_by_default_without_the_env_var():
+def test_ocio_is_on_by_default():
     h = make()
     try:
         api = _fresh(h)
-        if os.environ.get("OCIO"):
-            return
-        assert api.settings()["mode"] == "builtin"
-        assert api.display() is None and api.key() == ("builtin",)
+        assert api.settings()["mode"] == "ocio", "EXRs show through OCIO unless you switch it off"
+        if HAVE_OCIO:
+            assert api.display() is not None, api.error
+            if not os.environ.get("OCIO"):
+                assert api.config_spec(api.settings()) == "ocio://default"
+        else:
+            assert api.display() is None and "isn't installed" in api.error, "falls back to the built-in view"
         assert h.session.run("packages.needed") == {}, "its packages are optional: never installed unasked"
         assert h.app.actions.get("ocio.install") is not None
     finally:
-        _fresh(h)  # later tests expect the default (built-in) view
+        _fresh(h)
         h.close()
 
 
@@ -103,6 +106,7 @@ def test_board_switches_to_ocio_and_back():
     h = make()
     try:
         api = _fresh(h)
+        h.run("ocio.set", mode="builtin")
         path = _write_exr("ocio_board.exr")
         name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
         h.refresh()

@@ -18,10 +18,14 @@ HAVE_EXR = all(importlib.util.find_spec(m) is not None for m in ("OpenEXR", "num
 
 
 def make_exr():
-    """An app with EXR decoding (the exr plugin is on by default; its packages must be installed)."""
+    """An app with EXR decoding (the exr plugin is on by default; its packages must be installed),
+    shown through the built-in sRGB view: these tests check its plain linear-to-sRGB curve, and
+    OCIO (the default view, tested in test_ocio.py) would tone-map the pixels."""
     h = make()
     assert h.service("exr") is not None, "the exr plugin is on by default"
     assert h.service("image_cache").decoder_for({"path": "x.exr"}) is not None
+    if h.service("color") is not None:
+        h.run("ocio.set", mode="builtin")
     return h
 
 

@@ -11,6 +11,16 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Changed — OCIO on by default
+
+- EXR images now show through **OCIO** by default (`$OCIO`'s config, else OCIO's
+  built-in ACES CG config) instead of the plain sRGB curve. Set *EXR view* to
+  *Built-in sRGB* in the Colour panel to go back; boards saved with their colour
+  settings keep them.
+- `opencolorio` now ships with pixelRef (`requirements.txt`, the standalone
+  build), next to OpenEXR and numpy. A source install without it falls back to
+  the built-in sRGB view.
+
 ### Added — Crop: square, circle, resize from the centre, axis lock
 
 - **1:1** (`S`) snaps the crop to the largest square in the middle of the current

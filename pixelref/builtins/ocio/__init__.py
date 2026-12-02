@@ -14,13 +14,15 @@ Where the settings come from, first found wins:
 and, for the config of either when left empty, ``$OCIO`` (a studio's config),
 else OCIO's built-in ACES config (``ocio://default``).
 
-The mode starts as OCIO when ``$OCIO`` is set, else built-in, so boards keep
-their look until you turn OCIO on. Each image can pick its own input colour
+The mode starts as OCIO (``$OCIO``'s config, else the built-in ACES one); the
+built-in sRGB view is one switch away. Without the OCIO packages EXRs fall back
+to the built-in view. Each image can pick its own input colour
 space (the EXR plugin's ``colorspace`` attribute); the board has a default
 (``input``); left empty, the config's file rules decide (else its scene_linear role).
 
-Needs the ``opencolorio`` and ``numpy`` Python packages (``plugin.toml``):
-Image → Install OCIO Support… installs them.
+Needs the ``opencolorio`` and ``numpy`` Python packages (``plugin.toml``). They
+ship with pixelRef; a source install missing them can add them with
+Image → Install OCIO Support….
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ CHANGED = "ocio.changed"  # session event: the display settings may have changed
 
 
 def default_settings() -> dict[str, str]:
-    return {"mode": "ocio" if cfg.env_config() else "builtin", "config": "", "display": "", "view": "",
+    return {"mode": "ocio", "config": "", "display": "", "view": "",
             "look": "", "input": ""}
 
 

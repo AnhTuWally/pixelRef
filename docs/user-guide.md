@@ -205,8 +205,8 @@ curve and an extra display gamma.
 
 ### Colour management (OCIO)
 
-To see EXRs the way Nuke, RV or your renderer's viewer shows them, switch the
-board to **OCIO**: the plain sRGB curve is replaced by an OpenColorIO
+EXRs show through **OCIO** by default, the way Nuke, RV or your renderer's
+viewer shows them: instead of a plain sRGB curve, pixelRef applies an OpenColorIO
 transform from the image's *input colour space* to a *display* and *view*
 (ACES tone mapping, a show LUT…), plus an optional *look*.
 
@@ -215,11 +215,12 @@ transform from the image's *input colour space* to a *display* and *view*
   *Display*, *View*, *Look* and the board's *Default input* colour space.
   *Toggle OCIO Colour Management* (right-click an EXR → *Image*, or `Ctrl+K`)
   flips between OCIO and the built-in sRGB view.
-- **Install it once:** OCIO needs the `opencolorio` and numpy Python packages:
-  *Image → Install OCIO Support…* (or `Ctrl+K`) installs them in the
-  background.
-- **The config:** `$OCIO` when it's set (your studio's config; the board
-  then starts in OCIO mode), else OCIO's built-in **ACES CG** config. The
+- **Packages:** the `opencolorio` and numpy Python packages ship with
+  pixelRef. A source install that lacks them shows EXRs through the built-in
+  sRGB view until *Image → Install OCIO Support…* (or `Ctrl+K`) installs them.
+- **Plain sRGB instead:** set *EXR view* to *Built-in sRGB* (or *Toggle OCIO
+  Colour Management*).
+- **The config:** `$OCIO` when it's set (your studio's config), else OCIO's built-in **ACES CG** config. The
   *Config* menu also offers the built-in *ACES Studio* config.
 - **Your own config file:** **Browse…** next to *Config* (or *File → Colour
   Management → Open OCIO Config…*, or `Ctrl+K` → *Open OCIO Config*) opens a

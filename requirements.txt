@@ -3,3 +3,6 @@ cryptography>=43
 # EXR images (the exr plugin). Imported only when an EXR is decoded, so startup doesn't pay for them.
 OpenEXR>=3.3
 numpy>=1.26
+# OCIO colour management (the ocio plugin), on by default for EXRs. Imported only when an EXR
+# is shown through OCIO.
+opencolorio>=2.2

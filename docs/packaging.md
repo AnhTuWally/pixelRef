@@ -1,7 +1,8 @@
 # Python packages and the standalone build
 
-pixelRef runs on PySide6, plus OpenEXR and numpy for EXR images (imported only
-when an EXR is decoded). Plugins that need more (scipy for heavy image
+pixelRef runs on PySide6, plus OpenEXR and numpy for EXR images and
+OpenColorIO for their colour management (imported only when an EXR is
+decoded). Plugins that need more (scipy for heavy image
 effects, say) declare it in `plugin.toml` (see [plugins.md](plugins.md#python-packages)).
 Their users install it from the Plugins window, never from a terminal. This
 page covers how that works, and how the standalone executable is built.

@@ -16,7 +16,8 @@
 # * pip is bundled (with its certificates) for the package manager, as plain
 #   files rather than inside the archive (its vendored distlib needs that);
 # * Qt modules pixelRef doesn't use are left out (most of PySide6's size).
-# * OpenEXR and numpy are bundled (requirements.txt) so EXR images show out of the box.
+# * OpenEXR, numpy and OpenColorIO are bundled (requirements.txt) so EXR images show out of the
+#   box, through OCIO (the default colour view).
 
 import importlib.util
 import pkgutil
@@ -71,8 +72,9 @@ def stdlib_modules() -> list[str]:
 hiddenimports = (
     collect_submodules("pixelref")  # plugins are imported by name at runtime
     + collect_submodules("pip")
-    # EXR support ships with the app: the exr plugin imports these lazily (inside functions), so name them.
-    + ["OpenEXR", "numpy"]
+    # EXR and OCIO support ship with the app: the exr and ocio plugins import these lazily (inside
+    # functions), so name them.
+    + ["OpenEXR", "numpy", "PyOpenColorIO"]
     + stdlib_modules()
 )
 datas = (

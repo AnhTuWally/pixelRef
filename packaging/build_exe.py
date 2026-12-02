@@ -172,6 +172,15 @@ def smoke_test() -> None:
             assert green.shape == (800, 800) and green.dtype == numpy.float16, (green.shape, green.dtype)
             assert float(green.min()) == 0.0 and float(green.max()) == 1.0
         print("exr: ok (OpenEXR", OpenEXR.__version__ + ", numpy", numpy.__version__ + ")")
+        # OCIO is bundled too and on by default: its built-in config must load and process pixels.
+        import PyOpenColorIO as ocio
+        config = ocio.Config.CreateFromFile("ocio://default")
+        display = config.getDefaultDisplay()
+        transform = ocio.DisplayViewTransform(src="scene_linear", display=display, view=config.getDefaultView(display))
+        pixel = numpy.array([[[0.18, 0.18, 0.18, 1.0]]], numpy.float32)
+        config.getProcessor(transform).getDefaultCPUProcessor().applyRGBA(pixel)
+        assert 0.0 < float(pixel[0, 0, 0]) < 1.0, pixel
+        print("ocio: ok (OpenColorIO", ocio.__version__ + ")")
         print("frozen:", getattr(sys, "frozen", False))
     """), encoding="utf-8")
     print("2/6 batch mode + package install:")
