@@ -424,6 +424,10 @@ def _draw(name: str, painter: QPainter, color: QColor) -> None:
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
         painter.drawRoundedRect(QRectF(4, 4, 8, 8), 1.2, 1.2)
+    elif name == "subcanvas":  # a board behind a board, with a way in (an arrow down-right)
+        painter.drawRoundedRect(QRectF(2, 2, 9, 8), 1.4, 1.4)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(6, 7, 8, 7), 1.4, 1.4)
     elif name == "isolate":  # a target
         painter.drawEllipse(QPointF(8, 8), 5.8, 5.8)
         painter.setBrush(color)

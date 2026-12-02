@@ -295,7 +295,7 @@ def activate_ui(ui: Any) -> None:
 
     def selectable_items() -> list[Any]:
         return [item for item in canvas.content_items() if not item.locked and item.isVisible()
-                and not _covered_by_compound(item)]
+                and not item.ghosted and not _covered_by_compound(item)]
 
     def select_all() -> list[str]:
         """Select every visible, unlocked item."""

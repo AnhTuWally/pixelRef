@@ -39,6 +39,7 @@ CAP_CONTAINER = "container"  # only holds children (groups)
 CAP_COMPOUND = "compound"  # clicking a child picks this node instead (pen drawings)
 CAP_ERASABLE = "erasable"  # the eraser tool may delete it
 CAP_COLORABLE = "colorable"  # "apply colour" writes its ``color_attr``
+CAP_BOARD = "board"  # holds a board of its own (a sub-canvas): its contents are a separate level
 
 
 @dataclass

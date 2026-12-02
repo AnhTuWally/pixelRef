@@ -375,7 +375,7 @@ class DragPreview:
                 rect = [box.x(), box.y(), box.width(), box.height()]
                 target = self.engine.decide(name, rect, margin, infos)
                 parent = session.scene.get_node(name).parent
-                if target != parent:
+                if target != parent and not (target is None and self.engine.is_board(parent)):
                     result.append((name, parent, target))
         except Exception:  # noqa: BLE001  (a preview must never break a drag)
             result = []

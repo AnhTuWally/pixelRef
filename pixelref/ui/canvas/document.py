@@ -447,6 +447,14 @@ class CanvasDocument:
                     # change, so nothing else drops the tiles it covers.
                     flipped.append(item.mapRectToScene(item.boundingRect() | item.childrenBoundingRect()))
                 item.setVisible(expected_visible)
+            ghost_rule = getattr(item, "ghost_rule", None)  # e.g. the sub-canvas being worked in
+            ghosted = bool(ghost_rule()) if ghost_rule is not None else False
+            if item.ghosted != ghosted:
+                item.ghosted = ghosted
+                if ghosted and item.isSelected():
+                    item.setSelected(False)
+                flipped.append(item.mapRectToScene(item.boundingRect()))
+                item.update()
             z = float(order.get(name, 0))
             if item.zValue() != z:
                 item.setZValue(z)
@@ -462,10 +470,10 @@ class CanvasDocument:
     def update_child_input(self) -> None:
         """Items inside a closed compound (a group, a pen drawing) take no clicks of
         their own, so Qt picks, selects and drags the compound. Call it again when
-        a compound is opened for editing or closed."""
+        a compound is opened for editing or closed. Ghosted items take none either."""
         self.epoch += 1
         for item in self.items.values():
-            blocked = False
+            blocked = item.ghosted
             parent = item.parentItem()
             while parent is not None:
                 if (isinstance(parent, NodeItemMixin) and parent.captures_children
@@ -633,7 +641,16 @@ class CanvasDocument:
         return [item for item in self.items.values() if item.is_content]
 
     def visible_content_items(self) -> list[Any]:
-        return [item for item in self.content_items() if item.isVisible()]
+        return [item for item in self.content_items() if item.isVisible() and not item.ghosted]
+
+    def refresh_visibility(self) -> None:
+        """Apply the items' visibility and ghost rules again after something they read changed
+        outside the document (the sub-canvas being worked in)."""
+        if not self.items or self._guard_depth > 0 or self._batch_depth > 0:
+            self.refresh()
+            return
+        self._refresh_timer.stop()
+        self._do_refresh()
 
     def selected_canvas_items(self) -> list[Any]:
         return [item for item in self.scene.selectedItems() if isinstance(item, NodeItemMixin)]

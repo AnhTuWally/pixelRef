@@ -1,0 +1,7 @@
+id = "subcanvas"
+name = "Sub-canvases"
+version = "1.0.0"
+api = 1
+requires = ["grouping", "gizmo"]
+optional = ["links", "backdrops", "navigation"]
+description = "Sub-canvases: a compact node on the board that holds a board of its own. Double-click to go in, U / Esc / the breadcrumb to come back out."

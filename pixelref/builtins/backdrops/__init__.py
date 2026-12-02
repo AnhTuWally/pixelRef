@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from pixelref.plugin_api import Attr, CommandError, NodeType, xform
+from pixelref.plugin_api import CAP_BOARD, Attr, CommandError, NodeType, xform
 
 BACKDROP = "backdrop"
 MODES = ("auto", "off", "inside", "overlap", "touch")
@@ -88,6 +88,7 @@ class HostInfo:
     policy: BackdropPolicy
     rect: list[float]
     order: int
+    board: str | None = None  # the sub-canvas it sits in (None: the root board)
 
 
 def _area(rect: list[float]) -> float:
@@ -162,6 +163,18 @@ class Backdrops:
             return "off"
         return policy.free_mode if (self.free if free is None else free) else policy.strict_mode
 
+    def board_of(self, name: str) -> str | None:
+        """The sub-canvas whose board a node sits on (None: the root board). Backdrops only take in
+        what shares their board: a sub-canvas's contents live on a board of their own."""
+        types = self.session.types
+        for ancestor in self.scene.ancestors(name):
+            if types.has_capability(self.scene.get_node(ancestor).node_type, CAP_BOARD):
+                return ancestor
+        return None
+
+    def is_board(self, name: str | None) -> bool:
+        return name is not None and self.session.types.has_capability(self.scene.get_node(name).node_type, CAP_BOARD)
+
     def is_backdrop(self, name: str) -> bool:
         return self.session.types.inherits(self.scene.get_node(name).node_type, BACKDROP)
 
@@ -174,7 +187,7 @@ class Backdrops:
             return False
         if node.parent is not None and is_collapsed(self.scene.get_node(node.parent)):
             return False
-        return node.parent is None or self.mode(node.parent) != "off"
+        return node.parent is None or self.is_board(node.parent) or self.mode(node.parent) != "off"
 
     # ---- Decisions ----------------------------------------------------------------------------
 
@@ -196,7 +209,7 @@ class Backdrops:
             rect = self.session.world_bounds(node.name)
             if policy is None or rect is None:
                 continue
-            infos[node.name] = HostInfo(node.name, mode, policy, rect, order)
+            infos[node.name] = HostInfo(node.name, mode, policy, rect, order, self.board_of(node.name))
         return infos
 
     def decide(self, name: str, rect: list[float] | None = None, margin: float = 0.0,
@@ -209,11 +222,12 @@ class Backdrops:
         infos = infos if infos is not None else self.host_infos()
         banned = set(self.scene.descendants(name))
         banned.add(name)
+        board = self.board_of(name)
         area = _area(rect)
         best: str | None = None
         best_key: tuple[float, float, int] | None = None
         for host, info in infos.items():
-            if host in banned or _area(info.rect) + 1e-6 < area:
+            if host in banned or info.board != board or _area(info.rect) + 1e-6 < area:
                 continue
             policy = info.policy
             if policy.accepts is not None and not policy.accepts(self.session, host, name):
@@ -232,7 +246,7 @@ class Backdrops:
         found = list(self.scene.get_node(host).children)
         banned = set(self.scene.ancestors(host)) | {host}
         # Eligible nodes are loose ones and the direct contents of backdrops.
-        pool = list(self.scene.children_of(None))
+        pool = list(self.scene.children_of(self.board_of(host)))
         for other_host in infos:
             if other_host not in banned and other_host != host:
                 pool.extend(self.scene.get_node(other_host).children)
@@ -263,7 +277,7 @@ class Backdrops:
                 continue  # a locked node neither joins nor leaves
             before = self.scene.get_node(name).parent
             target = self.decide(name, None, margin, infos)
-            if target == before:
+            if target == before or (target is None and self.is_board(before)):
                 continue
             if target is None:
                 grand = self.scene.get_node(before).parent

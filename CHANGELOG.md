@@ -11,6 +11,28 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added — Sub-canvases (nested boards)
+
+- A **sub-canvas** is a compact card on the board that holds a board of its
+  own, like a sub-network. **Double-click** it (or select it and press
+  `Enter`) and the view shows only what's inside, with its own camera. A
+  breadcrumb at the top left (`Board › Shot 010 › Refs`) takes you back to
+  any level, and so do `U` and `Esc` (with nothing selected). Going up selects
+  the card you came out of, and each view remembers its camera per level.
+- **Collapse to Sub-canvas** (`Ctrl+Alt+S`, right-click menu) puts the
+  selection on a new card that takes its place, keeping the layout inside.
+  **New Sub-canvas…** (`Ctrl+Alt+N`, tool palette) makes an empty one.
+  Dragging items onto a card moves them inside, to the right of what's
+  already there (hold `Alt` to just move). **Expand Sub-canvas**
+  (`Ctrl+Shift+G`) puts the contents back on the board.
+- While inside, pasted, dropped and newly drawn items land on the sub-canvas.
+  Links to items inside a closed card end at the card. Inside, a link to
+  something outside shows as a stub leaving the board toward it.
+- Picking an item that's inside a sub-canvas (Outliner, Find, a script) takes
+  you to its board. Backdrops only take in items on their own board.
+- Scripting: `pxcmd.subcanvas.collapse / add / move_into / contents /
+  enter / up / top / level`.
+
 ### Changed — EXR images work out of the box
 
 - OpenEXR and numpy are now pixelRef dependencies (`requirements.txt`) and

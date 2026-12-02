@@ -548,6 +548,22 @@ make it a plain folder whose members are clicked directly (`Ctrl+Shift+N` makes
 an empty one). `Ctrl+Shift+G` ungroups. A group's position is relative to its
 parent, so moving a group moves everything in it.
 
+**Sub-canvases.** A sub-canvas is a board within the board: a compact card
+showing its title and how many items it holds. **Double-click** it (or select
+it and press `Enter`) to go inside. The view then shows only its contents, and
+a breadcrumb at the top left (`Board › Shot 010 › Refs`) takes you back to any
+level. `U`, or `Esc` with nothing selected, goes up one level and selects the
+card you came out of. Every view of the board goes in and out together, and
+each one remembers its camera per level. `Ctrl+Alt+S` (**Collapse to
+Sub-canvas**) puts the selection on a new card in its place, with the layout
+kept inside. `Ctrl+Alt+N` makes an empty one. Drag items onto a card to move
+them inside (`Alt` just moves them), and `Ctrl+Shift+G` (**Expand
+Sub-canvas**) puts the contents back. While you're inside, whatever you
+paste, drop or draw lands on that sub-canvas. A link to an item in a closed
+card ends at the card, and inside, a link to something outside shows as a
+stub leaving the board. Selecting an item that's inside a sub-canvas from the
+Outliner or Find takes you to its board.
+
 **Outliner.** Drag to reparent or reorder (front-most at the top), `F2`
 renames, eye/lock columns, a name filter, `G` group / `Ctrl+Shift+G`
 ungroup, `Ctrl+Shift+N` new group. Reparenting keeps items exactly where they

@@ -390,7 +390,8 @@ class CanvasView(QGraphicsView):
             node = item
             while node is not None and not isinstance(node, NodeItemMixin):
                 node = node.parentItem()
-            if node is not None and node.is_content and node.isVisible() and self.display.shows(node.node_name):
+            if (node is not None and node.is_content and node.isVisible() and not node.ghosted
+                    and self.display.shows(node.node_name)):
                 return self._pick_target(node)
         return None
 

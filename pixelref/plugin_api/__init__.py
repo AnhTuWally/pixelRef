@@ -33,6 +33,7 @@ from ..core.errors import CommandError, PluginError, SceneError
 from ..core.extensions import Disposable
 from ..core.kernel_commands import clean_tags
 from ..core.nodetypes import (
+    CAP_BOARD,
     CAP_COLORABLE,
     CAP_COMPOUND,
     CAP_CONTAINER,
@@ -49,6 +50,7 @@ __all__ = [
     "API_VERSION",
     "APP_VERSION",
     "Attr",
+    "CAP_BOARD",
     "CAP_COLORABLE",
     "CAP_COMPOUND",
     "CAP_CONTAINER",

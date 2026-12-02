@@ -373,10 +373,13 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
     shown_by_its_ends = True
 
     def __init__(self, node_name: str, resolve: Callable[[str], Any], id_of: Callable[[str], str | None],
-                 item_of: Callable[[str], Any], branch_owner: Callable[[str], Any] | None = None) -> None:
+                 item_of: Callable[[str], Any], branch_owner: Callable[[str], Any] | None = None,
+                 outside_point: Callable[[Any], QPointF | None] | None = None) -> None:
         super().__init__()
         self._init_node(node_name, LINK, None)
         self._branch_owner = branch_owner  # name -> item of the collapsed element hiding it (or None)
+        # hidden item -> scene point where a link to it ends instead (it is off the open sub-canvas)
+        self._outside_point = outside_point
         self._resolve = resolve  # node id -> canvas item (or None)
         self._id_of = id_of      # node name -> node id
         self._item_of = item_of  # node name -> canvas item
@@ -500,11 +503,17 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
                 point = self._attrs.get(f"{end}_point") or [0.0, 0.0]
                 return QPointF(float(point[0]), float(point[1])), None, anchor, spot
             item = self._resolve(ref)
-        if item is not None and not item.isVisible():
+        if item is not None and (not item.isVisible() or item.ghosted):
+            hidden = item
             item = stand_in_for(item, self._branch_owner)
             if item is not None:
                 self._stood_in[end] = True
                 anchor, spot = "auto", None  # a spot on the hidden element means nothing on the pill
+            elif self._outside_point is not None:
+                point = self._outside_point(hidden)  # off the sub-canvas being worked in: a stub
+                if point is not None:
+                    self._stood_in[end] = True
+                    return inverse.map(point), None, "auto", None
         if item is None:
             return None, None, anchor, spot
         try:
@@ -1300,8 +1309,18 @@ def activate_links_ui(ui: Any) -> None:
         owner = branches.owner(name) if branches is not None else None
         return canvas.item(owner) if owner else None
 
+    ui.declare_extension_point("links.outside_ends", "callable(item) -> scene QPointF | None: where a link "
+                               "to a hidden item ends instead (a sub-canvas's edge)")
+
+    def outside_point(item: Any) -> QPointF | None:
+        for provider in ui.contributions("links.outside_ends"):
+            point = provider(item)
+            if point is not None:
+                return point
+        return None
+
     def factory(_canvas: Any, node: dict[str, Any]) -> LinkItem:
-        item = LinkItem(node["name"], resolve, id_of, canvas.item, branch_owner)
+        item = LinkItem(node["name"], resolve, id_of, canvas.item, branch_owner, outside_point)
         item.apply_attrs(node.get("attrs", {}))
         return item
 

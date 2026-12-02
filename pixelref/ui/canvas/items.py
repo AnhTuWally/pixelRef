@@ -112,6 +112,10 @@ class NodeItemMixin:
     * ``captures_children`` — clicks on children pick this item (pen drawings, groups)
     * ``opens_for_selection`` — with ``captures_children``: the canvas opens the item
       (``set_editing(True)``) while something inside it is selected (groups)
+
+    A plugin may give an item a ``ghost_rule`` (a callable, like ``visible_rule``): while it
+    returns True the item is *ghosted*: it stays visible, so its children still show, but it is
+    neither drawn nor picked (the sub-canvas being worked in, and what holds it).
     """
 
     node_name: str
@@ -126,6 +130,7 @@ class NodeItemMixin:
     _px = 0.0
     _py = 0.0
     _locked = False
+    ghosted = False
 
     def _init_node(self, node_name: str, node_type: str, listener: GeometryListener | None) -> None:
         self.node_name = node_name
@@ -235,7 +240,9 @@ class NodeItemMixin:
             self._listener(self)  # type: ignore[arg-type]
 
     def paint_allowed(self, widget: Any) -> bool:
-        """Per-view display filtering (a view can hide some nodes)."""
+        """Per-view display filtering (a view can hide some nodes); ghosted items draw nothing."""
+        if self.ghosted:
+            return False
         view = view_for(widget)
         return view is None or view.display.shows(self.node_name)
 
