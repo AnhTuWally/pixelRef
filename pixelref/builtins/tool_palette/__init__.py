@@ -387,6 +387,8 @@ class PaletteService:
         return result
 
     def changed(self) -> None:
+        if getattr(self.ui.app, "closed", False):
+            return  # shutting down: tools unregister one by one, and nobody sees the palette again
         for palette in list(self.palettes):
             palette.rebuild()
 
@@ -529,6 +531,8 @@ def activate_ui(ui: Any) -> None:
     ui.menu("canvas", "tool_palette.customize", path="Tools", group="tools.customize", when="selection.count == 0")
 
     def sync(*_args: Any) -> None:
+        if ui.app.closed:
+            return  # shutting down: the palette is no longer rebuilt as tools go (PaletteService.changed)
         for palette in list(service.palettes):
             palette.sync()
 

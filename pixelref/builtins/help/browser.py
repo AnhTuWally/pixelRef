@@ -168,8 +168,9 @@ class DocsBrowser(QWidget):
         QShortcut(QKeySequence("Alt+Left"), self, self.back, context=Qt.WidgetWithChildrenShortcut)
         self._watch = self.docs.watch(self._on_index_changed)
         self.destroyed.connect(lambda *_: self._watch.dispose())
-        self._build_chips()
-        self.refresh()
+        # Built when first shown: the index is rebuilt several times while plugins start, and a Help
+        # panel nobody is looking at needn't follow each one.
+        self._stale = True
 
     # ---- Lookups ----------------------------------------------------------------------------
 
@@ -283,11 +284,20 @@ class DocsBrowser(QWidget):
         self.search.setText(fragment.replace("-", " ") or page)
 
     def _on_index_changed(self) -> None:
-        if not self._stale:
-            self._stale = True
+        if self._stale:
+            return
+        self._stale = True
+        if self.isVisible():  # hidden, it catches up when shown (showEvent)
             QTimer.singleShot(0, self._reload)
 
+    def showEvent(self, event: Any) -> None:  # noqa: N802
+        if self._stale:
+            self._reload()
+        super().showEvent(event)
+
     def _reload(self) -> None:
+        if not self._stale:
+            return  # already caught up (shown in between)
         self._stale = False
         checked = self.chips.checkedId()
         self._build_chips()
