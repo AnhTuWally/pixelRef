@@ -1,11 +1,12 @@
 """Qt side of sub-canvases: the card, going in and out, the breadcrumb and dropping onto a card.
 
-**The level.** ``Levels.level`` is the sub-canvas being worked in (None: the root board). Every
-item gets a visibility rule: shown when its innermost sub-canvas is the level. The level's own
-card and whatever holds it are *ghosted* (``NodeItemMixin.ghosted``): kept visible, so their
-children show, but neither drawn nor picked. Everything that reads ``isVisible()`` (framing, the
-minimap, box selection, export, links) then follows the level. The level belongs to the board,
-so every view of it goes in and out together; each view remembers its camera per level.
+**Levels.** Each view has a level: the sub-canvas it shows (None: the root board). Views whose
+cameras are linked share it. An item stays visible in Qt while some view's level draws it (its
+innermost sub-canvas is that level) or holds it open; each view then leaves out what its own level
+doesn't draw through ``display.hidden`` (``canvas.view_hidden``). A level's card and whatever holds
+it, drawn by no view, are *ghosted* (``NodeItemMixin.ghosted``): kept visible so their children
+show, but neither drawn nor picked. Links keep one route per level in use (``links.contexts``).
+Each view remembers its camera per level; new content goes to the active view's level.
 
 **In and out.** Double-click a card, ``Enter`` with a card selected, or pick something inside one
 (Outliner, Find): the level follows the selection. ``U``, ``Esc`` with nothing selected, or a
@@ -155,7 +156,12 @@ class CardHandles:
 
 
 class Levels:
-    """Which board the canvas shows, and the rules that make the items follow it."""
+    """Which board each view shows, and the rules that make the items follow.
+
+    Each view has its own level (views whose cameras are linked share it). An item is kept visible
+    (in Qt) while some view's level shows it or holds it; each view then leaves out, through its
+    ``display.hidden``, whatever its own level doesn't draw. While every view is on the same board
+    that is just the level's holders, which are ghosted anyway."""
 
     def __init__(self, ui: Any) -> None:
         self.ui = ui
@@ -164,17 +170,42 @@ class Levels:
         self.session = ui.session
         self.scene = ui.session.scene
         self.service = ui.service("subcanvas")
-        self.level: str | None = None
-        self._path: list[str] = []  # the boards down to the level, kept to fall back when it goes away
+        self._levels: dict[str, str | None] = {}  # view name -> level (missing: the root board)
+        self._paths: dict[str, list[str]] = {}  # view name -> boards down to its level (to fall back)
         self._cameras: dict[tuple[str, str], dict[str, Any]] = {}  # (view, level id) -> camera
         self._board_types: dict[str, bool] = {}
         self._boards_key: Any = None
         self._boards: dict[str, str | None] = {}
-        self._holders_key: Any = None
-        self._holders: frozenset[str] = frozenset()
+        self._holders: dict[Any, frozenset[str]] = {}
+        self._in_use: list[str | None] = [None]
+        self._bounds: dict[Any, QRectF] = {}
         self._bounds_key: Any = None
-        self._bounds = QRectF()
         self._follow_pending = False
+        self._hidden_key: Any = None
+        self._hidden: dict[Any, frozenset[str]] = {}
+
+    # ---- Levels per view --------------------------------------------------------------------------
+
+    def active_view(self) -> Any:
+        return self.app.active_view()
+
+    def level_of(self, view: Any) -> str | None:
+        return self._levels.get(view.view_name) if view is not None else None
+
+    @property
+    def level(self) -> str | None:
+        """The level of the active view (where commands and new content go)."""
+        return self.level_of(self.active_view())
+
+    def in_use(self) -> list[str | None]:
+        """The levels some view shows, the active view's first."""
+        return self._in_use
+
+    def _update_in_use(self) -> None:
+        active = self.level
+        views = [v for v in self.app.views.values()]
+        found = [active] + [self.level_of(v) for v in views]
+        self._in_use = list(dict.fromkeys(found))
 
     # ---- Fast lookups (rules run for every item on every refresh) --------------------------------
 
@@ -184,13 +215,17 @@ class Levels:
             known = self._board_types[node_type] = self.session.types.has_capability(node_type, CAP_BOARD)
         return known
 
-    def board_of(self, name: str) -> str | None:
-        """The innermost sub-canvas holding ``name`` (from the canvas's snapshot of the nodes)."""
+    def _check_cache(self) -> None:
         key = (self.scene.structure_revision, id(self.canvas.nodes))
         if key != self._boards_key:
             self._boards_key = key
             self._boards = {}
             self._board_types = {}
+            self._holders = {}
+
+    def board_of(self, name: str) -> str | None:
+        """The innermost sub-canvas holding ``name`` (from the canvas's snapshot of the nodes)."""
+        self._check_cache()
         if name in self._boards:
             return self._boards[name]
         nodes = self.canvas.nodes
@@ -213,29 +248,38 @@ class Levels:
             self._boards[each] = found
         return found
 
-    def holders(self) -> frozenset[str]:
-        """The level and everything holding it: kept visible for their children, but ghosted."""
-        key = (self.level, self.scene.structure_revision, id(self.canvas.nodes))
-        if key != self._holders_key:
-            self._holders_key = key
-            found = set()
-            current = self.level
+    def holders(self, level: str | None) -> frozenset[str]:
+        """A level and everything holding it: kept visible for their children, but not drawn."""
+        self._check_cache()
+        found = self._holders.get(level)
+        if found is None:
+            names = set()
+            current = level
             nodes = self.canvas.nodes
-            while current and current not in found:
-                found.add(current)
+            while current and current not in names:
+                names.add(current)
                 current = (nodes.get(current) or {}).get("parent")
-            self._holders = frozenset(found)
-        return self._holders
+            found = self._holders[level] = frozenset(names)
+        return found
+
+    def drawn(self, name: str, level: str | None) -> bool:
+        """Whether a view on ``level`` draws ``name``: it is on that board."""
+        return self.board_of(name) == level
 
     def shows(self, name: str) -> bool:
-        return self.board_of(name) == self.level or name in self.holders()
+        """Kept visible in Qt: some view draws it or needs it for what it draws."""
+        return any(self.drawn(name, lv) or name in self.holders(lv) for lv in self._in_use)
 
     def ghosts(self, name: str) -> bool:
-        return self.level is not None and name in self.holders()
+        """Held open by some view but drawn by none (the sub-canvas being worked in, what holds it)."""
+        if len(self._in_use) == 1 and self._in_use[0] is None:
+            return False
+        return any(name in self.holders(lv) for lv in self._in_use) and \
+            not any(self.drawn(name, lv) for lv in self._in_use)
 
     def install(self, item: Any, node: dict[str, Any]) -> None:
-        """canvas.item_hooks: what isn't on the open board is hidden; what holds it is ghosted.
-        Links are left alone: they follow their ends (to a card, or out of the level)."""
+        """canvas.item_hooks: what no view's board shows is hidden; what holds a board is ghosted.
+        Links are left alone: they follow their ends (to a card, or out of the board)."""
         if getattr(item, "shown_by_its_ends", False):
             return
         name = node["name"]
@@ -253,6 +297,24 @@ class Levels:
         item.visible_rule = visible
         item.ghost_rule = ghost
 
+    def view_hidden(self, view: Any) -> set[str]:
+        """canvas.view_hidden: what this view's board doesn't draw, of what other views keep visible
+        (worked out once per level and canvas update: views on the same board share it)."""
+        level = self.level_of(view)
+        if len(self._in_use) == 1:
+            return set(self.holders(level))
+        key = (self.canvas.epoch, tuple(self._in_use))
+        if key != self._hidden_key:
+            self._hidden_key = key
+            self._hidden = {}
+        found = self._hidden.get(level)
+        if found is None:
+            on_any = self.service.on_any_board
+            found = self._hidden[level] = frozenset(
+                name for name, item in self.canvas.items.items()
+                if item.isVisible() and not self.drawn(name, level) and not on_any(name))
+        return set(found)
+
     # ---- Changing level --------------------------------------------------------------------------
 
     def _id(self, level: str | None) -> str:
@@ -260,38 +322,53 @@ class Levels:
             return ""
         return str(self.scene.get_node(level).id)
 
-    def set_level(self, level: str | None, focus: str | None = None) -> None:
-        """Show the board of ``level`` (None: the root board). ``focus``: a node the cameras keep in view
-        when there is no camera to go back to (the card just left)."""
+    def _group(self, view: Any) -> list[Any]:
+        """A view and the views whose cameras are linked to it: they go in and out together."""
+        return [view] + [v for v in self.app.linked_views(view) if v is not view]
+
+    def set_level(self, view: Any, level: str | None, focus: str | None = None) -> None:
+        """Show the board of ``level`` (None: the root board) in ``view`` and the views linked to it.
+        ``focus``: a node the camera keeps in view when there is no camera to go back to."""
+        if view is None:
+            return
         if level is not None and (not self.scene.has(level) or not self.service.is_board(level)):
             level = None
-        if level == self.level:
+        group = [v for v in self._group(view) if self.level_of(v) != level]
+        if not group:
             return
-        for view in list(self.app.views.values()):
-            self._cameras[(view.view_name, self._id(self.level))] = view.camera()
-        self.level = level
-        self.service.level = level
-        self._path = self.service.path(level)
-        self.canvas.refresh_visibility()
-        for view in list(self.app.views.values()):
-            camera = self._cameras.get((view.view_name, self._id(level)))
+        for each in group:
+            self._cameras[(each.view_name, self._id(self.level_of(each)))] = each.camera()
+            self._levels[each.view_name] = level
+            self._paths[each.view_name] = self.service.path(level)
+        self._apply()
+        for each in group:
+            camera = self._cameras.get((each.view_name, self._id(level)))
             if camera is not None:
-                view.set_camera(**camera)
+                each.set_camera(**camera)
             else:
-                self._show_board(view, focus)
-            view.viewport().update()
+                self._show_board(each, focus)
+            each.viewport().update()
+        self.app.events.emit("subcanvas.level_changed", {"level": level, "views": [v.view_name for v in group]})
+
+    def _apply(self) -> None:
+        """The levels changed: items, the views' hidden sets and link routes follow."""
+        self._update_in_use()
+        self.service.level = self.level
+        self.canvas.refresh_visibility()  # also re-routes links and updates every view's hidden set
+        self.app.update_views()
         self.app.actions.refresh_states()
-        self.app.events.emit("subcanvas.level_changed", {"level": level})
 
     def _show_board(self, view: Any, focus: str | None) -> None:
         """No camera to go back to: keep the camera if the board is in view, else bring it in."""
         if focus is not None and self.canvas.item(focus) is not None:
             rect = self.canvas.item(focus).scene_content_rect()
         else:
-            rect = self.canvas.scene_bounds(self.canvas.visible_content_items())
+            rect = self.canvas.scene_bounds([i for i in self.canvas.visible_content_items()
+                                             if view.display.shows(i.node_name)])
+        level = self.level_of(view)
         if rect.isNull() or not rect.isValid():
-            if self.level is not None and self.canvas.item(self.level) is not None:
-                center = self.canvas.item(self.level).scene_content_rect().center()
+            if level is not None and self.canvas.item(level) is not None:
+                center = self.canvas.item(level).scene_content_rect().center()
                 view.set_camera(center=[center.x(), center.y()])
             return
         visible = view.visible_scene_rect()
@@ -302,57 +379,81 @@ class Levels:
         else:
             view.fit_rect(rect)
 
-    def enter(self, card: str) -> bool:
+    def enter(self, card: str, view: Any = None) -> bool:
         if not self.scene.has(card) or self.scene.get_node(card).node_type != SUBCANVAS:
             return False
+        view = view or self.active_view()
         self.session.selection.clear()
-        self.set_level(card)
+        self.set_level(view, card)
         self.ui.status(f"Inside {self.service.title(card)} · U or Esc to go back up")
         return True
 
-    def up(self, to: str | None | object = ...) -> bool:
-        """Go up one level (or to the board ``to``), selecting the card the way back came out of."""
-        if self.level is None:
+    def up(self, to: str | None | object = ..., view: Any = None) -> bool:
+        """Go up one level (or to the board ``to``) in a view (default: the active one), selecting the
+        card the way back came out of."""
+        view = view or self.active_view()
+        level = self.level_of(view)
+        if level is None:
             return False
-        path = self.service.path(self.level)
+        path = self.service.path(level)
         target = (path[-2] if len(path) > 1 else None) if to is ... else to
         # The card on the target board that leads to where we were.
         came_from = path[path.index(target) + 1] if target in path else path[0]
-        self.set_level(target, focus=came_from)  # type: ignore[arg-type]
+        self.set_level(view, target, focus=came_from)  # type: ignore[arg-type]
         if self.scene.has(came_from):
             self.session.run("select", [came_from])
         where = self.service.title(target) if isinstance(target, str) else ROOT_TITLE
         self.ui.status(f"Back on {where}")
         return True
 
-    # ---- Following the document and the selection ------------------------------------------------
+    # ---- Following the document, the views and the selection ------------------------------------
 
     def after_command(self, _command: Any, _result: Any, _error: Any) -> None:
         if self._follow_pending:
             self.follow_selection()
 
     def replaced(self, event: Any) -> None:
-        """Another board was opened (or a new one made): start on its root board."""
+        """Another board was opened (or a new one made): every view starts on its root board."""
         payload = getattr(event, "payload", event) or {}
         if payload.get("reason") == "undo":
             return
         self._cameras.clear()
-        self.level = None
+        self._levels.clear()
+        self._paths.clear()
+        self._update_in_use()
         self.service.level = None
-        self._path = []
+
+    def focus_changed(self, _event: Any = None) -> None:
+        """Commands and new content follow the active view's board; links route for it first."""
+        before = self._in_use
+        self._update_in_use()
+        self.service.level = self.level
+        if len(self._in_use) > 1 and self._in_use != before:
+            self.canvas.refresh_visibility()
+        self.app.actions.refresh_states()
+
+    def view_removed(self, event: Any) -> None:
+        payload = getattr(event, "payload", event) or {}
+        name = payload.get("name")
+        if self._levels.pop(name, None) is not None:
+            self._paths.pop(name, None)
+            self._apply()
 
     def validate(self, _event: Any = None) -> None:
-        """The level went away (deleted, expanded, undone): fall back to the nearest board left."""
-        if self.level is None or (self.scene.has(self.level) and self.service.is_board(self.level)):
-            if self.level is not None:
-                self._path = self.service.path(self.level)
-            return
-        fallback = next((b for b in reversed(self._path[:-1])
-                         if self.scene.has(b) and self.service.is_board(b)), None)
-        self.set_level(fallback)
+        """A view's level went away (deleted, expanded, undone): it falls back to the nearest board left."""
+        for name, level in list(self._levels.items()):
+            view = self.app.views.get(name)
+            if level is None or view is None:
+                continue
+            if self.scene.has(level) and self.service.is_board(level):
+                self._paths[name] = self.service.path(level)
+                continue
+            path = self._paths.get(name, [])
+            fallback = next((b for b in reversed(path[:-1]) if self.scene.has(b) and self.service.is_board(b)), None)
+            self.set_level(view, fallback)
 
     def follow_selection(self, _event: Any = None) -> None:
-        """Picking something on another board (Outliner, Find, a script) goes to that board.
+        """Picking something on another board (Outliner, Find, a script) takes the active view there.
         Not mid-command: what a command selects may still be moved onto the open board (paste)."""
         if self.session.commands.depth > 0:
             self._follow_pending = True
@@ -362,24 +463,44 @@ class Levels:
         if not names:
             return
         boards = [self.service.board_of(n) for n in names]
-        if self.level in boards:
+        view = self.active_view()
+        if self.level_of(view) in boards:
             return
-        self.set_level(boards[0])
+        self.set_level(view, boards[0])
 
-    # ---- Links that leave the level --------------------------------------------------------------
+    # ---- Links (the links.contexts provider) -----------------------------------------------------
 
-    def outside_point(self, item: Any) -> QPointF | None:
-        """links.outside_ends: where a link to something off the open board ends (its edge, toward it)."""
-        if self.level is None or item is None:
-            return None
+    def keys(self) -> list[str | None]:
+        return self._in_use
+
+    def key_for(self, view: Any) -> str | None:
+        return self.level_of(view)
+
+    def stand_in(self, level: str | None, item: Any) -> tuple[str, Any] | None:
+        """How a view on ``level`` draws a link's end at ``item``: as itself (None), at the closed card
+        holding it, as a stub leaving the board toward it, or not at all (the card being worked in)."""
         name = getattr(item, "node_name", None)
-        if name is None or self.shows(name):
+        if name is None or self.drawn(name, level) or self.service.on_any_board(name):
             return None
-        key = (self.canvas.epoch, self.level)
+        if name in self.holders(level):
+            return "none", None
+        for ancestor in self.scene.ancestors(name) if self.scene.has(name) else []:
+            if self.drawn(ancestor, level):
+                card = self.canvas.item(ancestor)
+                return ("item", card) if card is not None else ("none", None)
+        point = self._outside_point(level, item)
+        return ("point", point) if point is not None else ("none", None)
+
+    def _outside_point(self, level: str | None, item: Any) -> QPointF | None:
+        """The edge of the board of ``level`` (its contents, padded), toward ``item``."""
+        key = (self.canvas.epoch, tuple(self._in_use))
         if key != self._bounds_key:
             self._bounds_key = key
-            self._bounds = self.canvas.scene_bounds(self.canvas.visible_content_items())
-        bounds = self._bounds
+            self._bounds = {}
+        bounds = self._bounds.get(level)
+        if bounds is None:
+            bounds = self._bounds[level] = self.canvas.scene_bounds(
+                [i for i in self.canvas.visible_content_items() if self.drawn(i.node_name, level)])
         if bounds.isNull():
             return None
         pad = 60.0
@@ -421,16 +542,16 @@ class Breadcrumb(InputHandler):
         font.setBold(True)
         return font
 
-    def segments(self) -> list[tuple[str, str | None]]:
+    def segments(self, view: Any) -> list[tuple[str, str | None]]:
         service = self.levels.service
-        return [(ROOT_TITLE, None)] + [(service.title(b), b) for b in service.path(self.levels.level)]
+        return [(ROOT_TITLE, None)] + [(service.title(b), b) for b in service.path(self.levels.level_of(view))]
 
     def layout(self, view: Any) -> tuple[QRectF, list[tuple[QRectF, str, str | None]]]:
         metrics = QFontMetricsF(self.font())
         sep = metrics.horizontalAdvance(self.SEP)
         x = self.PAD
         parts = []
-        segments = self.segments()
+        segments = self.segments(view)
         for index, (text, board) in enumerate(segments):
             width = metrics.horizontalAdvance(text) + 12.0
             parts.append((QRectF(x, 0.0, width, self.HEIGHT), text, board))
@@ -441,13 +562,14 @@ class Breadcrumb(InputHandler):
         return placed, [(r.translated(dx, dy), t, b) for r, t, b in parts]
 
     def paint(self, view: Any, painter: QPainter) -> None:
-        if self.levels.level is None:
+        level = self.levels.level_of(view)
+        if level is None:
             self._hits.pop(id(view), None)
             return
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing, True)
         # A tinted frame around the view: you are inside something.
-        card = self.ui.canvas.item(self.levels.level)
+        card = self.ui.canvas.item(level)
         tint = QColor(card._color) if isinstance(card, SubcanvasItem) else QColor(theme.ACCENT)
         tint.setAlpha(150)
         painter.setPen(QPen(tint, 3.0))
@@ -484,7 +606,7 @@ class Breadcrumb(InputHandler):
         return None
 
     def hover(self, e: PointerEvent) -> None:
-        found = self._at(e.view, e.pos) if self.levels.level is not None else None
+        found = self._at(e.view, e.pos) if self.levels.level_of(e.view) is not None else None
         hover = (id(e.view), found[0]) if found is not None else None
         if hover != self._hover:
             self._hover = hover
@@ -493,13 +615,14 @@ class Breadcrumb(InputHandler):
             e.cursor = Qt.PointingHandCursor
 
     def pointer(self, e: PointerEvent) -> str | None:
-        if self.levels.level is None or e.kind not in ("press", "double", "release") or e.button != Qt.LeftButton:
+        if (self.levels.level_of(e.view) is None or e.kind not in ("press", "double", "release")
+                or e.button != Qt.LeftButton):
             return None
         found = self._at(e.view, e.pos)
         if found is None:
             return None
         if e.kind == "press":
-            self.levels.up(found[1])
+            self.levels.up(found[1], view=e.view)
         return HANDLED
 
     def key(self, e: KeyEvent) -> str | None:
@@ -513,7 +636,7 @@ class Breadcrumb(InputHandler):
         scene = self.ui.session.scene
         if len(names) != 1 or not scene.has(names[0]) or scene.get_node(names[0]).node_type != SUBCANVAS:
             return None
-        return HANDLED if self.levels.enter(names[0]) else None
+        return HANDLED if self.levels.enter(names[0], e.view) else None
 
     def leave(self, view: Any) -> None:
         if self._hover is not None:
@@ -535,8 +658,9 @@ class DropOnCard:
         op = getattr(tool, "op", None)
         return bool(op) and op.get("kind") == "move" and self.ui.canvas.interacting
 
-    def target(self, names: list[str]) -> str | None:
+    def target(self, names: list[str], view: Any = None) -> str | None:
         """The card the dragged ``names`` are over: their middle is on it, or they cover its middle."""
+        view = view or self.ui.app.active_view()
         canvas, scene = self.ui.canvas, self.ui.session.scene
         moving = [n for n in scene.top_level(names) if canvas.item(n) is not None]
         if not moving:
@@ -548,6 +672,8 @@ class DropOnCard:
         for name, item in canvas.items.items():
             if item.node_type != SUBCANVAS or not item.isVisible() or item.ghosted or name in dragged:
                 continue
+            if view is not None and not view.display.shows(name):
+                continue
             if dragged.intersection(scene.ancestors(name)):
                 continue
             card = item.scene_content_rect()
@@ -558,7 +684,7 @@ class DropOnCard:
     def paint(self, view: Any, painter: QPainter) -> None:
         if not view.display.show_overlays or not self.dragging():
             return
-        card = self.target(self.ui.session.selection.names)
+        card = self.target(self.ui.session.selection.names, view)
         item = self.ui.canvas.item(card) if card else None
         if item is None:
             return
@@ -619,14 +745,17 @@ def activate_subcanvas_ui(ui: Any) -> None:
         count = len(node.get("children", []))
         return [f"{count} item{'s' if count != 1 else ''}"]
 
-    def double_click(_view: Any, item: Any) -> bool:
-        return isinstance(item, SubcanvasItem) and levels.enter(item.node_name)
+    def double_click(view: Any, item: Any) -> bool:
+        return isinstance(item, SubcanvasItem) and levels.enter(item.node_name, view)
 
     ui.node_ui(SUBCANVAS, factory=factory, post_sync=post_sync, label="Sub-canvas", icon="subcanvas",
                badge=("#786ec8", "S"), describe=describe, double_click=double_click)
     ui.contribute("canvas.item_hooks", levels.install)
     ui.contribute("gizmo.handles", CardHandles())
-    ui.contribute("links.outside_ends", levels.outside_point)
+    ui.contribute("links.contexts", levels)
+    ui.contribute("canvas.view_hidden", levels.view_hidden)
+    ui.on_ui("focus.changed", levels.focus_changed)
+    ui.on_ui("view.removed", levels.view_removed)
     ui.on_ui("canvas.refreshed", levels.validate)
     ui.on("selection.changed", levels.follow_selection)
     ui.on("document.replaced", levels.replaced)

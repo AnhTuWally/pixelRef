@@ -18,16 +18,18 @@ All notable changes to pixelRef are documented here.
   `Enter`) and the view shows only what's inside, with its own camera. A
   breadcrumb at the top left (`Board › Shot 010 › Refs`) takes you back to
   any level, and so do `U` and `Esc` (with nothing selected). Going up selects
-  the card you came out of, and each view remembers its camera per level.
+  the card you came out of. Each view goes in and out on its own (views with
+  linked cameras go together) and remembers its camera per level.
 - **Collapse to Sub-canvas** (`Ctrl+Alt+S`, right-click menu) puts the
   selection on a new card that takes its place, keeping the layout inside.
   **New Sub-canvas…** (`Ctrl+Alt+N`, tool palette) makes an empty one.
   Dragging items onto a card moves them inside, to the right of what's
   already there (hold `Alt` to just move). **Expand Sub-canvas**
   (`Ctrl+Shift+G`) puts the contents back on the board.
-- While inside, pasted, dropped and newly drawn items land on the sub-canvas.
-  Links to items inside a closed card end at the card. Inside, a link to
-  something outside shows as a stub leaving the board toward it.
+- While inside, pasted, dropped and newly drawn items land on the sub-canvas
+  (the one the active view shows). Links to items inside a closed card end at
+  the card. Inside, a link to something outside shows as a stub leaving the
+  board toward it. Each view draws a link the way its own board needs.
 - Picking an item that's inside a sub-canvas (Outliner, Find, a script) takes
   you to its board. Backdrops only take in items on their own board.
 - Scripting: `pxcmd.subcanvas.collapse / add / move_into / contents /

@@ -21,6 +21,13 @@ def _levels(h):
     return h.service("subcanvas.levels")
 
 
+def _drawn(h, name, view=None):
+    """Whether a view (default: Main) draws a node: other views may be on other boards."""
+    item = h.item(name)
+    view = view or h.view
+    return item.isVisible() and not item.ghosted and view.display.shows(name)
+
+
 def _card_point(h, card):
     corner = h.item(card).scene_content_rect().topLeft()
     return h.vp(corner.x() + 20, corner.y() + 20)
@@ -55,9 +62,9 @@ def test_double_click_goes_inside_and_u_comes_back_out():
         h.mouse("double", _card_point(h, card))
         APP.processEvents()
         assert levels.level == card and h.run("subcanvas.level") == card
-        assert h.item("A").isVisible() and h.item("B").isVisible()
-        assert not h.item("C").isVisible(), "the root board's other items are hidden inside"
-        assert h.item(card).ghosted and not h.item("C").ghosted
+        assert _drawn(h, "A") and _drawn(h, "B")
+        assert not _drawn(h, "C"), "the root board's other items are hidden inside"
+        assert not _drawn(h, card)
         # Members are clicked, box-selected and dragged as usual.
         h.click(h.vp(50, 50))
         APP.processEvents()
@@ -76,7 +83,7 @@ def test_double_click_goes_inside_and_u_comes_back_out():
         h.key(Qt.Key_U)
         assert levels.level is None
         assert h.sel() == [card], "going up selects the card you came out of"
-        assert h.item("C").isVisible() and not h.item("A").isVisible() and not h.item(card).ghosted
+        assert _drawn(h, "C") and not _drawn(h, "A") and _drawn(h, card)
         # Enter with the card selected goes in; Esc with nothing selected comes out.
         h.key(Qt.Key_Return)
         assert levels.level == card
@@ -118,11 +125,11 @@ def test_nested_sub_canvases_and_the_breadcrumb():
         h.mouse("double", _card_point(h, inner))
         APP.processEvents()
         assert levels.level == inner
-        assert h.item("B").isVisible() and not h.item("A").isVisible() and not h.item("C").isVisible()
-        assert h.item(inner).ghosted and h.item(outer).ghosted
+        assert _drawn(h, "B") and not _drawn(h, "A") and not _drawn(h, "C")
+        assert not _drawn(h, inner) and not _drawn(h, outer)
         crumb = h.app.input.handlers()
         breadcrumb = next(x for x in crumb if type(x).__name__ == "Breadcrumb")
-        assert [t for t, _b in breadcrumb.segments()] == ["Board", "Sub-canvas", "Inner"]
+        assert [t for t, _b in breadcrumb.segments(h.view)] == ["Board", "Sub-canvas", "Inner"]
         h.grab()  # paints the breadcrumb, which lays out its hit areas
         hits = breadcrumb._hits[id(h.view)]
         assert [b for _r, b in hits] == [None, outer]
@@ -315,5 +322,74 @@ def test_new_sub_canvas_is_an_empty_card():
         assert h.item(card).scene_content_rect().center() == QPointF(100.0, 100.0)
         _levels(h).enter(card)
         assert _levels(h).level == card
+    finally:
+        h.close()
+
+
+def _second_view(h):
+    h.app.run_command("wm.focus", tile="Main")
+    h.app.run_command("wm.split", "v")
+    tile = h.app.run_command("wm.open_view", "canvas", title="Second")
+    h.app.run_command("wm.focus", tile="Main")
+    APP.processEvents()
+    return h.app.views[tile]
+
+
+def test_each_view_goes_in_on_its_own_unless_their_cameras_are_linked():
+    h = make()
+    try:
+        card = _board(h)
+        link = h.run("links.connect", "C", "A")
+        second = _second_view(h)
+        levels = _levels(h)
+        h.select([])
+        h.mouse("double", _card_point(h, card))
+        APP.processEvents()
+        h.refresh()
+        assert levels.level_of(h.view) == card and levels.level_of(second) is None
+        # Main draws the sub-canvas's board; the other view still the root board.
+        assert _drawn(h, "A") and not _drawn(h, "C") and not _drawn(h, card)
+        assert _drawn(h, "C", second) and _drawn(h, card, second) and not _drawn(h, "A", second)
+        # Select All picks what the active view draws (the link shows there, as a stub).
+        h.run("select.all")
+        assert set(h.sel()) == {"A", "B", link}, h.sel()
+        # The link is drawn per view: to the card on the root board, as a stub leaving the sub-canvas.
+        states = h.item(link)._states
+        assert set(states) == {card, None}
+        assert states[None]["_ends"] == ("C", card), states[None]["_ends"]
+        assert states[card]["_ends"] == (None, "A"), states[card]["_ends"]
+        h.grab()  # paints both routes without trouble
+        second.grab()
+        # Going up in Main leaves the other view alone.
+        h.select([])
+        h.key(Qt.Key_U)
+        assert levels.level_of(h.view) is None and levels.level_of(second) is None
+        # Linked cameras: the views go in and out together.
+        h.app.run_command("views.link", "Main", second.view_name)
+        levels.enter(card, h.view)
+        h.refresh()
+        assert levels.level_of(second) == card
+        assert _drawn(h, "A", second) and not _drawn(h, "C", second)
+        assert h.item(link)._states[card]["_ends"] == (None, "A")
+        levels.up(view=second)
+        assert levels.level_of(h.view) is None and levels.level_of(second) is None
+    finally:
+        h.close()
+
+
+def test_new_content_goes_to_the_board_of_the_active_view():
+    h = make()
+    try:
+        card = _board(h)
+        second = _second_view(h)
+        levels = _levels(h)
+        levels.enter(card, h.view)
+        h.add_image("D", 600, 0)
+        assert h.parent_of("D") == card
+        h.app.run_command("wm.focus", tile=second.view_name)
+        APP.processEvents()
+        assert levels.level is None
+        h.add_image("E", 600, 300)
+        assert h.parent_of("E") is None, "the active view is on the root board"
     finally:
         h.close()

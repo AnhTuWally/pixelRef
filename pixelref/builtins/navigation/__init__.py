@@ -209,7 +209,8 @@ def activate_ui(ui: Any) -> None:
         """Fit nodes (default: the selection, else everything) in a view."""
         target = view_of(view)
         if nodes is None:
-            items = canvas.outline_items() or canvas.visible_content_items()
+            items = canvas.outline_items() or [i for i in canvas.visible_content_items()
+                                               if target.display.shows(i.node_name)]
         else:
             names = [nodes] if isinstance(nodes, str) else list(nodes)
             items = [canvas.item(ui.session.scene.resolve(n)) for n in names]
@@ -222,7 +223,8 @@ def activate_ui(ui: Any) -> None:
 
     def frame_all(view: str | None = None) -> None:
         """Fit everything visible in a view (Shift+F, Home)."""
-        items = canvas.visible_content_items()
+        shown = view_of(view).display
+        items = [i for i in canvas.visible_content_items() if shown.shows(i.node_name)]
         if items and frame([i.node_name for i in items], view):
             ui.status("Framed all items")
 

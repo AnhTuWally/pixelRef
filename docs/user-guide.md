@@ -553,8 +553,8 @@ showing its title and how many items it holds. **Double-click** it (or select
 it and press `Enter`) to go inside. The view then shows only its contents, and
 a breadcrumb at the top left (`Board › Shot 010 › Refs`) takes you back to any
 level. `U`, or `Esc` with nothing selected, goes up one level and selects the
-card you came out of. Every view of the board goes in and out together, and
-each one remembers its camera per level. `Ctrl+Alt+S` (**Collapse to
+card you came out of. Each view goes in and out on its own (views whose
+cameras are linked go together) and remembers its camera per level. `Ctrl+Alt+S` (**Collapse to
 Sub-canvas**) puts the selection on a new card in its place, with the layout
 kept inside. `Ctrl+Alt+N` makes an empty one. Drag items onto a card to move
 them inside (`Alt` just moves them), and `Ctrl+Shift+G` (**Expand

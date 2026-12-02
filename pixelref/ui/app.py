@@ -202,6 +202,8 @@ class App:
             ("escape", "(order, callable() -> bool) Esc handlers, before the tool and the selection"),
             ("canvas.item_hooks", "callable(item, node) run after every canvas item is built (any node type): "
                                   "e.g. install paint filters with item.add_paint_filter()"),
+            ("canvas.view_hidden", "callable(view) -> set of node names that view doesn't draw or pick, on top "
+                                   "of its display filters (e.g. what isn't on the sub-canvas it shows)"),
             ("color.pickers", "ColorPickerProvider: a colour picker for every colour swatch (Qt's is the fallback)"),
         ):
             self._disposables.append(ext.declare(name, owner="kernel", doc=doc))
@@ -779,7 +781,13 @@ class App:
             view.viewport().update()
 
     def update_hidden(self, view: CanvasView) -> None:
-        view.display.hidden = compute_hidden(self.session, view.display)
+        hidden = compute_hidden(self.session, view.display)
+        for provider in self.session.extensions.contributions("canvas.view_hidden"):
+            try:
+                hidden |= set(provider(view))
+            except Exception:  # noqa: BLE001  (one plugin must not break every view)
+                logging.getLogger(__name__).exception("canvas.view_hidden contribution failed")
+        view.display.hidden = hidden
 
     def set_display(self, view: CanvasView, values: dict[str, Any]) -> None:
         view.display.apply(values)
@@ -847,9 +855,10 @@ class App:
 
     def on_canvas_refreshed(self) -> None:
         self.canvas.scene.schedule_fit_index()
+        providers = self.session.extensions.contributions("canvas.view_hidden")
         for view in self.views.values():
             view.invalidate_content_bounds()
-            if view.display.filters_active:
+            if view.display.filters_active or view.display.hidden or providers:
                 self.update_hidden(view)
         self.update_views()
         self.actions.refresh_states()

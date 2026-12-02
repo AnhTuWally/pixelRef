@@ -374,12 +374,16 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
 
     def __init__(self, node_name: str, resolve: Callable[[str], Any], id_of: Callable[[str], str | None],
                  item_of: Callable[[str], Any], branch_owner: Callable[[str], Any] | None = None,
-                 outside_point: Callable[[Any], QPointF | None] | None = None) -> None:
+                 contexts: Callable[[], Any] | None = None) -> None:
         super().__init__()
         self._init_node(node_name, LINK, None)
         self._branch_owner = branch_owner  # name -> item of the collapsed element hiding it (or None)
-        # hidden item -> scene point where a link to it ends instead (it is off the open sub-canvas)
-        self._outside_point = outside_point
+        # () -> a links.contexts provider or None. Views can show different boards (sub-canvases), so
+        # an end can be drawn differently per view: one route per context, painted per view.
+        self._contexts = contexts
+        self._provider: Any = None
+        self._ctx: Any = None  # the context whose route the attributes below hold (the active view's)
+        self._states: dict[Any, dict[str, Any]] = {}  # context -> its route (the ROUTE_STATE attributes)
         self._resolve = resolve  # node id -> canvas item (or None)
         self._id_of = id_of      # node name -> node id
         self._item_of = item_of  # node name -> canvas item
@@ -503,17 +507,22 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
                 point = self._attrs.get(f"{end}_point") or [0.0, 0.0]
                 return QPointF(float(point[0]), float(point[1])), None, anchor, spot
             item = self._resolve(ref)
-        if item is not None and (not item.isVisible() or item.ghosted):
-            hidden = item
+        if item is not None and self._provider is not None:
+            # Not on the board this context shows: the card holding it, a stub leaving the board, or nothing.
+            found = self._provider.stand_in(self._ctx, item)
+            if found is not None:
+                kind, value = found
+                if kind == "none":
+                    return None, None, anchor, spot
+                self._stood_in[end] = True
+                if kind == "point":
+                    return inverse.map(value), None, "auto", None
+                item, anchor, spot = value, "auto", None
+        if item is not None and not item.isVisible():
             item = stand_in_for(item, self._branch_owner)
             if item is not None:
                 self._stood_in[end] = True
                 anchor, spot = "auto", None  # a spot on the hidden element means nothing on the pill
-            elif self._outside_point is not None:
-                point = self._outside_point(hidden)  # off the sub-canvas being worked in: a stub
-                if point is not None:
-                    self._stood_in[end] = True
-                    return inverse.map(point), None, "auto", None
         if item is None:
             return None, None, anchor, spot
         try:
@@ -522,8 +531,44 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
             return None, None, anchor, spot
         return polygon, item.node_name, anchor, spot
 
+    ROUTE_STATE = ("_points", "_segments", "_path", "_caps", "_label_rect", "_ends", "_stood_in", "_route_key")
+
+    def _save_state(self) -> dict[str, Any]:
+        state = {name: getattr(self, name) for name in self.ROUTE_STATE}
+        state["_stood_in"] = dict(self._stood_in)
+        return state
+
+    def _load_state(self, context: Any) -> None:
+        state = self._states.get(context)
+        if state is None:
+            state = {"_points": [], "_segments": [], "_path": QPainterPath(), "_caps": [], "_label_rect": QRectF(),
+                     "_ends": (None, None), "_stood_in": {}, "_route_key": None}
+        for name in self.ROUTE_STATE:
+            setattr(self, name, state[name])
+        self._stood_in = dict(state["_stood_in"])
+        self._ctx = context
+
     def update_route(self, force: bool = False) -> bool:
-        """Re-route if an end, a waypoint or the style changed. Returns whether it did."""
+        """Re-route (each context) if an end, a waypoint or the style changed. Returns whether it did."""
+        self._provider = self._contexts() if self._contexts is not None else None
+        keys = list(self._provider.keys()) if self._provider is not None else [None]
+        if not keys:
+            keys = [None]
+        if list(self._states) == [self._ctx] == keys[:1] and len(keys) == 1:
+            changed = self._update_route(force)  # the usual case: every view shows the same board
+            self._states[self._ctx] = self._save_state()
+            return changed
+        if any(key not in keys for key in self._states):
+            self.prepareGeometryChange()  # a context's route leaves the union of routes
+            self._states = {key: state for key, state in self._states.items() if key in keys}
+        changed = False
+        for key in reversed(keys):  # the active view's context last: its route stays loaded
+            self._load_state(key)
+            changed = self._update_route(force) or changed
+            self._states[key] = self._save_state()
+        return changed
+
+    def _update_route(self, force: bool = False) -> bool:
         source = self._end("source")
         target = self._end("target")
 
@@ -603,6 +648,9 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
 
     def content_rect(self) -> QRectF:
         rect = self._path.boundingRect().united(self._label_rect)
+        for context, state in self._states.items():  # the routes other views draw
+            if context != self._ctx:
+                rect = rect.united(state["_path"].boundingRect()).united(state["_label_rect"])
         return rect if not rect.isNull() else QRectF(0.0, 0.0, 1.0, 1.0)  # a straight horizontal / vertical link is flat
 
     def boundingRect(self) -> QRectF:
@@ -636,6 +684,21 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
         return super().itemChange(change, value)
 
     # ---- Painting ----------------------------------------------------------------------
+
+    def paint(self, painter: QPainter, option: Any, widget: Any = None) -> None:
+        """Draw the route of the context the view shows (views can show different boards)."""
+        view = view_for(widget)
+        context = self._provider.key_for(view) if self._provider is not None and view is not None else self._ctx
+        if context == self._ctx or context not in self._states:
+            super().paint(painter, option, widget)
+            return
+        primary = self._ctx
+        self._states[primary] = self._save_state()
+        self._load_state(context)
+        try:
+            super().paint(painter, option, widget)
+        finally:
+            self._load_state(primary)
 
     def paint_allowed(self, widget: Any) -> bool:
         if not super().paint_allowed(widget) or self._path.isEmpty():
@@ -1309,18 +1372,17 @@ def activate_links_ui(ui: Any) -> None:
         owner = branches.owner(name) if branches is not None else None
         return canvas.item(owner) if owner else None
 
-    ui.declare_extension_point("links.outside_ends", "callable(item) -> scene QPointF | None: where a link "
-                               "to a hidden item ends instead (a sub-canvas's edge)")
+    ui.declare_extension_point(
+        "links.contexts", "Views can show different boards (sub-canvases). A provider with keys() -> the "
+        "contexts in use (the active view's first), key_for(view) and stand_in(key, item) -> None (the item "
+        "is drawn in that context), ('item', card), ('point', scene point: a stub) or ('none', None)")
 
-    def outside_point(item: Any) -> QPointF | None:
-        for provider in ui.contributions("links.outside_ends"):
-            point = provider(item)
-            if point is not None:
-                return point
-        return None
+    def contexts() -> Any:
+        found = ui.contributions("links.contexts")
+        return found[0] if found else None
 
     def factory(_canvas: Any, node: dict[str, Any]) -> LinkItem:
-        item = LinkItem(node["name"], resolve, id_of, canvas.item, branch_owner, outside_point)
+        item = LinkItem(node["name"], resolve, id_of, canvas.item, branch_owner, contexts)
         item.apply_attrs(node.get("attrs", {}))
         return item
 

@@ -294,8 +294,10 @@ def activate_ui(ui: Any) -> None:
     canvas = ui.canvas
 
     def selectable_items() -> list[Any]:
+        view = ui.app.active_view()
+        shown = view.display.shows if view is not None else (lambda _name: True)
         return [item for item in canvas.content_items() if not item.locked and item.isVisible()
-                and not item.ghosted and not _covered_by_compound(item)]
+                and not item.ghosted and shown(item.node_name) and not _covered_by_compound(item)]
 
     def select_all() -> list[str]:
         """Select every visible, unlocked item."""
