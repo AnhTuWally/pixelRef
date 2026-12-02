@@ -1,0 +1,10 @@
+{
+  "shot": "SHOT_010",
+  "note": "Plates for lighting review",
+  "defaults": { "colorspace": "Linear Rec.709 (sRGB)" },
+  "plates": [
+    { "image": "plates/Cannon.exr", "name": "Cannon" },
+    { "image": "plates/Desk.exr", "name": "Desk  ·  exposure −4", "exposure": -4 },
+    { "image": "plates/MtTamWest.exr", "name": "Mt Tam West  ·  exposure +0.5", "exposure": 0.5 }
+  ]
+}

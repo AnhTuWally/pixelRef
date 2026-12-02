@@ -672,6 +672,9 @@ def _draw_command(name: str, painter: QPainter, color: QColor) -> bool:
         _line(painter, (5.2, 4.5), (1.8, 8), (5.2, 11.5))
         _line(painter, (10.8, 4.5), (14.2, 8), (10.8, 11.5))
         painter.drawLine(QPointF(9.2, 3), QPointF(6.8, 13))
+    elif name == "tick":  # a check mark (checkbox indicators)
+        painter.setPen(_pen(color, 2.4))
+        _line(painter, (3, 8.4), (6.6, 12), (13, 4.4))
     elif name == "checklist":
         _line(painter, (2, 4.8), (3.6, 6.4), (6.2, 3.2))
         painter.drawLine(QPointF(8.5, 5), QPointF(14, 5))

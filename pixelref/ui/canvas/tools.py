@@ -240,6 +240,11 @@ class Tool(InputHandler):
     def key(self, e: KeyEvent) -> str | None:
         return None
 
+    def claims_key(self, key: int, modifiers: Qt.KeyboardModifiers) -> bool:
+        """True for a key this tool uses itself while active, ahead of the app's shortcuts
+        (so a tool's own letter keys don't switch to another tool)."""
+        return False
+
     def wheel(self, e: WheelEvent) -> str | None:
         return None
 

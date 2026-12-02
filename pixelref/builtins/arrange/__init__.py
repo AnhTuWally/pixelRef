@@ -89,6 +89,39 @@ def activate(ctx: Any) -> None:
             api.apply_world(name, xform.scaled_about(cx, cy, factor, factor))
         return names
 
+    def match(mode: str = "size", reference: str | None = None, nodes: Any = None) -> list[str]:
+        """Make items the height, width or size of one of them (the reference: by default the item
+        picked last), about their centres. ``size`` fits each in the reference's box without
+        changing its shape: the same box when the shapes match."""
+        if mode not in ("height", "width", "size"):
+            raise CommandError("mode must be height, width or size")
+        api = transform_api()
+        pairs = [(n, session.world_bounds(n)) for n in api.targets(nodes, minimum=2)]
+        pairs = [(n, r) for n, r in pairs if r is not None]
+        if len(pairs) < 2:
+            raise CommandError("Select at least 2 item(s) with a size")
+        names = [n for n, _r in pairs]
+        if reference is None:
+            active = session.selection.active
+            reference = active if active in names else names[-1]
+        else:
+            reference = scene.resolve(reference)
+            if reference not in names:
+                raise CommandError(f"{reference!r} is not one of the items to match")
+        goal = dict(pairs)[reference]
+        changed = []
+        for name, rect in pairs:
+            if name == reference:
+                continue
+            fx, fy = goal[2] / max(rect[2], 1e-6), goal[3] / max(rect[3], 1e-6)
+            factor = fy if mode == "height" else fx if mode == "width" else min(fx, fy)
+            if abs(factor - 1.0) < 1e-9:
+                continue
+            cx, cy = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
+            api.apply_world(name, xform.scaled_about(cx, cy, factor, factor))
+            changed.append(name)
+        return changed
+
     def align(edge: str = "left", nodes: Any = None) -> list[str]:
         """Align edges or centres: left, right, top, bottom, hcenter, vcenter."""
         if edge not in EDGES:
@@ -134,7 +167,8 @@ def activate(ctx: Any) -> None:
 
     ctx.command("arrange", arrange, alias="arrange", label=lambda mode="optimal", *a, **k: f"Arrange {mode}")
     ctx.command("normalize", normalize, alias="normalize", label=lambda mode="size", *a, **k: f"Normalize {mode}")
-    ctx.command("align", align, alias="align", label=lambda edge="left", *a, **k: f"Align {edge}")
+    ctx.command("match", match, alias="match_size", label=lambda mode="size", *a, **k: f"Match {mode}")
+    ctx.command("align", align, alias="align",label=lambda edge="left", *a, **k: f"Align {edge}")
     ctx.command("distribute", distribute, alias="distribute",
                 label=lambda mode="horizontal", *a, **k: f"Distribute {mode}")
 
@@ -167,6 +201,10 @@ def activate_ui(ui: Any) -> None:
     for key, glyph in (("height", "size_height"), ("width", "size_width"), ("size", "size_both")):
         a(f"arrange.normalize_{key}", "arrange.normalize", f"Normalize {key.capitalize()}", args=(key,),
           keywords="same size match" + (" area" if key == "size" else ""), category="Arrange", icon=glyph)
+    for key, glyph in (("height", "size_height"), ("width", "size_width"), ("size", "size_both")):
+        a(f"arrange.match_{key}", "arrange.match", f"Match {key.capitalize()} to Last Picked", args=(key,),
+          keywords="same size match reference copy scale like one picture image " + key, category="Arrange",
+          icon=glyph, tip=f"Give the selected items the {key} of the item picked last")
     ALIGN_SHORTCUTS = {"left": "Ctrl+Left", "right": "Ctrl+Right", "top": "Ctrl+Up", "bottom": "Ctrl+Down"}
     ALIGN_ICONS = {"hcenter": "align_center_h", "vcenter": "align_center_v"}
     for key, text in (("left", "Align Left"), ("right", "Align Right"), ("top", "Align Top"),
@@ -185,7 +223,8 @@ def activate_ui(ui: Any) -> None:
     # and aligning need two or more selected items. With one item selected the sub-menu hides.
     order = 0
     for group, keys, when in (("a1", ("optimal", "horizontal", "vertical", "grid"), "selection.count != 1"),
-                              ("a2", ("normalize_height", "normalize_width", "normalize_size"),
+                              ("a2", ("normalize_height", "normalize_width", "normalize_size",
+                                      "match_height", "match_width", "match_size"),
                                "selection.count >= 2"),
                               ("a3", ("align_left", "align_hcenter", "align_right", "align_top", "align_vcenter",
                                       "align_bottom"), "selection.count >= 2"),
@@ -223,6 +262,13 @@ def activate_ui(ui: Any) -> None:
                 self._distribute_buttons.append(button)
             self.form.addRow("Distribute", w.hrow(self.body, *self._distribute_buttons))
             self.form.addRow("Arrange", w.hrow(self.body, *self._arrange_buttons))
+            self._match_buttons = []
+            for key, label in (("height", "Height"), ("width", "Width"), ("size", "Size")):
+                button = w.make_tool_button(label, f"Give the selected items the {key} of the item picked last",
+                                            width=50, parent=self.body)
+                button.clicked.connect(lambda _c=False, k=key: app.trigger(f"arrange.match_{k}"))
+                self._match_buttons.append(button)
+            self.form.addRow("Match last", w.hrow(self.body, *self._match_buttons))
 
         def refresh(self, info: SelectionInfo) -> None:
             return None

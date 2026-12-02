@@ -29,6 +29,14 @@ BOOL_LABELS = {
     "add": "+ Add",
     "subtract": "− Sub",
 }
+MODE_KEYS = {
+    Qt.Key_1: "rect", Qt.Key_R: "rect",
+    Qt.Key_2: "poly", Qt.Key_P: "poly",
+    Qt.Key_3: "lasso", Qt.Key_L: "lasso",
+    Qt.Key_4: "bezier", Qt.Key_B: "bezier",
+    Qt.Key_5: "knife", Qt.Key_K: "knife",
+}
+OPTION_KEYS = frozenset({Qt.Key_E, Qt.Key_O, Qt.Key_S, Qt.Key_M, Qt.Key_H, Qt.Key_V})
 HANDLE_HIT = 8.0
 EDGE_HIT = 6.0
 TANGENT_HIT = 7.0
@@ -66,6 +74,92 @@ def _snap_angle(origin: QPointF, target: QPointF, step_deg: float = 45.0) -> QPo
     return QPointF(origin.x() + dist * math.cos(snapped), origin.y() + dist * math.sin(snapped))
 
 
+SHAPES = ("rect", "ellipse")
+AXIS_LOCKS = ("free", "horizontal", "vertical")
+_LEFT = ("tl", "ml", "bl")
+_RIGHT = ("tr", "mr", "br")
+_TOP = ("tl", "tm", "tr")
+_BOTTOM = ("bl", "bm", "br")
+
+
+def _axis_resize(
+    lo: float, hi: float, pos: float, moves_lo: bool, b_lo: float, b_hi: float, from_center: bool,
+) -> tuple[float, float, float]:
+    """New extent along one axis for a handle dragged to ``pos``: (size, max size, anchor).
+
+    The anchor is the start's centre (``from_center``) or the side opposite the handle; the
+    handle never crosses it.
+    """
+    if from_center:
+        anchor = (lo + hi) / 2.0
+        size = 2.0 * ((anchor - pos) if moves_lo else (pos - anchor))
+        limit = 2.0 * min(anchor - b_lo, b_hi - anchor)
+    elif moves_lo:
+        anchor = hi
+        size, limit = anchor - pos, anchor - b_lo
+    else:
+        anchor = lo
+        size, limit = pos - anchor, b_hi - anchor
+    return size, limit, anchor
+
+
+def resize_box(
+    start: QRectF,
+    handle: str,
+    pt: QPointF,
+    bounds: QRectF,
+    ratio: float | None = None,
+    from_center: bool = False,
+    minimum: float = 2.0,
+) -> QRectF:
+    """The crop box after dragging ``handle`` of ``start`` to ``pt``, kept inside ``bounds``.
+
+    ``ratio`` (width / height) keeps the box's shape: on a corner the larger pull wins, on an
+    edge the other side follows, centred. ``from_center`` grows both sides about the centre.
+    Sizes are whole pixels; with ``ratio == 1`` the box stays exactly square.
+    """
+    moves_x = handle in _LEFT or handle in _RIGHT
+    moves_y = handle in _TOP or handle in _BOTTOM
+    cx, cy = start.center().x(), start.center().y()
+    w, h = start.width(), start.height()
+    x_anchor = y_anchor = 0.0
+    max_w = max_h = 0.0
+    if moves_x:
+        w, max_w, x_anchor = _axis_resize(start.left(), start.right(), pt.x(), handle in _LEFT,
+                                          bounds.left(), bounds.right(), from_center)
+    if moves_y:
+        h, max_h, y_anchor = _axis_resize(start.top(), start.bottom(), pt.y(), handle in _TOP,
+                                          bounds.top(), bounds.bottom(), from_center)
+    if not moves_x:  # edge handle: the other side follows the ratio, centred
+        max_w = 2.0 * min(cx - bounds.left(), bounds.right() - cx)
+    if not moves_y:
+        max_h = 2.0 * min(cy - bounds.top(), bounds.bottom() - cy)
+
+    if ratio is not None and ratio > 0.0:
+        if moves_x and moves_y:
+            w = max(w, h * ratio)
+        elif moves_y:
+            w = h * ratio
+        w = max(minimum, min(w, max_w, max_h * ratio))
+        w = float(math.floor(w + 1e-6))  # down, so rounding never leaves the bounds
+        h = w if abs(ratio - 1.0) < 1e-9 else float(round(w / ratio))
+    else:
+        w = float(round(max(minimum, min(w, max_w)))) if moves_x else w
+        h = float(round(max(minimum, min(h, max_h)))) if moves_y else h
+
+    if not moves_x or from_center:
+        left = cx - w / 2.0 if not moves_x else x_anchor - w / 2.0
+    else:
+        left = x_anchor - w if handle in _LEFT else x_anchor
+    if not moves_y or from_center:
+        top = cy - h / 2.0 if not moves_y else y_anchor - h / 2.0
+    else:
+        top = y_anchor - h if handle in _TOP else y_anchor
+    left = max(bounds.left(), min(float(round(left)), bounds.right() - w))
+    top = max(bounds.top(), min(float(round(top)), bounds.bottom() - h))
+    return QRectF(left, top, w, h)
+
+
 def _clamp_point(pt: QPointF, bounds: QRectF) -> QPointF:
     return QPointF(
         max(bounds.left(), min(bounds.right(), pt.x())),
@@ -83,8 +177,8 @@ class CropTool(Tool):
     show_selection = False
     exclusive_overlay = True
     hint = (
-        "1 Rect · 2 Poly · 3 Lasso · 4 Bezier · 5 Knife · "
-        "Shift to add · Alt to subtract · Enter to apply · Esc to cancel"
+        "1 Rect · 2 Poly · 3 Lasso · 4 Bezier · 5 Knife · S 1:1 · E Ellipse · M From centre · "
+        "H/V Lock axis · Shift to add · Alt to subtract · Enter to apply · Esc to cancel"
     )
     hidden = True  # started with C on an image
     options_title = "Crop options"
@@ -96,6 +190,15 @@ class CropTool(Tool):
         Attr("lasso_simplify", "float", 2.0, minimum=0.25, maximum=25.0, soft_min=0.5, soft_max=10.0,
              step=0.25, precision=1, unit="px", label="Lasso tolerance",
              doc="Simplification tolerance in screen pixels for Freehand Lasso"),
+        Attr("shape", "enum", "rect", choices=SHAPES, label="Shape",
+             doc="Rect mode box shape: rect or ellipse (E); an ellipse with 1:1 is a circle"),
+        Attr("square", "bool", False, label="1:1",
+             doc="Keep the Rect mode box square (S); hold Shift while resizing to keep the current ratio"),
+        Attr("from_center", "bool", False, label="From centre",
+             doc="Resize the Rect mode box about its centre (M); hold Alt while resizing to switch"),
+        Attr("axis_lock", "enum", "free", choices=AXIS_LOCKS, label="Move axis",
+             doc="Move the crop only horizontally (H) or vertically (V); hold Shift while moving to lock "
+                 "to the main direction"),
     )
 
     def __init__(self, ui: Any) -> None:
@@ -113,10 +216,26 @@ class CropTool(Tool):
         self.op: dict[str, Any] | None = None
         self.knife_flip = False
         self.last_knife: dict[str, Any] | None = None
-        self._history: list[tuple[QRectF, list[dict[str, Any]], bool, str]] = []
-        self._redo: list[tuple[QRectF, list[dict[str, Any]], bool, str]] = []
+        self.shape = "rect"
+        self._quiet_options = False  # set while the tool itself updates its options
+        self._history: list[tuple[QRectF, list[dict[str, Any]], bool, str, str]] = []
+        self._redo: list[tuple[QRectF, list[dict[str, Any]], bool, str, str]] = []
         self._hud_pills: list[tuple[QRectF, str, str]] = []
         self.apply_on_exit = False
+        self.options.watch(self._option_changed)
+
+    def _option_changed(self, name: str, value: Any) -> None:
+        """Options panel edits reach the active crop."""
+        if self.item is None or self._quiet_options:
+            return
+        if name == "mode":
+            self.set_mode(value)
+        elif name == "shape":
+            self.set_shape(value)
+        elif name == "square" and value:
+            self.snap_square()
+        else:
+            self.app.update_views()
 
     # ---- Lifecycle -------------------------------------------------------------------------
 
@@ -143,18 +262,22 @@ class CropTool(Tool):
         if item is not None:
             self.rect = QRectF(item.crop_rect())
             raw_crop = self.ui.canvas.nodes.get(item.node_name, {}).get("attrs", {}).get("crop")
-            if crop_geom.is_freeform_crop(raw_crop):
+            ellipse = crop_geom.ellipse_bounds(raw_crop)
+            if raw_crop is not None:  # an uncropped image starts in the shape last chosen
+                self._set_shape_option("ellipse" if ellipse is not None else "rect")
+            self.shape = self.options.get("shape") or "rect"
+            if ellipse is not None:
+                self.rect = QRectF(*ellipse)
+                self.contours = [{"points": self._box_points(self.rect), "subtract": False}]
+                self.has_custom_contours = False
+                default_mode = "rect"
+            elif crop_geom.is_freeform_crop(raw_crop):
                 self.contours = crop_geom.crop_contours(raw_crop)
                 self.has_custom_contours = True
                 has_bezier = any(len(pt) >= 6 for c in self.contours for pt in c.get("points", ()))
                 default_mode = "bezier" if has_bezier else "poly"
             else:
-                self.contours = [{
-                    "points": crop_geom.rect_to_points(
-                        self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()
-                    ),
-                    "subtract": False,
-                }]
+                self.contours = [{"points": self._box_points(self.rect), "subtract": False}]
                 self.has_custom_contours = False
                 default_mode = "rect"
             chosen = requested_mode if requested_mode in MODES else default_mode
@@ -195,6 +318,8 @@ class CropTool(Tool):
 
     def _computed_crop_value(self, item: Any) -> Any:
         full = item.full_rect()
+        if not self.has_custom_contours and self.mode == "rect" and self.shape == "ellipse":
+            return crop_geom.serialize_contours(self.contours, full_size=(full.width(), full.height()))
         if not self.has_custom_contours and self.mode == "rect":
             return None if self.rect.contains(full) else [
                 self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()
@@ -203,23 +328,23 @@ class CropTool(Tool):
 
     # ---- Mode & History Management ---------------------------------------------------------
 
+    def _snapshot(self) -> tuple[QRectF, list[dict[str, Any]], bool, str, str]:
+        return QRectF(self.rect), fast_copy(self.contours), self.has_custom_contours, self.mode, self.shape
+
     def _push_history(self) -> None:
-        self._history.append((
-            QRectF(self.rect),
-            fast_copy(self.contours),
-            self.has_custom_contours,
-            self.mode,
-        ))
+        self._history.append(self._snapshot())
         self._redo.clear()
 
     def _undo_internal(self) -> bool:
         if not self._history:
             return False
-        self._redo.append((QRectF(self.rect), fast_copy(self.contours), self.has_custom_contours, self.mode))
-        rect, contours, custom, mode = self._history.pop()
+        self._redo.append(self._snapshot())
+        rect, contours, custom, mode, shape = self._history.pop()
         self.rect = QRectF(rect)
         self.contours = fast_copy(contours)
         self.has_custom_contours = custom
+        self.shape = shape
+        self._set_shape_option(shape)
         self._set_mode_internal(mode)
         self.last_knife = None
         self.app.update_views()
@@ -228,11 +353,13 @@ class CropTool(Tool):
     def _redo_internal(self) -> bool:
         if not self._redo:
             return False
-        self._history.append((QRectF(self.rect), fast_copy(self.contours), self.has_custom_contours, self.mode))
-        rect, contours, custom, mode = self._redo.pop()
+        self._history.append(self._snapshot())
+        rect, contours, custom, mode, shape = self._redo.pop()
         self.rect = QRectF(rect)
         self.contours = fast_copy(contours)
         self.has_custom_contours = custom
+        self.shape = shape
+        self._set_shape_option(shape)
         self._set_mode_internal(mode)
         self.last_knife = None
         self.app.update_views()
@@ -251,7 +378,14 @@ class CropTool(Tool):
         self.app.update_views()
 
     def _set_mode_internal(self, mode: str) -> None:
-        if mode == "rect" and self.has_custom_contours and self.item is not None:
+        ellipse = crop_geom.ellipse_bounds(crop_geom.serialize_contours(self.contours)) \
+            if mode == "rect" and self.has_custom_contours else None
+        if ellipse is not None:  # an untouched ellipse goes back to being an editable box
+            self.rect = QRectF(*ellipse)
+            self.has_custom_contours = False
+            self.shape = "ellipse"
+            self._set_shape_option("ellipse")
+        elif mode == "rect" and self.has_custom_contours and self.item is not None:
             full = self.item.full_rect()
             box = crop_geom.crop_bounds(
                 crop_geom.serialize_contours(self.contours),
@@ -260,12 +394,9 @@ class CropTool(Tool):
             if box is not None:
                 self.rect = QRectF(round(box[0]), round(box[1]), round(box[2]), round(box[3]))
         elif mode != "rect" and not self.has_custom_contours:
-            self.contours = [{
-                "points": crop_geom.rect_to_points(
-                    self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()
-                ),
-                "subtract": False,
-            }]
+            self.contours = [{"points": self._box_points(self.rect), "subtract": False}]
+            # An ellipse's Bezier anchors are editable in the other modes.
+            self.has_custom_contours = self.shape == "ellipse"
         self.mode = mode
         if self.options.get("mode") != mode:
             self.options.set("mode", mode)
@@ -296,21 +427,11 @@ class CropTool(Tool):
             self.contours = [{"points": points, "subtract": False}]
         elif boolean_op == "add":
             if not self.has_custom_contours:
-                self.contours = [{
-                    "points": crop_geom.rect_to_points(
-                        self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()
-                    ),
-                    "subtract": False,
-                }]
+                self.contours = [{"points": self._box_points(self.rect), "subtract": False}]
             self.contours.append({"points": points, "subtract": False})
         elif boolean_op == "subtract":
             if not self.has_custom_contours:
-                self.contours = [{
-                    "points": crop_geom.rect_to_points(
-                        self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()
-                    ),
-                    "subtract": False,
-                }]
+                self.contours = [{"points": self._box_points(self.rect), "subtract": False}]
             self.contours.append({"points": points, "subtract": True})
         self.has_custom_contours = True
         self._sync_rect_from_contours()
@@ -335,9 +456,108 @@ class CropTool(Tool):
             "subtract": False,
         }]
         self.has_custom_contours = False
+        self.shape = "rect"
+        self._set_shape_option("rect")
         self.draft_points = []
         self.last_knife = None
         self.app.update_views()
+
+    # ---- Box shape, 1:1, centre & axis lock ------------------------------------------------
+
+    def _set_shape_option(self, shape: str) -> None:
+        self._quiet_options = True
+        try:
+            self.options.set("shape", shape)
+        finally:
+            self._quiet_options = False
+
+    def _box_points(self, rect: QRectF) -> list[list[float]]:
+        """The Rect mode box as a contour: four corners, or the ellipse inside it."""
+        make = crop_geom.ellipse_points if self.shape == "ellipse" else crop_geom.rect_to_points
+        return make(rect.x(), rect.y(), rect.width(), rect.height())
+
+    def _set_box(self, rect: QRectF) -> None:
+        self.rect = QRectF(rect)
+        self.contours = [{"points": self._box_points(self.rect), "subtract": False}]
+
+    def _box_status(self) -> None:
+        tags = []
+        if self.shape == "ellipse":
+            tags.append("circle" if abs(self.rect.width() - self.rect.height()) < 0.5 else "ellipse")
+        if self.options.get("square"):
+            tags.append("1:1")
+        if self.options.get("from_center"):
+            tags.append("from centre")
+        lock = self.options.get("axis_lock")
+        if lock in ("horizontal", "vertical"):
+            tags.append(f"{lock} only")
+        extra = "".join(f" · {t}" for t in tags)
+        self.ui.status(f"Crop {self.rect.width():.0f} × {self.rect.height():.0f}px{extra} — "
+                       "Enter to apply, Esc to cancel")
+
+    def set_shape(self, shape: str) -> None:
+        """Make the Rect mode box a rectangle or an ellipse (switches to Rect mode)."""
+        if shape not in SHAPES or self.item is None:
+            return
+        if shape == self.shape and self.mode == "rect" and not self.has_custom_contours:
+            self._set_shape_option(shape)
+            return
+        if len(self.draft_points) >= 3:
+            self._commit_draft()
+        self.draft_points = []
+        self.op = None
+        self._push_history()
+        if self.mode != "rect":
+            self._set_mode_internal("rect")
+        self.shape = shape
+        self._set_shape_option(shape)
+        self.has_custom_contours = False
+        self.last_knife = None
+        self._set_box(self.rect)
+        self._box_status()
+        self.app.update_views()
+
+    def snap_square(self) -> None:
+        """Make the box the largest square centred on it (switches to Rect mode)."""
+        if self.item is None:
+            return
+        if self.mode != "rect" or self.has_custom_contours:
+            self._push_history()
+            self.draft_points = []
+            self._set_mode_internal("rect")
+            self.has_custom_contours = False
+        else:
+            self._push_history()
+        full = self.item.full_rect()
+        c = self.rect.center()
+        side = float(math.floor(min(self.rect.width(), self.rect.height(), full.width(), full.height())))
+        left = max(full.left(), min(float(round(c.x() - side / 2.0)), full.right() - side))
+        top = max(full.top(), min(float(round(c.y() - side / 2.0)), full.bottom() - side))
+        self._set_box(QRectF(left, top, side, side))
+        self._box_status()
+        self.app.update_views()
+
+    def toggle_option(self, name: str) -> None:
+        value = not bool(self.options.get(name))
+        self.options.set(name, value)  # square: _option_changed snaps the box
+        self._box_status()
+        self.app.update_views()
+
+    def toggle_axis_lock(self, axis: str) -> None:
+        current = self.options.get("axis_lock")
+        self.options.set("axis_lock", "free" if current == axis else axis)
+        self._box_status()
+        self.app.update_views()
+
+    def _locked_delta(self, dx: float, dy: float, modifiers: Qt.KeyboardModifiers) -> tuple[float, float]:
+        lock = self.options.get("axis_lock")
+        if lock == "free" and modifiers & Qt.ShiftModifier:
+            lock = "horizontal" if abs(dx) >= abs(dy) else "vertical"
+        if lock == "horizontal":
+            return dx, 0.0
+        if lock == "vertical":
+            return 0.0, dy
+        return dx, dy
 
     # ---- Coordinate & Hit Helpers ----------------------------------------------------------
 
@@ -496,7 +716,7 @@ class CropTool(Tool):
                 for name, point in self.handles_vp(e.view).items():
                     if math.hypot(e.pos.x() - point.x(), e.pos.y() - point.y()) <= HANDLE_HIT:
                         self._push_history()
-                        self.op = {"kind": "handle", "handle": name}
+                        self.op = {"kind": "handle", "handle": name, "start": QRectF(self.rect)}
                         return HANDLED
 
             # 2. Check clickable HUD pills
@@ -509,6 +729,12 @@ class CropTool(Tool):
                     self.boolean_op = val
                     self.options.set("boolean_op", val)
                     e.view.viewport().update()
+                elif kind == "shape":
+                    self.set_shape(val)
+                elif kind == "toggle":
+                    self.toggle_option(val)
+                elif kind == "axis":
+                    self.toggle_axis_lock(val)
                 elif kind == "action":
                     if val == "reset":
                         self._reset_to_full()
@@ -525,7 +751,7 @@ class CropTool(Tool):
                         if eff_bool == "replace" and math.hypot(e.pos.x() - point.x(), e.pos.y() - point.y()) <= HANDLE_HIT:
                             self._push_history()
                             self.has_custom_contours = False
-                            self.op = {"kind": "handle", "handle": name}
+                            self.op = {"kind": "handle", "handle": name, "start": QRectF(self.rect)}
                             return HANDLED
                     if eff_bool != "replace":
                         self.op = {
@@ -694,35 +920,22 @@ class CropTool(Tool):
 
         if kind == "move":
             rect = QRectF(op["rect"])
-            rect.translate(local - op["start"])
+            delta = local - op["start"]
+            rect.translate(*self._locked_delta(delta.x(), delta.y(), e.modifiers))
             rect.moveLeft(max(full.left(), min(rect.left(), full.right() - rect.width())))
             rect.moveTop(max(full.top(), min(rect.top(), full.bottom() - rect.height())))
             rect.moveTo(round(rect.left()), round(rect.top()))
-            self.rect = rect
-            self.contours = [{
-                "points": crop_geom.rect_to_points(rect.x(), rect.y(), rect.width(), rect.height()),
-                "subtract": False,
-            }]
+            self._set_box(rect)
         elif kind == "handle":
-            x, y = clamped.x(), clamped.y()
-            rect = QRectF(self.rect)
-            handle = op["handle"]
-            minimum = 2.0
-            if handle in ("tl", "ml", "bl"):
-                rect.setLeft(min(x, rect.right() - minimum))
-            if handle in ("tr", "mr", "br"):
-                rect.setRight(max(x, rect.left() + minimum))
-            if handle in ("tl", "tm", "tr"):
-                rect.setTop(min(y, rect.bottom() - minimum))
-            if handle in ("bl", "bm", "br"):
-                rect.setBottom(max(y, rect.top() + minimum))
-            self.rect = QRectF(round(rect.left()), round(rect.top()), round(rect.width()), round(rect.height()))
-            self.contours = [{
-                "points": crop_geom.rect_to_points(
-                    self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()
-                ),
-                "subtract": False,
-            }]
+            start: QRectF = op["start"]
+            if self.options.get("square"):
+                ratio: float | None = 1.0
+            elif e.modifiers & Qt.ShiftModifier and start.height() > 0.0:
+                ratio = start.width() / start.height()
+            else:
+                ratio = None
+            from_center = bool(self.options.get("from_center")) != bool(e.modifiers & Qt.AltModifier)
+            self._set_box(resize_box(start, op["handle"], local, full, ratio=ratio, from_center=from_center))
         elif kind == "rect_draw":
             op["current"] = clamped
             return
@@ -772,8 +985,9 @@ class CropTool(Tool):
         elif kind == "move_contours":
             delta = local - op["start"]
             bounds: QRectF = op["bounds"]
-            dx = max(full.left() - bounds.left(), min(delta.x(), full.right() - bounds.right()))
-            dy = max(full.top() - bounds.top(), min(delta.y(), full.bottom() - bounds.bottom()))
+            ldx, ldy = self._locked_delta(delta.x(), delta.y(), e.modifiers)
+            dx = max(full.left() - bounds.left(), min(ldx, full.right() - bounds.right()))
+            dy = max(full.top() - bounds.top(), min(ldy, full.bottom() - bounds.bottom()))
             moved: list[dict[str, Any]] = []
             for c in op["contours"]:
                 new_pts: list[list[float]] = []
@@ -800,7 +1014,7 @@ class CropTool(Tool):
             op["end"] = end_pt
             return
 
-        self.ui.status(f"Crop {self.rect.width():.0f} × {self.rect.height():.0f}px — Enter to apply, Esc to cancel")
+        self._box_status()
 
     def _release(self, e: PointerEvent) -> None:
         op, self.op = self.op, None
@@ -810,7 +1024,8 @@ class CropTool(Tool):
         if kind == "rect_draw":
             r = QRectF(op["start"], op["current"]).normalized().intersected(self.item.full_rect())
             if r.width() >= 2.0 and r.height() >= 2.0:
-                pts = crop_geom.rect_to_points(round(r.x()), round(r.y()), round(r.width()), round(r.height()))
+                make = crop_geom.ellipse_points if self.shape == "ellipse" else crop_geom.rect_to_points
+                pts = make(round(r.x()), round(r.y()), round(r.width()), round(r.height()))
                 self._apply_contour_op(pts, op["boolean_op"])
         elif kind == "lasso_draw":
             raw = op["points"]
@@ -890,6 +1105,20 @@ class CropTool(Tool):
                     return
         e.set_cursor(Qt.CrossCursor)
 
+    def claims_key(self, key: int, modifiers: Qt.KeyboardModifiers) -> bool:
+        """The crop's letter keys (R, P, B, E, O, S, M, H, V…) win over the tool shortcuts."""
+        if self.item is None:
+            return False
+        if modifiers & Qt.ControlModifier and not modifiers & (Qt.AltModifier | Qt.MetaModifier):
+            # Ctrl+Z / Ctrl+Y step through this crop's own edits while there are any.
+            redo = key == Qt.Key_Y or (key == Qt.Key_Z and modifiers & Qt.ShiftModifier)
+            if redo:
+                return bool(self._redo)
+            return key == Qt.Key_Z and bool(self._history)
+        if modifiers & (Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier):
+            return False  # Shift+H / Shift+V… stay the app's
+        return key in MODE_KEYS or key in OPTION_KEYS
+
     def key(self, e: KeyEvent) -> str | None:
         if e.kind != "press":
             return None
@@ -914,15 +1143,26 @@ class CropTool(Tool):
             elif e.key == Qt.Key_Y and self._redo_internal():
                 return HANDLED
         if not (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)):
-            mode_keys = {
-                Qt.Key_1: "rect", Qt.Key_R: "rect",
-                Qt.Key_2: "poly", Qt.Key_P: "poly",
-                Qt.Key_3: "lasso", Qt.Key_L: "lasso",
-                Qt.Key_4: "bezier", Qt.Key_B: "bezier",
-                Qt.Key_5: "knife", Qt.Key_K: "knife",
-            }
-            if e.key in mode_keys:
-                self.set_mode(mode_keys[e.key])
+            if e.key in MODE_KEYS:
+                self.set_mode(MODE_KEYS[e.key])
+                return HANDLED
+            if e.modifiers & Qt.ShiftModifier:
+                return None  # Shift+H / Shift+V stay the global flips
+            if e.key in (Qt.Key_E, Qt.Key_O):
+                self.set_shape("rect" if self.shape == "ellipse" and self.mode == "rect"
+                               and not self.has_custom_contours else "ellipse")
+                return HANDLED
+            if e.key == Qt.Key_S:
+                self.toggle_option("square")
+                return HANDLED
+            if e.key == Qt.Key_M:
+                self.toggle_option("from_center")
+                return HANDLED
+            if e.key == Qt.Key_H:
+                self.toggle_axis_lock("horizontal")
+                return HANDLED
+            if e.key == Qt.Key_V:
+                self.toggle_axis_lock("vertical")
                 return HANDLED
         return None
 
@@ -943,7 +1183,7 @@ class CropTool(Tool):
                 local_path = crop_geom.contours_to_qpath(preview_contours, full_rect=full)
                 return view.viewportTransform().map(st.map(local_path))
 
-        if not self.has_custom_contours and self.mode == "rect":
+        if not self.has_custom_contours and self.mode == "rect" and self.shape == "rect":
             handles = self.handles_vp(view)
             crop_poly = QPolygonF([handles[name] for name in CORNERS])
             crop_path = QPainterPath()
@@ -1074,7 +1314,14 @@ class CropTool(Tool):
             color = QColor("#e06c75") if op["boolean_op"] == "subtract" else QColor("#98c379")
             painter.setPen(QPen(color, 1.5, Qt.DashLine))
             painter.setBrush(QColor(color.red(), color.green(), color.blue(), 45))
-            painter.drawRect(r)
+            if self.shape == "ellipse":
+                lo, hi = op["start"], op["current"]
+                box = QRectF(lo, hi).normalized()
+                path = crop_geom.contour_to_qpath(crop_geom.ellipse_points(
+                    box.x(), box.y(), box.width(), box.height()))
+                painter.drawPath(view.viewportTransform().map(self.item.sceneTransform().map(path)))
+            else:
+                painter.drawRect(r)
         elif kind == "lasso_draw" and len(op["points"]) >= 2:
             pts_vp = [self._local_to_vp(view, p) for p in op["points"]]
             poly = QPolygonF(pts_vp)
@@ -1092,13 +1339,6 @@ class CropTool(Tool):
 
     def _paint_hud(self, view: Any, painter: QPainter) -> None:
         self._hud_pills.clear()
-        vw = float(view.viewport().width())
-        metrics = painter.fontMetrics()
-        pill_h = metrics.height() + 10.0
-        pad_x = 9.0
-        gap = 4.0
-        sep_gap = 10.0
-
         items: list[tuple[str, str, str, bool]] = []
         for m in MODES:
             items.append(("mode", m, MODE_LABELS[m], self.mode == m))
@@ -1111,6 +1351,35 @@ class CropTool(Tool):
         items.append(("sep", "", "", False))
         items.append(("action", "reset", "Reset", False))
         items.append(("action", "apply", "Apply ↵", True))
+        bottom = self._paint_pill_bar(view, painter, items, 8.0)
+
+        # Second row: the box's shape and constraints, and the move axis lock.
+        extra: list[tuple[str, str, str, bool]] = []
+        box = self.mode == "rect" and not self.has_custom_contours
+        if self.mode == "rect":
+            extra.append(("shape", "rect", "▭ Rect", box and self.shape == "rect"))
+            extra.append(("shape", "ellipse", "◯ Ellipse", box and self.shape == "ellipse"))
+            extra.append(("sep", "", "", False))
+            extra.append(("toggle", "square", "1:1 (S)", bool(self.options.get("square"))))
+            extra.append(("toggle", "from_center", "⊙ Centre (M)", bool(self.options.get("from_center"))))
+            extra.append(("sep", "", "", False))
+        if self.mode != "knife":
+            lock = self.options.get("axis_lock")
+            extra.append(("axis", "horizontal", "↔ Lock (H)", lock == "horizontal"))
+            extra.append(("axis", "vertical", "↕ Lock (V)", lock == "vertical"))
+        if extra:
+            self._paint_pill_bar(view, painter, extra, bottom + 4.0)
+
+    def _paint_pill_bar(
+        self, view: Any, painter: QPainter, items: list[tuple[str, str, str, bool]], top: float,
+    ) -> float:
+        """Draw one centred row of clickable pills; returns the bar's bottom edge."""
+        vw = float(view.viewport().width())
+        metrics = painter.fontMetrics()
+        pill_h = metrics.height() + 10.0
+        pad_x = 9.0
+        gap = 4.0
+        sep_gap = 10.0
 
         widths: list[float] = []
         for kind, _val, label, _active in items:
@@ -1121,13 +1390,13 @@ class CropTool(Tool):
 
         total_w = sum(widths) + gap * max(0, len(items) - 1)
         bar_pad = 8.0
-        bar_rect = QRectF((vw - total_w) / 2.0 - bar_pad, 8.0, total_w + bar_pad * 2.0, pill_h + 8.0)
+        bar_rect = QRectF((vw - total_w) / 2.0 - bar_pad, top, total_w + bar_pad * 2.0, pill_h + 8.0)
         painter.setPen(QPen(QColor(255, 255, 255, 35), 1.0))
         painter.setBrush(theme.PANEL_BG)
         painter.drawRoundedRect(bar_rect, 7.0, 7.0)
 
         x = (vw - total_w) / 2.0
-        y = 12.0
+        y = top + 4.0
         for (kind, val, label, active), w_px in zip(items, widths):
             if kind == "sep":
                 sx = x + w_px / 2.0
@@ -1150,6 +1419,7 @@ class CropTool(Tool):
                 painter.setPen(theme.TEXT_LIGHT)
             painter.drawText(r, Qt.AlignCenter, label)
             x += w_px + gap
+        return bar_rect.bottom()
 
 
 class CropRows(QWidget):
@@ -1194,7 +1464,8 @@ def activate_crop_ui(ui: Any) -> None:
 
     ui.command("start", start_crop, undoable=False)
     ui.command("flip_knife", flip_knife, undoable=False)
-    ui.action("crop.start", "crop.start", "Crop", keywords="trim cut mask lasso bezier knife polygon image",
+    ui.action("crop.start", "crop.start", "Crop",
+              keywords="trim cut mask lasso bezier knife polygon image square circle ellipse",
               category="Transform", icon="crop")
     ui.action("crop.reset", "crop.reset", "Reset Crop", keywords="uncrop restore image", category="Transform",
               icon="reset")

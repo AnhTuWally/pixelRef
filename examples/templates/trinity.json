@@ -1,0 +1,9 @@
+{
+  "asset_name": "Trinity",
+  "front": "characters/trinity/front.png",
+  "side": "characters/trinity/side.png",
+  "back": "characters/trinity/back.png",
+  "expression_2": "characters/trinity/neutral.png",
+  "expression_1": "characters/trinity/angry.png",
+  "expression_3": "characters/trinity/surprised.png"
+}

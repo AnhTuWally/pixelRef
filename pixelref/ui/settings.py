@@ -14,6 +14,16 @@ PLUGIN_KEYS = ("plugins/disabled", "plugins/enabled", "plugins/trust", "plugins/
                "plugins/resolved", "plugins/monitor")
 
 
+def snapshot() -> MemorySettings:
+    """In-memory settings holding a copy of all the user's settings: a run that reads them (the
+    render command) and changes nothing the user keeps, recent files and colour settings included."""
+    copy = MemorySettings()
+    real = QtSettings().qsettings
+    for key in real.allKeys():
+        copy.setValue(key, real.value(key))
+    return copy
+
+
 def plugin_choices() -> MemorySettings:
     """In-memory settings holding a copy of the user's plugin choices: batch mode and the docs
     tools load the same plugins as the app, and never write the user's settings."""

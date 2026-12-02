@@ -188,6 +188,7 @@ the rest also work headless (batch mode, scripts).
 | `arrange.arrange(mode: str = 'optimal', nodes: Any = None, gap: float = 8.0)` | `arrange` | yes | Lay items out: optimal (pack), horizontal (row), vertical (column) or grid. |
 | `arrange.arrange_ui(mode: str)` |  |  | Arrange the selection (or everything) and frame the result in the active view. |
 | `arrange.distribute(mode: str = 'horizontal', nodes: Any = None)` | `distribute` | yes | Equalize the gaps between 3+ items, horizontally or vertically; the outer edges stay put. |
+| `arrange.match(mode: str = 'size', reference: str \| None = None, nodes: Any = None)` | `match_size` | yes | Make items the height, width or size of one of them (the reference: by default the item |
 | `arrange.normalize(mode: str = 'size', nodes: Any = None)` | `normalize` | yes | Make items the same height, width or size (area), about their centres. |
 
 ## arrow
@@ -213,11 +214,13 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `backdrops.adopt(host: str, nodes: Any = None)` |  | yes | Put nodes onto a backdrop (whatever the rules say), keeping them in place. |
+| `backdrops.collapse(nodes: Any = None, collapsed: bool \| None = None)` |  | yes | Collapse backdrops (default: the selected ones) into pills, or expand them again. |
 | `backdrops.contents(host: str)` |  |  | What sits on a backdrop, front-most first. |
 | `backdrops.create(x: float, y: float, width: float, height: float, title: str = 'Backdrop', base_name: str = 'Backdrop', margin: float = 0.0, **attrs: Any)` |  | yes | Draw a backdrop over a world rectangle; everything inside it joins (and it joins a larger one). |
 | `backdrops.get_mode()` |  |  | The current hosting mode. |
 | `backdrops.make(title: str \| None = None)` |  |  | K: put a backdrop around the selection (asking for its title), or start the Backdrop tool. |
 | `backdrops.release(nodes: Any = None)` |  | yes | Take nodes off the backdrop they are on, keeping them in place. |
+| `backdrops.reveal(node: str)` |  | yes | Expand the collapsed backdrops that hide a node. Returns the backdrops expanded. |
 | `backdrops.set_mode(mode: str = 'strict')` |  |  | Hosting mode: ``strict`` (backdrops and nodes switched on) or ``free`` (rectangles and images too). |
 | `backdrops.settle(nodes: Any = None, margin: float = 0.0)` |  | yes | Re-evaluate which backdrop each node belongs on (default: the selection). |
 | `backdrops.toggle(nodes: Any = None, mode: str = 'inside', on: bool \| None = None)` |  | yes | Turn nodes (default: the selection) into backdrops, or back into plain nodes. |
@@ -308,9 +311,11 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
+| `crop.flip_knife()` |  |  | Flip which side of the last knife cut is kept. |
+| `crop.knife(node: str, start: Any, end: Any, flip: bool = False)` | `knife_crop` | yes | Slice an image's crop along line start -> end ([x, y] in source pixels). |
 | `crop.reset(nodes: Any = None)` | `reset_crop` | yes | Remove the crop of the selected images. |
-| `crop.set(node: str, rect: Any)` | `set_crop` | yes | Crop an image to [x, y, w, h] source pixels (None = uncropped). |
-| `crop.start()` |  |  | Crop the selected image (one unlocked image). |
+| `crop.set(node: str, rect: Any = None)` | `set_crop` | yes | Crop an image to [x, y, w, h], [[x, y], ...] points, or {'contours': [...]} in source pixels (None = uncropped). |
+| `crop.start(mode: str \| None = None)` |  |  | Crop the selected image (one unlocked image). |
 
 ## effects
 
@@ -523,15 +528,20 @@ the rest also work headless (batch mode, scripts).
 | `links.add_waypoint(link: str, x: float, y: float, index: int \| None = None)` |  | yes | Pin the path through (x, y) in the link's space; returns the waypoint's index. |
 | `links.back(view: str \| None = None)` | `link_back` |  | Go back to where the view was before the last jump along a link. |
 | `links.clear_waypoints(nodes: Any = None)` |  | yes | Remove every waypoint: the path goes straight (or curves) from end to end again. |
+| `links.collapse_branch(nodes: Any = None, collapsed: bool \| None = None)` |  | yes | Collapse what elements (default: the selection) link to, or expand it again. |
+| `links.collapse_children(nodes: Any = None)` |  | yes | Show what elements link to directly, each with its own branch collapsed. Returns those collapsed. |
 | `links.connect(source: Any, target: Any, name: str = 'Link', **attrs: Any)` | `connect` | yes | Link two ends. Each is an element (name or id) or a free point [x, y] on the |
 | `links.connect_selection(**attrs: Any)` | `connect_selection` | yes | Link the selected elements in the order they were selected (a → b → c). |
 | `links.connected(nodes: Any = None)` |  |  | Elements linked to these (default: the selection). |
 | `links.ends(link: str)` |  |  | The names of the elements a link's ends are attached to (None: a free end). |
+| `links.expand_fully(nodes: Any = None)` |  | yes | Expand elements and everything their branches lead to. Returns the elements expanded. |
+| `links.folded(node: str)` |  |  | What an element's collapsed branch hides (empty when it is expanded). |
 | `links.follow(link: str, end: str \| None = None, view: str \| None = None)` | `follow_link` |  | Go to one end ("source" / "target") of a link; by default the one farther from |
 | `links.forward(view: str \| None = None)` | `link_forward` |  | Redo a jump undone with back. |
 | `links.go_to(node: Any, view: str \| None = None)` | `go_to_linked` |  | Glide a view to an element (name or id) or a point [x, y] and select the element. |
 | `links.links_of(node)` |  |  |  |
 | `links.remove_waypoint(link: str, index: int)` |  | yes | Unpin one waypoint. |
+| `links.reveal(node: str)` |  | yes | Expand the collapsed branches that hide an element. Returns the elements expanded. |
 | `links.reverse(nodes: Any = None)` |  | yes | Swap a link's ends (with their anchors and caps), keeping the path. |
 | `links.select_connected(nodes: Any = None)` | `select_connected` |  | Select the elements linked to the selection. |
 | `links.set_end(link: str, end: str = 'target', node: Any = None, anchor: str \| None = None, spot: Any = None)` |  | yes | Attach a link's end ("source" or "target") to an element, or free it at a |
@@ -565,6 +575,36 @@ the rest also work headless (batch mode, scripts).
 | --- | --- | --- | --- |
 | `minimap.place(corner: str \| None = None, size: str \| None = None, view: str \| None = None)` | `place_minimap` |  | Put a view's minimap in a corner (tl, tr, bl, br) and/or set its size (small, medium, large). |
 | `minimap.toggle(view: str \| None = None, visible: bool \| None = None)` | `toggle_minimap` |  | Show or hide a view's minimap (no ``visible`` toggles); new views follow the last choice. |
+
+## model3d
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `model3d.add_primitive(primitive: str = 'loomis_head')` |  |  |  |
+| `model3d.clear_texture(nodes: Any = None)` | `clear_3d_texture` | yes | Clear any custom texture override on the selected 3D objects. |
+| `model3d.clear_texture_selected()` |  |  |  |
+| `model3d.create_primitive(primitive: str = 'loomis_head', translate: Any = None, name: str \| None = None, centered: bool = True, **attrs: Any)` | `create_primitive` | yes | Create a built-in 3D reference primitive (loomis_head, sphere, cube, cylinder, torus). |
+| `model3d.embed(nodes: Any = None)` | `embed_models` | yes | Copy linked 3D model files (and companion textures) into the scene file. |
+| `model3d.embed_all()` | `embed_all_models` | yes | Embed every linked 3D model in the scene. |
+| `model3d.embed_selected()` |  |  |  |
+| `model3d.extract(node: str, path: str)` | `extract_model` | yes | Write an embedded 3D model to ``path`` and link to that file. |
+| `model3d.extract_dialog()` |  |  |  |
+| `model3d.import_model(path: str, translate: Any = None, name: str \| None = None, embed: bool \| None = None, centered: bool = True)` | `import_model` | yes | Add a 3D model file (.obj, .glb, .gltf, .stl, .ply). Linked by default unless embed=True. |
+| `model3d.import_models(paths: list[str], translate: Any = None, embed: bool \| None = None)` | `import_models` | yes | Add several 3D model files side by side, centred on ``translate``. |
+| `model3d.insert_dialog()` |  |  |  |
+| `model3d.link(node: str, path: str)` | `link_model` | yes | Link a 3D node to a file on disk instead of embedded data. |
+| `model3d.link_dialog()` |  |  |  |
+| `model3d.orbit_mode()` |  |  |  |
+| `model3d.set_attrs(updates: dict[str, Any], nodes: Any = None, label: str = 'Edit 3D view')` |  | yes | Update attributes on the selected (or specified) 3D objects. |
+| `model3d.set_embed_new(on: bool)` | `set_embed_new_models` |  | Whether newly added 3D models are embedded (True) or linked by path (False). |
+| `model3d.set_preset_view(preset: str = 'three_quarter', nodes: Any = None)` | `set_3d_view` | yes | Snap the 3D camera to a preset angle (front, back, left, right, top, bottom, three_quarter, reset). |
+| `model3d.set_shading(shading: str = 'studio', nodes: Any = None)` | `set_3d_shading` | yes | Set the shading mode of the selected 3D objects. |
+| `model3d.set_texture(path: Any, nodes: Any = None)` | `set_3d_texture` | yes | Assign an external texture image file (.png, .jpg, .webp) to the selected 3D objects. |
+| `model3d.set_texture_dialog()` |  |  |  |
+| `model3d.toggle_embed_new()` |  |  |  |
+| `model3d.toggle_projection(nodes: Any = None)` | `toggle_3d_projection` | yes | Toggle between perspective and orthographic camera projection on the selected 3D objects. |
+| `model3d.toggle_texture(nodes: Any = None)` | `toggle_3d_texture` | yes | Toggle texture display on the selected 3D objects. |
+| `model3d.toggle_wireframe(nodes: Any = None)` | `toggle_3d_wireframe` | yes | Toggle wireframe topology overlay on the selected 3D objects. |
 
 ## movie
 
@@ -656,7 +696,7 @@ the rest also work headless (batch mode, scripts).
 | `package.save(folder: str, name: str \| None = None)` | `save_package` |  | Save the board and a verified copy of every file it links (``<name>.files/``) in ``folder``. |
 | `package.save_dialog()` |  |  | Choose where to save a package of the board and every file it links, check, then copy. |
 | `package.set_root(name: str, folder: str)` | `set_path_root` |  | Add or change a named path root: files under ``folder`` are saved as ``${NAME}/…``. |
-| `package.set_variables(values: Any = None)` | `set_path_variables` | yes | Set the board's path variables (saved with the board): ``{"STUDIO_DRIVE": "W:/", "LINUX_PATH": "/mnt/drive"}``, or text with one ``NAME = folder`` per line. |
+| `package.set_variables(values: Any = None)` | `set_path_variables` | yes | Set the board's path variables (saved with the board): ``{"STUDIO_DRIVE": "W:/", |
 | `package.variables()` | `path_variables` |  | The board's own path variables, ``{NAME: folder}``. |
 | `package.verify(folder: str \| None = None)` | `verify_package` |  | Check a package (default: the open board's): every file present, right size and content. |
 | `package.verify_ui()` |  |  | Check the open board's package: every file present, right size, same content. |
@@ -752,6 +792,31 @@ the rest also work headless (batch mode, scripts).
 | `redact.blur(x: float, y: float, width: float, height: float, name: str = 'Blur', **attrs: Any)` | `create_blur` | yes | Create a blur region; extra keyword arguments are attributes (radius…). |
 | `redact.pixelate(x: float, y: float, width: float, height: float, name: str = 'Pixelate', **attrs: Any)` | `create_pixelate` | yes | Create a pixelate region; extra keyword arguments are attributes (cell_size…). |
 
+## render_area
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `render_area.actual_size_selected(name: str \| None = None)` |  |  |  |
+| `render_area.areas()` |  |  | Every render area, in board order. |
+| `render_area.copy_image(node: str \| None = None)` |  |  | Put one area's render (default: the selected one) on the clipboard. |
+| `render_area.copy_selected()` |  |  |  |
+| `render_area.create(x: float, y: float, width: float \| None = None, height: float \| None = None, px_width: int = 1920, px_height: int = 1080, title: str = 'Render', margin: float = 0.0, **attrs: Any)` |  | yes | Draw a render area at (x, y): what lies inside it joins it. |
+| `render_area.export_dialog()` |  |  | Ask where to save, then render the selected areas (one: a file; several: a folder). |
+| `render_area.export_folder(folder: str, nodes: Any = None, suffix: str = '.png')` |  |  | Render areas (default: the selected ones) into a folder, one file per area named by its title. |
+| `render_area.export_to(node: str, path: str)` |  |  | Render one area to an image file (PNG, JPEG or TIFF, from the extension). Returns [w, h]. |
+| `render_area.make()` |  |  | Wrap the selection in a render area, or start the Render Area tool. |
+| `render_area.make_horizontal()` |  |  |  |
+| `render_area.make_vertical()` |  |  |  |
+| `render_area.preview(node=None)` |  |  |  |
+| `render_area.preview_selected(name: str \| None = None)` |  |  |  |
+| `render_area.rename_selected()` |  |  |  |
+| `render_area.render_image(node: str, max_side: int = 0)` |  |  | One area's render as a QImage (for other plugins: thumbnails, previews). ``max_side`` |
+| `render_area.set_orientation(nodes: Any = None, orientation: str \| None = None)` |  | yes | Turn render areas (default: the selected ones) horizontal (wide) or vertical (tall). |
+| `render_area.set_resolution(nodes: Any = None, px_width: int \| None = None, px_height: int \| None = None, preset: str \| None = None)` |  | yes | Set the output size of render areas (default: the selected ones), from pixels or a preset. |
+| `render_area.turn_selected()` |  |  |  |
+| `render_area.view_actual_size(node: str \| None = None)` |  |  | Zoom the active view so the area shows at its export size (one pixel of the render per |
+| `render_area.wrap(nodes: Any = None, px_width: int = 1920, px_height: int = 1080, padding: float = 24.0, title: str = 'Render', **attrs: Any)` |  | yes | Put a render area around nodes (default: the selection), centred on them, and put them on it. |
+
 ## select
 
 | Command | Alias | Undo | Description |
@@ -790,6 +855,53 @@ the rest also work headless (batch mode, scripts).
 | `steps.create(x: float, y: float, number: int \| None = None, name: str = 'Step', **attrs: Any)` | `create_step` | yes | Place a step marker centred on (x, y); ``number`` defaults to the next one. |
 | `steps.next_number()` |  |  | The number the next step gets: one past the highest on the board. |
 | `steps.renumber(names: list[str] \| None = None, start: int = 1)` |  | yes | Number the steps (``names``, or all) start, start + 1… in their current order; returns how many. |
+
+## subcanvas
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `subcanvas.add(title: str = 'Sub-canvas', x: float = 0.0, y: float = 0.0, parent: str \| None = None)` |  | yes | An empty sub-canvas centred on the world point (x, y). Returns it. |
+| `subcanvas.collapse(nodes: Any = None, title: str = 'Sub-canvas')` |  | yes | Put nodes (default: the selection) on a new sub-canvas, which takes their place on the board. |
+| `subcanvas.collapse_ui()` |  |  | Put the selection on a new sub-canvas, in its place. |
+| `subcanvas.contents(subcanvas: str)` |  |  | What is on a sub-canvas's board, front-most first. |
+| `subcanvas.enter(name: str \| None = None)` |  |  | Go inside a sub-canvas (default: the selected one). |
+| `subcanvas.level()` |  |  | The sub-canvas being worked in (None: the root board). |
+| `subcanvas.move_into(subcanvas: str, nodes: Any = None)` |  | yes | Move nodes (default: the selection) onto a sub-canvas's board, to the right of what is |
+| `subcanvas.new_dialog()` |  |  | Ask for a title and add an empty sub-canvas in the middle of the view. |
+| `subcanvas.top()` |  |  | Go back to the root board. |
+| `subcanvas.up()` |  |  | Go back up to the board that holds this sub-canvas. |
+
+## templates
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `templates.batch_dialog()` |  |  |  |
+| `templates.check_sheets(sheets: Any, base_dir: str \| None = None)` |  |  | What's wrong with each sheet (None: nothing). Changes nothing. |
+| `templates.clear(areas: Any = None)` |  | yes | Make render areas (default: the selected ones, or the one a selected item sits in) plain |
+| `templates.clear_fields(nodes: Any = None)` |  | yes | Stop nodes (default: the selection) being fields; they keep what they show. |
+| `templates.clear_selected()` |  |  |  |
+| `templates.export_batch(sheets, folder, suffix='.png', pattern='', base_dir=None, progress=None, templates=None)` |  |  |  |
+| `templates.fields()` |  |  | Every field of the board, in board order: {name, kind ("image" / "text"), nodes, sample, |
+| `templates.fill(data: Any, base_dir: str \| None = None, check_only: bool = False)` |  | yes | Fill the board's fields from ``data`` (one sheet). A field name goes to every template |
+| `templates.fill_file(path: str)` |  | yes | Fill the board from a JSON file (relative image paths are relative to it), or from a |
+| `templates.fill_form()` |  |  |  |
+| `templates.folder_sheets(path: str)` |  |  | A sheet per subfolder of ``path``, images matched to fields by their names. |
+| `templates.inputs()` |  |  | What the templates were filled with, as inputs data (the form's Save Inputs): shared |
+| `templates.instantiate(path: str)` |  | yes | Add a template file's contents to this board, with linked files made absolute (so they |
+| `templates.make(area: str, image_fields_spec: Any = None, text_fields_spec: Any = None, grids_spec: Any = None)` |  | yes | Make a render area a template. |
+| `templates.make_dialog(area: str \| None = None)` |  |  |  |
+| `templates.new_from_template(path: str \| None = None)` |  |  | Start a new board from a template (asks which one when ``path`` is left out). |
+| `templates.read_sheets(path: str)` |  |  | Sheets from a JSON, CSV or TSV file (image paths made absolute). |
+| `templates.rename_field(old: str, new: str)` |  | yes | Rename a field everywhere it is used; returns the nodes changed. |
+| `templates.repair(area)` |  | yes |  |
+| `templates.reset()` |  | yes | Put every field of every template back to its sample, forgetting the inputs. |
+| `templates.save_as_template(name: str \| None = None, area: str \| None = None)` |  |  | Save a render area (default: the selected one) with what it holds as a template in the |
+| `templates.save_inputs(path: str)` |  |  | Write the fields' current values to a JSON file (paths stay absolute). |
+| `templates.save_sheets(sheets: Any, path: str)` |  |  | Write sheets to a JSON file (``{"sheets": [...]}``). |
+| `templates.set_slot(nodes: Any = None, fit: str \| None = None, anchor: str \| None = None, upscale: str \| None = None, lock: bool \| None = None)` |  | yes | Change image fields' slot settings (default: the selected ones) and place them again. |
+| `templates.set_text_fields(node: str, text: str, samples: dict[str, str], runs: Any = None)` |  | yes | Change which words of one text are fields: ``text`` with {{Field}} tokens, ``samples`` the |
+| `templates.toggle_show_fields()` |  |  |  |
+| `templates.write_template(area: str, path: str)` |  |  | Write a render area and its contents as a template file (linked images embedded, so the |
 
 ## text
 

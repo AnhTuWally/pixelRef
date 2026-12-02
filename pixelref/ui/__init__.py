@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 from .. import __version__ as APP_VERSION
 from ..core import paths
@@ -16,8 +17,10 @@ from ..core.scene_file import SCENE_EXTS
 
 
 def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugin_paths: tuple = (),
-               load_user_files: bool = True, trusted_plugin_paths: tuple = ()):  # noqa: ANN201
-    """Create the session and the App (without entering the Qt event loop)."""
+               load_user_files: bool = True, trusted_plugin_paths: tuple = (),
+               settings: Any = None):  # noqa: ANN201
+    """Create the session and the App (without entering the Qt event loop). ``settings``: where
+    preferences are read and written (default: the user's own)."""
     from PySide6.QtWidgets import QApplication
 
     from ..core.session import Session
@@ -30,7 +33,7 @@ def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugi
     qapp.setApplicationVersion(APP_VERSION)
     qapp.setOrganizationName("pixelRef")
     qapp.setWindowIcon(app_icon())
-    session = Session(settings=QtSettings(), plugin_paths=tuple(Path(p) for p in plugin_paths),
+    session = Session(settings=settings if settings is not None else QtSettings(), plugin_paths=tuple(Path(p) for p in plugin_paths),
                       trusted_plugin_paths=tuple(Path(p) for p in trusted_plugin_paths),
                       user_plugin_dir=_user_plugin_dir())
     data_dir = _data_dir()

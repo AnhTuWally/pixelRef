@@ -1,0 +1,9 @@
+{
+  "asset_name": "Morpheus",
+  "front": "characters/morpheus/front.png",
+  "side": "characters/morpheus/side.png",
+  "back": "characters/morpheus/back.png",
+  "expression_2": "characters/morpheus/neutral.png",
+  "expression_1": "characters/morpheus/angry.png",
+  "expression_3": "characters/morpheus/surprised.png"
+}

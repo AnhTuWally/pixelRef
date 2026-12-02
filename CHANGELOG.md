@@ -11,6 +11,124 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added — Crop: square, circle, resize from the centre, axis lock
+
+- **1:1** (`S`) snaps the crop to the largest square in the middle of the current
+  box and keeps it square while you resize. Hold `Shift` while dragging a handle to
+  keep the current shape instead.
+- **Ellipse** (`E`) turns the box into an ellipse — with 1:1, a circle. It is saved
+  as a smooth outline, reopens as the same editable box, and its four points can be
+  reshaped in Bezier mode.
+- **From centre** (`M`) resizes both sides at once, so the box grows and shrinks
+  about its middle. Hold `Alt` while dragging a handle to switch it for one drag.
+- **Lock axis**: `H` moves the crop only left and right, `V` only up and down
+  (press again to free it). Hold `Shift` while moving to lock to the direction you
+  drag in.
+- All of these are pills in a second row of the crop bar and in *Crop options*.
+- The crop's letter keys (`R`, `P`, `B`…) and `Ctrl+Z` / `Ctrl+Y` now reach the
+  crop tool instead of switching tools or undoing on the board.
+
+### Added — Templates (fill a sheet from a form or JSON)
+
+- **Make Template…** turns a render area into a reusable layout. Tick what
+  changes for every sheet in a checklist and name it. Captions can have just some
+  words as fields (**Pick Words…**), keeping their formatting. What the template
+  was made with is kept as each field's sample.
+- **Fill Template…** is a form with a text box per text field and a drop well
+  per image field. Changes show on the board at once and undo. Images of any
+  shape fit their slot: *Fit whole image*, *Fill (crop)* (with what to keep, or
+  drag to frame), *Actual pixels* or *Stretch*. Images enlarged beyond their
+  pixels get a **LOW RES** badge on the board, never in the export.
+- **Inputs files** are JSON. *Save Inputs… / Load Inputs…* in the form; settings
+  resolve item → `defaults` → template slot → built-in, a slot can be locked,
+  and mistakes change nothing and name the JSON path.
+- **Save as Template… / New from Template…** keep templates in a library folder
+  with thumbnails.
+- **Grids**: a row of same-sized images (with the captions under them) becomes one
+  field that takes any number of images. Make Template offers it; the form has a
+  well to drop images or a whole folder into, reorder and rename. Cells keep the
+  designed spacing and shrink only when more than fit; captions show each image's
+  name. In JSON a grid is a list of images, or `{"defaults": {...}, "items": [...]}`.
+- Make Template only **offers** grids: *Repeat as a grid* starts unticked, and
+  the dialog says which images are offered (the same size, within 12%) and,
+  when none are, how to make them the same size.
+- **Clear Template** (render area context menu, or *Stop Being a Template* in
+  Edit Template…) makes a template a plain render area again; images and texts
+  keep what they show, and one undo brings the template back.
+- **Match Height / Width / Size to Last Picked** (*Arrange*, and *Match last* in
+  the Attribute Editor) gives the selected items the size of the one picked last.
+  *Size* keeps each item's shape, fitting it in that item's box.
+- Fields are **marked on the board**: a purple dashed outline and a name tag on
+  image slots, texts and grids, and a *TEMPLATE · n fields* tag under template
+  areas (screen only; *View › Show Template Fields* turns them off).
+- Checkboxes are easy to see in the dark theme (a light outline when unticked,
+  blue with a tick when ticked). The Make Template list shows each grid with
+  thumbnails of its images, marks the rows a grid takes over, and won't make two
+  fields with the same name.
+- **Edit Template…** opens a render area's template as it is (also from the
+  render area's *Template* section in the Attribute Editor): rename fields,
+  change each slot's fit, keep, small-image rule and lock, add or drop fields
+  and grids, or *Stop Being a Template*. Editing keeps the slots, the samples
+  and what the fields show.
+- Fixed: copies of template images outside a render area (or with leftover
+  grid data) were treated as fields, and could show a grid outline away from
+  the template. Editing the template tidies such leftovers.
+- Fixed: moving, resizing or grouping an image field (or laying out a copy of a
+  sheet another way) left its slot where it was, so filling it put the image
+  back in the old place. The slot now follows the image.
+- **`python -m pixelref render`** fills a template board from inputs files
+  and renders it with no window: `--inputs trinity.json` (one sheet each),
+  `--sheets` (JSON, CSV or TSV), `--folder` (a sheet per folder), `--template`
+  to pick layouts, `--format`, `--name` and `--check`. Everything is checked
+  before anything is written, and the board file is never changed. A worked
+  example (a character contact sheet in two layouts, with Trinity and
+  Morpheus inputs) is in `examples/templates/`, and the README has a tutorial.
+- **EXRs in templates**: an image's input (or `defaults`) can set its
+  `colorspace`, `exposure`, `gamma`, `layer` and `channel`; the slot keeps the
+  EXR view the designer gave it. `python -m pixelref render` takes `--ocio`,
+  `--display`, `--view`, `--look`, `--input-colorspace` and `--builtin-color`
+  for that run only, and now works on a copy of your preferences (no recent
+  files or settings change). Example: `examples/templates/exr/` with three
+  OpenEXR test images.
+- **Template renders remember their inputs**: PNG renders carry the inputs that
+  made them (image paths relative to the PNG), and Load Inputs…, Batch → Load…
+  and `render --inputs render.png` take them back to make the sheet again.
+  Render-area PNGs have a `render_area.png_chunks` extension point for this.
+- **Several templates in one board**: a field name fills every template with
+  that field; `"<template>.<field>"` (or a `"templates": {...}` section, or a
+  `<template>.<field>` spreadsheet column) fills one template only and always
+  wins. Templates are named by their render area's title. The board remembers
+  what each template was filled with, so later fills, edits and Save Inputs
+  keep the template-specific values.
+- **Batch Export…** makes many sheets at once from a table: a row per sheet, a
+  column per field. Paste rows from a spreadsheet (with or without the header
+  row), drop images on cells, load a CSV/TSV/JSON file, or **Fill from Folder…**
+  (a folder per sheet; images go to the field their file name starts with,
+  `<Field>.txt` gives words, the rest go to the grid). Rows with a problem are
+  marked before anything is written. Files are named from the *File name* column
+  or a pattern like `{{Title}} {{#}}`. The board is left exactly as it was, with
+  nothing to undo.
+- Scripting: `pxcmd.templates.make / fill / fill_file / fields / inputs /
+  save_inputs / reset / set_slot / rename_field / clear_fields / instantiate`.
+
+### Added — Render areas (export a frame at a pixel size)
+
+- A **render area** is a frame with a resolution (1920 × 1080 by default; HD, 4K,
+  square and A4 presets), **horizontal** (wide) or **vertical** (tall). It holds images like a backdrop, and
+  **Export Render…** saves what it holds, and nothing else, as a PNG, JPEG or
+  TIFF of exactly that size. Use it to build contact sheets for review.
+- Draw one with the **Render Area** tool (palette, right-click menu) or put one
+  around the selection. The frame keeps its resolution's shape and shows the
+  title and size on a tab. Background colour or transparent; several selected
+  areas export to a folder, one file each, named by title. **Copy Render** puts
+  one on the clipboard.
+- **Preview** (a window showing the render at 100%, or fitted, that renders again
+  as the board changes), **View at 100%** (the canvas zoomed to the export
+  size) and **Export** are buttons above every area, and entries in the
+  right-click menu and the Attribute Editor. Export Render is `Ctrl+Alt+E`.
+- Scripting: `pxcmd.render_area.create / wrap / set_resolution / set_orientation / areas /
+  preview / view_actual_size / export_to / export_folder / copy_image`.
+
 ### Added — Sub-canvases (nested boards)
 
 - A **sub-canvas** is a compact card on the board that holds a board of its

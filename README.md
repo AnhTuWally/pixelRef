@@ -182,7 +182,8 @@ step one frame back or forward. A paused frame is saved with the scene.
 | `Shift+H` / `Ctrl+R` | flip / rotate 90° |
 | `Alt+'` | snap dragging to the background grid |
 
-*Arrange* also aligns, normalizes sizes and **distributes** items evenly. The
+*Arrange* also aligns, normalizes sizes, **matches** the size of the item
+picked last, and **distributes** items evenly. The
 **Contact Sheet** view lists every image as a grid of thumbnails, and
 *Extract Color Palette* (*Image* menu) turns an image's dominant colours into
 swatches linked to it.
@@ -280,6 +281,210 @@ python -m pixelref --batch script.py [scene.pxref] [--save out.pxref]
   on ghost mode: a translucent window you can trace over other applications.
   `Ctrl+Shift+T` adds click-through, so the mouse reaches the application
   below.
+
+## Tutorial: contact sheets from a template
+
+A **template** is a render area whose images and texts change from sheet to
+sheet. You design one real sheet by hand, mark which parts change, and then
+fill it from a form, a spreadsheet, a folder or a JSON file. This tutorial
+uses the example in [`examples/templates/`](examples/templates/): a character
+board with two layouts of the same sheet, and the turnarounds of two
+characters, Trinity and Morpheus.
+
+```
+examples/templates/
+├── contact_sheet.pxref        the template board (two templates)
+├── characters/
+│   ├── trinity/               front, side, back, front_full, neutral, angry, surprised .png
+│   └── morpheus/              (the same views)
+├── trinity.json               one sheet's inputs
+├── morpheus.json
+├── cast.json                  both sheets in one file, with per-template values
+├── renders/                   what the commands below write
+└── exr/
+    ├── plate_review.pxref     a template with a grid of three captioned plates
+    ├── plates/                Cannon, Desk, MtTamWest .exr (OpenEXR test images, LICENSE-openexr-images)
+    ├── shot_010.json          the plates, with a colour space and an exposure per plate
+    └── renders/               shot_010.png (built-in view), aces/shot_010.png (OCIO ACES)
+```
+
+### 1. Look at the template
+
+```bash
+python -m pixelref examples/templates/contact_sheet.pxref
+```
+
+![The template board: two render areas with their fields outlined](docs/images/templates_board.webp)
+
+The board has two render areas, `contact_sheet_h` (800×600) and
+`contact_sheet_v` (600×800). Purple outlines mark the **fields**: ▣ is an
+image slot, `T` is a text. **Show Template Fields** in the View menu turns
+the outlines off. Both templates use the same field names, `asset_name`,
+`artist_name`, `front`, `side`, `back` and `expression_1` to `expression_3`.
+That matters in step 5.
+
+To make your own, build a sheet with real images and text inside a render area,
+select the area and choose **Make Template…**. Tick what changes per sheet and
+give each part a plain name. Two or more images of the same size are offered
+as a **grid** (tick *Repeat as a grid*): one field that takes any number of
+images. To get the offer, make them the same size first with *Arrange › Match
+Size to Last Picked*. The images you used stay in the template as **samples**.
+On a template, the same command reads **Edit Template…**, and **Clear
+Template** makes it a plain render area again.
+
+### 2. Fill it in the app
+
+Select a template and click **Fill…** in its inspector section. The form has a
+text box per text and a drop well per image. The board updates live. **Save
+Inputs…** writes what you entered to a JSON file, and **Batch…** opens a table
+of many sheets: paste rows from a spreadsheet, or use *Fill from Folder* to
+make a sheet from each subfolder.
+
+### 3. Write an inputs file
+
+The form's JSON is short enough to write by hand. `trinity.json`:
+
+```json
+{
+  "asset_name": "Trinity",
+  "front": "characters/trinity/front.png",
+  "side": "characters/trinity/side.png",
+  "back": "characters/trinity/back.png",
+  "expression_2": "characters/trinity/neutral.png",
+  "expression_1": "characters/trinity/angry.png",
+  "expression_3": "characters/trinity/surprised.png"
+}
+```
+
+Image paths are relative to the JSON file. Fields you leave out keep their
+sample, which is why `artist_name` still reads *Gemini 2*.
+
+### 4. Render from the command line
+
+```bash
+python -m pixelref render examples/templates/contact_sheet.pxref \
+    --inputs examples/templates/trinity.json \
+    --inputs examples/templates/morpheus.json \
+    --out examples/templates/renders
+```
+
+```
+[1/2] trinity
+[2/2] morpheus
+…/renders/trinity - contact_sheet_h.png
+…/renders/trinity - contact_sheet_v.png
+…/renders/morpheus - contact_sheet_h.png
+…/renders/morpheus - contact_sheet_v.png
+```
+
+No window opens and the board file isn't changed. Every sheet is checked
+before anything is written. A typo stops the run and says where it is, for
+example `trinity: Unknown field 'frnt' (the templates have: artist_name, asset_name, back, …)`. Add
+`--check` to only check, or `--template contact_sheet_v` to render one layout.
+
+### 5. One file for the whole cast, and values for one template
+
+A field name fills **every** template that has it. To send something to just
+one template, put the template's name in front. `cast.json` gives the tall
+layout a full-body front view, with `contain` so the whole figure shows, and
+leaves the wide layout with the bust:
+
+```json
+{
+  "defaults": { "fit": "cover" },
+  "sheets": [
+    {
+      "file": "trinity",
+      "asset_name": "Trinity",
+      "front": "characters/trinity/front.png",
+      "…": "…",
+      "templates": {
+        "contact_sheet_v": {
+          "front": { "image": "characters/trinity/front_full.png", "fit": "contain" }
+        }
+      }
+    },
+    { "file": "morpheus", "…": "…" }
+  ]
+}
+```
+
+```bash
+python -m pixelref render examples/templates/contact_sheet.pxref \
+    --sheets examples/templates/cast.json --out examples/templates/renders
+```
+
+![Trinity and Morpheus rendered into both layouts](docs/images/templates_renders.webp)
+
+`"contact_sheet_v.front": …` is the same as the `templates` section, and it
+works as a spreadsheet column header too. A template's own value always wins
+over the shared one. Image settings (`fit`, `anchor`, `focus`, `upscale`) come
+from the most specific place that gives one: the slot, then the shared
+`defaults`, then the shared item, then the template's `defaults`, then the
+template's own item. A slot whose fit is locked in the template keeps it.
+
+### 6. EXRs and colour
+
+An EXR goes in a slot like any other image. An image's input can also say how
+to show it: `colorspace` (the OCIO input colour space), `exposure` (stops),
+`gamma`, `layer` (an AOV, `""` for the beauty) and `channel` (`rgb`, `r`, `g`,
+`b`, `a` or `luma`). They follow the same order as `fit`, so `defaults` can set
+them for every image. `exr/shot_010.json`:
+
+```json
+{
+  "shot": "SHOT_010",
+  "defaults": { "colorspace": "Linear Rec.709 (sRGB)" },
+  "plates": [
+    { "image": "plates/Cannon.exr", "name": "Cannon" },
+    { "image": "plates/Desk.exr", "name": "Desk  ·  exposure −4", "exposure": -4 },
+    { "image": "plates/MtTamWest.exr", "name": "Mt Tam West  ·  exposure +0.5", "exposure": 0.5 }
+  ]
+}
+```
+
+EXRs render through the board's colour view: the board's saved colour settings,
+else your preferences, else `$OCIO`. For a run that doesn't depend on whose
+machine it is, say it on the command line. These options change nothing you
+keep:
+
+```bash
+# No colour management: linear → sRGB
+python -m pixelref render examples/templates/exr/plate_review.pxref \
+    --inputs examples/templates/exr/shot_010.json --builtin-color \
+    --out examples/templates/exr/renders
+
+# Through OCIO (pip install opencolorio, or Image → Install OCIO Support…)
+python -m pixelref render examples/templates/exr/plate_review.pxref \
+    --inputs examples/templates/exr/shot_010.json \
+    --ocio ocio://default --display "sRGB - Display" \
+    --view "ACES 2.0 - SDR 100 nits (Rec.709)" \
+    --out examples/templates/exr/renders/aces
+```
+
+![The same plates through the built-in view and through ACES](docs/images/templates_exr.webp)
+
+`--look` and `--input-colorspace` (the default for images without their own)
+work the same way. A colour space, display, view or look the config doesn't
+have stops the run before anything renders, and the error lists the ones it
+has. A slot keeps the EXR settings the designer gave its image: inputs that set
+one win, and the rest come from the slot. Renders are display-referred PNG,
+JPEG or TIFF.
+
+### 7. A render remembers its inputs
+
+Every PNG a template renders carries the inputs that made it, with image paths
+relative to the PNG. Give the PNG back as inputs to make it again, from the
+command line or with **Load Inputs…** in the Fill form:
+
+```bash
+python -m pixelref render examples/templates/contact_sheet.pxref \
+    --inputs "examples/templates/renders/morpheus - contact_sheet_v.png" --out again
+```
+
+The new renders match the old ones pixel for pixel, with the per-template value
+and the defaults included. The Batch table loads renders too, one sheet each.
+Editors that re-save the picture drop the inputs, as they should.
 
 ## Updates
 

@@ -1,0 +1,6 @@
+id = "templates"
+name = "Templates"
+version = "1.0.0"
+api = 1
+requires = ["render_area", "image", "text"]
+description = "Templates: turn a render area into a reusable layout whose images and texts are fields, then fill it from a form or a JSON file to make contact sheets."

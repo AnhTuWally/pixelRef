@@ -1,6 +1,7 @@
 """``python -m pixelref`` starts the app; ``python -m pixelref --batch script.py`` runs a script headless.
 
-``python -m pixelref docs …`` searches the documentation and ``python -m pixelref mcp`` serves it
+``python -m pixelref render board.pxref --inputs a.json …`` fills a template board and renders
+it (``--help`` for the options). ``python -m pixelref docs …`` searches the documentation and ``python -m pixelref mcp`` serves it
 to AI agents (Model Context Protocol over stdio). ``python -m pixelref plugin …`` signs and
 checks plugins (for publishers).
 
@@ -30,6 +31,10 @@ def main() -> None:
         from .plugin_cli import main as plugin_main
 
         raise SystemExit(plugin_main(sys.argv[2:]))
+    if sys.argv[1:2] == ["render"]:  # fill template boards from inputs files and render them
+        from .render_cli import main as render_main
+
+        raise SystemExit(render_main(sys.argv[2:]))
     if sys.argv[1:2] == ["mcp"]:  # the documentation as an MCP server for AI agents
         from .mcp_server import main as mcp_main
 

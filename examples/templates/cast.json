@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "fit": "cover"
+  },
+  "sheets": [
+    {
+      "file": "trinity",
+      "asset_name": "Trinity",
+      "front": "characters/trinity/front.png",
+      "side": "characters/trinity/side.png",
+      "back": "characters/trinity/back.png",
+      "expression_2": "characters/trinity/neutral.png",
+      "expression_1": "characters/trinity/angry.png",
+      "expression_3": "characters/trinity/surprised.png",
+      "templates": {
+        "contact_sheet_v": {
+          "front": {
+            "image": "characters/trinity/front_full.png",
+            "fit": "contain"
+          }
+        }
+      }
+    },
+    {
+      "file": "morpheus",
+      "asset_name": "Morpheus",
+      "front": "characters/morpheus/front.png",
+      "side": "characters/morpheus/side.png",
+      "back": "characters/morpheus/back.png",
+      "expression_2": "characters/morpheus/neutral.png",
+      "expression_1": "characters/morpheus/angry.png",
+      "expression_3": "characters/morpheus/surprised.png",
+      "templates": {
+        "contact_sheet_v": {
+          "front": {
+            "image": "characters/morpheus/front_full.png",
+            "fit": "contain"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -898,6 +898,26 @@ image in the active canvas; a slider sets the thumbnail size. Open it with
 | `Shift+G` | toggle a grayscale effect |
 | `Ctrl+Shift+0` | reset the transform |
 
+While cropping:
+
+| Key | Does |
+| --- | --- |
+| `1`–`5` (`R` `P` `L` `B` `K`) | Rect, Poly, Lasso, Bezier, Knife |
+| `S` | 1:1 — square the box and keep it square |
+| `E` (or `O`) | switch the box between rectangle and ellipse (ellipse + 1:1 = circle) |
+| `M` | resize from the centre: both sides move together |
+| `H` / `V` | move only horizontally / only vertically (press again to free) |
+| `Shift` while dragging a handle | keep the box's current shape |
+| `Alt` while dragging a handle | resize from the centre (or not, when `M` is on) |
+| `Shift` while moving | move only along the direction you drag in |
+| `Ctrl+Z` / `Ctrl+Y` | undo / redo crop edits |
+| `Enter` / `Esc` | apply / cancel |
+
+Press the handle first, then hold `Shift` or `Alt`: held when you press, they add
+or subtract a new shape instead. The same switches are in the second row of the
+crop bar and in *Crop options*. An ellipse crop reopens as the same box; switch
+to Bezier mode (`4`) to reshape its four points.
+
 ## Arrange
 
 | Key | Does |
@@ -910,7 +930,12 @@ image in the active canvas; a slider sets the thumbnail size. Open it with
 | `[` / `{` | send to back / send backward |
 
 *Arrange* in the context menu also normalizes height, width or size and aligns
-edges and centres (including horizontal/vertical centers, which have no
+edges and centres. **Match Height / Width / Size to Last Picked** gives the
+selected items the height, width or size of one of them: select them, click the
+one to copy last (Shift-click), and match. *Size* fits each item in that item's
+box without changing its shape, so pictures of the same shape end up exactly the
+same size. The same buttons are under *Match last* in the Attribute Editor's
+*Align & arrange* section. Sizes change about each item's centre (including horizontal/vertical centers, which have no
 default shortcut). With fewer than two items selected, arranging works on
 everything.
 
@@ -929,6 +954,228 @@ overlapping items get equal negative gaps.
   image) into a folder.
 
 Exports wait for every effect result, so what you save is complete.
+
+### Render areas
+
+A **render area** exports a part of the board as one image at a set pixel size, for
+example a contact sheet for asset review. Draw one with **Render Area** (tool
+palette, right-click menu), or select some items first to put an area around them.
+The tool's options pick the resolution of new areas (HD, 4K, square, A4 at 300 dpi)
+and their orientation: **horizontal** (wide) or **vertical** (tall).
+
+- The area works like a backdrop. Images dropped on it join it, moving it carries
+  them, and dragging them off takes them out.
+- The orange tab above the frame shows its title and resolution. Double-click the
+  tab to rename the area; the title also names the exported file.
+- The frame always has its resolution's shape. Its size on the board doesn't change
+  the output: a 1920 × 1080 area exports 1920 × 1080 pixels however big you draw
+  it. Corner and edge points resize it (`Alt`: from the centre) and leave the
+  contents where they are.
+- In the Attribute Editor, *Width* / *Height* (or the *Render* section's preset
+  list) set the resolution. *Background* fills the image behind the contents, and
+  *Transparent* leaves it see-through (PNG and TIFF keep it; JPEG gets the
+  background colour).
+- **Horizontal / Vertical** (right-click *Render Area* menu, or *Orientation* in
+  the *Render* section) swaps the width and height: the frame turns about its
+  centre and its contents stay where they are. Presets keep the area's
+  orientation.
+- Every area has **Preview**, **100%** and **Export** buttons above its top-right
+  corner (shown when the area is big enough on screen). The same commands are in the
+  right-click menu and the Attribute Editor's *Render* section.
+- **Preview Render** opens a window with the render itself, exactly what Export
+  writes, at **100%**: one pixel of the render per screen pixel. *Fit* shows it
+  whole. Drag to pan. Transparent parts show a checkerboard. The window renders
+  again while you change the board and has its own Export button.
+- **View Render Area at 100%** zooms the canvas so the area shows at its export
+  size, centred on it.
+- **Export Render…** (`Ctrl+Alt+E`, *File*, right-click menu, the buttons) saves
+  PNG, JPEG or TIFF. With several areas selected it
+  writes one file per area into a folder. **Copy Render** puts it on the
+  clipboard.
+- The render shows only what the area holds: the frame, its tab and anything else
+  on the board under it are left out. Images are drawn from their source pixels at
+  the size the render needs, with the same exposure, channel and colour
+  management as on screen.
+- Scripting: `pxcmd.render_area.create / wrap / set_resolution / set_orientation / areas /
+  preview / view_actual_size / export_to / export_folder / copy_image`.
+
+### Templates
+
+Turn a render area into a **template** to make the same kind of sheet again and
+again with different images and words: contact sheets, turnaround reviews,
+look-dev boards.
+
+1. **Design a real sheet.** Lay out a render area with real images and captions.
+2. **Make Template…** (right-click *Render Area* menu). A checklist shows what the
+   area holds. Tick what **changes for every sheet** and give it a name (*Hero*,
+   *Title*). Leave the rest unticked, like a logo or a heading; it stays exactly
+   as it is. For a caption where only some words change ("Hero Rifle by
+   **J. Tran**"), click **Pick Words…**, select the words and click
+   **Make Field**. The rest of the text and its formatting stay as designed.
+   What you designed with is kept as each field's **sample**.
+3. **Fill Template…** opens a form beside the board, with one row per field.
+   Type the words, and drop an image (or click to choose one) on each image well.
+   Every change shows on the board at once and can be undone. *Preview…* shows
+   the render at 100%; *Export Render…* saves it. *↺* puts a field back to its
+   sample, and *Reset to Samples* does that for all of them.
+4. **Edit Template…** (the same menu, or *Template* in the Attribute Editor
+   of the render area) opens the same list with the template as it is: each
+   field's name, and for images and grids their *Fit*, *Keep*, and under ⚙
+   *Small images* and the lock. Change a name, a fit, untick a field or tick
+   something new and *Save Changes*. What the fields show now stays.
+   *Stop Being a Template*, or **Clear Template** in the render area's
+   context menu, makes it a plain render area again: every field and grid goes,
+   and the images and texts stay as they show now (undo brings it back).
+5. **Save as Template…** puts the area into your template library (*New from
+   Template…* lets you choose the folder) with a thumbnail. **New from
+   Template…** (*File*) starts a new board from one and opens the form.
+
+**Seeing what's a field.** Only things inside a render area are fields: a copy
+dragged or pasted outside it is a plain image or text. On screen, fields have a purple dashed outline and a
+tag with their name: **▣ Hero** on an image slot, **T Title · Artist** on a
+text, **▦ Views · 5 images** around a grid's region. A template render area
+has a **TEMPLATE · 4 fields** tag under it. These marks never appear in an
+export. Turn them off with *View › Show Template Fields*.
+
+**Grids: any number of images.** When the area holds two or more images of the
+same size (within 12% in width and height: a turnaround, a set of variants),
+Make Template lists them under *Repeating images* with a **Repeat as a grid**
+box, unticked. Leave it unticked and each image is its own field; tick it and
+they become one grid. Images of different sizes are never offered: make them
+the same size first with *Arrange › Match Size to Last Picked*. In a grid, the
+first image, and the caption under it, become one cell that is repeated for every image you give the grid. In the form, drop
+images or a whole folder on the grid's well (*Add Folder…* adds every image in
+it, by name), drag to reorder, double-click to change a caption, *Delete* to
+remove. The cells are laid out in the region the designed ones took, with the
+same spacing, and shrink only when more than fit. A caption shows the image's
+name (its file name unless you change it). Selecting any cell shows the grid's
+*Fit*, *Keep* and *Small images* in the Attribute Editor.
+
+**Many sheets at once.** *Batch Export…* (in the form, or the *Render Area*
+menu) shows a table: one row per sheet, one column per field, plus *File name*.
+
+- **Paste from a spreadsheet**: copy rows including the header row (column names
+  are the field names, in any order and case) and paste. Without a header row,
+  the cells go in from the selected cell on.
+- **Drop images** on an image cell, or on a grid cell to add them. A grid cell
+  lists its images separated by `;`.
+- **Fill from Folder…**: pick a folder holding one folder per sheet. Each
+  sheet is named after its folder. An image goes to the image field its file
+  name starts with (`hero_v003.exr` → *Hero*). A grid takes the images starting
+  with its name or, when the template has one grid, every image left over.
+  `Title.txt` fills the *Title* field. An `inputs.json` in the folder has the
+  last say.
+- **Load… / Save…** read CSV, TSV or JSON and write JSON
+  (`{"defaults": {...}, "sheets": [{...}, ...]}`).
+- *Show on Board* fills the board with the selected row (one undo step).
+
+A row with a problem (a missing image, a misspelt fit) gets a red ⚠ and its
+message; *Export All…* waits until every row is right. Each file is named from
+*File name*, or from *Name files* such as `{{Title}} by {{Artist}}` (`{{#}}` is
+the sheet's number), or else numbered. A board with several render areas writes
+one file per area per sheet. Exporting fills each sheet from the samples up,
+renders it, and leaves the board exactly as it was, with nothing to undo.
+
+**Images of another shape or size.** Each image field is a *slot*. A new image
+is fitted into the slot's box and never moves the layout:
+
+| Fit | What happens |
+| --- | --- |
+| *Fit whole image* | All of it shows, scaled to fit; the rest of the box stays empty |
+| *Fill (crop)* | It fills the box; *Keep* says which part stays (centre, top, left…) |
+| *Actual pixels* | One image pixel per pixel of the render, centred and cropped |
+| *Stretch* | Squeezed to the box |
+
+The template's choice is set in the Attribute Editor (*Template Field*). An image
+that was cropped when the template was made starts as *Fill (crop)*; others as
+*Fit whole image*. In the form, each image can use another *Fit* and *Keep*. With
+*Fill (crop)*, drag inside its well to choose what stays in frame. *Small
+images* decides what happens to an image with fewer pixels than its place in the
+render needs: enlarge it with a red **LOW RES** badge on the board (never in the
+export), enlarge it quietly, or never enlarge it. *Inputs can't change the fit*
+locks a slot (a logo that must always show whole).
+
+**Inputs files.** *Save Inputs…* writes what the form holds to a JSON file;
+*Load Inputs…* fills the form from one. Pipelines and scripts use the same files:
+
+```json
+{
+  "defaults": { "fit": "cover" },
+  "Title": "Hero Rifle v013",
+  "Artist": "A. Kim",
+  "Hero": "renders/rifle_beauty.exr",
+  "Detail": { "image": "renders/detail.png", "fit": "contain", "anchor": "top", "focus": [0.5, 0.3] },
+  "Turnaround": ["turn/000.png", "turn/090.png", { "image": "turn/180.png", "name": "Back" }]
+}
+```
+
+- A field's value is text, or an image path (relative paths are relative to the
+  JSON file). An image can also be an object with `fit` (`contain`, `cover`,
+  `actual`, `stretch`), `anchor` (`center`, `top`, `bottom`, `left`, `right`,
+  `top_left`…), `focus` (`[x, y]` from 0 to 1: the point to keep in frame when
+  cropping) and `upscale` (`warn`, `allow`, `never`).
+- Each setting comes from the most specific place that gives one: the item
+  itself, then `defaults`, then the template's slot, then the built-in default
+  (*Fit whole image*, centred, warn). A locked slot keeps its own fit.
+- A grid is a list of images. Each can be a path or an object with `name` (its
+  caption), its own settings, and other words for other `{{tokens}}` in the
+  caption. `{"defaults": {...}, "items": [...]}` gives the grid's own defaults,
+  which sit between the file's `defaults` and each item. An empty list hides the
+  grid.
+- **Several templates in one board** (a horizontal and a vertical sheet, say):
+  a field name fills every template that has that field. To give one template
+  its own value, put the template's name (its render area's title) in front:
+  `"contact_sheet_v.front": "front_tall.png"`, or group them in a section:
+  `"templates": {"contact_sheet_v": {"front": "front_tall.png", "defaults": {...}}}`.
+  A template's own value **always wins** over the shared one, even when the
+  shared one is filled later; `null` in the template gives it back the shared
+  value. Image settings go, from least to most specific: the slot → shared
+  `defaults` → the shared item → the template's `defaults` → the template's
+  own item. In a spreadsheet, a `contact_sheet_v.front` column does the same.
+- Fields left out keep what they show, and `null` puts a field back to its
+  sample. A mistake (an unknown field, a misspelt fit, a missing image) changes
+  nothing and says where it is, for example `Hero.fit: 'cropp' is not one of …`.
+- **From the command line** (no window, nothing saved to the board):
+
+  ```bash
+  python -m pixelref render board.pxref --inputs trinity.json --inputs morpheus.json --out renders
+  python -m pixelref render board.pxref --sheets cast.json          # JSON, CSV or TSV: many sheets
+  python -m pixelref render board.pxref --folder shots/             # a sheet per folder
+  ```
+
+  Each `--inputs` file is one sheet, named after the file (`trinity.json` →
+  `trinity.png`, or `trinity - contact_sheet_v.png` when the board has several
+  templates). `--template NAME` renders only that template (repeatable),
+  `--format png|jpg|tif` picks the format, `--name "{{asset_name}} v{{#}}"`
+  names sheets that don't say `"file"`, and `--check` only checks the inputs.
+  Every sheet is checked before anything is written; a problem prints where it
+  is and exits with status 1. Relative image paths are relative to the file
+  that names them. A worked example is in `examples/templates/`.
+- **EXR images and colour.** An image's input can also set how an EXR is
+  shown: `colorspace` (OCIO input colour space), `exposure` (stops, −20 to 20),
+  `gamma` (0.1 to 5), `layer` (an AOV; `""` is the beauty) and `channel` (`rgb`,
+  `r`, `g`, `b`, `a`, `luma`), in the same places and order as `fit` (`defaults`
+  included). What the inputs leave out comes from the slot: the EXR settings the
+  designer gave its image. Changing them by hand on a slot changes the slot.
+  A colour space the OCIO config doesn't have is an error before anything changes.
+- **Colour in renders.** EXRs render through the board's colour view: OCIO
+  when colour management is on (the board's saved colour settings, else your
+  preferences, else `$OCIO`), otherwise the built-in linear → sRGB view. Renders
+  are display-referred 8-bit images. `python -m pixelref render` can set the
+  view for one run, changing nothing you keep: `--ocio CONFIG` (a path or
+  `ocio://default`), `--display`, `--view`, `--look`, `--input-colorspace` (the
+  default for images without their own) or `--builtin-color`. The run reads a
+  copy of your preferences and doesn't add the board to your recent files.
+- **A render remembers its inputs.** A template's PNG renders (Export, Batch,
+  the command line) carry the inputs that made them, with image paths relative
+  to the PNG. Load Inputs…, the Batch table's Load… and `--inputs render.png`
+  take such a PNG and make it again. Programs that re-save the picture drop the
+  inputs. Other plugins can add their own data to render-area PNGs through the
+  `render_area.png_chunks` extension point.
+- Scripting: `pxcmd.templates.make / fill / fill_file / fields / inputs /
+  save_inputs / reset / set_slot / rename_field / set_text_fields / clear_fields /
+  instantiate`, and for batches `read_sheets / folder_sheets / check_sheets /
+  save_sheets / export_batch`.
 
 ### Editable PNGs
 

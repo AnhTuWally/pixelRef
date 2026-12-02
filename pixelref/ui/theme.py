@@ -300,6 +300,17 @@ QTreeView::branch:has-children:closed { image: url(%(right10)s); }
 QTreeView::branch:has-children:open { image: url(%(down10)s); }
 QTreeView::branch:has-children:closed:hover { image: url(%(right10h)s); }
 QTreeView::branch:has-children:open:hover { image: url(%(down10h)s); }
+QCheckBox::indicator, QGroupBox::indicator {
+    width: 14px; height: 14px; border: 1px solid #8a93a3; border-radius: 3px; background: #22252c;
+}
+QCheckBox::indicator:hover, QGroupBox::indicator:hover { border-color: #d5e8ff; }
+QCheckBox::indicator:checked, QGroupBox::indicator:checked {
+    background: #3d8ef0; border-color: #3d8ef0; image: url(%(tick)s);
+}
+QCheckBox::indicator:indeterminate { background: #3d8ef0; border-color: #3d8ef0; }
+QCheckBox::indicator:disabled { border-color: #4a505c; background: #1b1d22; }
+QCheckBox::indicator:checked:disabled { background: #2d4a70; border-color: #2d4a70; image: url(%(tick_off)s); }
+QCheckBox:disabled { color: #6b7280; }
 """
 
 
@@ -314,4 +325,6 @@ def stylesheet() -> str:
         "right10": icon_file("chevron_right", 10, muted),
         "down10h": icon_file("chevron_down", 10, bright),
         "right10h": icon_file("chevron_right", 10, bright),
+        "tick": icon_file("tick", 14, "#ffffff"),
+        "tick_off": icon_file("tick", 14, "#9aa4b5"),
     }

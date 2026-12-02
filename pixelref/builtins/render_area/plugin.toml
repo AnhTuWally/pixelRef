@@ -1,0 +1,6 @@
+id = "render_area"
+name = "Render Areas"
+version = "1.0.0"
+api = 1
+requires = ["backdrops", "gizmo"]
+description = "Render areas: frames with a pixel resolution that hold images like a backdrop and export what they hold as one image (contact sheets, review boards)."

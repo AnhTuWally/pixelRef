@@ -112,6 +112,48 @@ def rect_to_points(x: float, y: float, w: float, h: float) -> list[list[float]]:
     return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 
 
+ELLIPSE_KAPPA = 0.5522847498  # cubic Bezier handle length for a quarter circle, per unit radius
+
+
+def ellipse_points(x: float, y: float, w: float, h: float) -> list[list[float]]:
+    """Four Bezier anchors (top, right, bottom, left) tracing the ellipse inscribed in a box."""
+    cx, cy = float(x) + float(w) / 2.0, float(y) + float(h) / 2.0
+    rx, ry = float(w) / 2.0, float(h) / 2.0
+    kx, ky = rx * ELLIPSE_KAPPA, ry * ELLIPSE_KAPPA
+
+    def r(v: float) -> float:
+        return round(v, 3) + 0.0
+
+    return [
+        [r(cx), r(cy - ry), r(cx - kx), r(cy - ry), r(cx + kx), r(cy - ry)],
+        [r(cx + rx), r(cy), r(cx + rx), r(cy - ky), r(cx + rx), r(cy + ky)],
+        [r(cx), r(cy + ry), r(cx + kx), r(cy + ry), r(cx - kx), r(cy + ry)],
+        [r(cx - rx), r(cy), r(cx - rx), r(cy + ky), r(cx - rx), r(cy - ky)],
+    ]
+
+
+def ellipse_bounds(crop: Any, tol: float = 0.05) -> list[float] | None:
+    """``[x, y, w, h]`` when ``crop`` is exactly one ellipse made by :func:`ellipse_points`, else ``None``."""
+    if crop is None or is_rect_crop(crop):
+        return None
+    contours = crop_contours(crop)
+    if len(contours) != 1 or contours[0].get("subtract", False):
+        return None
+    pts = contours[0]["points"]
+    if len(pts) != 4 or any(len(p) != 6 for p in pts):
+        return None
+    x0, x1 = float(pts[3][0]), float(pts[1][0])
+    y0, y1 = float(pts[0][1]), float(pts[2][1])
+    box = [x0, y0, x1 - x0, y1 - y0]
+    if box[2] <= 0.0 or box[3] <= 0.0:
+        return None
+    expected = ellipse_points(*box)
+    for got, want in zip(pts, expected):
+        if any(abs(float(a) - b) > tol for a, b in zip(got, want)):
+            return None
+    return box
+
+
 def crop_contours(crop: Any) -> list[dict[str, Any]]:
     """Uniform list of ``{'points': [[...], ...], 'subtract': bool}`` for any valid crop."""
     if crop is None:

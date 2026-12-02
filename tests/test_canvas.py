@@ -614,6 +614,113 @@ def test_freeform_crop_modes():
         h.close()
 
 
+def test_crop_resize_box_helper():
+    from PySide6.QtCore import QRectF
+
+    from pixelref.builtins.crop.ui import resize_box
+
+    bounds = QRectF(0, 0, 200, 100)
+    start = QRectF(50, 20, 100, 60)
+    # Corner drag with a 1:1 ratio stays square, anchored at the opposite corner.
+    r = resize_box(start, "br", QPointF(170, 90), bounds, ratio=1.0)
+    assert r.width() == r.height() and r.topLeft() == QPointF(50, 20)
+    # An edge dragged from the centre grows both sides by the same amount.
+    r = resize_box(start, "mr", QPointF(170, 50), bounds, from_center=True)
+    assert r == QRectF(30, 20, 140, 60)
+    # Vertical edge from the centre, too.
+    r = resize_box(start, "bm", QPointF(100, 90), bounds, from_center=True)
+    assert r == QRectF(50, 10, 100, 80)
+    # Clamped at the image edge: centre and ratio are kept.
+    r = resize_box(start, "br", QPointF(400, 400), bounds, ratio=1.0, from_center=True)
+    assert r.width() == r.height() and approx(r.center().x(), 100) and approx(r.center().y(), 50)
+    assert bounds.contains(r)
+    # An edge handle with a ratio keeps the other side centred.
+    r = resize_box(start, "mr", QPointF(110, 50), bounds, ratio=1.0)
+    assert r == QRectF(50, 20, 60, 60)
+    # The handle never crosses its anchor.
+    r = resize_box(start, "ml", QPointF(190, 50), bounds)
+    assert r.width() == 2.0 and r.right() == 150.0
+
+
+def test_crop_ellipse_geometry():
+    from pixelref.core import crop as crop_geom
+
+    pts = crop_geom.ellipse_points(10, 20, 100, 50)
+    assert len(pts) == 4 and all(len(p) == 6 for p in pts)
+    assert crop_geom.ellipse_bounds(crop_geom.validate_crop(pts)) == [10.0, 20.0, 100.0, 50.0]
+    assert crop_geom.crop_bounds(pts) == [10.0, 20.0, 100.0, 50.0]
+    assert crop_geom.ellipse_bounds([[0, 0], [10, 0], [5, 8]]) is None
+    assert crop_geom.ellipse_bounds([0, 0, 10, 10]) is None
+    assert crop_geom.ellipse_bounds(None) is None
+
+
+def test_crop_square_ellipse_center_and_axis_lock():
+    from PySide6.QtCore import QRectF
+
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=200, h=100)
+        h.select(["Img"])
+        tool = h.app.tools.get("crop")
+        tool.options.reset(factory=True)
+
+        # S makes the largest centred square; E turns it into a circle.
+        h.trigger("crop.start")
+        h.key(Qt.Key_S)
+        assert tool.rect == QRectF(50, 0, 100, 100)
+        h.key(Qt.Key_E)
+        assert tool.shape == "ellipse"
+        # Resizing keeps 1:1: drag the right edge in.
+        h.drag(h.vp(150, 50), h.vp(130, 50))
+        assert tool.rect.width() == tool.rect.height() == 80.0
+        h.key(Qt.Key_Return)
+        crop = h.attr("Img", "crop")
+        assert len(crop) == 4 and all(len(p) == 6 for p in crop), crop
+        assert h.item("Img").crop_rect() == QRectF(50, 10, 80, 80)
+        assert not h.item("Img").shape().contains(QPointF(52.0, 12.0)), "circle corners are cut away"
+
+        # Reopening gives back the editable circle box.
+        h.trigger("crop.start")
+        assert tool.mode == "rect" and tool.shape == "ellipse" and not tool.has_custom_contours
+        assert tool.rect == QRectF(50, 10, 80, 80)
+        # Ctrl+Z after switching back to a rectangle restores the ellipse.
+        h.key(Qt.Key_E)
+        assert tool.shape == "rect"
+        h.key(Qt.Key_Z, Qt.ControlModifier)
+        assert tool.shape == "ellipse"
+        h.key(Qt.Key_Escape)
+        h.trigger("crop.reset")
+        tool.options.reset(factory=True)
+
+        # H locks the move to horizontal, V to vertical.
+        h.trigger("crop.start")
+        h.drag(h.vp(0, 0), h.vp(40, 20))  # box 40,20 .. 200,100
+        h.drag(h.vp(200, 100), h.vp(160, 80))  # box 40,20 .. 160,80
+        assert tool.rect == QRectF(40, 20, 120, 60)
+        h.key(Qt.Key_H)
+        h.drag(h.vp(100, 50), h.vp(80, 35))
+        assert tool.rect == QRectF(20, 20, 120, 60)
+        h.key(Qt.Key_V)
+        h.drag(h.vp(100, 50), h.vp(120, 35))
+        assert tool.rect == QRectF(20, 5, 120, 60)
+        h.key(Qt.Key_V)
+        assert tool.options.get("axis_lock") == "free"
+
+        # Holding Alt after pressing an edge handle resizes from the centre.
+        h.mouse("press", h.vp(140, 35))
+        h.mouse("move", h.vp(150, 35), buttons=Qt.LeftButton, modifiers=Qt.AltModifier)
+        h.mouse("release", h.vp(150, 35), modifiers=Qt.AltModifier)
+        assert tool.rect == QRectF(10, 5, 140, 60)
+        # M makes centre resizing the default.
+        h.key(Qt.Key_M)
+        h.drag(h.vp(80, 65), h.vp(80, 75))
+        assert tool.rect == QRectF(10, 0, 140, 70)
+        h.key(Qt.Key_Return)
+        assert h.attr("Img", "crop") == [10.0, 0.0, 140.0, 70.0]
+    finally:
+        h.close()
+
+
 def test_flip_rotate_reset_grayscale():
     h = make()
     try:
@@ -659,6 +766,41 @@ def test_arrange_normalize_align():
         h.refresh()
         tops = {round(h.item(n).scene_content_rect().top(), 3) for n in "ABC"}
         assert len(tops) == 1, tops
+    finally:
+        h.close()
+
+
+def test_match_size_copies_the_size_of_the_item_picked_last():
+    h = make()
+    try:
+        h.add_image("A", 0, 0, w=300, h=100)
+        h.add_image("B", 400, 0, w=100, h=200)
+        h.add_image("C", 600, 0, w=200, h=100)
+        h.select(["A", "B"])
+        h.run("select", ["C"], add=True)  # C picked last: the reference
+        assert h.session.selection.active == "C"
+        h.run("arrange.match", "height")
+        h.refresh()
+        assert [round(h.item(n).scene_content_rect().height(), 3) for n in "ABC"] == [100.0] * 3
+        h.undo()
+        h.run("arrange.match", "size", "B")
+        h.refresh()
+        rect = {n: h.item(n).scene_content_rect() for n in "ABC"}
+        assert approx(rect["A"].width(), 100) and approx(rect["A"].height(), 100 / 3), "fits B's box, same shape"
+        assert approx(rect["C"].width(), 100) and approx(rect["C"].height(), 50)
+        assert approx(rect["B"].width(), 100) and approx(rect["B"].height(), 200), "the reference stays"
+        assert approx(rect["C"].center().x(), 700) and approx(rect["C"].center().y(), 50), "about its centre"
+        h.undo()
+        h.add_image("D", 0, 300, w=150, h=75)
+        h.run("arrange.match", "size", "C", ["C", "D"])  # same shape: exactly the same box
+        h.refresh()
+        assert approx(h.item("D").scene_content_rect().width(), 200)
+        assert approx(h.item("D").scene_content_rect().height(), 100)
+        try:
+            h.run("arrange.match", "size", "B", ["C", "D"])
+            raise AssertionError("a reference outside the items is refused")
+        except Exception as exc:
+            assert "not one of" in str(exc)
     finally:
         h.close()
 

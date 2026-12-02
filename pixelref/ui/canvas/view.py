@@ -235,6 +235,9 @@ def draw_background(painter: QPainter, rect: QRectF, spec: BackgroundSpec) -> No
     painter.drawLines(lines)
 
 
+_SHORTCUT_OVERRIDE = QEvent.ShortcutOverride  # (enum lookups are slow per event)
+
+
 class CanvasView(QGraphicsView):
     MIN_ZOOM = 0.01
     MAX_ZOOM = 64.0
@@ -814,6 +817,14 @@ class CanvasView(QGraphicsView):
         self.app.input.leave(self)
 
     # ---- Keyboard & wheel --------------------------------------------------------------------
+
+    def event(self, event) -> bool:  # noqa: ANN001
+        if event.type() == _SHORTCUT_OVERRIDE:
+            tool = self.app.tools.active
+            if tool is not None and tool.claims_key(event.key(), event.modifiers()):
+                event.accept()  # the key comes to keyPressEvent (and the tool) instead
+                return True
+        return super().event(event)
 
     def keyPressEvent(self, event) -> None:  # noqa: ANN001
         with self.app.canvas.event_guard():
