@@ -370,3 +370,202 @@ def test_view_menu_toggles_free_mode_and_settle_has_a_menu_item():
         assert "backdrops.settle" in entries
     finally:
         h.close()
+
+
+def test_collapsing_a_backdrop_makes_a_pill_that_keeps_its_contents_and_takes_nothing_in():
+    s = headless()
+    inside = _rect(s, "In", 120, 150, 100, 80)
+    back = _backdrop(s, "Tray", 100, 100, 300, 300)
+    s.selection.set([back, inside])
+    assert s.run("backdrops.collapse") == [back]
+    assert s.scene.nodes[back].attrs["collapsed"] is True
+    assert s.selection.names == [back], "hidden contents leave the selection"
+    left, top, width, height = s.world_bounds(back)
+    assert (left, top) == (100.0, 100.0), "the pill keeps the top-left corner"
+    assert abs(height - 18.0 * 1.8) < 1e-9 and width < 300.0, (width, height)
+    assert s.scene.nodes[back].attrs["size"] == [300.0, 300.0], "the full size is kept for expanding"
+    # Its contents stay on it, even though they now lie outside the pill.
+    assert s.run("backdrops.settle", [inside, back]) == [] and s.scene.nodes[inside].parent == back
+    # Something dropped where the backdrop was does not join the pill.
+    loose = _rect(s, "Loose", 150, 250, 50, 50)
+    assert s.run("backdrops.settle", [loose]) == [] and s.scene.nodes[loose].parent is None
+    # Moving the pill carries its contents.
+    s.run("set_attr", f"{back}.translate", [200.0, 100.0])
+    assert s.world_bounds(inside) == [220.0, 150.0, 100.0, 80.0]
+    # Toggling again expands it; undo collapses it again.
+    assert s.run("backdrops.collapse", [back]) == [back]
+    assert s.world_bounds(back) == [200.0, 100.0, 300.0, 300.0]
+    s.undo.undo()
+    assert s.scene.nodes[back].attrs["collapsed"] is True
+    assert s.run("backdrops.collapse", [back], True) == [], "already collapsed"
+
+
+def test_the_pill_is_as_wide_as_its_title():
+    s = headless()
+    a = _backdrop(s, "A", 0, 0, 500, 500)
+    s.run("backdrops.collapse", [a])
+    short = s.world_bounds(a)[2]
+    _rect(s, "R", 10, 900, 10, 10)
+    s.run("backdrops.adopt", a, ["R"])
+    assert s.world_bounds(a)[2] == short, "what it holds is counted by the fold badge, not the pill"
+    s.run("set_attr", f"{a}.title", "A much longer backdrop title")
+    assert s.world_bounds(a)[2] > short
+
+
+def test_collapse_needs_a_backdrop():
+    import pytest
+
+    from pixelref.core.errors import CommandError
+
+    s = headless()
+    rect = _rect(s, "R", 0, 0, 10, 10)
+    with pytest.raises(CommandError):
+        s.run("backdrops.collapse", [rect])
+
+
+def _fold_buttons(h):
+    from pixelref.builtins.backdrops.ui import BackdropFoldButtons
+
+    return next(x for x in h.app.input.handlers() if isinstance(x, BackdropFoldButtons))
+
+
+def test_the_fold_button_collapses_the_backdrop_into_a_pill_and_hides_its_contents():
+    h = make()
+    try:
+        item = h.run("rect.create", 120, 150, 100, 80, "In")
+        back = h.run("backdrops.create", 100, 100, 300, 300, "Tray", base_name="Tray")
+        h.select([])
+        h.refresh()
+        buttons = _fold_buttons(h)
+        assert back not in buttons.candidates(h.view), "no button until it is hovered or selected"
+        h.mouse("move", h.vp(300, 350), buttons=Qt.NoButton)  # over its body, not only the title bar
+        rect = buttons.button_rect(h.view, back)
+        assert back in buttons.candidates(h.view) and buttons.label(back) == "−"
+        title_bar = h.view.mapFromScene(h.item(back).mapRectToScene(h.item(back).header_rect())).boundingRect()
+        assert title_bar.contains(rect.center().toPoint()), "on the title bar, just after the title"
+        h.mouse("move", rect.center().toPoint(), buttons=Qt.NoButton)
+        h.click(rect.center().toPoint())
+        h.refresh()
+        assert h.attr(back, "collapsed") is True
+        assert not h.item(item).isVisible(), "the contents are hidden"
+        pill = h.item(back).content_rect()
+        assert abs(pill.height() - 18.0 * 1.8) < 1e-9 and pill.width() < 300.0
+        badge = buttons.button_rect(h.view, back)
+        assert buttons.label(back) == "+1" and abs(badge.left() - rect.left()) < 1.0, "+N where − was"
+        h.select([back])
+        assert h.app.actions.get("backdrops.collapse").text() == "Expand Backdrop"
+        assert not h.gizmo()["handles_vp"], "a pill has no resize points"
+        h.select([])
+        h.mouse("move", badge.center().toPoint(), buttons=Qt.NoButton)
+        h.click(badge.center().toPoint())
+        h.refresh()
+        assert h.attr(back, "collapsed") is False and h.item(item).isVisible()
+        h.select([back])
+        assert h.app.actions.get("backdrops.collapse").text() == "Collapse Backdrop"
+        h.trigger("backdrops.collapse")
+        h.refresh()
+        assert h.attr(back, "collapsed") is True and not h.item(item).isVisible()
+        h.undo()
+        h.refresh()
+        assert h.attr(back, "collapsed") is False and h.item(item).isVisible()
+    finally:
+        h.close()
+
+
+def test_the_backdrop_menu_offers_collapse_only_for_a_selected_backdrop():
+    h = make()
+    try:
+        back = h.run("backdrops.create", 0, 0, 300, 300, "Tray", base_name="Tray")
+        rect = h.run("rect.create", 600, 0, 50, 50, "R")
+        h.refresh()
+        entries = [e for e in h.app.menus.items if e.menu == "canvas" and e.action == "backdrops.collapse"]
+        assert entries and entries[0].path == ("Backdrop",)
+        h.select([rect])
+        assert not h.app.session.context.evaluate(entries[0].when)
+        h.select([back])
+        assert h.app.session.context.evaluate(entries[0].when)
+    finally:
+        h.close()
+
+
+def test_links_to_contents_of_a_collapsed_backdrop_end_at_the_pill():
+    h = make()
+    try:
+        inside = h.run("rect.create", 120, 150, 100, 80, "In")
+        other = h.run("rect.create", 250, 200, 100, 80, "Other")
+        outside = h.run("rect.create", 150, 600, 100, 80, "Out")
+        back = h.run("backdrops.create", 100, 100, 300, 300, "Tray", base_name="Tray")
+        across = h.run("links.connect", inside, outside)
+        within = h.run("links.connect", inside, other)
+        h.refresh()
+        link = h.item(across)
+        assert not link.stood_in("source") and link.end_names() == (inside, outside)
+        h.run("backdrops.collapse", [back], True)
+        h.refresh()
+        link = h.item(across)
+        assert link.isVisible() and link.route_points(), "the link stays, drawn from the pill"
+        assert link.stood_in("source") and not link.stood_in("target")
+        assert link.end_names() == (back, outside)
+        start = link.sceneTransform().map(link.route_points()[0])
+        pill = h.item(back).sceneBoundingRect()
+        assert pill.adjusted(-12, -12, 12, 12).contains(start), (start, pill)
+        assert not h.item(within).route_points(), "a link inside the same pill is not drawn"
+        # The end on the pill has no handle, so it can't be dragged onto the pill by mistake.
+        h.select([across])
+        g = h.gizmo()
+        assert "src" not in g["handles_vp"] and "dst" in g["handles_vp"]
+        # The pill carries the end along when it moves; expanding gives the real end back.
+        h.run("set_attr", f"{back}.translate", [500.0, 100.0])
+        h.refresh()
+        link = h.item(across)
+        moved = link.sceneTransform().map(link.route_points()[0])
+        assert h.item(back).sceneBoundingRect().adjusted(-12, -12, 12, 12).contains(moved)
+        h.run("backdrops.collapse", [back], False)
+        h.refresh()
+        link = h.item(across)
+        assert not link.stood_in("source") and link.end_names() == (inside, outside)
+        assert h.attr(across, "source") == h.app.session.scene.nodes[inside].id, "the stored end never changed"
+    finally:
+        h.close()
+
+
+def test_a_link_kept_on_a_collapsed_backdrop_still_shows_when_it_leads_out():
+    h = make()
+    try:
+        inside = h.run("rect.create", 120, 150, 100, 80, "In")
+        outside = h.run("rect.create", 600, 150, 100, 80, "Out")
+        back = h.run("backdrops.create", 100, 100, 300, 300, "Tray", base_name="Tray")
+        link = h.run("links.connect", inside, outside)
+        h.run("backdrops.adopt", back, [link])
+        h.run("backdrops.collapse", [back], True)
+        h.refresh()
+        assert h.parent_of(link) == back
+        assert h.item(link).isVisible() and h.item(link).route_points()
+    finally:
+        h.close()
+
+
+def test_zoomed_out_the_fold_button_keeps_its_size_and_still_works():
+    from pixelref.plugin_api.ui import fold
+
+    h = make()
+    try:
+        back = h.run("backdrops.create", 0, 0, 400, 300, "Tray", base_name="Tray")
+        h.select([back])
+        h.run("navigation.zoom", 0.1)
+        h.refresh()
+        buttons = _fold_buttons(h)
+        rect = buttons.button_rect(h.view, back)
+        assert rect is not None and rect.height() == fold.SIZE, "the same size on screen at any zoom"
+        image = h.grab()
+        background = image.pixelColor(h.vp(-2000, -2000))
+        assert image.pixelColor(rect.center().toPoint()) != background, "and it is painted"
+        h.mouse("move", rect.center().toPoint(), buttons=Qt.NoButton)
+        h.click(rect.center().toPoint())
+        h.refresh()
+        assert h.attr(back, "collapsed") is True
+        h.run("navigation.zoom", 0.001)
+        h.refresh()
+        assert buttons.button_rect(h.view, back) is None, "a backdrop a few pixels big gets none"
+    finally:
+        h.close()

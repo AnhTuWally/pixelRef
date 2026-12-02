@@ -430,6 +430,7 @@ class CanvasDocument:
                 parent_locked = locked[chain_name] = bool(node["attrs"].get("locked", 0)) or parent_locked
                 parent_visible = visible[chain_name] = bool(node["attrs"].get("visibility", 1)) and parent_visible
 
+        flipped: list[QRectF] = []  # items shown or hidden: Qt doesn't always report a hidden item's area
         for name, item in self.items.items():
             if name not in locked:
                 inherit(name)
@@ -441,10 +442,16 @@ class CanvasDocument:
             if expected_visible and rule is not None:
                 expected_visible = bool(rule())
             if fresh is None or name in fresh or item.isVisible() != expected_visible:
+                if fresh is not None and name not in fresh and item.isVisible() != expected_visible:
+                    # A visibility rule flipped (a collapsed backdrop or branch): the node itself didn't
+                    # change, so nothing else drops the tiles it covers.
+                    flipped.append(item.mapRectToScene(item.boundingRect() | item.childrenBoundingRect()))
                 item.setVisible(expected_visible)
             z = float(order.get(name, 0))
             if item.zValue() != z:
                 item.setZValue(z)
+        if flipped:
+            self.scene.content_changed.emit(flipped)
         self.update_child_input()
         for name, item in self.items.items():
             node = self.nodes.get(name)

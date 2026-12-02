@@ -279,6 +279,13 @@ class Finder:
         name = session.scene.resolve(name)
         if self.ui.canvas.item(name) is None:
             raise CommandError(f"'{name}' isn't on the canvas")
+        # Folded away (a collapsed branch, or a backdrop collapsed into a pill): unfold it first.
+        for _ in range(2):  # a branch can be folded inside a pill, and the other way round
+            for reveal in ("links.reveal", "backdrops.reveal"):
+                item = self.ui.canvas.item(name)
+                if item is not None and not item.isVisible() and session.commands.exists(reveal):
+                    session.run(reveal, name)
+                    self.ui.canvas.refresh()
         if not session.compute(name, "world_visibility"):
             self.ui.toast(f"'{name}' is hidden (Alt+H shows everything)")
         if session.commands.exists("links.go_to"):

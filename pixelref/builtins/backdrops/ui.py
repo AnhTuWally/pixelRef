@@ -3,6 +3,10 @@
 The backdrop item draws a tinted frame with a title bar. Only the title bar and the border pick it,
 so a click or rubber band inside the frame reaches what sits on it. Dragging things onto or off a
 backdrop settles when the mouse is released (hold Alt then to move without joining or leaving).
+
+Hovering or selecting a backdrop shows the canvas's fold button just after its title: "−" collapses
+it into a pill, which then shows a "+N" badge in the same place to expand it again (the same buttons
+as collapsing a branch of links; see ``pixelref.ui.canvas.fold``).
 """
 
 from __future__ import annotations
@@ -12,23 +16,22 @@ import math
 import time
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QApplication, QCheckBox, QGraphicsItem, QInputDialog, QLabel
 
 from pixelref.plugin_api import Attr
 from pixelref.plugin_api.contracts import InspectorSection, PaletteButton
-from pixelref.plugin_api.ui import HANDLED, NodeItemMixin, PointerEvent, Tool, theme
+from pixelref.plugin_api.ui import HANDLED, FoldButtons, NodeItemMixin, PointerEvent, Tool, fold, theme
 from pixelref.plugin_api.ui import widgets as _widgets
 from pixelref.plugin_api.ui import widgets as w
 
-from . import BACKDROP, DEFAULT_SIZE
+from . import BACKDROP, DEFAULT_SIZE, TITLE_FACTOR, is_collapsed, pill_layout
 
 CORNERS = ("tl", "tr", "br", "bl")
 EDGES = ("tm", "mr", "bm", "ml")
 OPPOSITE = {"tl": "br", "tr": "bl", "br": "tl", "bl": "tr", "tm": "bm", "bm": "tm", "ml": "mr", "mr": "ml"}
 MIN_HIT = 10.0  # border pick width (scene units)
-TITLE_FACTOR = 1.8  # title bar height = title size × this
 SNAP_MARGIN_PX = 4.0  # "touch" reaches this many screen pixels
 
 
@@ -50,6 +53,8 @@ class BackdropItem(NodeItemMixin, QGraphicsItem):
         self._title_size = 18.0
         self._color = QColor(90, 140, 200)
         self._fill_opacity = 0.18
+        self._attrs: dict[str, Any] = {}
+        self._collapsed = False
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
@@ -62,17 +67,36 @@ class BackdropItem(NodeItemMixin, QGraphicsItem):
         self._title_size = max(4.0, float(attrs.get("title_size", 18.0)))
         self._color = _widgets.color_from(attrs.get("color", [90, 140, 200]))
         self._fill_opacity = max(0.0, min(1.0, float(attrs.get("fill_opacity", 0.18))))
+        self._attrs = dict(attrs)
+        self._collapsed = bool(attrs.get("collapsed", False))
         self.update()
+
+    @property
+    def collapsed(self) -> bool:
+        return self._collapsed
+
+    @property
+    def stands_in_for_contents(self) -> bool:
+        """Collapsed, it is drawn in place of what it holds (links to its contents end at the pill)."""
+        return self._collapsed
+
+    def pill(self) -> Any:
+        return pill_layout(self._attrs)
 
     # ---- Geometry -------------------------------------------------------------------------
 
     def header_height(self) -> float:
+        if self._collapsed:
+            return self.pill().height
         return min(self._size.y(), self._title_size * TITLE_FACTOR)
 
     def header_rect(self) -> QRectF:
-        return QRectF(0.0, 0.0, self._size.x(), self.header_height())
+        return QRectF(0.0, 0.0, self.content_rect().width(), self.header_height())
 
     def content_rect(self) -> QRectF:
+        if self._collapsed:
+            layout = self.pill()
+            return QRectF(0.0, 0.0, layout.width, layout.height)
         return QRectF(0.0, 0.0, self._size.x(), self._size.y())
 
     def boundingRect(self) -> QRectF:
@@ -81,6 +105,10 @@ class BackdropItem(NodeItemMixin, QGraphicsItem):
 
     def shape(self) -> QPainterPath:
         """The title bar and the border: the frame's body lets clicks through to its contents."""
+        if self._collapsed:
+            pill = QPainterPath()
+            pill.addRect(self.content_rect())
+            return pill
         border = QPainterPath()
         border.addRect(self.content_rect())
         stroker = QPainterPathStroker()
@@ -107,8 +135,37 @@ class BackdropItem(NodeItemMixin, QGraphicsItem):
 
     # ---- Painting -------------------------------------------------------------------------
 
+    def _text_color(self) -> QColor:
+        return QColor(255, 255, 255, 235) if self._color.lightnessF() < 0.72 else QColor(20, 24, 32, 235)
+
+    def _title_font(self) -> QFont:
+        font = QFont()
+        font.setPixelSize(max(1, int(round(self._title_size))))
+        font.setBold(True)
+        return font
+
+    def _paint_pill(self, painter: QPainter) -> None:
+        layout = self.pill()
+        rect = self.content_rect()
+        radius = rect.height() / 2.0
+        fill = QColor(self._color)
+        fill.setAlpha(215)
+        edge = QColor(self._color).darker(130)
+        painter.setPen(QPen(edge, 1.5))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(rect.adjusted(0.75, 0.75, -0.75, -0.75), radius, radius)
+        font = self._title_font()
+        painter.setFont(font)
+        painter.setPen(self._text_color())
+        text_rect = QRectF(layout.pad, 0.0, layout.title_width, rect.height())
+        elided = QFontMetricsF(font).elidedText(self._title, Qt.ElideRight, max(1.0, text_rect.width()))
+        painter.drawText(text_rect, Qt.AlignVCenter | Qt.AlignLeft, elided)
+
     def paint_content(self, painter: QPainter, option, widget=None) -> None:  # noqa: ANN001
         painter.setRenderHint(QPainter.Antialiasing, True)
+        if self._collapsed:
+            self._paint_pill(painter)
+            return
         rect = self.content_rect()
         radius = min(10.0, rect.width() / 8.0, rect.height() / 8.0)
         body = QColor(self._color)
@@ -130,11 +187,9 @@ class BackdropItem(NodeItemMixin, QGraphicsItem):
         painter.drawPath(title_bar)
         if not self._title:
             return
-        font = QFont()
-        font.setPixelSize(max(1, int(round(self._title_size))))
-        font.setBold(True)
+        font = self._title_font()
         painter.setFont(font)
-        painter.setPen(QColor(255, 255, 255, 235) if self._color.lightnessF() < 0.72 else QColor(20, 24, 32, 235))
+        painter.setPen(self._text_color())
         pad = self._title_size * 0.6
         text_rect = self.header_rect().adjusted(pad, 0.0, -pad, 0.0)
         elided = QFontMetricsF(font).elidedText(self._title, Qt.ElideRight, max(1.0, text_rect.width()))
@@ -148,6 +203,9 @@ class BackdropHandles:
     labels = {"backdrop_resize": "Resize backdrop"}
 
     def build(self, gizmo: Any, view: Any, item: Any, g: dict[str, Any]) -> None:
+        if item.collapsed:  # a pill sizes itself to its title
+            g["handles_vp"] = {}
+            return None
         st = item.sceneTransform()
         for name, point in local_handle_points(item.content_rect()).items():
             g["handles_vp"][name] = view.to_viewport(st.map(point))
@@ -398,6 +456,78 @@ def paint_contents_outline(ui: Any, view: Any, painter: QPainter) -> None:
             painter.drawPolygon(polygon)
 
 
+class BackdropFoldButtons(FoldButtons):
+    """The fold button of a backdrop, just after its title: where a pill's end is once collapsed,
+    so "−" turns into "+N" under the pointer."""
+
+    status_collapse = "Click to collapse the backdrop into a pill"
+    status_expand = "Click to expand the backdrop"
+    INSET = 6.0  # px between the title and the button
+
+    def backdrops(self) -> list[BackdropItem]:
+        canvas = self.ui.canvas
+        return canvas.cached("backdrops.items", lambda: [
+            item for item in canvas.items.values() if isinstance(item, BackdropItem)])
+
+    def can_fold(self, name: str) -> bool:
+        node = self.ui.session.scene.nodes.get(name)
+        return node is not None and node.node_type == BACKDROP
+
+    def is_collapsed(self, name: str) -> bool:
+        return is_collapsed(self.ui.session.scene.nodes.get(name))
+
+    def collapsed(self) -> list[str]:
+        return [item.node_name for item in self.backdrops() if item.collapsed and item.isVisible()]
+
+    def count(self, name: str) -> int:
+        node = self.ui.session.scene.nodes.get(name)
+        return len(node.children) if node is not None else 0
+
+    def toggle(self, name: str) -> None:
+        self.ui.app.run_command("backdrops.collapse", [name], not self.is_collapsed(name))
+
+    def hovered_element(self, e: PointerEvent) -> str | None:
+        """The innermost backdrop the pointer is over, its body included (not only what picks it)."""
+        try:
+            items = e.view.items(QRect(e.pos.toPoint(), QSize(1, 1)), Qt.IntersectsItemBoundingRect)
+        except RuntimeError:
+            return None
+        for item in items:  # front-most first: the innermost backdrop
+            if (isinstance(item, BackdropItem) and item.isVisible()
+                    and item.content_rect().contains(item.mapFromScene(e.scene_pos))):
+                return item.node_name
+        return None
+
+    def place(self, view: Any, name: str, box: QRectF, width: float) -> QRectF:
+        item = self.ui.canvas.item(name)
+        layout = item.pill()
+        end = min(layout.width, item.content_rect().width())
+        anchor = view.to_viewport(item.mapToScene(QPointF(end, item.header_height() / 2.0)))
+        rect = QRectF(anchor.x() + self.INSET, anchor.y() - fold.SIZE / 2.0, width, fold.SIZE)
+        return fold.first_uncovered(view, [rect, fold.on_side(box, "right", width)])
+
+
+def hide_in_collapsed(scene: Any) -> Any:
+    """canvas.item_hooks: an item on a collapsed backdrop is hidden (Qt hides what it holds in turn).
+    Items ``shown_by_its_ends`` (links) are left alone: they follow their ends to the pill instead."""
+
+    def install(item: Any, node: dict[str, Any]) -> None:
+        if getattr(item, "shown_by_its_ends", False):
+            return
+        name = node["name"]
+        prior = getattr(item, "visible_rule", None)
+
+        def rule() -> bool:
+            own = scene.nodes.get(name)
+            if own is not None and own.parent is not None and is_collapsed(scene.nodes.get(own.parent)):
+                return False
+            return bool(prior()) if prior is not None else True
+
+        item.visible_rule = rule
+
+    return install
+
+
 def activate_backdrops_ui(ui: Any) -> None:
     canvas = ui.canvas
     session = ui.session
@@ -426,6 +556,8 @@ def activate_backdrops_ui(ui: Any) -> None:
 
     ui.node_ui(BACKDROP, factory=factory, label="Backdrop", icon="backdrop", badge=("#5f9ea0", "B"),
                describe=describe, double_click=edit_title)
+    ui.contribute("canvas.item_hooks", hide_in_collapsed(session.scene))
+    BackdropFoldButtons(ui).install(ui, 785, 43)  # below the name label buttons (790), above the gizmo (600)
     ui.register_tool(BackdropTool(ui))
     ui.contribute("gizmo.handles", BackdropHandles())
 
@@ -489,6 +621,20 @@ def activate_backdrops_ui(ui: Any) -> None:
               keywords="strict hosting anything rectangle image drop stack", category="View",
               checked=lambda: engine.free, icon="backdrop")
     ui.menu("canvas", "backdrops.free", path="View", group="view.behaviour", order=1)
+    def selected_backdrops() -> list[str]:
+        return [n for n in session.selection.names
+                if session.scene.has(n) and session.scene.get_node(n).node_type == BACKDROP]
+
+    def collapse_text() -> str:
+        chosen = selected_backdrops()
+        if chosen and all(is_collapsed(session.scene.get_node(n)) for n in chosen):
+            return "Expand Backdrop"
+        return "Collapse Backdrop"
+
+    ui.action("backdrops.collapse", "backdrops.collapse", "Collapse Backdrop",
+              keywords="pill fold minimise minimize hide contents expand unfold", category="Create",
+              dynamic_text=collapse_text, icon="backdrop", enabled=lambda: bool(selected_backdrops()))
+    ui.menu("canvas", "backdrops.collapse", path="Backdrop", group="backdrop", order=3, when="backdrops.selected")
     ui.action("backdrops.settle", "backdrops.settle", "Settle Backdrops",
               keywords="join leave adopt release refresh membership", category="Create", icon="refresh")
     ui.menu("canvas", "backdrops.settle", path="Backdrop", group="backdrop", order=2, when="selection.count > 0")

@@ -508,6 +508,35 @@ goes forward again (*View → Go Back / Go Forward*).
   links: click a name to go there, or the link button to select the link
   itself. For a selected link it lists its *from* and *to* elements.
 
+### Collapsing what an element links to
+
+Like folding a topic in a mind map, an element can hide its **branch**:
+everything its links lead to, following the arrows (from source to target).
+
+- Hover an element that links onward: a small **−** button appears on the side
+  its links leave from. Click it to collapse. The element then shows a **+N**
+  badge (how many things it hides) in the same place: click it to expand.
+- The right-click menu's **Branch ▸** has *Collapse Branch* / *Expand Branch*,
+  **Collapse Children** (show what it links to directly, each with its own
+  branch collapsed) and **Fully Expand Branch** (expand everything the branch
+  leads to).
+- Something another visible element still links to stays visible: collapsing
+  one image never hides what a second one also feeds. An element never hides
+  itself through a loop of links. Elements without links are never affected.
+- Links from hidden elements to things that are still shown are drawn from the
+  collapsed element, dashed; links inside the hidden branch are hidden.
+- Moving a collapsed element moves its hidden branch with it (one undo step),
+  so expanding shows the branch beside it again. Expanded, it moves alone.
+- Expanding restores the branch as it was: something collapsed inside it stays
+  collapsed. Hidden elements leave the selection and are skipped by Select All,
+  Frame All and the rubber band. **Find** expands whatever hides what it finds.
+- Collapsing changes only the element (its `links_collapsed` attribute), never
+  what it hides, and is separate from Hide (`H`).
+
+Scripting: `pxcmd.links.collapse_branch(nodes, collapsed)`,
+`.collapse_children(nodes)`, `.expand_fully(nodes)`, `.reveal(node)` and
+`.folded(node)` (what a collapsed element hides).
+
 ## Groups, the Outliner and the Attribute Editor
 
 **Groups.** `G` groups the selection. A group acts as one item: a click
@@ -649,6 +678,18 @@ the backdrop as a whole.
   Locked nodes never join or leave.
 - Backdrops always draw behind the other nodes next to them. Contents draw above
   their backdrop; *Bring to front* cannot lift a backdrop over its neighbours.
+- Hover or select a backdrop: a small **−** button appears just after its
+  title. Click it to collapse the backdrop into a **pill** (just its title),
+  which then shows a **+N** badge (how many things it holds) in the same place:
+  click that to expand it. These are the same buttons as for collapsing what an
+  element links to, and keep their size on screen at any zoom. **Backdrop ▸
+  Collapse Backdrop** in the right-click menu does the same. A pill hides its
+  contents and carries them when moved, but takes nothing in and lets nothing
+  go until it is expanded; it has no resize points.
+  It is the backdrop's `collapsed` attribute. Links to its contents are drawn
+  from the pill, dashed, and links between two things in the same pill are
+  hidden; the links themselves don't change, so expanding it puts their ends
+  back. Expand it to drag such an end somewhere else.
 
 **Anything can be a backdrop.** Select a rectangle or image and choose
 **Backdrop ▸ Act as Backdrop** (right-click menu or command search): it captures what it
@@ -667,8 +708,8 @@ selected) re-applies the rules to the selection, for example after changing a
 node's setting or switching modes.
 
 Scripting: `pxcmd.backdrops.wrap(nodes, padding, title)`, `.create(x, y, w, h)`,
-`.settle(nodes)`, `.adopt(backdrop, nodes)`, `.release(nodes)` and
-`.contents(backdrop)`. Setting an attribute never changes membership; only
+`.settle(nodes)`, `.adopt(backdrop, nodes)`, `.release(nodes)`,
+`.collapse(nodes, collapsed)` and `.contents(backdrop)`. Setting an attribute never changes membership; only
 these commands and canvas gestures do. Decisions use the nodes' axis-aligned
 bounds, so rotated nodes count by their bounding box. Design notes:
 [design-backdrop-hosting.md](design-backdrop-hosting.md).

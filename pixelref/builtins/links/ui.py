@@ -346,13 +346,37 @@ def choose_end(canvas: Any, view: Any, scene_pos: QPointF, modifiers: Any, snap:
 # ---- The item ------------------------------------------------------------------------------------
 
 
+def stand_in_for(item: Any, branch_owner: Callable[[str], Any] | None = None, depth: int = 0) -> Any:
+    """The visible item drawn in place of a hidden one, or None: the outermost thing hiding it, either
+    an ancestor that stands in for its contents (``stands_in_for_contents``, e.g. a backdrop collapsed
+    into a pill) or, through ``branch_owner`` (name -> item), the element whose collapsed branch hides it."""
+    chain = []
+    current = item
+    while current is not None:
+        if isinstance(current, NodeItemMixin):
+            chain.append(current)
+        current = current.parentItem()
+    for each in reversed(chain):  # outermost first
+        if each is not item and getattr(each, "stands_in_for_contents", False) and each.isVisible():
+            return each
+        owner = branch_owner(each.node_name) if branch_owner is not None else None
+        if owner is not None:
+            if owner.isVisible() or depth > 32:
+                return owner if owner.isVisible() else None
+            return stand_in_for(owner, branch_owner, depth + 1)  # the owner is in a collapsed pill
+    return None
+
+
 class LinkItem(NodeItemMixin, QGraphicsItem):
     MIN_HIT_WIDTH = 12.0
+    # Its ends decide whether it shows, not a collapsed container it happens to sit in.
+    shown_by_its_ends = True
 
     def __init__(self, node_name: str, resolve: Callable[[str], Any], id_of: Callable[[str], str | None],
-                 item_of: Callable[[str], Any]) -> None:
+                 item_of: Callable[[str], Any], branch_owner: Callable[[str], Any] | None = None) -> None:
         super().__init__()
         self._init_node(node_name, LINK, None)
+        self._branch_owner = branch_owner  # name -> item of the collapsed element hiding it (or None)
         self._resolve = resolve  # node id -> canvas item (or None)
         self._id_of = id_of      # node name -> node id
         self._item_of = item_of  # node name -> canvas item
@@ -366,6 +390,7 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
         self._caps: list[tuple[QPainterPath, bool]] = []
         self._label_rect = QRectF()
         self._ends: tuple[str | None, str | None] = (None, None)
+        self._stood_in: dict[str, bool] = {}  # end -> drawn at a stand-in (its element is hidden in it)
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
 
@@ -441,6 +466,11 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
         """Names of the elements the ends are attached to (None: free or missing)."""
         return self._ends
 
+    def stood_in(self, end: str) -> bool:
+        """Whether ``end`` is drawn at a stand-in (a collapsed backdrop) because its element is hidden in it.
+        Such an end can't be dragged: expand the backdrop to reconnect it."""
+        return self._stood_in.get(end, False)
+
     def is_free(self, end: str) -> bool:
         if self._drag_end is not None and self._drag_end[0] == end:
             return self._drag_end[1].name is None
@@ -449,7 +479,11 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
     # ---- Routing ------------------------------------------------------------------------
 
     def _end(self, end: str) -> tuple[Any, str | None, str, Any]:
-        """(element corners in link space or a free point, element name, anchor, spot)."""
+        """(element corners in link space or a free point, element name, anchor, spot).
+
+        An element hidden inside a collapsed backdrop, or in a collapsed branch, is replaced by the
+        backdrop's pill or the collapsed element."""
+        self._stood_in[end] = False
         inverse, ok = self.sceneTransform().inverted()
         if not ok:
             return None, None, "auto", None
@@ -466,7 +500,12 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
                 point = self._attrs.get(f"{end}_point") or [0.0, 0.0]
                 return QPointF(float(point[0]), float(point[1])), None, anchor, spot
             item = self._resolve(ref)
-        if item is None or not item.isVisible():
+        if item is not None and not item.isVisible():
+            item = stand_in_for(item, self._branch_owner)
+            if item is not None:
+                self._stood_in[end] = True
+                anchor, spot = "auto", None  # a spot on the hidden element means nothing on the pill
+        if item is None:
             return None, None, anchor, spot
         try:
             polygon = [inverse.map(p) for p in item.scene_polygon()]
@@ -506,6 +545,8 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
         self._label_rect = QRectF()
         if source[0] is None or target[0] is None:
             return
+        if (self.stood_in("source") or self.stood_in("target")) and source[1] == target[1]:
+            return  # both ends are folded into the same collapsed backdrop or branch
         a = self._attrs
         gap = float(a.get("gap", 6.0) or 0.0)
 
@@ -607,8 +648,10 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
             for cap in filled:
                 clip = clip.subtracted(cap)
             painter.setClipPath(clip)
-        painter.setPen(QPen(color, thickness, paint.PEN_STYLES.get(str(a.get("stroke_style", "solid")), Qt.SolidLine),
-                            Qt.RoundCap, Qt.RoundJoin))
+        style = paint.PEN_STYLES.get(str(a.get("stroke_style", "solid")), Qt.SolidLine)
+        if style == Qt.SolidLine and (self.stood_in("source") or self.stood_in("target")):
+            style = Qt.DashLine  # an end is hidden in a collapsed backdrop
+        painter.setPen(QPen(color, thickness, style, Qt.RoundCap, Qt.RoundJoin))
         painter.setBrush(Qt.NoBrush)
         painter.drawPath(self._path)
         painter.restore()
@@ -848,8 +891,10 @@ class LinkHandles:
         handles: dict[str, QPointF] = {}
         points = item.route_points()
         if points:
-            handles["src"] = view.to_viewport(st.map(points[0]))
-            handles["dst"] = view.to_viewport(st.map(points[-1]))
+            if not item.stood_in("source"):
+                handles["src"] = view.to_viewport(st.map(points[0]))
+            if not item.stood_in("target"):
+                handles["dst"] = view.to_viewport(st.map(points[-1]))
             for index, point in enumerate(item.waypoints):
                 handles[f"wp:{index}"] = view.to_viewport(st.map(point))
             for index, segment in enumerate(item.segments()):
@@ -994,6 +1039,8 @@ class EndGrabber(InputHandler):
                 continue
             transform = item.sceneTransform()
             for handle, point in (("src", points[0]), ("dst", points[-1])):
+                if item.stood_in("source" if handle == "src" else "target"):
+                    continue  # hidden in a collapsed backdrop: expand it to reconnect
                 distance = _distance(view.to_viewport(transform.map(point)), pos)
                 if distance <= self.REACH and (best is None or distance < best[0]):
                     best = (distance, item, handle)
@@ -1247,8 +1294,14 @@ def activate_links_ui(ui: Any) -> None:
         node = canvas.nodes.get(name)
         return node.get("id") if node else None
 
+    branches = ui.service("branches")
+
+    def branch_owner(name: str) -> Any:
+        owner = branches.owner(name) if branches is not None else None
+        return canvas.item(owner) if owner else None
+
     def factory(_canvas: Any, node: dict[str, Any]) -> LinkItem:
-        item = LinkItem(node["name"], resolve, id_of, canvas.item)
+        item = LinkItem(node["name"], resolve, id_of, canvas.item, branch_owner)
         item.apply_attrs(node.get("attrs", {}))
         return item
 
@@ -1285,6 +1338,9 @@ def activate_links_ui(ui: Any) -> None:
     from .nav import activate_nav_ui
 
     activate_nav_ui(ui, feedback)
+    from .branches_ui import activate_branches_ui
+
+    activate_branches_ui(ui)
 
     def follow(_regions: Any = None) -> None:
         """Links follow their ends live (drags, nudges, animations). Re-routing only

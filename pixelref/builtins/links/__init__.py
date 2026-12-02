@@ -259,6 +259,10 @@ def activate(ctx: Any) -> None:
     ctx.command("select_connected", select_connected, alias="select_connected", undoable=False)
     ctx.track(session.commands.on_tidy(prune_dangling))
 
+    from .branches import activate_branches
+
+    activate_branches(ctx)
+
 
 def activate_ui(ui: Any) -> None:
     from .ui import activate_links_ui

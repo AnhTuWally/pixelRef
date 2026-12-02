@@ -20,6 +20,41 @@ All notable changes to pixelRef are documented here.
 - The build's smoke test decodes a real EXR (`tests/data/GammaChart.exr`, from
   the OpenEXR test images) with the bundled packages.
 
+### Added — Collapse what an element links to (mind-map branches)
+
+- Hover an element that links onward and click its **−** button to hide its
+  branch: everything its links lead to, following the arrows. It then shows a
+  **+N** badge; click it to expand. Also **Branch ▸ Collapse / Expand Branch,
+  Collapse Children, Fully Expand Branch** in the right-click menu, and
+  `pxcmd.links.collapse_branch` and friends.
+- Things another visible element still links to stay visible, loops stop at
+  the collapsed element, links into the hidden branch are drawn dashed from
+  the collapsed element, and moving it carries its branch along in the same
+  undo step. Find expands what hides the element it finds.
+
+### Fixed
+
+- Items hidden by a rule rather than an edit of their own (a collapsed
+  backdrop's contents, a collapsed branch) could stay painted on the canvas
+  until something else redrew that area.
+
+### Added — Collapse a backdrop into a pill
+
+- Hover or select a backdrop and click the small **−** after its title to fold
+  it into a pill; the pill's **+N** badge (how many things it holds) expands it
+  again. These are the same fold buttons as for link branches, the same size
+  on screen at any zoom. Also **Backdrop ▸ Collapse / Expand Backdrop**
+  (right-click menu, with a backdrop selected) and
+  `pxcmd.backdrops.collapse(nodes, collapsed)`.
+- A collapsed backdrop hides its contents, keeps them while it is moved, and
+  takes nothing in nor lets anything go until it is expanded. The state is the
+  backdrop's `collapsed` attribute, so it is saved with the board and undoable.
+- Links to something hidden in a collapsed backdrop are drawn from the pill
+  (dashed), so the board still shows what the group connects to; a link
+  between two things in the same pill is hidden. Nothing about the link
+  changes: expanding the backdrop puts its end back on the element. The end on
+  the pill has no handle; expand the backdrop to reconnect it.
+
 ### Changed — Right-click menu: regrouped, with an icon on every command
 
 - The menu now runs in one order: clipboard, **what only the clicked thing can

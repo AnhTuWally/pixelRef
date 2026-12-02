@@ -4,6 +4,8 @@ from ..ui.app import App, UIContext
 from ..ui.canvas import paint
 from ..ui.canvas.display import BackgroundSpec, DisplaySettings
 from ..ui.canvas.input import DEFAULT, HANDLED, InputHandler, KeyEvent, PointerEvent, WheelEvent
+from ..ui.canvas import fold
+from ..ui.canvas.fold import FoldButtons
 from ..ui.canvas.items import (
     ContainerItem,
     NodeItemMixin,
@@ -34,6 +36,7 @@ __all__ = [
     "ContainerItem",
     "DEFAULT",
     "DisplaySettings",
+    "FoldButtons",
     "HANDLED",
     "InputHandler",
     "KeyEvent",
@@ -51,6 +54,7 @@ __all__ = [
     "color_dialog",
     "compose_transform",
     "cursor_pos_in",
+    "fold",
     "decompose_transform",
     "from_qtransform",
     "grid_step",

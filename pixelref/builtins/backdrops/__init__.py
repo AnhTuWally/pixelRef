@@ -16,6 +16,9 @@ default too. Types contribute a :class:`BackdropPolicy` to ``backdrop.policies``
 Settling (deciding membership) only ever happens on an explicit command or a
 canvas gesture, never from a plain ``set_attr``. Backdrops always draw behind
 their non-backdrop siblings.
+
+A backdrop can be *collapsed* into a pill (``collapsed``): it shrinks to its title, its contents
+are hidden, and it takes nothing in (nor lets anything go) until it is expanded again.
 """
 
 from __future__ import annotations
@@ -29,6 +32,40 @@ BACKDROP = "backdrop"
 MODES = ("auto", "off", "inside", "overlap", "touch")
 ACTIVE_MODES = ("inside", "overlap", "touch")
 DEFAULT_SIZE = [400.0, 300.0]
+TITLE_FACTOR = 1.8  # title bar (and pill) height = title size × this
+CHAR_WIDTH = 0.68  # rough bold glyph width, as a share of the title size (the pill's width estimate)
+PILL_MAX_CHARS = 32  # longer titles are elided in the pill
+
+
+@dataclass
+class PillLayout:
+    """The size of a collapsed backdrop and where its title goes, in its own space (shared with the UI)."""
+
+    height: float
+    pad: float
+    title_width: float
+
+    @property
+    def width(self) -> float:
+        return self.pad + self.title_width + self.pad
+
+
+def pill_layout(attrs: dict[str, Any]) -> PillLayout:
+    size = max(4.0, float(attrs.get("title_size", 18.0)))
+    title = str(attrs.get("title", "Backdrop")) or " "
+    return PillLayout(height=size * TITLE_FACTOR, pad=size * 0.6,
+                      title_width=min(len(title), PILL_MAX_CHARS) * size * CHAR_WIDTH)
+
+
+def is_collapsed(node: Any) -> bool:
+    return node is not None and node.node_type == BACKDROP and bool(node.attrs.get("collapsed", False))
+
+
+def backdrop_bounds(_session: Any, node: Any) -> list[float]:
+    if is_collapsed(node):
+        layout = pill_layout(node.attrs)
+        return [0.0, 0.0, layout.width, layout.height]
+    return [0.0, 0.0, *[float(v) for v in node.attrs.get("size", DEFAULT_SIZE)]]
 
 
 @dataclass
@@ -130,9 +167,12 @@ class Backdrops:
 
     def eligible(self, name: str) -> bool:
         """Whether a node's membership is up to settling: loose, or directly inside a backdrop
-        (what a plain group or an image's annotations hold stays where it is)."""
+        (what a plain group or an image's annotations hold stays where it is). What a collapsed
+        backdrop holds stays on it."""
         node = self.scene.get_node(name)
         if not self.session.types.is_canvas(node.node_type):
+            return False
+        if node.parent is not None and is_collapsed(self.scene.get_node(node.parent)):
             return False
         return node.parent is None or self.mode(node.parent) != "off"
 
@@ -147,7 +187,7 @@ class Backdrops:
             is_canvas = canvas_types.get(node.node_type)
             if is_canvas is None:
                 is_canvas = canvas_types[node.node_type] = self.session.types.is_canvas(node.node_type)
-            if not is_canvas:
+            if not is_canvas or is_collapsed(node):  # a pill takes nothing in
                 continue
             mode = self.mode(node.name, free, contributed)
             if mode == "off":
@@ -268,7 +308,7 @@ def activate(ctx: Any) -> None:
     scene = session.scene
     ctx.register_node_type(NodeType(
         BACKDROP, inherits="canvas_node", label="Backdrop",
-        compute={"local_bounds": lambda _s, node: [0.0, 0.0, *[float(v) for v in node.attrs.get("size", DEFAULT_SIZE)]]},
+        compute={"local_bounds": backdrop_bounds},
         attrs=(
             Attr("size", "float2", list(DEFAULT_SIZE), group="Backdrop", minimum=1.0),
             Attr("title", "string", "Backdrop", group="Backdrop"),
@@ -277,6 +317,8 @@ def activate(ctx: Any) -> None:
             Attr("color", "color", [90, 140, 200], group="Backdrop"),
             Attr("fill_opacity", "float", 0.18, minimum=0.0, maximum=1.0, step=0.05, precision=0, unit="%",
                  display_scale=100.0, group="Backdrop", label="Fill alpha"),
+            Attr("collapsed", "bool", False, group="Backdrop",
+                 doc="Shown as a pill (its title): the contents are hidden and it takes nothing in"),
         ),
         quick_attrs=("color", "fill_opacity", "title_size"),
         doc="A titled frame that carries what sits on it"))
@@ -291,6 +333,9 @@ def activate(ctx: Any) -> None:
     engine = Backdrops(ctx)
     ctx.provide_service("backdrops", engine)
     ctx.track(session.commands.on_tidy(engine.tidy))
+    # Menu condition: is a backdrop selected (it can collapse / expand)?
+    ctx.track(session.context.provide("backdrops.selected", lambda: any(
+        (node := scene.nodes.get(n)) is not None and node.node_type == BACKDROP for n in session.selection.names)))
 
     def selection_or(nodes: Any) -> list[str]:
         if nodes is None:
@@ -403,6 +448,36 @@ def activate(ctx: Any) -> None:
         engine.settle(capable)
         return capable
 
+    def collapse(nodes: Any = None, collapsed: bool | None = None) -> list[str]:
+        """Collapse backdrops (default: the selected ones) into pills, or expand them again.
+
+        ``collapsed`` forces it; left out, it expands if every one is collapsed and collapses
+        otherwise. A collapsed backdrop keeps its top-left corner and size, hides its contents
+        (and drops them from the selection) and neither takes anything in nor lets anything go.
+        Returns the backdrops that changed."""
+        names = [n for n in scene.top_level(selection_or(nodes)) if scene.get_node(n).node_type == BACKDROP]
+        if not names:
+            raise CommandError("Select a backdrop")
+        if collapsed is None:
+            collapsed = not all(is_collapsed(scene.get_node(n)) for n in names)
+        changed = [n for n in names if is_collapsed(scene.get_node(n)) != bool(collapsed)]
+        for name in changed:
+            ctx.run("set_attr", f"{name}.collapsed", bool(collapsed))
+        if collapsed and changed:
+            hidden = {d for n in changed for d in scene.descendants(n)}
+            kept = [n for n in session.selection.names if n not in hidden]
+            if len(kept) != len(session.selection.names):
+                session.selection.set(kept)
+        return changed
+
+    def reveal(node: str) -> list[str]:
+        """Expand the collapsed backdrops that hide a node. Returns the backdrops expanded."""
+        name = scene.resolve(node)
+        hiding = [a for a in scene.ancestors(name) if is_collapsed(scene.get_node(a))]
+        for backdrop in hiding:
+            ctx.run("set_attr", f"{backdrop}.collapsed", False)
+        return hiding
+
     def set_mode(mode: str = "strict") -> str:
         """Hosting mode: ``strict`` (backdrops and nodes switched on) or ``free`` (rectangles and images too)."""
         if mode not in ("strict", "free"):
@@ -425,6 +500,9 @@ def activate(ctx: Any) -> None:
     ctx.command("wrap", wrap, label="Wrap in backdrop")
     ctx.command("create", create, label="Draw backdrop")
     ctx.command("toggle", toggle, label=lambda nodes=None, mode="inside": "Act as backdrop")
+    ctx.command("collapse", collapse, label=lambda nodes=None, collapsed=None: (
+        "Expand backdrop" if collapsed is False else "Collapse backdrop"))
+    ctx.command("reveal", reveal, label="Reveal")
     ctx.command("set_mode", set_mode, undoable=False)
     ctx.command("toggle_mode", toggle_mode, undoable=False)
     ctx.command("get_mode", get_mode, undoable=False)
