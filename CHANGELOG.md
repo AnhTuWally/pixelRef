@@ -2,14 +2,7 @@
 
 All notable changes to pixelRef are documented here.
 
-## [1.5.3] - 2026-11-12
-
-### Added
-
-- **3D Viewer light direction arrow**: replaced the stick-and-ball indicator with a directional arrow clearly showing whether light is coming toward or away from (behind) the object, with custom dash styling, 3D lit/shadow reference sphere, and FRONT/BEHIND direction badges.
-- **Interactive light feedback**: live status bar indicator shows azimuth, elevation, and front/behind state while dragging.
-
-## [Unreleased]
+## [1.5.5] - 2026-12-03
 
 ### Performance — faster start
 
@@ -238,6 +231,15 @@ All notable changes to pixelRef are documented here.
   between two things in the same pill is hidden. Nothing about the link
   changes: expanding the backdrop puts its end back on the element. The end on
   the pill has no handle; expand the backdrop to reconnect it.
+
+## [1.5.3] - 2026-11-12
+
+### Added
+
+- **3D Viewer light direction arrow**: replaced the stick-and-ball indicator with a directional arrow clearly showing whether light is coming toward or away from (behind) the object, with custom dash styling, 3D lit/shadow reference sphere, and FRONT/BEHIND direction badges.
+- **Interactive light feedback**: live status bar indicator shows azimuth, elevation, and front/behind state while dragging.
+
+## [1.5.0 – 1.5.4]
 
 ### Changed — Right-click menu: regrouped, with an icon on every command
 
