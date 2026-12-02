@@ -35,6 +35,9 @@ All notable changes to pixelRef are documented here.
 - Each test's time is printed; tests needing an optional package that isn't
   installed (OpenColorIO, OpenEXR) are reported as SKIP instead of passing
   without running. `tests/conftest.py` gives pytest the same per-test cleanup.
+- The tests run without pytest again (CI and release builds don't install it): a
+  filtered run imports only the test files it selects, and a file that can't be
+  imported is reported as a failure instead of stopping the run.
 
 ### Changed — OCIO on by default
 

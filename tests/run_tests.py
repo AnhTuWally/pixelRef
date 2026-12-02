@@ -95,21 +95,28 @@ def main(argv: list[str]) -> int:
         argv = argv[:index] + argv[index + 2:]
     filters = [a for a in argv if not a.startswith("-")]
     files = [p for p in sorted(HERE.glob("test_*.py")) if only is None or p.stem in only]
+    # Only files with a test the filters select (a filter can name a module or a test): a filtered
+    # run doesn't import, or depend on the imports of, every other test file.
+    files = [f for f in files if not filters or any(flt in f.stem or flt in f.read_text(encoding="utf-8")
+                                                    for flt in filters)]
     if jobs > 1 and only is None:
-        # Only files with a test the filters select (a filter can name a module or a test).
-        wanted = [f for f in files if not filters or any(flt in f.stem or flt in f.read_text(encoding="utf-8")
-                                                          for flt in filters)]
-        return _parallel(min(jobs, len(wanted)) or 1, filters, wanted)
+        return _parallel(min(jobs, len(files)) or 1, filters, files)
     start_dir = os.getcwd()
     tests = []
+    failed = []
     for path in files:
-        module = importlib.import_module(path.stem)
+        try:
+            module = importlib.import_module(path.stem)
+        except Exception:  # noqa: BLE001  (a file that can't be imported fails; the others still run)
+            failed.append(f"{path.stem} (could not be imported)")
+            print(f"FAIL  {path.stem} (could not be imported)", flush=True)
+            traceback.print_exc()
+            continue
         for name in sorted(vars(module)):
             fn = getattr(module, name)
             if name.startswith("test_") and callable(fn):
                 if not filters or any(f in f"{path.stem}.{name}" for f in filters):
                     tests.append((f"{path.stem}.{name}", fn))
-    failed = []
     skipped = 0
     began = time.perf_counter()
     for label, fn in tests:
@@ -135,7 +142,7 @@ def main(argv: list[str]) -> int:
             os.chdir(start_dir)
             if scratch is not None:
                 shutil.rmtree(scratch, ignore_errors=True)
-    ran = len(tests) - skipped
+    ran = len(tests) - skipped + sum(1 for label in failed if label.endswith("(could not be imported)"))
     print(f"\n{ran - len(failed)}/{ran} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s")
     for label in failed:
         print(f"  failed: {label}")

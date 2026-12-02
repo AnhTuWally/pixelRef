@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from PySide6.QtCore import QPoint, Qt
 
-from harness import make
+from harness import make, raises
 
 
 def headless():
@@ -112,7 +111,7 @@ def test_collapse_needs_something_that_links_onward():
 
     s = headless()
     lone = _rect(s, "Lone", 0, 0)
-    with pytest.raises(CommandError):
+    with raises(CommandError):
         s.run("links.collapse_branch", [lone])
 
 

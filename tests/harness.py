@@ -8,6 +8,7 @@ touches Qt.
 from __future__ import annotations
 
 import atexit
+import contextlib
 import json
 import os
 import sys
@@ -138,6 +139,17 @@ def make_gif(name: str, w: int, h: int, colors: list[tuple[int, int, int]], dela
     path = TMP / name
     path.write_bytes(bytes(data))
     return path
+
+
+@contextlib.contextmanager
+def raises(exc_type: type[BaseException]):
+    """``with raises(CommandError): ...``: fails unless the block raises ``exc_type``. Like
+    ``pytest.raises``, for tests that must run without pytest (run_tests.py, CI)."""
+    try:
+        yield
+    except exc_type:
+        return
+    raise AssertionError(f"{exc_type.__name__} was not raised")
 
 
 def skip(reason: str) -> None:

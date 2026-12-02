@@ -413,13 +413,12 @@ def test_the_pill_is_as_wide_as_its_title():
 
 
 def test_collapse_needs_a_backdrop():
-    import pytest
-
+    from harness import raises
     from pixelref.core.errors import CommandError
 
     s = headless()
     rect = _rect(s, "R", 0, 0, 10, 10)
-    with pytest.raises(CommandError):
+    with raises(CommandError):
         s.run("backdrops.collapse", [rect])
 
 
