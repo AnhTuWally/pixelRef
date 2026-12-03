@@ -1,4 +1,4 @@
-"""Zero-dependency 3D mesh & texture loaders (.obj/.mtl, .stl, .ply, .gltf/.glb) and primitives.
+"""Zero-dependency 3D mesh & texture loaders (.obj/.mtl, .stl, .ply, .gltf/.glb, .abc) and primitives.
 
 Every loaded mesh is normalized into a unit bounding sphere centered at the
 origin so camera distances and framing work identically regardless of whether
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import array
 import base64
+import dataclasses
 import itertools
 import json
 import math
@@ -62,6 +63,8 @@ class MeshData:
     gpu_index_count: int = 0
     gpu_center: tuple[float, float, float] = (0.0, 0.0, 0.0)
     gpu_inv_radius: float = 1.0
+    # Animated caches (Alembic): (first, last) time in seconds; None when the mesh is static
+    time_range: tuple[float, float] | None = None
 
     @property
     def vertex_count(self) -> int:
@@ -223,7 +226,7 @@ def companion_files(path: Path) -> list[Path]:
                         add_uri(str(spec.get("uri", "") or ""), texture=True)
     except (OSError, ValueError, struct.error):
         pass
-    if ext in (".obj", ".ply", ".gltf", ".glb"):
+    if ext in (".obj", ".ply", ".gltf", ".glb", ".abc"):
         add(find_companion_texture(base, filename=path.name))
     return list(found.values())
 
@@ -1361,6 +1364,49 @@ def parse_gltf(data: bytes, base_dir: Path | None = None, filename: str = "") ->
     )
 
 
+# ---- Alembic (.abc, Ogawa) ------------------------------------------------------------------------
+
+
+def parse_alembic(data: bytes, base_dir: Path | None = None, filename: str = "",
+                  time: float | None = None) -> MeshData:
+    """Every visible polygon mesh of an Alembic cache at ``time`` seconds (None: its first
+    sample; see :mod:`.alembic`)."""
+    from .alembic import read_alembic
+
+    scene = read_alembic(data, time, progress=lambda f: report_progress(_stage_fraction(PROGRESS_PARSE, f)))
+    if not scene.faces:
+        raise ValueError("Alembic file contains no polygon meshes")
+    face_uvs = scene.face_uvs if scene.has_uvs else None
+    # Large indexed meshes draw from per-vertex UVs (see parse_obj)
+    vertex_uvs: list[tuple[float, float]] | None = None
+    if face_uvs is not None and len(scene.faces) > MAX_CPU_FACES:
+        vertex_uvs = [(0.0, 0.0)] * len(scene.vertices)
+        for (i0, i1, i2), (uv0, uv1, uv2) in zip(scene.faces, face_uvs):
+            vertex_uvs[i0] = uv0
+            vertex_uvs[i1] = uv1
+            vertex_uvs[i2] = uv2
+    tex_path = find_companion_texture(base_dir, filename=filename) if face_uvs is not None and filename else None
+    mesh = build_mesh(
+        scene.vertices,
+        scene.faces,
+        "Alembic",
+        face_uvs=face_uvs,
+        vertex_uvs=vertex_uvs,
+        texture_path=tex_path,
+    )
+    return dataclasses.replace(mesh, time_range=scene.time_range)
+
+
+def is_alembic(filename: str = "", head: bytes = b"") -> bool:
+    """Whether a model is an Alembic cache, by its file name or its first bytes."""
+    return Path(filename).suffix.lower() == ".abc" or head[:5] == b"Ogawa"
+
+
+def time_cache_key(key: Any, time: float | None) -> Any:
+    """``key`` for the mesh at ``time`` of an animated cache (``key`` itself when None)."""
+    return key if time is None else (key, "time", round(float(time), 9))
+
+
 # ---- Built-in Artist Reference Primitives -------------------------------------------------------
 
 
@@ -1778,11 +1824,13 @@ ASYNC_LOADER = AsyncMeshLoader()
 
 def sniff_format(data: bytes, filename: str = "") -> str:
     ext = Path(filename).suffix.lower() if filename else ""
-    if ext in (".obj", ".stl", ".ply", ".glb", ".gltf"):
+    if ext in (".obj", ".stl", ".ply", ".glb", ".gltf", ".abc"):
         return ext
     head = data[:64].lstrip()
     if data[:4] == b"glTF":
         return ".glb"
+    if data[:5] == b"Ogawa":
+        return ".abc"
     if head.startswith(b"ply"):
         return ".ply"
     if head.startswith(b"{") and b'"asset"' in data[:512]:
@@ -1793,7 +1841,9 @@ def sniff_format(data: bytes, filename: str = "") -> str:
 
 
 def load_mesh_bytes(data: bytes, filename: str = "", base_dir: Path | None = None,
-                    cache_key: Any = None) -> MeshData:
+                    cache_key: Any = None, time: float | None = None) -> MeshData:
+    """Parse a model. ``time`` (seconds) picks the moment of an Alembic cache; other formats
+    ignore it. ``cache_key`` must already include it (see :func:`time_cache_key`)."""
     if cache_key is not None:
         cached = CACHE.get(cache_key)
         if cached is not None:
@@ -1808,6 +1858,8 @@ def load_mesh_bytes(data: bytes, filename: str = "", base_dir: Path | None = Non
         mesh = parse_ply(data, base_dir=base_dir, filename=filename)
     elif ext in (".glb", ".gltf"):
         mesh = parse_gltf(data, base_dir=base_dir, filename=filename)
+    elif ext == ".abc":
+        mesh = parse_alembic(data, base_dir=base_dir, filename=filename, time=time)
     else:
         raise ValueError(f"Unsupported 3D format: {ext}")
     if cache_key is not None:
@@ -1821,14 +1873,17 @@ def file_cache_key(path: Path) -> tuple[Any, ...]:
     return ("file", str(resolved), stat.st_mtime_ns, stat.st_size)
 
 
-def load_mesh_file(path: Path) -> MeshData:
+def load_mesh_file(path: Path, time: float | None = None) -> MeshData:
+    """Load a model file; ``time`` (seconds) picks the moment of an Alembic cache."""
     resolved = path.resolve()
-    key = file_cache_key(resolved)
+    if not is_alembic(resolved.name):
+        time = None
+    key = time_cache_key(file_cache_key(resolved), time)
     cached = CACHE.get(key)
     if cached is not None:
         return cached
     data = _read_with_progress(resolved)
-    return load_mesh_bytes(data, filename=resolved.name, base_dir=resolved.parent, cache_key=key)
+    return load_mesh_bytes(data, filename=resolved.name, base_dir=resolved.parent, cache_key=key, time=time)
 
 
 _READ_CHUNK = 4 * 1024 * 1024

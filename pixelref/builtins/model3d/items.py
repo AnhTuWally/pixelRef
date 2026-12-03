@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QGraphicsItem
 
 from pixelref.plugin_api.ui import NodeItemMixin, theme
 
-from . import DEFAULT_SIZE, TYPE
+from . import DEFAULT_SIZE, TYPE, alembic_time
 from .loader import (
     ASYNC_FILE_THRESHOLD,
     ASYNC_LOADER,
@@ -23,10 +23,12 @@ from .loader import (
     LoadProgress,
     MeshData,
     file_cache_key,
+    is_alembic,
     load_mesh_bytes,
     load_mesh_file,
     load_primitive,
     report_progress,
+    time_cache_key,
 )
 if TYPE_CHECKING:
     from .renderer import RenderParams
@@ -203,7 +205,8 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     self._missing = True
                     self._error_text = f"Missing embedded 3D asset\n{asset_id[:8]}"
                     return
-                ckey = ("asset", asset_id)
+                time = alembic_time(attrs) if is_alembic(asset.name, asset.data[:8]) else None
+                ckey = time_cache_key(("asset", asset_id), time)
                 cached = CACHE.get(ckey)
                 if cached is not None:
                     self._mesh = cached
@@ -214,7 +217,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     fname = asset.name
                     self._start_async_load(
                         ckey,
-                        lambda: load_mesh_bytes(data, filename=fname, base_dir=base_dir, cache_key=ckey),
+                        lambda: load_mesh_bytes(data, filename=fname, base_dir=base_dir, cache_key=ckey, time=time),
                         asset.name or asset_id[:8],
                         f"embedded · {len(data) / (1024.0 * 1024.0):.1f} MB",
                     )
@@ -224,6 +227,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     filename=asset.name,
                     base_dir=self.session.base_dir(),
                     cache_key=ckey,
+                    time=time,
                 )
             elif path_str:
                 path = self.session.resolve_path(path_str)
@@ -232,7 +236,8 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     self._missing = True
                     self._error_text = f"Missing 3D file\n{Path(path_str).name}"
                     return
-                ckey = file_cache_key(path)
+                time = alembic_time(attrs) if is_alembic(path.name) else None
+                ckey = time_cache_key(file_cache_key(path), time)
                 cached = CACHE.get(ckey) if ckey is not None else None
                 if cached is not None:
                     self._mesh = cached
@@ -241,12 +246,12 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                 if file_size > ASYNC_FILE_THRESHOLD and ckey is not None:
                     self._start_async_load(
                         ckey,
-                        lambda p=path: load_mesh_file(p),
+                        lambda p=path: load_mesh_file(p, time),
                         path.name,
                         f"{file_size / (1024.0 * 1024.0):.1f} MB",
                     )
                     return
-                self._mesh = load_mesh_file(path)
+                self._mesh = load_mesh_file(path, time)
             else:
                 self._mesh = load_primitive(primitive or "loomis_head")
         except Exception as exc:  # noqa: BLE001
@@ -312,16 +317,18 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
             if asset_id:
                 asset = self.session.scene.get_asset(asset_id)
                 if asset is not None:
+                    time = alembic_time(self._attrs) if is_alembic(asset.name, asset.data[:8]) else None
                     self._mesh = load_mesh_bytes(
                         asset.data,
                         filename=asset.name,
                         base_dir=self.session.base_dir(),
-                        cache_key=("asset", asset_id),
+                        cache_key=time_cache_key(("asset", asset_id), time),
+                        time=time,
                     )
             elif path_str:
                 path = self.session.resolve_path(path_str)
                 if path.is_file():
-                    self._mesh = load_mesh_file(path)
+                    self._mesh = load_mesh_file(path, alembic_time(self._attrs))
         except Exception as exc:  # noqa: BLE001
             self._mesh = None
             self._missing = True

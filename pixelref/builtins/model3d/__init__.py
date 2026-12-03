@@ -8,13 +8,14 @@ and can be embedded into the scene at any time with ``model3d.embed``.
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
 from pixelref.plugin_api import CAP_CONTENT, Attr, CommandError, NodeType, differs
 
 TYPE = "model3d"
-SUPPORTED_MODEL_EXTS = {".obj", ".glb", ".gltf", ".stl", ".ply"}
+SUPPORTED_MODEL_EXTS = {".obj", ".glb", ".gltf", ".stl", ".ply", ".abc"}
 SUPPORTED_TEXTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga"}
 DEFAULT_SIZE = (400.0, 400.0)
 ARRANGE_GAP = 12.0
@@ -53,6 +54,35 @@ PRESET_VIEWS: dict[str, dict[str, Any]] = {
 }
 
 
+def alembic_time(attrs: dict[str, Any]) -> float:
+    """The time in seconds of a node's ``frame`` at its ``fps`` (an Alembic cache's clock)."""
+    try:
+        frame = float(attrs.get("frame", 1.0))
+        fps = float(attrs.get("fps", 24.0))
+    except (TypeError, ValueError):
+        return 1.0 / 24.0
+    if not math.isfinite(frame) or not math.isfinite(fps) or fps <= 0:
+        return 1.0 / 24.0
+    return frame / fps
+
+
+def frame_range_text(time_range: tuple[float, float] | None, fps: Any) -> str:
+    """``frames 1–48 @ 24 fps`` for an animated cache's time range, or "" if it is static."""
+    if time_range is None:
+        return ""
+    try:
+        rate = float(fps)
+    except (TypeError, ValueError):
+        rate = 24.0
+    if not math.isfinite(rate) or rate <= 0:
+        rate = 24.0
+
+    def show(value: float) -> str:
+        return f"{round(value):g}" if abs(value - round(value)) < 1e-3 else f"{value:.2f}"
+
+    return f"frames {show(time_range[0] * rate)}–{show(time_range[1] * rate)} @ {rate:g} fps"
+
+
 def compute_local_bounds(_session: Any, node: Any) -> list[float]:
     size = node.attrs.get("size", DEFAULT_SIZE)
     try:
@@ -72,8 +102,13 @@ MODEL3D_TYPE = NodeType(
     attrs=(
         # Source & Viewport
         Attr("asset", "asset", "", group="Model", doc="Embedded 3D file asset id; wins over path when set"),
-        Attr("path", "path", "", group="Model", doc="Linked 3D model file (.obj, .glb, .gltf, .stl, .ply)"),
+        Attr("path", "path", "", group="Model", doc="Linked 3D model file (.obj, .glb, .gltf, .stl, .ply, .abc)"),
         Attr("primitive", "string", "", group="Model", doc="Built-in primitive name when no file/asset is used"),
+        Attr("frame", "float", 1.0, soft_min=0.0, soft_max=1000.0, step=1.0, precision=2, group="Model",
+             doc="Frame of an animated Alembic (.abc) cache to show; before or after the cache, its first "
+                 "or last frame (other formats ignore it)"),
+        Attr("fps", "float", 24.0, minimum=1.0, maximum=1000.0, soft_max=120.0, step=1.0, precision=3, group="Model",
+             label="Frames per second", doc="Frame rate that turns Frame into the Alembic cache's time in seconds"),
         Attr("size", "float2", [400.0, 400.0], minimum=60.0, soft_max=2048.0, step=10.0, precision=0, group="Model",
              label="Viewport size", doc="3D viewport width and height in scene pixels"),
         # 3D Camera
@@ -218,7 +253,7 @@ def activate(ctx: Any) -> None:
 
     def import_model(path: str, translate: Any = None, name: str | None = None, embed: bool | None = None,
                      centered: bool = True) -> str:
-        """Add a 3D model file (.obj, .glb, .gltf, .stl, .ply). Linked by default unless embed=True."""
+        """Add a 3D model file (.obj, .glb, .gltf, .stl, .ply, .abc). Linked by default unless embed=True."""
         file = session.resolve_path(path)
         if not file.is_file():
             raise CommandError(f"No such 3D model file: {path}")
@@ -276,6 +311,17 @@ def activate(ctx: Any) -> None:
         if key not in SHADING_MODES:
             raise CommandError(f"Unknown shading mode '{shading}' ({', '.join(SHADING_MODES)})")
         return set_model_attrs({"shading": key}, nodes, label=f"3D shading: {SHADING_LABELS.get(key, key)}")
+
+    def set_frame(frame: float = 1.0, nodes: Any = None, fps: float | None = None) -> list[str]:
+        """Show a frame of the selected Alembic caches (optionally at a new frame rate)."""
+        updates: dict[str, Any] = {"frame": float(frame)}
+        if not math.isfinite(updates["frame"]):
+            raise CommandError("Frame must be a number")
+        if fps is not None:
+            if not math.isfinite(float(fps)) or float(fps) <= 0:
+                raise CommandError("Frames per second must be above 0")
+            updates["fps"] = float(fps)
+        return set_model_attrs(updates, nodes, label=f"3D frame {float(frame):g}")
 
     def toggle_wireframe(nodes: Any = None) -> bool:
         """Toggle wireframe topology overlay on the selected 3D objects."""
@@ -403,6 +449,7 @@ def activate(ctx: Any) -> None:
     ctx.command("set_attrs", set_model_attrs, label=lambda updates, nodes=None, label="Edit 3D view": label)
     ctx.command("set_preset_view", set_preset_view, alias="set_3d_view", label="Set 3D camera preset")
     ctx.command("set_shading", set_shading, alias="set_3d_shading", label="Set 3D shading")
+    ctx.command("set_frame", set_frame, alias="set_3d_frame", label="Set 3D frame")
     ctx.command("toggle_wireframe", toggle_wireframe, alias="toggle_3d_wireframe", label="Toggle 3D wireframe")
     ctx.command("toggle_projection", toggle_projection, alias="toggle_3d_projection", label="Toggle 3D projection")
     ctx.command("toggle_texture", toggle_texture, alias="toggle_3d_texture", label="Toggle 3D texture")

@@ -2,6 +2,21 @@
 
 All notable changes to pixelRef are documented here.
 
+## [Unreleased]
+
+### Added — Alembic (.abc) 3D models
+
+- 3D objects open Alembic caches (.abc) from Maya, Houdini, Blender and other DCCs:
+  import, drop, link or embed them like .obj and .glb. Every visible polygon and
+  subdivision mesh is shown with its transforms, instances and UVs (a texture beside
+  the file is picked up as for other formats).
+- Pick the frame of an animated cache: **Frame / FPS** in the Attribute Editor's
+  3D View & Shading section (shown for Alembic caches, with the cache's frame range
+  under it), or `model3d.set_frame`, show that moment of the cache, frame 1 at
+  24 fps by default; before or after the cache, its first or last frame.
+  Read without extra libraries; files in the old HDF5 Alembic format are refused
+  with a message to re-export them (current DCCs write the newer Ogawa format).
+
 ## [1.5.5] - 2026-12-03
 
 ### Performance — faster start

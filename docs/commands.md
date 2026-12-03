@@ -589,7 +589,7 @@ the rest also work headless (batch mode, scripts).
 | `model3d.embed_selected()` |  |  |  |
 | `model3d.extract(node: str, path: str)` | `extract_model` | yes | Write an embedded 3D model to ``path`` and link to that file. |
 | `model3d.extract_dialog()` |  |  |  |
-| `model3d.import_model(path: str, translate: Any = None, name: str \| None = None, embed: bool \| None = None, centered: bool = True)` | `import_model` | yes | Add a 3D model file (.obj, .glb, .gltf, .stl, .ply). Linked by default unless embed=True. |
+| `model3d.import_model(path: str, translate: Any = None, name: str \| None = None, embed: bool \| None = None, centered: bool = True)` | `import_model` | yes | Add a 3D model file (.obj, .glb, .gltf, .stl, .ply, .abc). Linked by default unless embed=True. |
 | `model3d.import_models(paths: list[str], translate: Any = None, embed: bool \| None = None)` | `import_models` | yes | Add several 3D model files side by side, centred on ``translate``. |
 | `model3d.insert_dialog()` |  |  |  |
 | `model3d.link(node: str, path: str)` | `link_model` | yes | Link a 3D node to a file on disk instead of embedded data. |
@@ -597,6 +597,7 @@ the rest also work headless (batch mode, scripts).
 | `model3d.orbit_mode()` |  |  |  |
 | `model3d.set_attrs(updates: dict[str, Any], nodes: Any = None, label: str = 'Edit 3D view')` |  | yes | Update attributes on the selected (or specified) 3D objects. |
 | `model3d.set_embed_new(on: bool)` | `set_embed_new_models` |  | Whether newly added 3D models are embedded (True) or linked by path (False). |
+| `model3d.set_frame(frame: float = 1.0, nodes: Any = None, fps: float \| None = None)` | `set_3d_frame` | yes | Show a frame of the selected Alembic caches (optionally at a new frame rate). |
 | `model3d.set_preset_view(preset: str = 'three_quarter', nodes: Any = None)` | `set_3d_view` | yes | Snap the 3D camera to a preset angle (front, back, left, right, top, bottom, three_quarter, reset). |
 | `model3d.set_shading(shading: str = 'studio', nodes: Any = None)` | `set_3d_shading` | yes | Set the shading mode of the selected 3D objects. |
 | `model3d.set_texture(path: Any, nodes: Any = None)` | `set_3d_texture` | yes | Assign an external texture image file (.png, .jpg, .webp) to the selected 3D objects. |

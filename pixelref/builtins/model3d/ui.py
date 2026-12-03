@@ -22,9 +22,10 @@ from pixelref.plugin_api.ui import widgets as w
 
 from . import (
     DEFAULT_SIZE, PRESET_VIEWS, PRIMITIVE_LABELS, PRIMITIVES, PROJECTIONS, SHADING_LABELS,
-    SHADING_MODES, SUPPORTED_MODEL_EXTS, SUPPORTED_TEXTURE_EXTS, TYPE,
+    SHADING_MODES, SUPPORTED_MODEL_EXTS, SUPPORTED_TEXTURE_EXTS, TYPE, frame_range_text,
 )
 from .items import Model3DItem, _renderer, _rgb_tuple, _rgba_tuple
+from .loader import is_alembic
 
 _EDIT_3D_KEYS = frozenset({
     Qt.Key_Escape,
@@ -622,6 +623,17 @@ class Model3DSection(w.InspectorSection):
             self.preset_btns[key] = btn
         self.form.addRow("View", w.hrow(body, *self.preset_btns.values()))
 
+        # Animated Alembic caches: which frame to show (the row is hidden for other models)
+        self.frame = w.make_spin(body, minimum=-1_000_000.0, maximum=1_000_000.0, step=1.0, default=1.0)
+        self.frame.setToolTip("Frame of the Alembic cache to show (type, drag, or use the arrow keys / wheel)")
+        self.fps = w.make_spin(body, minimum=1.0, maximum=1000.0, step=1.0, default=24.0, soft_range=(12.0, 60.0))
+        self.fps.setToolTip("Frames per second: turns Frame into the cache's time in seconds")
+        self.frame_row = w.hrow(body, self.frame, self.fps)
+        self.frame_range = QLabel("", body)
+        self.frame_range.setObjectName("fieldCaption")
+        self.form.addRow("Frame / FPS", self.frame_row)
+        self.form.addRow(self.frame_range)
+
         self.shading = w.make_combo(tuple((k, SHADING_LABELS[k]) for k in SHADING_MODES), body)
         self.show_texture = QCheckBox("Show model texture", body)
         self.wireframe = QCheckBox("Wireframe topology overlay", body)
@@ -655,6 +667,8 @@ class Model3DSection(w.InspectorSection):
 
         self.orbit_btn.clicked.connect(self._toggle_orbit)
         self.reset_btn.clicked.connect(lambda: self._names and ui.app.run_command("model3d.set_preset_view", "reset", self._names))
+        self.frame.editingFinished.connect(self._commit_frame)
+        self.fps.editingFinished.connect(self._commit_frame)
         self.shading.currentIndexChanged.connect(lambda _i: self._set({"shading": self.shading.currentData()}, "3D shading"))
         self.show_texture.toggled.connect(lambda on: self._set({"show_texture": on}, "3D texture"))
         self.wireframe.toggled.connect(lambda on: self._set({"wireframe_overlay": on}, "3D wireframe"))
@@ -677,6 +691,22 @@ class Model3DSection(w.InspectorSection):
         if self._names:
             on = self.service.toggle_editing(self._names[0])
             self.orbit_btn.setChecked(on)
+
+    def _commit_frame(self) -> None:
+        if self._updating or not self._names:
+            return
+        names = [n for n in self._names if self._is_alembic(n)] or self._names
+        self.ui.app.run_command("model3d.set_frame", round(self.frame.value(), 3), names, fps=round(self.fps.value(), 3))
+
+    def _is_alembic(self, name: str) -> bool:
+        scene = self.ui.session.scene
+        if not scene.has(name):
+            return False
+        attrs = scene.get_node(name).attrs
+        asset = scene.get_asset(str(attrs.get("asset", "") or ""))
+        if asset is not None:
+            return is_alembic(asset.name, asset.data[:8])
+        return is_alembic(str(attrs.get("path", "") or ""))
 
     def _set(self, updates: dict[str, Any], label: str) -> None:
         if self._updating or not self._names:
@@ -729,6 +759,20 @@ class Model3DSection(w.InspectorSection):
             self.light_el.setValue(float(attrs.get("light_elevation", 35.0)))
             self.light_int.setValue(float(attrs.get("light_intensity", 1.0)))
             self.ambient.setValue(float(attrs.get("ambient", 0.25)))
+            alembic = [n for n in self._names if self._is_alembic(n)]
+            self.form.setRowVisible(self.frame_row, bool(alembic))
+            self.form.setRowVisible(self.frame_range, bool(alembic))
+            if alembic:
+                abc_attrs = self.ui.session.scene.get_node(alembic[0]).attrs
+                self.frame.setValue(float(abc_attrs.get("frame", 1.0)))
+                self.fps.setValue(float(abc_attrs.get("fps", 24.0)))
+                item = self.ui.canvas.item(alembic[0])
+                mesh = item.mesh if isinstance(item, Model3DItem) else None
+                if mesh is None:
+                    text = "Loading cache…" if isinstance(item, Model3DItem) and item.is_loading() else ""
+                else:
+                    text = frame_range_text(mesh.time_range, abc_attrs.get("fps", 24.0)) or "Not animated (one frame)"
+                self.frame_range.setText(text.capitalize() if text else "")
         finally:
             self._updating = False
 
@@ -752,7 +796,7 @@ class Model3DStorageRows(QWidget):
         self.extract_btn = QPushButton("Save as file", self)
         self.extract_btn.setToolTip("Write the embedded 3D model to disk and link to it")
         self.link_btn = QPushButton("Link…", self)
-        self.link_btn.setToolTip("Point at a 3D file on disk (.obj, .glb, .gltf, .stl, .ply)")
+        self.link_btn.setToolTip("Point at a 3D file on disk (.obj, .glb, .gltf, .stl, .ply, .abc)")
         for key, button in (
             ("model3d.embed_selected", self.embed_btn),
             ("model3d.extract_dialog", self.extract_btn),
@@ -820,6 +864,9 @@ def activate_model3d_ui(ui: Any) -> None:
             elif item.mesh is not None:
                 parts.append(item.mesh.format_name)
                 parts.append(f"{item.mesh.vertex_count:,} verts · {item.mesh.face_count:,} tris")
+                frames = frame_range_text(item.mesh.time_range, attrs.get("fps", 24.0))
+                if frames:
+                    parts.append(f"frame {attrs.get('frame', 1.0):g} of {frames}")
                 if item.has_texture:
                     parts.append("textured")
         if attrs.get("asset"):
@@ -992,7 +1039,7 @@ def activate_model3d_ui(ui: Any) -> None:
 
     a = ui.action
     a("model3d.insert", "model3d.insert_dialog", "Insert 3D Objects…", icon="cube",
-      keywords="add import 3d model mesh obj glb gltf stl ply reference", category="File")
+      keywords="add import 3d model mesh obj glb gltf stl ply abc alembic reference", category="File")
     a("model3d.orbit", "model3d.orbit_mode", "3D Orbit View Mode", icon="orbit",
       keywords="rotate camera 3d orbit pan zoom light", category="3D",
       checked=lambda: service.editing_item() is not None)

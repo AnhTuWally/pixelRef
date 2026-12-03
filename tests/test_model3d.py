@@ -1,4 +1,4 @@
-"""Tests for the model3d plugin: 3D mesh loaders (.obj/.mtl, .stl, .ply, .gltf/.glb),
+"""Tests for the model3d plugin: 3D mesh loaders (.obj/.mtl, .stl, .ply, .gltf/.glb, .abc),
 built-in reference primitives, shading/lighting rendering, linked & embedded storage,
 and interactive 3D View Mode on the canvas."""
 
@@ -537,3 +537,323 @@ def test_embedded_texture_survives_save_and_reload():
         assert session.scene.get_asset(session.scene.nodes["Head"].attrs["texture_asset"]).data == texture
     finally:
         session.shutdown()
+
+
+# ---- Alembic (.abc) -------------------------------------------------------------------------------
+
+_ABC_DATA = 0x8000000000000000
+_ABC_F32, _ABC_F64, _ABC_I32, _ABC_U32, _ABC_U8, _ABC_I8, _ABC_BOOL, _ABC_STRING = 10, 11, 6, 5, 1, 2, 0, 12
+
+
+class _AbcWriter:
+    """Writes the small subset of Alembic-on-Ogawa the reader needs."""
+
+    def __init__(self) -> None:
+        self.buf = bytearray(b"Ogawa\xff\x00\x01" + b"\0" * 8)
+
+    def data(self, payload: bytes) -> int:
+        if not payload:
+            return _ABC_DATA
+        pos = len(self.buf)
+        self.buf += struct.pack("<Q", len(payload)) + payload
+        return pos | _ABC_DATA
+
+    def group(self, children: list[int]) -> int:
+        if not children:
+            return 0
+        pos = len(self.buf)
+        self.buf += struct.pack(f"<{len(children) + 1}Q", len(children), *children)
+        return pos
+
+    @staticmethod
+    def _header(kind: int, name: str, meta: str = "", pod: int = 0, extent: int = 1,
+                samples: int = 1, time_sampling: int = 0) -> bytes:
+        info = kind | (2 << 2) | (0xFF << 20)
+        body = b""
+        if kind:
+            info |= (pod << 4) | (extent << 12)
+            body = struct.pack("<I", samples)
+            if samples == 1:
+                info |= 0x800  # one constant sample (otherwise every sample changes)
+            if time_sampling:
+                info |= 0x100
+                body += struct.pack("<I", time_sampling)
+        name_b, meta_b = name.encode(), meta.encode()
+        return struct.pack("<I", info) + body + struct.pack("<I", len(name_b)) + name_b + struct.pack("<I", len(meta_b)) + meta_b
+
+    def array(self, name: str, pod: int, extent: int, payload: bytes, meta: str = "") -> tuple[bytes, int]:
+        dims = struct.pack("<Q", len(payload) // max(1, extent * {_ABC_F64: 8}.get(pod, 4)))
+        entry = self.group([self.data(b"\0" * 16 + payload), self.data(dims)])
+        return self._header(2, name, meta, pod, extent), entry
+
+    def animated_array(self, name: str, pod: int, extent: int, payloads: list[bytes], time_sampling: int,
+                       meta: str = "") -> tuple[bytes, int]:
+        children: list[int] = []
+        for payload in payloads:
+            dims = struct.pack("<Q", len(payload) // (extent * 4))
+            children += [self.data(b"\0" * 16 + payload), self.data(dims)]
+        return self._header(2, name, meta, pod, extent, len(payloads), time_sampling), self.group(children)
+
+    def scalar(self, name: str, pod: int, extent: int, payload: bytes, meta: str = "") -> tuple[bytes, int]:
+        return self._header(1, name, meta, pod, extent), self.group([self.data(b"\0" * 16 + payload)])
+
+    def compound(self, name: str, props: list[tuple[bytes, int]], meta: str = "") -> tuple[bytes, int]:
+        entry = self.group([e for _h, e in props] + [self.data(b"".join(h for h, _e in props))])
+        return self._header(0, name, meta), entry
+
+    def obj(self, props: list[tuple[bytes, int]], children: list[tuple[str, str, int]]) -> int:
+        _h, prop_entry = self.compound("", props)
+        headers = b"".join(struct.pack("<I", len(n.encode())) + n.encode() + b"\xff" + struct.pack("<I", len(m.encode())) + m.encode()
+                           for n, m, _e in children)
+        return self.group([prop_entry] + [e for _n, _m, e in children] + [self.data(headers + b"\0" * 32)])
+
+    def finish(self, top: int, time_samplings: list[tuple[float, list[float]]] = ()) -> bytes:
+        """``time_samplings`` after the default (index 0): ``(time per cycle, times in a cycle)``."""
+        sampling = b"".join(struct.pack(f"<IdI{len(times)}d", 0, per_cycle, len(times), *times)
+                            for per_cycle, times in [(1.0, [0.0]), *time_samplings])
+        root = self.group([self.data(struct.pack("<i", 1)), self.data(struct.pack("<i", 10709)), top,
+                           self.data(b""), self.data(sampling), self.data(b"")])
+        struct.pack_into("<Q", self.buf, 8, root)
+        return bytes(self.buf)
+
+    # -- AbcGeom --
+
+    def mesh(self, points: list[tuple[float, float, float]], indices: list[int], counts: list[int],
+             uvs: list[tuple[float, float]] | None = None, hidden: bool = False) -> int:
+        geom = [
+            self.array("P", _ABC_F32, 3, struct.pack(f"<{len(points) * 3}f", *(c for p in points for c in p)), "geoScope=vtx;interpretation=point"),
+            self.array(".faceIndices", _ABC_I32, 1, struct.pack(f"<{len(indices)}i", *indices)),
+            self.array(".faceCounts", _ABC_I32, 1, struct.pack(f"<{len(counts)}i", *counts)),
+        ]
+        if uvs is not None:  # indexed, one per face corner
+            geom.append(self.compound("uv", [
+                self.array(".vals", _ABC_F32, 2, struct.pack(f"<{len(uvs) * 2}f", *(c for uv in uvs for c in uv))),
+                self.array(".indices", _ABC_U32, 1, struct.pack(f"<{len(indices)}I", *(i % len(uvs) for i in range(len(indices))))),
+            ], "geoScope=fvr;isGeomParam=true"))
+        props = [self.compound(".geom", geom, "schema=AbcGeom_PolyMesh_v1")]
+        if hidden:
+            props.append(self.scalar("visible", _ABC_I8, 1, b"\x00"))
+        return self.obj(props, [])
+
+    def xform(self, ops: list[int], vals: list[float], children: list[tuple[str, str, int]]) -> int:
+        xf = [self.scalar(".ops", _ABC_U8, len(ops), bytes(ops)),
+              self.scalar(".vals", _ABC_F64, len(vals), struct.pack(f"<{len(vals)}d", *vals))]
+        return self.obj([self.compound(".xform", xf, "schema=AbcGeom_Xform_v3")], children)
+
+
+_MESH_META = "schema=AbcGeom_PolyMesh_v1;schemaObjTitle=AbcGeom_PolyMesh_v1:.geom"
+_XFORM_META = "schema=AbcGeom_Xform_v3;schemaObjTitle=AbcGeom_Xform_v3:.xform"
+# A unit quad in the XY plane wound clockwise seen from +Z, as Alembic stores it
+_QUAD_POINTS = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0), (0.0, 1.0, 0.0)]
+_QUAD_CW = [0, 3, 2, 1]
+
+
+def _make_abc(with_hidden: bool = True, with_instance: bool = True) -> bytes:
+    """/Quad (Xform: translate 10, rotateZ 90, scale 2) > QuadShape (quad with UVs), plus a hidden
+    mesh and an instance of /Quad under a second Xform translated by -10 on Y."""
+    w = _AbcWriter()
+    shape = w.mesh(_QUAD_POINTS, _QUAD_CW, [4], uvs=[(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)])
+    # ops: translate (0x10), rotateZ (0x60), scale (0x00)
+    quad = w.xform([0x10, 0x60, 0x00], [10.0, 0.0, 0.0, 90.0, 2.0, 2.0, 2.0], [("QuadShape", _MESH_META, shape)])
+    children = [("Quad", _XFORM_META, quad)]
+    if with_hidden:
+        hidden = w.mesh([(500.0, 500.0, 500.0), (501.0, 500.0, 500.0), (500.0, 501.0, 500.0)], [0, 2, 1], [3], hidden=True)
+        children.append(("Hidden", _MESH_META, hidden))
+    if with_instance:
+        source = w.scalar(".instanceSource", _ABC_STRING, 1, b"/Quad\0")
+        instance = w.obj([source], [])
+        moved = w.xform([0x10], [0.0, -10.0, 0.0], [("QuadInstance", "isInstance=1", instance)])
+        children.append(("Moved", _XFORM_META, moved))
+    return w.finish(w.obj([], children))
+
+
+def test_alembic_meshes_transforms_uvs_and_instances():
+    from pixelref.builtins.model3d.alembic import read_alembic, xform_matrix
+    from pixelref.builtins.model3d.loader import load_mesh_bytes, sniff_format
+
+    # Op order: the last op (scale) touches the point first, then rotateZ, then translate
+    m = xform_matrix([0x10, 0x60, 0x00], [5.0, 0.0, 0.0, 90.0, 2.0, 2.0, 2.0])
+    x, y, z = 1.0, 0.0, 0.0
+    moved = (x * m[0] + y * m[4] + z * m[8] + m[12], x * m[1] + y * m[5] + z * m[9] + m[13])
+    assert abs(moved[0] - 5.0) < 1e-9 and abs(moved[1] - 2.0) < 1e-9
+
+    data = _make_abc(with_hidden=True, with_instance=False)
+    scene = read_alembic(data)
+    assert scene.mesh_count == 1, "the hidden mesh is skipped"
+    xs = sorted({round(v[0], 6) for v in scene.vertices})
+    ys = sorted({round(v[1], 6) for v in scene.vertices})
+    assert xs == [8.0, 10.0] and ys == [0.0, 2.0], "scale 2, rotate 90 about Z, then translate 10 on X"
+    assert len(scene.faces) == 2 and scene.has_uvs and len(scene.face_uvs) == 2
+    # Clockwise Alembic polygons come out counter-clockwise: facing +Z
+    for i0, i1, i2 in scene.faces:
+        (ax, ay, _), (bx, by, _), (cx, cy, _) = scene.vertices[i0], scene.vertices[i1], scene.vertices[i2]
+        assert (bx - ax) * (cy - ay) - (by - ay) * (cx - ax) > 0
+    assert all(0.0 <= u <= 1.0 and 0.0 <= v <= 1.0 for tri in scene.face_uvs for u, v in tri)
+
+    # An instance repeats its source's geometry under its own parent's transform
+    with_instance = read_alembic(_make_abc(with_hidden=False, with_instance=True))
+    assert with_instance.mesh_count == 2 and len(with_instance.faces) == 4
+    assert min(v[1] for v in with_instance.vertices) == -10.0
+
+    # Only hidden meshes: they are shown rather than nothing
+    w = _AbcWriter()
+    lonely = w.mesh(_QUAD_POINTS, _QUAD_CW, [4], hidden=True)
+    assert read_alembic(w.finish(w.obj([], [("Lonely", _MESH_META, lonely)]))).mesh_count == 1
+
+    assert sniff_format(data) == ".abc" and sniff_format(data, "shot.abc") == ".abc"
+    mesh = load_mesh_bytes(data, "shot.abc")
+    assert mesh.format_name == "Alembic" and mesh.face_count == 2 and mesh.has_uvs
+    assert mesh.raw_bounds == (2.0, 2.0, 0.0)
+
+
+def _make_animated_abc() -> bytes:
+    """A quad cached at frames 1, 2 and 3 (24 fps), twice as large on each frame."""
+    w = _AbcWriter()
+    frames = [b"".join(struct.pack("<3f", x * k, y * k, z) for x, y, z in _QUAD_POINTS) for k in (1.0, 2.0, 4.0)]
+    geom = [
+        w.animated_array("P", _ABC_F32, 3, frames, time_sampling=1, meta="geoScope=vtx;interpretation=point"),
+        w.array(".faceIndices", _ABC_I32, 1, struct.pack("<4i", *_QUAD_CW)),
+        w.array(".faceCounts", _ABC_I32, 1, struct.pack("<i", 4)),
+    ]
+    shape = w.obj([w.compound(".geom", geom, "schema=AbcGeom_PolyMesh_v1")], [])
+    return w.finish(w.obj([], [("Grow", _MESH_META, shape)]), [(1.0 / 24.0, [1.0 / 24.0])])
+
+
+def test_alembic_frames():
+    from pixelref.builtins.model3d import frame_range_text
+    from pixelref.builtins.model3d.alembic import read_alembic
+
+    data = _make_animated_abc()
+
+    def width(time: float | None) -> float:
+        xs = [v[0] for v in read_alembic(data, time).vertices]
+        return max(xs) - min(xs)
+
+    assert read_alembic(data).time_range == (1.0 / 24.0, 3.0 / 24.0)
+    assert width(None) == 1.0, "no time: the first sample"
+    assert [width(frame / 24.0) for frame in (1, 2, 3)] == [1.0, 2.0, 4.0]
+    assert width(2.5 / 24.0) == 2.0, "between frames: the last one written before"
+    assert width(-100.0) == 1.0 and width(1000.0) == 4.0, "outside the cache: its first or last frame"
+    assert width(2.0 / 12.0) == 4.0, "a frame rate of 12 makes frame 2 the cache's last"
+    assert read_alembic(_make_abc()).time_range is None
+    assert frame_range_text((1.0 / 24.0, 3.0 / 24.0), 24) == "frames 1–3 @ 24 fps"
+    assert frame_range_text(None, 24) == ""
+
+    h = make()
+    try:
+        path = tmp_dir() / "Grow.abc"
+        path.write_bytes(data)
+        name = h.run("model3d.import_model", path.as_posix(), [0.0, 0.0])
+        h.refresh()
+        assert h.attr(name, "frame") == 1.0 and h.attr(name, "fps") == 24.0
+        assert h.item(name).mesh.raw_bounds[0] == 1.0
+        h.run("model3d.set_frame", 3, [name])
+        h.refresh()
+        assert h.item(name).mesh.raw_bounds[0] == 4.0
+        assert h.item(name).mesh.time_range == (1.0 / 24.0, 3.0 / 24.0)
+        h.run("model3d.set_frame", 2, [name], fps=12.0)
+        h.refresh()
+        assert h.attr(name, "fps") == 12.0 and h.item(name).mesh.raw_bounds[0] == 4.0
+        h.run("undo")
+        h.refresh()
+        assert h.attr(name, "frame") == 3.0 and h.attr(name, "fps") == 24.0
+
+        # Embedded caches take the frame too
+        assert h.run("model3d.embed", [name]) == 1
+        h.run("model3d.set_frame", 2, [name])
+        h.refresh()
+        assert h.item(name).mesh.raw_bounds[0] == 2.0
+        try:
+            h.run("model3d.set_frame", 1, [name], fps=0)
+            raise AssertionError("expected CommandError")
+        except CommandError:
+            pass
+    finally:
+        h.close()
+
+
+def test_alembic_rejects_hdf5_empty_and_corrupt_files():
+    from pixelref.builtins.model3d.loader import load_mesh_bytes
+
+    def expect_error(data: bytes, text: str = "") -> None:
+        try:
+            load_mesh_bytes(data, "broken.abc")
+        except ValueError as exc:
+            assert text in str(exc), str(exc)
+        else:
+            raise AssertionError("expected ValueError")
+
+    expect_error(b"\x89HDF\r\n\x1a\n" + b"\0" * 64, "HDF5")
+    expect_error(b"not alembic at all", "Not an Alembic")
+    w = _AbcWriter()
+    expect_error(w.finish(w.obj([], [])), "no polygon meshes")
+
+    # Every truncation and single-byte corruption fails as a ValueError (or still loads): never
+    # an IndexError, a hang or a read outside the file.
+    for data in (_make_abc(), _make_animated_abc()):
+        for cut in range(0, len(data), 7):
+            try:
+                load_mesh_bytes(data[:cut], "cut.abc", time=0.1)
+            except ValueError:
+                pass
+        for pos in range(16, len(data), 3):
+            for value in (0xFF, data[pos] ^ 0x41):
+                mutated = bytearray(data)
+                mutated[pos] = value
+                try:
+                    load_mesh_bytes(bytes(mutated), "mutated.abc", time=0.1)
+                except ValueError:
+                    pass
+
+
+def test_alembic_import_renders():
+    h = make()
+    try:
+        folder = tmp_dir()
+        path = folder / "Shot.abc"
+        path.write_bytes(_make_abc())
+        name = h.run("model3d.import_model", path.as_posix(), [0.0, 0.0])
+        h.refresh()
+        item = h.item(name)
+        assert isinstance(item, Model3DItem) and not item.is_missing()
+        assert _non_transparent_pixels(item.rendered_image()) > 50
+
+        # Embedded (no file name to go by) still loads: sniffed from the Ogawa header
+        assert h.run("model3d.embed", [name]) == 1
+        h.refresh()
+        assert not h.item(name).is_missing()
+    finally:
+        h.close()
+
+
+def test_alembic_frame_row_in_attribute_editor():
+    """The 3D section shows Frame / FPS for Alembic caches only, and editing Frame sets it."""
+    from PySide6.QtWidgets import QApplication
+
+    from pixelref.builtins.model3d.ui import Model3DSection
+
+    h = make()
+    try:
+        path = tmp_dir() / "Grow.abc"
+        path.write_bytes(_make_animated_abc())
+        abc = h.run("model3d.import_model", path.as_posix(), [0.0, 0.0])
+        cube = h.run("model3d.create_primitive", "cube", [600.0, 0.0])
+
+        def section(name: str) -> Model3DSection:
+            h.run("select", [name])
+            h.trigger("inspector.edit_attributes")
+            h.refresh()
+            QApplication.processEvents()
+            return next(wid for wid in QApplication.allWidgets() if isinstance(wid, Model3DSection))
+
+        sec = section(cube)
+        assert not sec.frame_row.isVisibleTo(sec)
+        sec = section(abc)
+        assert sec.frame_row.isVisibleTo(sec)
+        assert sec.frame_range.text() == "Frames 1–3 @ 24 fps"
+        sec.frame.setValue(3.0)
+        sec.frame.editingFinished.emit()
+        h.refresh()
+        assert h.attr(abc, "frame") == 3.0 and h.item(abc).mesh.raw_bounds[0] == 4.0
+    finally:
+        h.close()
