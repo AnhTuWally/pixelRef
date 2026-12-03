@@ -14,6 +14,13 @@ All notable changes to pixelRef are documented here.
   3D View & Shading section (shown for Alembic caches, with the cache's frame range
   under it), or `model3d.set_frame`, show that moment of the cache, frame 1 at
   24 fps by default; before or after the cache, its first or last frame.
+- Stepping through an animated cache is quick: the file is parsed once, then each
+  frame reads only its own data (a cache on disk is never read whole) and reuses the
+  triangulation while the topology does not change; about twice as fast per frame on
+  a 500k-triangle cache, and recently shown frames come back at once. The model
+  updates while the Frame field is dragged, the current frame stays on screen while
+  a heavy one builds, and every frame is framed by the cache's first frame, so
+  movement shows instead of each frame filling the view.
   Read without extra libraries; files in the old HDF5 Alembic format are refused
   with a message to re-export them (current DCCs write the newer Ogawa format).
 

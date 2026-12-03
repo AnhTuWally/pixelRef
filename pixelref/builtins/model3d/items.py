@@ -21,12 +21,14 @@ from .loader import (
     PROGRESS_TEXTURE,
     LoadProgress,
     MeshData,
+    alembic_model,
+    cached_mesh,
     file_cache_key,
     is_alembic,
     load_mesh_bytes,
     load_mesh_file,
     load_primitive,
-    cached_mesh,
+    quick_alembic_frame,
     report_progress,
     time_cache_key,
 )
@@ -155,6 +157,10 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
         self._loading_detail = ""
         self._load_progress: LoadProgress | None = None
         self._pending_load_key: Any = None
+        self._model_key: Any = None  # the model (without its time) the shown mesh comes from
+        self._loading_model_key: Any = None
+        self._frame_load: Any = None  # key of the frame being built in the background
+        self._queued_frame: tuple[Any, Callable[[], MeshData]] | None = None
         self._bridge = _MeshLoadedBridge(self)
         self._error_text = ""
         self._editing = False
@@ -210,26 +216,24 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                 ckey = time_cache_key(base_key, time)  # one background load per model and time
                 cached = cached_mesh(base_key, time)
                 if cached is not None:
-                    self._mesh = cached
+                    self._show(cached, base_key)
+                    return
+                base_dir = self.session.base_dir()
+                data = asset.data
+                fname = asset.name
+
+                def load_asset() -> MeshData:
+                    return load_mesh_bytes(data, filename=fname, base_dir=base_dir, cache_key=base_key, time=time)
+
+                if self._load_frame(base_key, ckey, load_asset):
                     return
                 if len(asset.data) > ASYNC_FILE_THRESHOLD:
-                    base_dir = self.session.base_dir()
-                    data = asset.data
-                    fname = asset.name
                     self._start_async_load(
-                        ckey,
-                        lambda: load_mesh_bytes(data, filename=fname, base_dir=base_dir, cache_key=base_key, time=time),
-                        asset.name or asset_id[:8],
-                        f"embedded · {len(data) / (1024.0 * 1024.0):.1f} MB",
+                        ckey, load_asset, asset.name or asset_id[:8],
+                        f"embedded · {len(data) / (1024.0 * 1024.0):.1f} MB", base_key,
                     )
                     return
-                self._mesh = load_mesh_bytes(
-                    asset.data,
-                    filename=asset.name,
-                    base_dir=self.session.base_dir(),
-                    cache_key=base_key,
-                    time=time,
-                )
+                self._show(load_asset(), base_key)
             elif path_str:
                 path = self.session.resolve_path(path_str)
                 if not path.is_file():
@@ -242,28 +246,73 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                 ckey = time_cache_key(file_key, time)  # one background load per model and time
                 cached = cached_mesh(file_key, time)
                 if cached is not None:
-                    self._mesh = cached
+                    self._show(cached, file_key)
+                    return
+
+                def load_file(p: Path = path) -> MeshData:
+                    return load_mesh_file(p, time)
+
+                if self._load_frame(file_key, ckey, load_file):
                     return
                 file_size = path.stat().st_size
                 if file_size > ASYNC_FILE_THRESHOLD and ckey is not None:
                     self._start_async_load(
-                        ckey,
-                        lambda p=path: load_mesh_file(p, time),
-                        path.name,
-                        f"{file_size / (1024.0 * 1024.0):.1f} MB",
+                        ckey, load_file, path.name, f"{file_size / (1024.0 * 1024.0):.1f} MB", file_key,
                     )
                     return
-                self._mesh = load_mesh_file(path, time)
+                self._show(load_file(), file_key)
             else:
-                self._mesh = load_primitive(primitive or "loomis_head")
+                self._show(load_primitive(primitive or "loomis_head"), ("primitive", primitive))
         except Exception as exc:  # noqa: BLE001
             self._mesh = None
             self._missing = True
             label = Path(path_str).name if path_str else (primitive or "3D model")
             self._error_text = f"Can't load {label}\n{exc}"
 
-    def _start_async_load(self, ckey: Any, load: Callable[[], MeshData], name: str, detail: str) -> None:
+    def _show(self, mesh: MeshData, model_key: Any) -> None:
+        self._mesh = mesh
+        self._model_key = model_key
+
+    def _load_frame(self, model_key: Any, ckey: Any, load: Callable[[], MeshData]) -> bool:
+        """Show another frame of an Alembic cache already parsed and on screen: built here when
+        that is quick, otherwise in the background while the current frame stays on screen.
+        Of the frames asked for meanwhile, only the latest is built next. False when this is
+        not such a frame change (the caller loads the model the usual way)."""
+        if ckey == model_key or alembic_model(model_key) is None:
+            return False
+        if self._mesh is None or self._model_key != model_key:
+            return False
+        if quick_alembic_frame(model_key):
+            self._show(load(), model_key)
+            return True
+        self._pending_load_key = ckey
+        self._loading_model_key = model_key
+        if self._frame_load is not None:
+            self._queued_frame = (ckey, load)
+        else:
+            self._submit_frame(ckey, load)
+        return True
+
+    def _submit_frame(self, ckey: Any, load: Callable[[], MeshData]) -> None:
+        self._frame_load = ckey
+        bridge = self._bridge  # not ``self``: the worker must not keep the item alive
+
+        def done(mesh: MeshData | None, error: Exception | None) -> None:
+            bridge.loaded.emit(ckey, mesh, error)
+
+        ASYNC_LOADER.submit(ckey, _prepared_load(load), done)
+
+    def preview_frame(self, frame: float) -> None:
+        """Show another frame of an Alembic cache while the Frame field is dragged (no undo step)."""
+        self._attrs["frame"] = float(frame)
+        self._resolve_mesh(self._attrs)
+        self._invalidate_render()
+        self.update()
+
+    def _start_async_load(self, ckey: Any, load: Callable[[], MeshData], name: str, detail: str,
+                          model_key: Any = None) -> None:
         """Parse the mesh on a worker thread; the item shows a live progress card meanwhile."""
+        self._loading_model_key = model_key
         self._loading = True
         self._loading_name = name
         self._loading_detail = detail
@@ -284,6 +333,18 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
         return self._load_progress.snapshot()
 
     def _on_async_mesh_loaded(self, key: Any, mesh: MeshData | None, error: Exception | None) -> None:
+        if key == self._frame_load:  # a frame built in the background
+            self._frame_load = None
+            queued, self._queued_frame = self._queued_frame, None
+            if key != self._pending_load_key:
+                if self._pending_load_key is not None:  # a later frame is wanted
+                    if error is None and mesh is not None and self._model_key == self._loading_model_key:
+                        self._show(mesh, self._model_key)  # nearer to it than the one on screen
+                        self._invalidate_render()
+                        self.update()
+                    if queued is not None and queued[0] == self._pending_load_key:
+                        self._submit_frame(*queued)
+                return
         if key != self._pending_load_key:
             return
         self._loading = False
@@ -296,7 +357,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
             label = Path(path_str).name if path_str else "3D model"
             self._error_text = f"Can't load {label}\n{error}"
         else:
-            self._mesh = mesh
+            self._show(mesh, self._loading_model_key)
             self._missing = False
             self._error_text = ""
         self._invalidate_render()
@@ -308,7 +369,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
 
     def wait_for_load(self, timeout: float = 30.0) -> MeshData | None:
         """Synchronously wait if an async load is in flight (useful for tests/CLI)."""
-        if not self._loading:
+        if not self._loading and self._pending_load_key is None:
             return self._mesh
         self._loading = False
         self._load_progress = None
@@ -320,17 +381,17 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                 asset = self.session.scene.get_asset(asset_id)
                 if asset is not None:
                     time = alembic_time(self._attrs) if is_alembic(asset.name, asset.data[:8]) else None
-                    self._mesh = load_mesh_bytes(
+                    self._show(load_mesh_bytes(
                         asset.data,
                         filename=asset.name,
                         base_dir=self.session.base_dir(),
                         cache_key=("asset", asset_id),
                         time=time,
-                    )
+                    ), ("asset", asset_id))
             elif path_str:
                 path = self.session.resolve_path(path_str)
                 if path.is_file():
-                    self._mesh = load_mesh_file(path, alembic_time(self._attrs))
+                    self._show(load_mesh_file(path, alembic_time(self._attrs)), file_cache_key(path))
         except Exception as exc:  # noqa: BLE001
             self._mesh = None
             self._missing = True

@@ -881,3 +881,94 @@ def test_alembic_frame_row_in_attribute_editor():
         assert h.attr(abc, "frame") == 3.0 and h.item(abc).mesh.raw_bounds[0] == 4.0
     finally:
         h.close()
+
+
+def _make_moving_abc(frames: int = 3, points_scale: float = 1.0) -> bytes:
+    """A quad cached at frames 1..``frames`` (24 fps), moved 1 along X on each frame."""
+    w = _AbcWriter()
+    samples = [b"".join(struct.pack("<3f", x * points_scale + k, y * points_scale, z) for x, y, z in _QUAD_POINTS)
+               for k in range(frames)]
+    geom = [
+        w.animated_array("P", _ABC_F32, 3, samples, time_sampling=1, meta="geoScope=vtx;interpretation=point"),
+        w.array(".faceIndices", _ABC_I32, 1, struct.pack("<4i", *_QUAD_CW)),
+        w.array(".faceCounts", _ABC_I32, 1, struct.pack("<i", 4)),
+    ]
+    shape = w.obj([w.compound(".geom", geom, "schema=AbcGeom_PolyMesh_v1")], [])
+    return w.finish(w.obj([], [("Slide", _MESH_META, shape)]), [(1.0 / 24.0, [1.0 / 24.0])])
+
+
+def test_alembic_parsed_once_and_frames_read_in_pieces():
+    from pixelref.builtins.model3d import alembic, loader
+
+    archive = alembic.AlembicArchive.from_bytes(_make_moving_abc())
+    first = archive.evaluate(1 / 24)
+    mesh_node = archive.root.children[0].mesh
+    triangles = mesh_node.triangles
+    second = archive.evaluate(2 / 24)
+    assert mesh_node.triangles is triangles, "the topology did not change, so it is not triangulated again"
+    assert [v[0] - 1.0 for v in second.vertices] == [v[0] for v in first.vertices]
+
+    path = tmp_dir() / "Slide.abc"
+    path.write_bytes(_make_moving_abc(frames=40))
+    reads: list[int] = []
+    original = alembic._FileSource.read
+
+    def counting(self, pos, size):  # noqa: ANN001
+        reads.append(size)
+        return original(self, pos, size)
+
+    alembic._FileSource.read = counting
+    try:
+        frame1 = loader.load_mesh_file(path, 1 / 24)
+        reads.clear()
+        frame2 = loader.load_mesh_file(path, 2 / 24)
+        assert 0 < sum(reads) < path.stat().st_size / 4, "a new frame reads only that frame's data"
+    finally:
+        alembic._FileSource.read = original
+
+    # Frames share the first frame's framing, so the movement shows; they stay out of CACHE
+    assert frame1.vertices != frame2.vertices
+    assert abs((frame2.vertices[0][0] - frame1.vertices[0][0]) - _inv_radius(frame1)) < 1e-6, "moved by 1 quad width"
+    key = loader.file_cache_key(path)
+    assert loader.CACHE.get(key) is None
+    assert loader.cached_mesh(key, 2 / 24) is frame2 and loader.cached_mesh(key, 5 / 24) is None
+
+
+def _inv_radius(mesh) -> float:  # noqa: ANN001
+    """The scale build_mesh applied: a quad of side 1 spans 1 * inv_radius once normalized."""
+    xs = [v[0] for v in mesh.vertices]
+    return max(xs) - min(xs)
+
+
+def test_alembic_frames_build_in_background_keeping_the_current_one():
+    import time as _time
+
+    from PySide6.QtWidgets import QApplication
+
+    from pixelref.builtins.model3d import loader
+
+    h = make()
+    saved = loader.SYNC_ALEMBIC_FACES
+    loader.SYNC_ALEMBIC_FACES = 0  # as for a heavy cache: every new frame builds in the background
+    try:
+        path = tmp_dir() / "Slide.abc"
+        path.write_bytes(_make_moving_abc(frames=10))
+        name = h.run("model3d.import_model", path.as_posix(), [0.0, 0.0])
+        h.refresh()
+        item = h.item(name)
+        shown = item.mesh
+        x0 = min(v[0] for v in shown.vertices)
+
+        for frame in (3, 5, 8):  # dragging the Frame field
+            item.preview_frame(frame)
+            assert not item.is_loading(), "no loading card: the current frame stays on screen"
+            assert item.mesh is not None
+        deadline = _time.monotonic() + 10
+        while _time.monotonic() < deadline and abs(min(v[0] for v in item.mesh.vertices) - x0 - 7 * _inv_radius(shown)) > 1e-6:
+            QApplication.processEvents()
+            _time.sleep(0.01)
+        assert abs(min(v[0] for v in item.mesh.vertices) - x0 - 7 * _inv_radius(shown)) < 1e-6, "ends on frame 8"
+        assert loader.cached_mesh(loader.file_cache_key(path), 5 / 24) is None, "frame 5 was skipped"
+    finally:
+        loader.SYNC_ALEMBIC_FACES = saved
+        h.close()

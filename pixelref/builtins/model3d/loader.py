@@ -271,8 +271,12 @@ def build_mesh(
     texture_bytes: bytes | None = None,
     gpu_override: dict[str, Any] | None = None,
     crease_degrees: float = 55.0,
+    framing: tuple[tuple[float, float, float], float] | None = None,
 ) -> MeshData:
-    """Normalize ``vertices`` into a unit sphere and build GPU buffers + CPU fallback structures."""
+    """Normalize ``vertices`` into a unit sphere and build GPU buffers + CPU fallback structures.
+
+    ``framing`` (center, 1 / radius) replaces the mesh's own bounding sphere: the frames of
+    an animation share one, so movement shows."""
     if not vertices or not faces:
         raise ValueError("3D file contains no valid triangles")
 
@@ -281,6 +285,8 @@ def build_mesh(
     total_verts = len(vertices)
     total_faces = len(faces)
     (cx, cy, cz), inv_r, raw_bounds = _compute_bounds_and_sphere(vertices)
+    if framing is not None:
+        (cx, cy, cz), inv_r = framing
 
     # For huge meshes (> MAX_CPU_FACES), subsample the CPU fallback triangles and remap only
     # the vertices they reference so CPU normal/edge calculation stays under 30ms.
@@ -1366,35 +1372,130 @@ def parse_gltf(data: bytes, base_dir: Path | None = None, filename: str = "") ->
 
 # ---- Alembic (.abc, Ogawa) ------------------------------------------------------------------------
 
+MAX_ALEMBIC_MODELS = 4  # parsed caches kept, most recently used first
+MAX_ALEMBIC_FRAMES = 8  # recently shown frames kept per animated cache (outside CACHE)
+SYNC_ALEMBIC_FACES = 3 * MAX_CPU_FACES  # frames of a parsed cache this small build on the UI thread
+
+
+class AlembicModel:
+    """A parsed Alembic cache (:class:`.alembic.AlembicArchive`) and its recently built frames.
+
+    Every frame of an animated cache is framed (centred and scaled) by the cache's first
+    frame, so movement shows instead of each frame filling the view on its own."""
+
+    def __init__(self, archive: Any, filename: str = "", base_dir: Path | None = None) -> None:
+        self.archive = archive
+        self.filename = filename
+        self.base_dir = base_dir
+        self.face_count = 0  # of the last frame built: tells whether a new frame is quick to build
+        self._lock = threading.Lock()
+        self._frames: OrderedDict[float | None, MeshData] = OrderedDict()
+        self._framing: tuple[tuple[float, float, float], float] | None = None
+        self._texture: tuple[Path | None] | None = None
+
+    @property
+    def animated(self) -> bool:
+        return self.archive.time_range is not None
+
+    @staticmethod
+    def _key(time: float | None) -> float | None:
+        return None if time is None else round(float(time), 9)
+
+    def cached(self, time: float | None) -> MeshData | None:
+        with self._lock:
+            mesh = self._frames.get(self._key(time))
+            if mesh is not None:
+                self._frames.move_to_end(self._key(time))
+            return mesh
+
+    def _framing_for_animation(self) -> tuple[tuple[float, float, float], float] | None:
+        if not self.animated:
+            return None
+        if self._framing is None:
+            first = self.archive.evaluate(self.archive.time_range[0])
+            if first.vertices:
+                center, inv_r, _bounds = _compute_bounds_and_sphere(first.vertices)
+                self._framing = (center, inv_r)
+        return self._framing
+
+    def mesh(self, time: float | None) -> MeshData:
+        """The mesh at ``time`` seconds, built (and kept) if it is not among the recent ones."""
+        cached = self.cached(time)
+        if cached is not None:
+            return cached
+        scene = self.archive.evaluate(time)
+        if not scene.faces:
+            raise ValueError("Alembic file contains no polygon meshes")
+        report_progress(PROGRESS_BUILD[0], "Building mesh")
+        face_uvs = scene.face_uvs if scene.has_uvs else None
+        # Large indexed meshes draw from per-vertex UVs (see parse_obj)
+        vertex_uvs: list[tuple[float, float]] | None = None
+        if face_uvs is not None and len(scene.faces) > MAX_CPU_FACES:
+            vertex_uvs = [(0.0, 0.0)] * len(scene.vertices)
+            for (i0, i1, i2), (uv0, uv1, uv2) in zip(scene.faces, face_uvs):
+                vertex_uvs[i0] = uv0
+                vertex_uvs[i1] = uv1
+                vertex_uvs[i2] = uv2
+        if self._texture is None:
+            self._texture = (find_companion_texture(self.base_dir, filename=self.filename) if self.filename else None,)
+        mesh = build_mesh(
+            scene.vertices,
+            scene.faces,
+            "Alembic",
+            face_uvs=face_uvs,
+            vertex_uvs=vertex_uvs,
+            texture_path=self._texture[0] if face_uvs is not None else None,
+            framing=self._framing_for_animation(),
+        )
+        mesh = dataclasses.replace(mesh, time_range=scene.time_range)
+        self.face_count = len(scene.faces)
+        if self.animated:
+            with self._lock:
+                self._frames[self._key(time)] = mesh
+                while len(self._frames) > MAX_ALEMBIC_FRAMES:
+                    self._frames.popitem(last=False)
+        return mesh
+
+
+_ALEMBIC_MODELS: OrderedDict[Any, AlembicModel] = OrderedDict()
+_ALEMBIC_LOCK = threading.Lock()
+
+
+def alembic_model(key: Any) -> AlembicModel | None:
+    """The parsed Alembic cache kept under ``key``, if there is one."""
+    if key is None:
+        return None
+    with _ALEMBIC_LOCK:
+        model = _ALEMBIC_MODELS.get(key)
+        if model is not None:
+            _ALEMBIC_MODELS.move_to_end(key)
+        return model
+
+
+def _load_alembic(key: Any, open_archive: Callable[[], Any], filename: str, base_dir: Path | None,
+                  time: float | None) -> MeshData:
+    model = alembic_model(key)
+    if model is None:
+        report_progress(PROGRESS_READ[0], "Reading Alembic objects")
+        model = AlembicModel(open_archive(), filename, base_dir)
+        if key is not None:
+            with _ALEMBIC_LOCK:
+                model = _ALEMBIC_MODELS.setdefault(key, model)
+                _ALEMBIC_MODELS.move_to_end(key)
+                while len(_ALEMBIC_MODELS) > MAX_ALEMBIC_MODELS:
+                    _ALEMBIC_MODELS.popitem(last=False)
+    report_progress(PROGRESS_PARSE[0], "Reading frame")
+    return model.mesh(time)
+
 
 def parse_alembic(data: bytes, base_dir: Path | None = None, filename: str = "",
                   time: float | None = None) -> MeshData:
     """Every visible polygon mesh of an Alembic cache at ``time`` seconds (None: its first
-    sample; see :mod:`.alembic`)."""
-    from .alembic import read_alembic
+    sample; see :mod:`.alembic`). Nothing is kept: use :func:`load_mesh_bytes` with a key
+    to step through frames quickly."""
+    from .alembic import AlembicArchive
 
-    scene = read_alembic(data, time, progress=lambda f: report_progress(_stage_fraction(PROGRESS_PARSE, f)))
-    if not scene.faces:
-        raise ValueError("Alembic file contains no polygon meshes")
-    face_uvs = scene.face_uvs if scene.has_uvs else None
-    # Large indexed meshes draw from per-vertex UVs (see parse_obj)
-    vertex_uvs: list[tuple[float, float]] | None = None
-    if face_uvs is not None and len(scene.faces) > MAX_CPU_FACES:
-        vertex_uvs = [(0.0, 0.0)] * len(scene.vertices)
-        for (i0, i1, i2), (uv0, uv1, uv2) in zip(scene.faces, face_uvs):
-            vertex_uvs[i0] = uv0
-            vertex_uvs[i1] = uv1
-            vertex_uvs[i2] = uv2
-    tex_path = find_companion_texture(base_dir, filename=filename) if face_uvs is not None and filename else None
-    mesh = build_mesh(
-        scene.vertices,
-        scene.faces,
-        "Alembic",
-        face_uvs=face_uvs,
-        vertex_uvs=vertex_uvs,
-        texture_path=tex_path,
-    )
-    return dataclasses.replace(mesh, time_range=scene.time_range)
+    return _load_alembic(None, lambda: AlembicArchive.from_bytes(data), filename, base_dir, time)
 
 
 def is_alembic(filename: str = "", head: bytes = b"") -> bool:
@@ -1408,18 +1509,26 @@ def time_cache_key(key: Any, time: float | None) -> Any:
 
 
 def cached_mesh(key: Any, time: float | None = None) -> MeshData | None:
-    """The cached mesh of the model ``key`` at ``time``. A cache that turned out not to be
-    animated is cached once under ``key`` and serves every time."""
+    """The cached mesh of the model ``key`` at ``time``: from CACHE for static models (an
+    Alembic that is not animated serves every time), or from the parsed cache's recent frames."""
     if key is None:
         return None
     mesh = CACHE.get(key)
     if mesh is not None and (time is None or mesh.time_range is None):
         return mesh
-    return CACHE.get(time_cache_key(key, time)) if time is not None else None
+    model = alembic_model(key)
+    return model.cached(time) if model is not None else None
 
 
-def _cache_mesh(key: Any, time: float | None, mesh: MeshData) -> MeshData:
-    return CACHE.put(key if time is None or mesh.time_range is None else time_cache_key(key, time), mesh)
+def quick_alembic_frame(key: Any) -> bool:
+    """Whether a new frame of the cache under ``key`` is quick enough to build on the UI thread."""
+    model = alembic_model(key)
+    return model is not None and 0 < model.face_count <= SYNC_ALEMBIC_FACES
+
+
+def _cache_mesh(key: Any, mesh: MeshData) -> MeshData:
+    """Keep a static mesh in CACHE (an animated cache keeps its frames itself)."""
+    return mesh if mesh.time_range is not None else CACHE.put(key, mesh)
 
 
 # ---- Built-in Artist Reference Primitives -------------------------------------------------------
@@ -1873,11 +1982,13 @@ def load_mesh_bytes(data: bytes, filename: str = "", base_dir: Path | None = Non
     elif ext in (".glb", ".gltf"):
         mesh = parse_gltf(data, base_dir=base_dir, filename=filename)
     elif ext == ".abc":
-        mesh = parse_alembic(data, base_dir=base_dir, filename=filename, time=time)
+        from .alembic import AlembicArchive
+
+        mesh = _load_alembic(cache_key, lambda: AlembicArchive.from_bytes(data), filename, base_dir, time)
     else:
         raise ValueError(f"Unsupported 3D format: {ext}")
     if cache_key is not None:
-        _cache_mesh(cache_key, time, mesh)
+        _cache_mesh(cache_key, mesh)
     return mesh
 
 
@@ -1896,6 +2007,14 @@ def load_mesh_file(path: Path, time: float | None = None) -> MeshData:
     cached = cached_mesh(key, time)
     if cached is not None:
         return cached
+    if is_alembic(resolved.name):  # read in pieces as needed, never whole
+        from .alembic import AlembicArchive
+
+        def open_archive() -> Any:
+            return AlembicArchive.from_file(
+                resolved, progress=lambda f: report_progress(_stage_fraction(PROGRESS_PARSE, f)))
+
+        return _cache_mesh(key, _load_alembic(key, open_archive, resolved.name, resolved.parent, time))
     data = _read_with_progress(resolved)
     return load_mesh_bytes(data, filename=resolved.name, base_dir=resolved.parent, cache_key=key, time=time)
 

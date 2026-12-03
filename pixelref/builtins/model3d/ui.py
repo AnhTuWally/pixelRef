@@ -668,6 +668,7 @@ class Model3DSection(w.InspectorSection):
         self.orbit_btn.clicked.connect(self._toggle_orbit)
         self.reset_btn.clicked.connect(lambda: self._names and ui.app.run_command("model3d.set_preset_view", "reset", self._names))
         self.frame.editingFinished.connect(self._commit_frame)
+        self.frame.previewed.connect(self._preview_frame)  # live while dragging; Esc puts it back
         self.fps.editingFinished.connect(self._commit_frame)
         self.shading.currentIndexChanged.connect(lambda _i: self._set({"shading": self.shading.currentData()}, "3D shading"))
         self.show_texture.toggled.connect(lambda on: self._set({"show_texture": on}, "3D texture"))
@@ -697,6 +698,14 @@ class Model3DSection(w.InspectorSection):
             return
         names = [n for n in self._names if self._is_alembic(n)] or self._names
         self.ui.app.run_command("model3d.set_frame", round(self.frame.value(), 3), names, fps=round(self.fps.value(), 3))
+
+    def _preview_frame(self, value: Any) -> None:
+        if self._updating:
+            return
+        for name in self._names:
+            item = self.ui.canvas.item(name)
+            if isinstance(item, Model3DItem) and self._is_alembic(name):
+                item.preview_frame(float(value))
 
     def _is_alembic(self, name: str) -> bool:
         scene = self.ui.session.scene
