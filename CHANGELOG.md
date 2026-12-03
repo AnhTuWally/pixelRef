@@ -28,6 +28,16 @@ All notable changes to pixelRef are documented here.
   **⋯ More** menu; the bar keeps Batch…, Preview… and **Export…**. The form opens
   larger, so a typical sheet fits without scrolling.
 
+### Changed — Make / Edit Template dialog
+
+- The list of what's on the sheet comes first, top to bottom and left to right
+  (groups around a column no longer jumble the order). Grid offers moved below it,
+  folded into one line ("Repeating images · 2 sets of same-size images"); they open
+  by themselves when the template already has a grid.
+- Images are named by where they sit ("Image · top left") and their file, instead of
+  their node name, and a linked image's field is named after its file
+  (front.png → *front*).
+
 ### Added — Alembic (.abc) 3D models
 
 - 3D objects open Alembic caches (.abc) from Maya, Houdini, Blender and other DCCs:

@@ -716,6 +716,50 @@ def test_copies_outside_a_template_and_stale_grid_data_are_not_fields():
         h.close()
 
 
+def test_make_template_lists_the_sheet_top_to_bottom_with_grid_offers_folded_below():
+    from pixelref.builtins.templates.ui import MakeTemplateDialog
+
+    h = make()
+    seen = {}
+    original = MakeTemplateDialog.exec
+    try:
+        area = h.run("render_area.create", 0, 0, None, None, 1000, 700, title="Turn")
+        low = h.add_image("low_left", 20, 250, 300, 400)  # made first, lower on the sheet
+        col = h.add_image("column_top", 20, 20, 300, 150)
+        high = h.add_image("top_right", 760, 20, 200, 200)
+        mid = h.add_image("mid_right", 760, 300, 200, 200)
+        cap = h.create("annotation_text", "cap", text="Hero", translate=[400.0, 20.0])
+        h.run("backdrops.settle", [low, col, high, mid, cap])
+        h.refresh()
+        h.run("group", [col, low])  # a tall group around the left column must not pull it into one row
+        h.refresh()
+
+        def run(dialog):
+            seen["order"] = [r["node"] for r in dialog.rows]
+            seen["labels"] = {r["node"]: r["label"].text() for r in dialog.rows}
+            seen["names"] = {r["node"]: r["field"].text() for r in dialog.rows}
+            seen["offered"] = [g["name"].text() for g in dialog.grids]
+            seen["section"] = not dialog.grid_section.isHidden()
+            seen["folded"] = dialog.grid_body.isHidden()
+            seen["toggle"] = dialog.grid_toggle.text()
+            dialog.grid_toggle.setChecked(True)
+            seen["opened"] = not dialog.grid_body.isHidden()
+            return False
+
+        MakeTemplateDialog.exec = run
+        h.app.run_command("templates.make_dialog", area)
+        assert seen["order"] == [col, cap, high, low, mid], "the sheet row by row, not the order things were made"
+        assert seen["labels"][high] == "Image · top right · top_right.png"
+        assert seen["labels"][low] == "Image · middle left · low_left.png"
+        assert seen["names"][high] == "top_right", "an image's field is named after its file"
+        assert seen["offered"] == ["Images"] and seen["section"], "same-size images are still offered"
+        assert seen["folded"] and "1 set" in seen["toggle"], "but folded below the list, saying what's inside"
+        assert seen["opened"]
+    finally:
+        MakeTemplateDialog.exec = original
+        h.close()
+
+
 def test_the_edit_template_dialog_shows_the_current_setup():
     from pixelref.builtins.templates.ui import MakeTemplateDialog
 

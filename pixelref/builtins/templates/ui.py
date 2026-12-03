@@ -342,6 +342,64 @@ class SlotControls(QWidget):
                 "lock": self.lock.isChecked()}
 
 
+def scene_rect(item: Any) -> Any:
+    """What an item shows, in scene space (a cropped image: its visible part, not the whole picture)."""
+    polygon = getattr(item, "scene_polygon", None)
+    return polygon().boundingRect() if polygon is not None else item.sceneBoundingRect()
+
+
+def sheet_order(ui: Any, names: list[str], areas: list[str] | None = None) -> list[str]:
+    """Nodes in the order they sit on the sheet: by render area (``areas`` order), then row by row
+    (things whose tops are above the row's first item's middle share its row), left to right in a
+    row. Nodes not on the canvas keep their order, last. Pass leaf items (images, texts), not the
+    groups holding them: a tall group would pull a whole column into one row."""
+    scene = ui.session.scene
+    areas = areas or []
+    placed: dict[int, list[tuple[Any, int, str]]] = {}
+    loose = []
+    for index, name in enumerate(names):
+        item = ui.canvas.item(name) if name and scene.has(name) else None
+        if item is None:
+            loose.append(name)
+            continue
+        area = next((a for a in scene.ancestors(name) if a in areas), None)
+        placed.setdefault(areas.index(area) if area in areas else len(areas), []).append(
+            (scene_rect(item), index, name))
+    ordered = []
+    for _area, members in sorted(placed.items()):
+        members.sort(key=lambda m: (m[0].top(), m[0].left(), m[1]))
+        while members:
+            middle = members[0][0].center().y()
+            row = [m for m in members if m[0].top() < middle]
+            members = [m for m in members if m[0].top() >= middle]
+            ordered.extend(n for _r, _i, n in sorted(row, key=lambda m: (m[0].left(), m[1])))
+    return ordered + loose
+
+
+def place_words(ui: Any, area: str, name: str) -> str:
+    """Where a node sits in its render area, in words: "top left", "middle", "bottom right"…"""
+    area_item, item = ui.canvas.item(area), ui.canvas.item(name)
+    if area_item is None or item is None:
+        return ""
+    frame, centre = scene_rect(area_item), scene_rect(item).center()
+    if frame.width() <= 0 or frame.height() <= 0:
+        return ""
+    fx = (centre.x() - frame.left()) / frame.width()
+    fy = (centre.y() - frame.top()) / frame.height()
+    vertical = "top" if fy < 1 / 3 else "bottom" if fy > 2 / 3 else "middle"
+    horizontal = "left" if fx < 1 / 3 else "right" if fx > 2 / 3 else ""
+    if vertical == "middle" and not horizontal:
+        return "centre"
+    return f"{vertical} {horizontal}".strip()
+
+
+def name_from_file(path: str) -> str:
+    """A field name from an image's file name (front.png → front), "" when it can't be one."""
+    stem = Path(path).stem.strip() if path else ""
+    stem = re.sub(r"[{}.]+", "_", stem).strip("_ ")
+    return "" if stem.lower() in ("", "defaults", "templates", "file") else stem
+
+
 class MakeTemplateDialog(QDialog):
     """A checklist of what a render area holds: tick what changes for every sheet and name it."""
 
@@ -366,29 +424,45 @@ class MakeTemplateDialog(QDialog):
         layout.addWidget(intro)
         body = QWidget()
         column = QVBoxLayout(body)
-        # "Repeat as a grid" offers first (where they're seen), then everything the area holds.
-        self.grid_section = QLabel(
-            "<b>Repeating images</b><br><span style='color:#8a93a3'>Images of the same size (within "
-            f"{round(SIMILAR_TOLERANCE * 100)}% in width and height) are offered here. Tick one to make it a "
-            "<b>grid</b>: one field that takes any number of images, laid out where these are. Left unticked, "
-            "each image is its own field below.</span>", body)
-        self.grid_section.setWordWrap(True)
-        column.addWidget(self.grid_section)
+        # What's on the sheet first: that's what the artist came to choose. Grid offers below, folded.
+        self.list_section = QLabel("<b>What's on the sheet</b> · top to bottom", body)
+        column.addWidget(self.list_section)
+        self.grid = QGridLayout()
+        self.grid.setColumnStretch(2, 1)
+        self.grid.setColumnMinimumWidth(3, 220)
+        column.addLayout(self.grid)
         self.grid_hint = QLabel(
             "<span style='color:#8a93a3'>To fill a place with any number of images (a <b>grid</b>), give "
             "two or more images the same size first: select them, pick the one to copy last, and use "
             "<i>Arrange › Match Size to Last Picked</i>.</span>", body)
         self.grid_hint.setWordWrap(True)
         column.addWidget(self.grid_hint)
+        self.grid_section = QWidget(body)
+        section = QVBoxLayout(self.grid_section)
+        section.setContentsMargins(0, 8, 0, 0)
+        self.grid_toggle = QToolButton(self.grid_section)
+        self.grid_toggle.setCheckable(True)
+        self.grid_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.grid_toggle.setArrowType(Qt.RightArrow)
+        self.grid_toggle.setAutoRaise(True)
+        self.grid_toggle.setStyleSheet("font-weight: bold;")
+        section.addWidget(self.grid_toggle)
+        self.grid_body = QWidget(self.grid_section)
+        inside = QVBoxLayout(self.grid_body)
+        inside.setContentsMargins(0, 0, 0, 0)
+        explain = QLabel(
+            "<span style='color:#8a93a3'>Images of the same size (within "
+            f"{round(SIMILAR_TOLERANCE * 100)}% in width and height) can become a <b>grid</b>: one field that "
+            "takes any number of images, laid out where these are. Left unticked, each image stays its own "
+            "field above.</span>", self.grid_body)
+        explain.setWordWrap(True)
+        inside.addWidget(explain)
         self.grid_box = QVBoxLayout()
         self.grid_box.setSpacing(8)
-        column.addLayout(self.grid_box)
-        self.list_section = QLabel("<b>Everything in the area</b>", body)
-        column.addWidget(self.list_section)
-        self.grid = QGridLayout()
-        self.grid.setColumnStretch(2, 1)
-        self.grid.setColumnMinimumWidth(3, 220)
-        column.addLayout(self.grid)
+        inside.addLayout(self.grid_box)
+        section.addWidget(self.grid_body)
+        self.grid_toggle.toggled.connect(self._fold_grids)
+        column.addWidget(self.grid_section)
         column.addStretch(1)
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -400,7 +474,8 @@ class MakeTemplateDialog(QDialog):
         self.resize(900, 640)
         counts = {"image": 0, "text": 0}
         grid_names = {f["name"] for f in query(ui, "templates.fields") if f["kind"] == "grid"}
-        for name in scene.descendants(area):
+        listed = [n for n in scene.descendants(area) if scene.get_node(n).node_type in (IMAGE, TEXT)]
+        for name in sheet_order(ui, listed, [area]):  # only what's listed: a tall group would swallow rows
             node = scene.get_node(name)
             if node.attrs.get("tpl_cell") in grid_names:
                 continue  # a grid's cell: shown with its grid
@@ -429,14 +504,25 @@ class MakeTemplateDialog(QDialog):
         self._existing_grids()
         self._suggest_grids()
         self.grid_section.setVisible(bool(self.grids))
-        self.list_section.setVisible(bool(self.grids))
         self.grid_hint.setVisible(not self.grids and counts["image"] >= 2)
+        # Open when there already is a grid; offers alone stay folded (one click away).
+        self.grid_toggle.setChecked(any(g["first"] for g in self.grids))
+        self._fold_grids(self.grid_toggle.isChecked())
         for row in self.rows:
             row["check"].toggled.connect(lambda _on: self.validate())
             row["field"].textChanged.connect(lambda _t: self.validate())
         layout.addWidget(self.problem)
         layout.addWidget(buttons)
         self.validate()
+
+    def _fold_grids(self, open_: bool) -> None:
+        self.grid_toggle.setArrowType(Qt.DownArrow if open_ else Qt.RightArrow)
+        self.grid_body.setVisible(open_)
+        grids = getattr(self, "grids", [])
+        made = sum(1 for g in grids if g["check"].isChecked())
+        offered = len(grids)
+        self.grid_toggle.setText(f"Repeating images · {offered} set{'s' if offered != 1 else ''} of same-size "
+                                 "images" + (f", {made} made a grid" if made else ""))
 
     def _thumb(self, name: str, width: int = 64, height: int = 48) -> QLabel:
         label = QLabel()
@@ -456,10 +542,13 @@ class MakeTemplateDialog(QDialog):
         # Remaking a template: keep what was a field. First time: every image is ticked.
         remaking = self.remaking
         check.setChecked(bool(attrs.get("tpl_field")) or not remaking)
-        field = QLineEdit(str(attrs.get("tpl_field") or (f"Image {number}")))
-        source = Path(str(attrs.get("path") or "")).name or name
+        linked = str(attrs.get("path") or "")
+        field = QLineEdit(str(attrs.get("tpl_field") or name_from_file(linked) or f"Image {number}"))
+        where = place_words(self.ui, self.area, name)
+        source = Path(linked).name if linked else ""
         check.toggled.connect(field.setEnabled)
-        label = QLabel(f"Image · {source}")
+        label = QLabel("Image · " + (" · ".join(p for p in (where, source) if p) or name))
+        label.setToolTip(name + (f" · {linked}" if linked else ""))
         slot = SlotControls(attrs)
         slot.setEnabled(check.isChecked())
         check.toggled.connect(slot.setEnabled)
@@ -1057,31 +1146,11 @@ class FillForm(QDialog):
         self.grid.setRowStretch(row, 1)
 
     def in_sheet_order(self, fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Fields in the order they sit on the sheet: by render area, then row by row (things whose
-        tops are above the row's first item's middle share its row), left to right in a row (each
-        field's first node). Fields not on the canvas keep their order, last."""
-        areas = self.areas()
-        scene = self.session.scene
-        placed: dict[int, list[tuple[Any, int, dict[str, Any]]]] = {}
-        loose = []
+        """Fields in the order their first nodes sit on the sheet (see ``sheet_order``)."""
+        by_node: dict[str, list[dict[str, Any]]] = {}  # one caption can hold several fields
         for index, field in enumerate(fields):
-            node = field["nodes"][0] if field["nodes"] else None
-            item = self.ui.canvas.item(node) if node and scene.has(node) else None
-            if item is None:
-                loose.append(field)
-                continue
-            area = next((a for a in scene.ancestors(node) if a in areas), None)
-            placed.setdefault(areas.index(area) if area in areas else len(areas), []).append(
-                (item.sceneBoundingRect(), index, field))
-        ordered = []
-        for _area, members in sorted(placed.items()):
-            members.sort(key=lambda m: (m[0].top(), m[0].left(), m[1]))
-            while members:
-                first = members[0][0]
-                row = [m for m in members if m[0].top() < first.center().y()]
-                members = [m for m in members if m not in row]
-                ordered.extend(f for _r, _i, f in sorted(row, key=lambda m: (m[0].left(), m[1])))
-        return ordered + loose
+            by_node.setdefault(field["nodes"][0] if field["nodes"] else f"?{index}", []).append(field)
+        return [f for n in sheet_order(self.ui, list(by_node), self.areas()) for f in by_node[n]]
 
     def _field_row(self, row: int, field: dict[str, Any]) -> None:
         name = field["name"]
