@@ -6,6 +6,22 @@ All notable changes to pixelRef are documented here.
 
 ## [1.5.6] - 2026-12-04
 
+### Added — Online videos (YouTube and Vimeo)
+
+- Paste or drop a YouTube or Vimeo link, or use **File > Add Online Video…**, to put
+  the video on the board. Its title and poster are looked up from the site and the
+  poster is embedded, so it shows offline and in exports.
+- Double-click plays it in place in the site's own player (with its volume, caption
+  and quality controls), following the view; Esc stops it. Videos whose owners turned
+  off embedding open in the browser.
+- While it plays, a timeline sits above it: play/pause, frame step, time, a seek
+  track, bookmarks (Mark, previous/next), a start time, speed and **Grab**. Bookmarks
+  and the start time are saved with the board and can be undone.
+- **Grab** adds the current frame as an image beside the video, linked to that moment.
+  When the site's title or controls may cover the picture, it replays the seconds
+  before the frame and catches it clean.
+- Links straight to a video file play as movies.
+
 ### Added — Bake a filled template into a board
 
 - A filled template can be saved as a **PixelRef board (.pxref)** instead of an
