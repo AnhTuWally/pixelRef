@@ -213,10 +213,11 @@ def smoke_test() -> None:
         # Online videos play in Qt WebEngine: its process, resources and locales must be bundled.
         import time
         from PySide6.QtWidgets import QApplication
-        from pixelref.builtins.webvideo.items import make_web_view
+        from pixelref.builtins.webvideo.player import make_web_view
         web, loaded, found = make_web_view(None), [], []
         web.loadFinished.connect(loaded.append)
-        web.load_video("about:blank")
+        # Vimeo's player page holds its iframe in the HTML itself: counted even without a network.
+        web.load_video("vimeo", "76979871")
         web.show()
         deadline = time.time() + 30
         while not loaded and time.time() < deadline:
