@@ -314,14 +314,21 @@ def activate(ctx: Any) -> None:
 
     def set_frame(frame: float = 1.0, nodes: Any = None, fps: float | None = None) -> list[str]:
         """Show a frame of the selected Alembic caches (optionally at a new frame rate)."""
-        updates: dict[str, Any] = {"frame": float(frame)}
-        if not math.isfinite(updates["frame"]):
-            raise CommandError("Frame must be a number")
+        def number(value: Any, what: str) -> float:
+            try:
+                result = float(value)
+            except (TypeError, ValueError):
+                raise CommandError(f"{what} must be a number, not {value!r}") from None
+            if not math.isfinite(result):
+                raise CommandError(f"{what} must be a finite number")
+            return result
+
+        updates: dict[str, Any] = {"frame": number(frame, "Frame")}
         if fps is not None:
-            if not math.isfinite(float(fps)) or float(fps) <= 0:
+            updates["fps"] = number(fps, "Frames per second")
+            if updates["fps"] <= 0:
                 raise CommandError("Frames per second must be above 0")
-            updates["fps"] = float(fps)
-        return set_model_attrs(updates, nodes, label=f"3D frame {float(frame):g}")
+        return set_model_attrs(updates, nodes, label=f"3D frame {updates['frame']:g}")
 
     def toggle_wireframe(nodes: Any = None) -> bool:
         """Toggle wireframe topology overlay on the selected 3D objects."""

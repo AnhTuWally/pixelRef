@@ -35,7 +35,10 @@ OGAWA_MAGIC = b"Ogawa"
 _DATA_FLAG = 0x8000000000000000
 _MAX_DEPTH = 200
 _MAX_OBJECTS = 100_000
-_MAX_TRIANGLES = 30_000_000  # instancing can multiply a small file into more than memory holds
+# Instancing can multiply a small file into more geometry than memory holds: each triangle and
+# point costs ~100 bytes here, so these keep a load around 1-2 GB at most.
+_MAX_TRIANGLES = 10_000_000
+_MAX_POINTS = 10_000_000
 
 # Alembic POD type codes -> (array typecode, bytes per item)
 _POD_BOOL, _POD_U8, _POD_I8, _POD_U16, _POD_I16, _POD_U32, _POD_I32 = 0, 1, 2, 3, 4, 5, 6
@@ -557,6 +560,9 @@ def _add_mesh(reader: _Reader, out: AlembicMeshes, geom: dict[str, _Prop], world
     if min(face_counts) < 0 or sum(face_counts) > len(face_indices):
         raise AlembicError("Alembic mesh face counts do not match its indices")
 
+    triangles = sum(count - 2 for count in face_counts if count >= 3)
+    if len(out.vertices) + n_points > _MAX_POINTS or len(out.faces) + triangles > _MAX_TRIANGLES:
+        raise AlembicError("Alembic file has too many polygons to show")
     base = len(out.vertices)
     m = world
     if m == _identity():
@@ -581,8 +587,6 @@ def _add_mesh(reader: _Reader, out: AlembicMeshes, geom: dict[str, _Prop], world
         face_uvs.extend([_NO_UV] * (len(faces) - len(face_uvs)))
 
     # Alembic polygons wind clockwise: reverse each into the counter-clockwise order used here.
-    if len(faces) + len(face_indices) > _MAX_TRIANGLES:
-        raise AlembicError("Alembic file has too many polygons to show")
     corner = 0
     for count in face_counts:
         if count >= 3:

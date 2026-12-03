@@ -18,7 +18,6 @@ from . import DEFAULT_SIZE, TYPE, alembic_time
 from .loader import (
     ASYNC_FILE_THRESHOLD,
     ASYNC_LOADER,
-    CACHE,
     PROGRESS_TEXTURE,
     LoadProgress,
     MeshData,
@@ -27,6 +26,7 @@ from .loader import (
     load_mesh_bytes,
     load_mesh_file,
     load_primitive,
+    cached_mesh,
     report_progress,
     time_cache_key,
 )
@@ -206,8 +206,9 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     self._error_text = f"Missing embedded 3D asset\n{asset_id[:8]}"
                     return
                 time = alembic_time(attrs) if is_alembic(asset.name, asset.data[:8]) else None
-                ckey = time_cache_key(("asset", asset_id), time)
-                cached = CACHE.get(ckey)
+                base_key = ("asset", asset_id)
+                ckey = time_cache_key(base_key, time)  # one background load per model and time
+                cached = cached_mesh(base_key, time)
                 if cached is not None:
                     self._mesh = cached
                     return
@@ -217,7 +218,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     fname = asset.name
                     self._start_async_load(
                         ckey,
-                        lambda: load_mesh_bytes(data, filename=fname, base_dir=base_dir, cache_key=ckey, time=time),
+                        lambda: load_mesh_bytes(data, filename=fname, base_dir=base_dir, cache_key=base_key, time=time),
                         asset.name or asset_id[:8],
                         f"embedded · {len(data) / (1024.0 * 1024.0):.1f} MB",
                     )
@@ -226,7 +227,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     asset.data,
                     filename=asset.name,
                     base_dir=self.session.base_dir(),
-                    cache_key=ckey,
+                    cache_key=base_key,
                     time=time,
                 )
             elif path_str:
@@ -237,8 +238,9 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                     self._error_text = f"Missing 3D file\n{Path(path_str).name}"
                     return
                 time = alembic_time(attrs) if is_alembic(path.name) else None
-                ckey = time_cache_key(file_cache_key(path), time)
-                cached = CACHE.get(ckey) if ckey is not None else None
+                file_key = file_cache_key(path)
+                ckey = time_cache_key(file_key, time)  # one background load per model and time
+                cached = cached_mesh(file_key, time)
                 if cached is not None:
                     self._mesh = cached
                     return
@@ -322,7 +324,7 @@ class Model3DItem(NodeItemMixin, QGraphicsItem):
                         asset.data,
                         filename=asset.name,
                         base_dir=self.session.base_dir(),
-                        cache_key=time_cache_key(("asset", asset_id), time),
+                        cache_key=("asset", asset_id),
                         time=time,
                     )
             elif path_str:

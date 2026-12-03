@@ -1407,6 +1407,21 @@ def time_cache_key(key: Any, time: float | None) -> Any:
     return key if time is None else (key, "time", round(float(time), 9))
 
 
+def cached_mesh(key: Any, time: float | None = None) -> MeshData | None:
+    """The cached mesh of the model ``key`` at ``time``. A cache that turned out not to be
+    animated is cached once under ``key`` and serves every time."""
+    if key is None:
+        return None
+    mesh = CACHE.get(key)
+    if mesh is not None and (time is None or mesh.time_range is None):
+        return mesh
+    return CACHE.get(time_cache_key(key, time)) if time is not None else None
+
+
+def _cache_mesh(key: Any, time: float | None, mesh: MeshData) -> MeshData:
+    return CACHE.put(key if time is None or mesh.time_range is None else time_cache_key(key, time), mesh)
+
+
 # ---- Built-in Artist Reference Primitives -------------------------------------------------------
 
 
@@ -1843,11 +1858,10 @@ def sniff_format(data: bytes, filename: str = "") -> str:
 def load_mesh_bytes(data: bytes, filename: str = "", base_dir: Path | None = None,
                     cache_key: Any = None, time: float | None = None) -> MeshData:
     """Parse a model. ``time`` (seconds) picks the moment of an Alembic cache; other formats
-    ignore it. ``cache_key`` must already include it (see :func:`time_cache_key`)."""
-    if cache_key is not None:
-        cached = CACHE.get(cache_key)
-        if cached is not None:
-            return cached
+    ignore it. ``cache_key`` is the model's key, without the time (see :func:`cached_mesh`)."""
+    cached = cached_mesh(cache_key, time)
+    if cached is not None:
+        return cached
     ext = sniff_format(data, filename)
     report_progress(PROGRESS_PARSE[0], f"Parsing {ext.lstrip('.').upper()}")
     if ext == ".obj":
@@ -1863,7 +1877,7 @@ def load_mesh_bytes(data: bytes, filename: str = "", base_dir: Path | None = Non
     else:
         raise ValueError(f"Unsupported 3D format: {ext}")
     if cache_key is not None:
-        CACHE.put(cache_key, mesh)
+        _cache_mesh(cache_key, time, mesh)
     return mesh
 
 
@@ -1878,8 +1892,8 @@ def load_mesh_file(path: Path, time: float | None = None) -> MeshData:
     resolved = path.resolve()
     if not is_alembic(resolved.name):
         time = None
-    key = time_cache_key(file_cache_key(resolved), time)
-    cached = CACHE.get(key)
+    key = file_cache_key(resolved)
+    cached = cached_mesh(key, time)
     if cached is not None:
         return cached
     data = _read_with_progress(resolved)

@@ -763,11 +763,23 @@ def test_alembic_frames():
         h.run("model3d.set_frame", 2, [name])
         h.refresh()
         assert h.item(name).mesh.raw_bounds[0] == 2.0
-        try:
-            h.run("model3d.set_frame", 1, [name], fps=0)
-            raise AssertionError("expected CommandError")
-        except CommandError:
-            pass
+        for bad in ({"frame": 1, "fps": 0}, {"frame": "abc"}, {"frame": 1, "fps": "fast"}):
+            try:
+                h.run("model3d.set_frame", bad["frame"], [name], fps=bad.get("fps"))
+                raise AssertionError(f"expected CommandError for {bad}")
+            except CommandError:
+                pass
+
+        # A cache that is not animated is parsed once and serves every frame
+        static_path = tmp_dir() / "Still.abc"
+        static_path.write_bytes(_make_abc())
+        still = h.run("model3d.import_model", static_path.as_posix(), [600.0, 0.0])
+        h.refresh()
+        first = h.item(still).mesh
+        assert first is not None and first.time_range is None
+        h.run("model3d.set_frame", 50, [still])
+        h.refresh()
+        assert h.item(still).mesh is first
     finally:
         h.close()
 
@@ -787,6 +799,18 @@ def test_alembic_rejects_hdf5_empty_and_corrupt_files():
     expect_error(b"not alembic at all", "Not an Alembic")
     w = _AbcWriter()
     expect_error(w.finish(w.obj([], [])), "no polygon meshes")
+
+    # Instancing cannot multiply a small file past the triangle cap
+    from pixelref.builtins.model3d import alembic
+
+    saved = alembic._MAX_TRIANGLES
+    alembic._MAX_TRIANGLES = 3  # the quad (2) and its instance (2) make 4
+    try:
+        expect_error(_make_abc(with_hidden=False, with_instance=True), "too many polygons")
+        alembic._MAX_TRIANGLES = 4
+        assert alembic.read_alembic(_make_abc(with_hidden=False, with_instance=True)).mesh_count == 2
+    finally:
+        alembic._MAX_TRIANGLES = saved
 
     # Every truncation and single-byte corruption fails as a ValueError (or still loads): never
     # an IndexError, a hang or a read outside the file.
