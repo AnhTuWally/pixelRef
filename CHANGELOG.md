@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.5.6] - 2026-12-04
+
 ### Added — Bake a filled template into a board
 
 - A filled template can be saved as a **PixelRef board (.pxref)** instead of an
