@@ -28,6 +28,12 @@ def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugi
     from .icons import app_icon
     from .settings import QtSettings
 
+    if QApplication.instance() is None:
+        # Online videos play in Qt WebEngine, loaded only when one is first played: it needs
+        # OpenGL contexts shared from before the application exists.
+        from PySide6.QtCore import QCoreApplication, Qt
+
+        QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)
     qapp = QApplication.instance() or QApplication(list(argv or sys.argv))
     qapp.setApplicationName("pixelRef")
     qapp.setApplicationVersion(APP_VERSION)

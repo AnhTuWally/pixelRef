@@ -53,6 +53,13 @@ describes schema 1, written by pixelRef 1.0.0.
 An image node shows its embedded `asset` when one is set, otherwise the file
 at `path`. Embedded OpenEXR files have the MIME type `image/x-exr`.
 
+A movie node plays the file at `path`, or, when `path` is empty, streams
+from `url` (a web link to a video file; not a linked file, so it has no
+`links` entry). An online video node (`webvideo`) stores its link (`url`,
+`provider`, `video_id`, `start` in seconds), its `title`, its `aspect` and
+whether it may be played on other sites (`embeddable`); its `poster` is an
+embedded asset, like an image's.
+
 ## Linked files
 
 Every attribute of type `path` (an image's or 3D object's `path`, a 3D

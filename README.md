@@ -78,7 +78,9 @@ file on disk instead, choose *Link…* in the Attribute Editor.
 
 You can also drag in or *File → Insert Movies…* to add video files
 (`.mp4`, `.mov`, `.mkv`, `.webm`…). **Movies are supported by file reference
-only** — there is no embed option like for images. To share or move a board
+only** — there is no embed option like for images. Paste a YouTube or Vimeo
+link to add an online video: its poster and title go on the board, and a
+double-click plays it there in the site's own player. To share or move a board
 with linked movies, sequences, EXRs or 3D models, use *File → Save Package…*:
 it writes the board plus a folder with a verified copy of every file it links.
 Moved or renamed files are relinked by content with *File → Find Missing

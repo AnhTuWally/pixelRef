@@ -35,7 +35,7 @@ class MovieThumbnailer(QObject):
 
     ready = Signal()
 
-    def __init__(self, path: Path, count: int = FILMSTRIP_FRAMES) -> None:
+    def __init__(self, source: QUrl, count: int = FILMSTRIP_FRAMES) -> None:
         super().__init__()
         self.thumbnails: list[QPixmap] = []
         self._positions: list[int] = []
@@ -46,7 +46,7 @@ class MovieThumbnailer(QObject):
         self._player.setVideoSink(self._sink)
         self._sink.videoFrameChanged.connect(self._on_frame)
         self._player.durationChanged.connect(self._on_duration)
-        self._player.setSource(QUrl.fromLocalFile(str(path)))
+        self._player.setSource(source)
 
     def _on_duration(self, duration: int) -> None:
         if duration <= 0 or self._positions:
@@ -91,22 +91,25 @@ def placeholder_image(size: QSize, text: str) -> QImage:
 
 
 class MovieItem(NodeItemMixin, QGraphicsItem):
-    """A video, decoded and played by Qt Multimedia from its linked file."""
+    """A video, decoded and played by Qt Multimedia from its linked file (or streamed from ``url``,
+    a web link to a video file, when there is no file)."""
 
     def __init__(self, node_name: str, path: Path | None, muted: bool = False, loop: bool = True,
-                volume: float = 1.0, autoplay: bool = True) -> None:
+                volume: float = 1.0, autoplay: bool = True, url: str = "") -> None:
         super().__init__()
         self._init_node(node_name, "movie", None)
         self.cache_key: Any = None
         self.final_render: Any = lambda: False
         self.frame_listeners: list[Any] = []
         self._path = path
-        self._missing = path is None or not path.is_file()
+        self._source = QUrl.fromLocalFile(str(path)) if path is not None else QUrl(url) if url else QUrl()
+        self._missing = (not self._source.isValid() or self._source.isEmpty() or
+                         (path is not None and not path.is_file()))
         self._was_playing = False
         self._size = QSize(DEFAULT_SIZE)
         self._thumbnailer: MovieThumbnailer | None = None
         self._filmstrip_listeners: list[Any] = []
-        name = path.name if path is not None else "No file"
+        name = path.name if path is not None else (self._source.fileName() or "No file")
         self._frame = placeholder_image(self._size, f"Missing\n{name}") if self._missing else QImage()
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.ItemIsMovable, True)
@@ -125,7 +128,7 @@ class MovieItem(NodeItemMixin, QGraphicsItem):
         self._player.positionChanged.connect(self._on_position)
         self._player.errorOccurred.connect(self._on_error)
         if not self._missing:
-            self._player.setSource(QUrl.fromLocalFile(str(path)))
+            self._player.setSource(self._source)
             if autoplay:
                 self._player.play()
 
@@ -215,10 +218,10 @@ class MovieItem(NodeItemMixin, QGraphicsItem):
 
     def filmstrip(self, count: int = FILMSTRIP_FRAMES) -> list[QPixmap]:
         """Thumbnails decoded so far (empty at first; see ``add_filmstrip_listener``)."""
-        if self._missing or self._path is None:
+        if self._missing:
             return []
         if self._thumbnailer is None:
-            self._thumbnailer = MovieThumbnailer(self._path, count)
+            self._thumbnailer = MovieThumbnailer(self._source, count)
             self._thumbnailer.ready.connect(self._on_filmstrip_ready)
         return list(self._thumbnailer.thumbnails)
 
@@ -269,6 +272,10 @@ class MovieItem(NodeItemMixin, QGraphicsItem):
 
     def is_missing(self) -> bool:
         return self._missing
+
+    def is_streamed(self) -> bool:
+        """Whether it plays from a web link rather than a file."""
+        return not self._source.isLocalFile() and not self._source.isEmpty()
 
     # ---- QGraphicsItem ------------------------------------------------------------------
 

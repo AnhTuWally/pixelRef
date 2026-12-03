@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QFileDialog
 from pixelref.plugin_api import perf
 from pixelref.plugin_api.contracts import IngestHandler, InspectorSection, PaletteButton, SelectionInfo
 from pixelref.plugin_api.ui import widgets as w
+from pixelref.plugin_api.web import web_urls
 
 from . import MIME_EXTENSIONS
 from .items import PixmapItem, prune_frame_cache
@@ -587,12 +588,7 @@ def activate_image_ui(ui: Any) -> None:
 
     def remote_urls(mime: Any) -> list[QUrl]:
         urls = [QUrl(src) for src in html_sources(mime) if src.startswith("http")]
-        if not urls and mime.hasUrls():
-            urls = [u for u in mime.urls() if u.scheme() in ("http", "https")]
-        text = mime.text().strip() if mime.hasText() else ""
-        if not urls and re.fullmatch(r"https?://\S+", text):
-            urls = [QUrl(text)]
-        return urls
+        return urls or web_urls(mime)
 
     def ingest_remote(_view: Any, pos: QPointF, mime: Any) -> Any:
         urls = remote_urls(mime)

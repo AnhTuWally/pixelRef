@@ -146,6 +146,36 @@ can recognise the file again wherever it is, whatever its name.
   frame slider: a row of thumbnails sampled across the clip (decoded in the
   background). Click or drag across either filmstrip to scrub straight to a
   point in the video.
+- Pasting or dropping a web link straight to a video file (one ending in
+  `.mp4`, `.webm`…) adds a movie that **streams** from that link: nothing is
+  downloaded, so it needs the connection, and the link, to stay working.
+  YouTube and Vimeo links become [online videos](#online-videos) instead.
+
+## Online videos
+
+- **Bring them in:** paste or drop a YouTube or Vimeo link (from the
+  address bar, or a link dragged from a page), or use *File → Add Online
+  Video…*. Watch pages, `youtu.be` links, Shorts, embeds and live links all
+  work, and a start time in the link (`?t=1m30s`) is kept.
+- The video shows as its **poster** with its title: pixelRef asks the site
+  for both when the link is added and embeds the poster in the board, so it
+  still shows offline and in exports. Nothing else is downloaded.
+- **Double-click** it to play it on the board, in the site's own player
+  (play, seek, speed, captions and quality are the player's controls). It
+  follows the camera as you pan and zoom. `Esc` (or *Stop Online Video* in
+  the command palette) stops it and the poster is back. Only one plays at a
+  time: playing another stops the first.
+- It plays only while it shows upright: rotating or flipping the view (or
+  the item) stops it, since a web page can't be turned.
+- Some owners turn off playing their videos on other sites. Those show a
+  small arrow on the play button, and double-clicking opens them in your
+  web browser. *Open Video in Browser* and *Copy Video Link* are in the
+  item's right-click menu for any online video.
+- Frame-by-frame stepping isn't available for online videos (the site's
+  player doesn't offer it). For that, download the video yourself and drag
+  the file in as a [movie](#movies).
+- A link straight to a video *file* (ending in `.mp4`, `.webm`…) becomes a
+  movie that streams from the web instead (see [Movies](#movies)).
 
 ## Image sequences
 

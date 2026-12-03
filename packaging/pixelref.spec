@@ -15,7 +15,9 @@
 #   Plugins window (numpy…) import stdlib modules pixelRef itself never uses;
 # * pip is bundled (with its certificates) for the package manager, as plain
 #   files rather than inside the archive (its vendored distlib needs that);
-# * Qt modules pixelRef doesn't use are left out (most of PySide6's size).
+# * Qt modules pixelRef doesn't use are left out (most of PySide6's size). Qt WebEngine is
+#   kept (with the Qt Quick, QML, WebChannel and Positioning modules it is built on): online
+#   video nodes play in it (builtins/webvideo).
 # * OpenEXR, numpy and OpenColorIO are bundled (requirements.txt) so EXR images show out of the
 #   box, through OCIO (the default colour view).
 
@@ -36,13 +38,15 @@ STDLIB_SKIP = {
 QT_EXCLUDES = [
     f"PySide6.{name}" for name in (
         # QtMultimedia / QtMultimediaWidgets are kept: the movie plugin plays video with them.
+        # QtWebEngineCore / QtWebEngineWidgets are kept for online videos (webvideo plugin), and with
+        # them what they are built on: QtQml, QtQuick, QtQuickWidgets, QtPositioning, QtWebChannel.
         "Qt3DAnimation", "Qt3DCore", "Qt3DExtras", "Qt3DInput", "Qt3DLogic", "Qt3DRender", "QtBluetooth",
         "QtCharts", "QtDataVisualization", "QtDesigner", "QtGraphs", "QtHelp", "QtHttpServer", "QtLocation",
-        "QtNfc", "QtPdf", "QtPdfWidgets", "QtPositioning", "QtQml",
-        "QtQuick", "QtQuick3D", "QtQuickControls2", "QtQuickWidgets", "QtRemoteObjects", "QtScxml",
+        "QtNfc", "QtPdf", "QtPdfWidgets",
+        "QtQuick3D", "QtQuickControls2", "QtRemoteObjects", "QtScxml",
         "QtSensors", "QtSerialBus", "QtSerialPort", "QtSpatialAudio", "QtSql", "QtStateMachine", "QtSvgWidgets",
-        "QtTest", "QtTextToSpeech", "QtUiTools", "QtWebChannel", "QtWebEngineCore", "QtWebEngineQuick",
-        "QtWebEngineWidgets", "QtWebSockets", "QtWebView", "QtXml", "QtAxContainer",
+        "QtTest", "QtTextToSpeech", "QtUiTools", "QtWebEngineQuick",
+        "QtWebSockets", "QtWebView", "QtXml", "QtAxContainer",
     )
 ]
 
@@ -76,6 +80,8 @@ hiddenimports = (
     # functions), so name them. Imath is a module of the OpenEXR wheel that OpenEXR's compiled
     # module imports when it loads: no import statement shows it to PyInstaller.
     + ["OpenEXR", "Imath", "numpy", "PyOpenColorIO"]
+    # Online videos import Qt WebEngine (and QtQuick, see webvideo/items.py) when one is first played.
+    + ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQuick"]
     + stdlib_modules()
 )
 datas = (
@@ -114,11 +120,11 @@ a = Analysis(  # noqa: F821
     noarchive=False,
 )
 # Qt libraries that come along with plugins pixelRef never loads: the software
-# OpenGL fallback, Qt Quick/QML (only the virtual keyboard plugin uses them),
-# Qt PDF (the PDF image-format plugin) and Qt's own translations (the UI is
-# English). The smoke test in build_exe.py runs the real UI to catch a mistake here.
-DROP_BINARIES = ("opengl32sw", "qt6quick", "qt6qml", "qt6pdf", "qt6virtualkeyboard", "qtvirtualkeyboardplugin",
-                 "qpdf")
+# OpenGL fallback, the virtual keyboard, Qt PDF (the PDF image-format plugin) and
+# Qt's own translations (the UI is English), except Qt WebEngine's locale files,
+# which it needs to start. Qt Quick/QML stay: Qt WebEngine is built on them.
+# The smoke test in build_exe.py runs the real UI to catch a mistake here.
+DROP_BINARIES = ("opengl32sw", "qt6pdf", "qt6virtualkeyboard", "qtvirtualkeyboardplugin", "qpdf")
 
 
 def wanted_binary(entry) -> bool:
@@ -126,7 +132,15 @@ def wanted_binary(entry) -> bool:
 
 
 a.binaries = [entry for entry in a.binaries if wanted_binary(entry)]
-a.datas = [entry for entry in a.datas if not entry[0].replace("\\", "/").startswith("PySide6/translations/")]
+
+
+def wanted_data(entry) -> bool:
+    path = entry[0].replace("\\", "/")
+    translations = path.startswith(("PySide6/translations/", "PySide6/Qt/translations/"))
+    return not translations or "/qtwebengine_locales/" in path
+
+
+a.datas = [entry for entry in a.datas if wanted_data(entry)]
 pyz = PYZ(a.pure)  # noqa: F821
 
 icon = ROOT / "pixelref" / "resources" / "logo.ico"

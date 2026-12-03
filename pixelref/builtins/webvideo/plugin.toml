@@ -1,0 +1,14 @@
+id = "webvideo"
+name = "Online Videos"
+version = "1.0.0"
+api = 1
+requires = ["clipboard"]
+description = "Online video nodes: paste or drop a YouTube or Vimeo link to add the video as a poster with its title. Double-click plays it in the site's own embedded player, on the board."
+category = "Media"
+tags = ["youtube", "vimeo", "video", "online", "reference"]
+
+[author]
+name = "pixelRef"
+
+[permissions]
+network = true

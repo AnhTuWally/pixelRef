@@ -171,8 +171,23 @@ the plugin that provides it.
   and the Attribute Editor's *Playback* section.
 - Playing a video depends on the codecs available through Qt Multimedia on
   your system; an unplayable file shows "Can't play" instead of a frame.
+- A web link straight to a video file (pasted or dropped) adds a movie that
+  streams from it (`url`; `path` stays empty).
 - Commands: `import_movie(path, translate=…)`, `import_movies`,
   `playback.play/pause/toggle/go_to_frame/next_frame`.
+
+### Online videos (`webvideo`)
+
+- Paste or drop a YouTube or Vimeo link, or *File → Add Online Video…*. The
+  title and poster are looked up when it is added (the poster is embedded);
+  links with a start time keep it.
+- Double-click plays it on the board in the site's embedded player (Qt
+  WebEngine), laid over the canvas view where the item is and following the
+  camera. `Esc` stops it. It plays only upright (no rotation or flip) and
+  one at a time.
+- Videos whose owners turned off embedding open in the web browser instead.
+- Commands: `webvideo.add_url(url, translate=…)`, `webvideo.play`,
+  `webvideo.stop`, `webvideo.open_in_browser`, `webvideo.copy_link`.
 
 ### Annotations (`text`, `rect`, `arrow`, `pen`, `eraser`, `steps`, `redact`, `color_picker`, `brush`)
 
@@ -491,7 +506,8 @@ such as link endpoints, are left out. Enum choices are in brackets.
 | Type (plugin) | Attributes | Quick editor fields |
 | --- | --- | --- |
 | `image` (image) | `asset` (embedded file hash), `path` (linked file), `crop` | opacity |
-| `movie` (movie) | `path` (linked file, always — no `asset`, never embedded), `muted`, `loop`, `volume`, `autoplay` | opacity |
+| `movie` (movie) | `path` (linked file, always — no `asset`, never embedded), `url` (streamed web link, when `path` is empty), `muted`, `loop`, `volume`, `autoplay` | opacity |
+| `webvideo` (webvideo) | `url`, `provider` (youtube/vimeo), `video_id`, `start` (s), `title`, `aspect`, `embeddable`, `poster` (embedded asset) | opacity |
 | `group` (grouping) | `pick_members` | opacity |
 | `annotation_text` (text) | `text`, `color`, `font_family`, `font_size`, `bold`, `italic`, `underline`, `strike`, `highlight_color`, `align` (left/center/right/justify), `background_color`, `fill_style`, `border_color`, `border_width`, `border_style`, `corner_radius`, `padding`, `text_width` | color, font_size, bold, italic, align, background_color |
 | `annotation_rect` (rect) | `size`, `stroke_color`, `fill_color`, `fill_opacity`, `fill_style` (solid/dense/sparse/diagonal/cross/horizontal/vertical/grid/none), `thickness`, `stroke_style` (solid/dash/dot/dashdot/none), `corner_radius` | stroke_color, thickness, stroke_style, fill_color, fill_opacity, corner_radius |
@@ -998,6 +1014,7 @@ Which built-in plugin provides each feature:
 | `links` | links |
 | `macros` | the scripts folder, Record Macro and `keymap.toml` macros |
 | `movie` | movie nodes — video playback, always linked by file reference, never embedded |
+| `webvideo` | online video nodes — YouTube and Vimeo links, played on the board in the site's embedded player |
 | `pureref` | opening and importing PureRef `.pur` boards |
 | `views` | view markers, display presets, linked views, framing guides, the built-in workspaces |
 | `window_modes` | always on top, frameless, ghost mode, click-through |

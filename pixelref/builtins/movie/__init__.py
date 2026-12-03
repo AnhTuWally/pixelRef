@@ -4,18 +4,30 @@ Unlike images, a movie node only ever points at a file on disk (``path``). It
 has no ``asset`` attribute and there is no "embed" option — a movie is always
 linked by file reference. If the file is moved or deleted, the node shows a
 "Missing" placeholder, exactly like a missing linked image.
+
+A movie can also play straight from a web link to a video file (``url``, used
+when ``path`` is empty): it streams, nothing is downloaded or kept. Links to a
+video *page* (YouTube, Vimeo) are online video nodes instead (``webvideo``).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pixelref.plugin_api import CAP_CONTENT, Attr, CommandError, NodeType
 
 SUPPORTED_MOVIE_EXTS = {".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv"}
 DEFAULT_SIZE = (480.0, 270.0)
 ARRANGE_GAP = 8.0
+
+
+def is_movie_url(url: str) -> bool:
+    """Whether ``url`` is an http(s) link straight to a video file (by its extension)."""
+    parts = urlsplit(url or "")
+    return parts.scheme in ("http", "https") and Path(parts.path).suffix.lower() in SUPPORTED_MOVIE_EXTS
+
 
 MOVIE_TYPE = NodeType(
     name="movie",
@@ -24,6 +36,7 @@ MOVIE_TYPE = NodeType(
     capabilities=frozenset({CAP_CONTENT}),
     attrs=(
         Attr("path", "path", "", group="Movie", doc="Linked video file — movies are always linked, never embedded"),
+        Attr("url", "string", "", group="Movie", doc="Web link to a video file, streamed when path is empty"),
         Attr("muted", "bool", False, group="Movie", doc="Start muted"),
         Attr("loop", "bool", True, group="Movie", doc="Loop playback"),
         Attr("volume", "float", 1.0, group="Movie", doc="Playback volume (0-1)"),
@@ -59,6 +72,11 @@ class MovieApi:
         scene.create_node("movie", name, attrs=attrs)
         scene.emit("media.added", {"name": name})  # a new file, not a paste or a loaded scene
         return name
+
+    def create_from_url(self, url: str, x: float, y: float, centered: bool = True) -> str:
+        """A movie that streams from a web link to a video file."""
+        stem = Path(urlsplit(url).path).stem
+        return self.create({"path": "", "url": url}, stem or "Web Movie", x, y, centered)
 
     def create_from_path(self, path: Path, x: float, y: float, centered: bool = True) -> str:
         return self.create(self.source_from_file(path), Path(path).stem or "Movie", x, y, centered)

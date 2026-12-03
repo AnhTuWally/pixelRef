@@ -16,8 +16,9 @@ from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QFileDialog
 
 from pixelref.plugin_api.contracts import IngestHandler, PaletteButton
+from pixelref.plugin_api.web import web_urls
 
-from . import SUPPORTED_MOVIE_EXTS
+from . import SUPPORTED_MOVIE_EXTS, is_movie_url
 from .items import MovieItem
 
 
@@ -36,8 +37,8 @@ def activate_movie_ui(ui: Any) -> None:
         path = session.resolve_path(path_value) if path_value else None
         item = MovieItem(node["name"], path, muted=bool(attrs.get("muted", False)),
                          loop=bool(attrs.get("loop", True)), volume=float(attrs.get("volume", 1.0)),
-                         autoplay=bool(attrs.get("autoplay", True)))
-        item.cache_key = (path_value, "movie")
+                         autoplay=bool(attrs.get("autoplay", True)), url=str(attrs.get("url", "") or ""))
+        item.cache_key = (path_value or attrs.get("url", ""), "movie")
         for hook in ui.contributions("movie.started"):
             try:
                 hook(item)
@@ -61,6 +62,8 @@ def activate_movie_ui(ui: Any) -> None:
                     parts.append(f"{duration // 60000:d}:{(duration // 1000) % 60:02d}")
         if attrs.get("path"):
             parts.append("linked file")  # movies are never embedded — unlike images, no other option
+        elif attrs.get("url"):
+            parts.append("streamed from the web")
         return parts
 
     def double_click(view: Any, item: Any) -> bool:
@@ -107,6 +110,27 @@ def activate_movie_ui(ui: Any) -> None:
     # Checked before image.remote (order 50) claims every drag as a download attempt.
     movie_handler = IngestHandler("movie.files", 15, lambda m: bool(m.hasUrls()), describe_files, ingest_files)
     ui.contribute("ingest.handlers", movie_handler, order=movie_handler.order)
+
+    # Web links straight to a video file stream from the web (nothing is downloaded).
+    def movie_urls(mime: Any) -> list[str]:
+        return [u.toString() for u in web_urls(mime) if is_movie_url(u.toString())]
+
+    def describe_urls(mime: Any) -> str | None:
+        urls = movie_urls(mime)
+        if urls:
+            return f"Drop to stream {len(urls)} video{'s' if len(urls) != 1 else ''} from the web"
+        return None
+
+    def ingest_urls(_view: Any, pos: QPointF, mime: Any) -> Any:
+        urls = movie_urls(mime)
+        if not urls:
+            return None
+        for index, url in enumerate(urls):
+            api.create_from_url(url, pos.x() + index * 30.0, pos.y() + index * 30.0)
+        return f"Streaming {len(urls)} video(s) from the web"
+
+    url_handler = IngestHandler("movie.urls", 15.5, lambda m: bool(movie_urls(m)), describe_urls, ingest_urls)
+    ui.contribute("ingest.handlers", url_handler, order=url_handler.order)
 
     # ---- Actions -----------------------------------------------------------------------------
 

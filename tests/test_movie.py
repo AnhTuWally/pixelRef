@@ -254,3 +254,26 @@ def test_movie_filmstrip_appears_in_the_quick_editor_bar():
     finally:
         QSettings().remove("plugins/quick_edit")
         h.close()
+
+
+def test_a_web_link_to_a_video_file_streams_as_a_movie():
+    h = make()
+    try:
+        mime = QMimeData()
+        mime.setText("http://127.0.0.1:9/media/Clip.webm?sig=1")
+        created = h.drop(QPointF(0.0, 0.0), mime)
+        assert len(created) == 1
+        attrs = h.attrs(created[0])
+        assert h.type_of(created[0]) == "movie"
+        assert attrs["path"] == "" and attrs["url"] == "http://127.0.0.1:9/media/Clip.webm?sig=1"
+        assert created[0].startswith("Clip")
+        h.refresh()
+        item = h.item(created[0])
+        assert isinstance(item, MovieItem) and item.is_streamed()
+        item.stop_movie()
+        # A link to a web page (not a video file) is left to the other handlers.
+        page = QMimeData()
+        page.setText("https://example.com/watch/clip")
+        assert not any(h.type_of(n) == "movie" for n in h.drop(QPointF(0.0, 0.0), page))
+    finally:
+        h.close()

@@ -210,6 +210,25 @@ def smoke_test() -> None:
         from pixelref.builtins.help import guide_path
         assert guide_path() is not None, "Getting Started board (onboard.pxref) is not bundled"
         print("ui: canvas renders, image formats:", ", ".join(sorted(formats)))
+        # Online videos play in Qt WebEngine: its process, resources and locales must be bundled.
+        import time
+        from PySide6.QtWidgets import QApplication
+        from pixelref.builtins.webvideo.items import make_web_view
+        web, loaded, found = make_web_view(None), [], []
+        web.loadFinished.connect(loaded.append)
+        web.load_video("about:blank")
+        web.show()
+        deadline = time.time() + 30
+        while not loaded and time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        assert loaded == [True], f"Qt WebEngine didn't load the video player page: {{loaded}}"
+        web.page().runJavaScript("document.querySelectorAll('iframe').length", 0, found.append)
+        while not found and time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.02)
+        assert found == [1], found
+        print("ui: Qt WebEngine loads the online video player")
     """), encoding="utf-8")
     print("3/6 UI kernel (offscreen):")
     print(textwrap.indent(run("--batch", str(ui_script)).strip(), "    "))
