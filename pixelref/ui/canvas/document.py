@@ -49,6 +49,10 @@ class NodeTypeUI:
     describe: Callable[[str, dict[str, Any]], list[str]] | None = None  # extra inspector header facts
     post_sync: Callable[[Any, dict[str, Any]], None] | None = None  # after every refresh
     double_click: Callable[["CanvasView", Any], bool] | None = None
+    # Attributes the item shows by itself, like PLACEMENT_ATTRS: a change of only these (and
+    # placement) calls ``item.update_live_attrs(attrs)`` instead of building a new item (an online
+    # video keeps playing while its bookmarks change).
+    live_attrs: frozenset[str] = frozenset()
     plugin: str | None = None
 
 
@@ -326,13 +330,15 @@ class CanvasDocument:
         self._signatures.update(signatures)
 
     def _placement_only(self, name: str, signature: tuple[Any, ...]) -> bool:
-        """Whether the node's item can stay: only PLACEMENT_ATTRS changed."""
+        """Whether the node's item can stay: only PLACEMENT_ATTRS (and its type's live_attrs) changed."""
         old = self._signatures.get(name)
         if old is None or name not in self.items or old[0] != signature[0] or old[1] != signature[1] \
                 or old[3] != signature[3]:
             return False
+        node_ui = self.node_uis.get(signature[0])
+        allowed = PLACEMENT_ATTRS | node_ui.live_attrs if node_ui is not None else PLACEMENT_ATTRS
         before, after = old[2] or {}, signature[2] or {}
-        return all(key in PLACEMENT_ATTRS for key in before.keys() | after.keys()
+        return all(key in allowed for key in before.keys() | after.keys()
                    if before.get(key, _MISSING) != after.get(key, _MISSING))
 
     def _place(self, names: list[str]) -> None:
@@ -344,6 +350,9 @@ class CanvasDocument:
                 attrs = self.nodes[name].get("attrs", {})
                 self.apply_node_transform(item, attrs)
                 item.setOpacity(float(attrs.get("opacity", 1.0)))
+                update_live = getattr(item, "update_live_attrs", None)
+                if update_live is not None:
+                    update_live(attrs)
                 # Visibility and lock are inherited from parents: _finish sets them.
 
     def _rebuild(self, nodes: list[dict[str, Any]]) -> None:

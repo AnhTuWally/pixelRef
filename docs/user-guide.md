@@ -160,20 +160,44 @@ can recognise the file again wherever it is, whatever its name.
 - The video shows as its **poster** with its title: pixelRef asks the site
   for both when the link is added and embeds the poster in the board, so it
   still shows offline and in exports. Nothing else is downloaded.
-- **Double-click** it to play it on the board, in the site's own player
-  (play, seek, speed, captions and quality are the player's controls). It
-  follows the camera as you pan and zoom. `Esc` (or *Stop Online Video* in
-  the command palette) stops it and the poster is back. Only one plays at a
-  time: playing another stops the first.
+- **Double-click** it to play it on the board, in the site's own player.
+  It follows the camera as you pan and zoom. `Esc` (or *Stop Online Video*
+  in the command palette) stops it and the poster is back. Only one plays at
+  a time: playing another stops the first.
+- While it plays, a **timeline** sits above it:
+  - play / pause, `◂` `▸` to step back or forward about one frame (this
+    pauses), the time, and speed (1×, ¼×, ½×) and mute;
+  - the track: click or drag to seek. The green mark is the start time and
+    the yellow diamonds are bookmarks: click one to go exactly there, or
+    right-click it to remove it or make it the start;
+  - `◂◆` / `◆▸` jump to the previous or next bookmark;
+  - **◆ Mark** bookmarks the current time, and **Start** makes the video
+    start there from now on. Both are saved with the board, can be undone,
+    and keep the video playing. The poster shows the start time and how
+    many bookmarks there are;
+  - **Grab** adds the frame on screen to the board as an image, beside the
+    video (later grabs stack below). It is named after the video and time,
+    and its metadata has a link that opens the video at that moment.
+- About grabbing: the image has the player's size on screen, so zoom in
+  first for a bigger one. The sites cover the picture with their title and
+  controls when paused, for a few seconds after playing or seeking, and
+  while the mouse is over the video. When that may be the case, Grab plays
+  the few seconds up to the frame, muted, and catches it as it comes (the
+  timeline waits meanwhile, a few seconds); keep the mouse off the video.
+  Pausing with the timeline keeps the clean picture, so grabbing right after
+  is instant.
+- They are also commands (in the palette, and for shortcuts): *Pause / Resume Online Video*,
+  *Bookmark Video Time*, *Start Video Here*, *Grab Video Frame*, *Next / Previous
+  Video Bookmark*.
 - It plays only while it shows upright: rotating or flipping the view (or
   the item) stops it, since a web page can't be turned.
 - Some owners turn off playing their videos on other sites. Those show a
   small arrow on the play button, and double-clicking opens them in your
   web browser. *Open Video in Browser* and *Copy Video Link* are in the
   item's right-click menu for any online video.
-- Frame-by-frame stepping isn't available for online videos (the site's
-  player doesn't offer it). For that, download the video yourself and drag
-  the file in as a [movie](#movies).
+- Stepping is approximate: the sites don't tell the frame rate, so a step
+  is 1/30 s. For exact frames, download the video yourself and drag the
+  file in as a [movie](#movies).
 - A link straight to a video *file* (ending in `.mp4`, `.webm`…) becomes a
   movie that streams from the web instead (see [Movies](#movies)).
 

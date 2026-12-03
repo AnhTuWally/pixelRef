@@ -15,12 +15,37 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from pixelref.plugin_api import CAP_CONTENT, Attr, CommandError, NodeType
+from pixelref.plugin_api import CAP_CONTENT, Attr, CommandError, NodeType, SceneError
 
 LONG_SIDE = 480.0
 WIDE = 16.0 / 9.0
 TALL = 9.0 / 16.0
 PROVIDERS = ("youtube", "vimeo")
+
+
+def check_bookmarks(value: Any) -> list[float]:
+    """Bookmarks: times in seconds, sorted, without duplicates (to the hundredth)."""
+    if not isinstance(value, (list, tuple)):
+        raise SceneError(f"Attribute 'bookmarks' expects a list of times in seconds, got {value!r}")
+    times: set[float] = set()
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or item < 0:
+            raise SceneError(f"A bookmark is a time in seconds (0 or more), got {item!r}")
+        times.add(round(float(item), 2))
+    return sorted(times)
+
+
+def format_time(seconds: float, fraction: bool = False) -> str:
+    """``1:05`` / ``1:02:05`` (``1:05.4`` with ``fraction``)."""
+    seconds = max(0.0, float(seconds))
+    whole = int(seconds)
+    hours, rest = divmod(whole, 3600)
+    minutes, secs = divmod(rest, 60)
+    text = f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+    if fraction:
+        text += f".{int((seconds - whole) * 10 + 1e-6):d}"  # 83.4 is 83.39999…: still .4
+    return text
+
 
 WEBVIDEO_TYPE = NodeType(
     name="webvideo",
@@ -32,6 +57,8 @@ WEBVIDEO_TYPE = NodeType(
         Attr("provider", "enum", "youtube", choices=PROVIDERS, group="Online Video", doc="Site that hosts the video"),
         Attr("video_id", "string", "", group="Online Video", doc="The video's id on that site"),
         Attr("start", "int", 0, minimum=0, group="Online Video", unit="s", doc="Start playing at this time (seconds)"),
+        Attr("bookmarks", "any", [], group="Online Video", validator=check_bookmarks, omit_default=True,
+             doc="Times worth coming back to (seconds), shown on the player's timeline"),
         Attr("title", "string", "", group="Online Video", doc="The video's title"),
         Attr("aspect", "float", WIDE, minimum=0.1, maximum=10.0, group="Online Video",
              doc="Width / height of the player (16:9 for most videos, 9:16 for Shorts)"),
@@ -40,6 +67,7 @@ WEBVIDEO_TYPE = NodeType(
         Attr("poster", "asset", "", group="Online Video", doc="Embedded poster image (scene file 'assets')"),
     ),
 )
+
 
 _YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _YOUTUBE_HOSTS = ("youtube.com", "youtube-nocookie.com")

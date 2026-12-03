@@ -996,10 +996,16 @@ the rest also work headless (batch mode, scripts).
 | --- | --- | --- | --- |
 | `webvideo.add_dialog()` |  |  | Ask for a YouTube or Vimeo link (the clipboard's, when it holds one) and add it. |
 | `webvideo.add_url(url: str, translate: Any = None, title: str = '')` |  | yes | Add a YouTube or Vimeo link as an online video node. Returns the node name. |
+| `webvideo.bookmark()` |  |  | Bookmark the playing online video's current time. |
 | `webvideo.copy_link()` |  |  | Copy the selected online video's link (with its start time). |
+| `webvideo.grab_frame()` |  |  | Add the picture of the playing online video to the board as an image, beside the video. |
+| `webvideo.next_bookmark()` |  |  | Go to the playing online video's next bookmark. |
 | `webvideo.open_in_browser()` |  |  | Open the selected online video's page in the web browser. |
 | `webvideo.play()` |  |  | Play the selected online video on the board. |
+| `webvideo.previous_bookmark()` |  |  | Go to the playing online video's previous bookmark (or its start). |
+| `webvideo.set_start()` |  |  | Make the playing online video start at its current time from now on. |
 | `webvideo.stop()` |  |  | Stop the online video that is playing (the poster shows again). |
+| `webvideo.toggle_pause()` |  |  | Pause or resume the online video that is playing. |
 
 ## window_modes
 

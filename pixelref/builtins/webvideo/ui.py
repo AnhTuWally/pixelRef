@@ -4,6 +4,10 @@ Adding a link asks the site's oEmbed endpoint for the title and poster (and
 learns whether the owner allows playing it on other sites), downloads the
 poster, then creates the node with the poster embedded. When the lookup fails
 (offline, a private video) the node is still made, with what is known.
+
+While a video plays, its timeline bookmarks times, sets the start time and
+grabs frames (``BoardActions``): each is one undo step, and the video keeps
+playing (``start`` and ``bookmarks`` are live attributes of the item).
 """
 
 from __future__ import annotations
@@ -11,7 +15,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from PySide6.QtCore import QPointF, QUrl
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import QInputDialog, QLineEdit
@@ -19,8 +23,11 @@ from PySide6.QtWidgets import QInputDialog, QLineEdit
 from pixelref.plugin_api.contracts import IngestHandler, PaletteButton
 from pixelref.plugin_api.web import web_urls
 
-from . import fallback_poster_url, oembed_url, parse_video_url, watch_url
-from .items import WebVideoItem, WebVideoPlayer
+from pixelref.plugin_api import SceneError
+
+from . import _name_hint, fallback_poster_url, format_time, oembed_url, parse_video_url, watch_url
+from .items import LIVE_ATTRS, WebVideoItem
+from .player import WebVideoPlayer
 
 TIMEOUT_MS = 15000
 MAX_LINKS = 20
@@ -120,12 +127,74 @@ class LinkAdder:
         self.network.deleteLater()
 
 
+class BoardActions:
+    """What the player's timeline changes on the board: bookmarks, the start time, grabbed frames."""
+
+    GAP = 24.0
+
+    def __init__(self, ui: Any) -> None:
+        self.ui = ui
+        self.session = ui.session
+        self.grabs: dict[str, int] = {}  # frames grabbed from each video this session (they stack up)
+
+    def _set(self, item: WebVideoItem, attrs: dict[str, Any]) -> None:
+        if self.session.scene.has(item.node_name):
+            self.ui.app.run_command("set_attrs", item.node_name, attrs)
+
+    def bookmark(self, item: WebVideoItem, seconds: float) -> None:
+        if item is None:
+            return
+        marks = sorted(set(item.bookmarks) | {round(float(seconds), 2)})
+        self._set(item, {"bookmarks": marks})
+        self.ui.status(f"Bookmarked {format_time(seconds, fraction=True)}")
+
+    def remove_bookmark(self, item: WebVideoItem, seconds: float) -> None:
+        marks = [t for t in item.bookmarks if abs(t - seconds) > 0.005]
+        self._set(item, {"bookmarks": marks})
+        self.ui.status(f"Removed the bookmark at {format_time(seconds, fraction=True)}")
+
+    def set_start(self, item: WebVideoItem, seconds: float) -> None:
+        start = max(0, int(seconds))  # the sites take whole seconds
+        self._set(item, {"start": start})
+        self.ui.status(f"Starts at {format_time(start)} from now on" if start else "Starts at the beginning")
+
+    def grab(self, item: WebVideoItem, image: QImage, seconds: float) -> None:
+        """The frame as an image node beside the video, as wide as it, its source in the metadata."""
+        images = self.session.services.get("images")
+        scene = self.session.scene
+        if images is None or not scene.has(item.node_name):
+            return
+        buffer = QBuffer()
+        buffer.open(QIODevice.WriteOnly)
+        image.save(buffer, "PNG")
+        rect = item.sceneBoundingRect()
+        scale = rect.width() / max(1, image.width())
+        index = self.grabs.get(item.node_name, 0)
+        self.grabs[item.node_name] = index + 1
+        x = rect.right() + self.GAP
+        y = rect.top() + index * (image.height() * scale + self.GAP / 2.0)
+        hint = f"{_name_hint(item.title)[:30].strip() or 'Frame'} @ {format_time(seconds)}"
+        with self.session.undo.chunk("Grab video frame"):
+            asset = scene.add_asset(bytes(buffer.data()), name=f"frame-{int(seconds * 1000)}.png")
+            name = images.create({"asset": asset, "path": ""}, hint, x, y, centered=False)
+            scene.set_attr(name, "scale", [scale, scale])
+            source = {"source": watch_url(item.provider, item.video_id, int(seconds)), "video": item.title,
+                      "time": format_time(seconds, fraction=True)}
+            try:
+                scene.set_attr(name, "metadata", source)
+            except SceneError:
+                pass  # no metadata attribute (the inspector plugin is off): the name says when
+        self.session.notify_changed("grab")
+        self.ui.status(f"Grabbed the frame at {format_time(seconds, fraction=True)}: {name}")
+
+
 def activate_webvideo_ui(ui: Any) -> None:
     session = ui.session
     canvas = ui.canvas
     adder = LinkAdder(ui)
     ui.track(adder.close)
-    player = WebVideoPlayer(open_external=lambda url: QDesktopServices.openUrl(QUrl(url)), status=ui.status)
+    player = WebVideoPlayer(open_external=lambda url: QDesktopServices.openUrl(QUrl(url)), status=ui.status,
+                            actions=BoardActions(ui))
     ui.track(player.stop)
     ui.provide_service("webvideo.ui", {"adder": adder, "player": player})
 
@@ -140,7 +209,8 @@ def activate_webvideo_ui(ui: Any) -> None:
         item = WebVideoItem(node["name"], str(attrs.get("provider", "youtube")), str(attrs.get("video_id", "")),
                             start=int(attrs.get("start", 0) or 0), title=str(attrs.get("title", "") or ""),
                             aspect=float(attrs.get("aspect", 16.0 / 9.0) or 16.0 / 9.0), poster=poster,
-                            embeddable=bool(attrs.get("embeddable", True)))
+                            embeddable=bool(attrs.get("embeddable", True)),
+                            bookmarks=list(attrs.get("bookmarks", []) or []))
         item.cache_key = (poster_id, "webvideo")
         return item
 
@@ -155,8 +225,10 @@ def activate_webvideo_ui(ui: Any) -> None:
         if not attrs.get("embeddable", True):
             parts.append("plays in the browser")
         if attrs.get("start"):
-            start = int(attrs["start"])
-            parts.append(f"from {start // 60:d}:{start % 60:02d}")
+            parts.append(f"from {format_time(int(attrs['start']))}")
+        if attrs.get("bookmarks"):
+            count = len(attrs["bookmarks"])
+            parts.append(f"{count} bookmark{'s' if count != 1 else ''}")
         return parts
 
     def double_click(view: Any, item: Any) -> bool:
@@ -168,7 +240,7 @@ def activate_webvideo_ui(ui: Any) -> None:
         return True
 
     ui.node_ui("webvideo", factory=factory, label="Online Video", icon="movie", badge=("#c96e6e", "V"),
-               describe=describe, double_click=double_click)
+               describe=describe, double_click=double_click, live_attrs=LIVE_ATTRS)
 
     # ---- Ingest: before movie.files (15) and image.remote (50), which would try to download the page
 
@@ -231,13 +303,55 @@ def activate_webvideo_ui(ui: Any) -> None:
             QGuiApplication.clipboard().setText(page_url(canvas.nodes[name]))
             ui.status("Copied the video's link")
 
-    ui.command("add_dialog", add_dialog, undoable=False)
-    ui.command("play", play, undoable=False)
     def stop() -> None:
         """Stop the online video that is playing (the poster shows again)."""
         player.stop()
 
+    def playing(action: str) -> bool:
+        if player.is_playing():
+            return True
+        ui.status(f"Play an online video first to {action}")
+        return False
+
+    def toggle_pause() -> None:
+        """Pause or resume the online video that is playing."""
+        if playing("pause it"):
+            player.toggle_play()
+
+    def bookmark() -> None:
+        """Bookmark the playing online video's current time."""
+        if playing("bookmark a time"):
+            player.add_bookmark()
+
+    def set_start() -> None:
+        """Make the playing online video start at its current time from now on."""
+        if playing("set where it starts"):
+            player.set_start_here()
+
+    def grab_frame() -> None:
+        """Add the picture of the playing online video to the board as an image, beside the video."""
+        if playing("grab a frame"):
+            player.grab_frame()
+
+    def next_bookmark() -> None:
+        """Go to the playing online video's next bookmark."""
+        if playing("go to a bookmark"):
+            player.jump_bookmark(1)
+
+    def previous_bookmark() -> None:
+        """Go to the playing online video's previous bookmark (or its start)."""
+        if playing("go to a bookmark"):
+            player.jump_bookmark(-1)
+
+    ui.command("add_dialog", add_dialog, undoable=False)
+    ui.command("play", play, undoable=False)
     ui.command("stop", stop, undoable=False)
+    ui.command("toggle_pause", toggle_pause, undoable=False)
+    ui.command("bookmark", bookmark, undoable=False)
+    ui.command("set_start", set_start, undoable=False)
+    ui.command("grab_frame", grab_frame, undoable=False)
+    ui.command("next_bookmark", next_bookmark, undoable=False)
+    ui.command("previous_bookmark", previous_bookmark, undoable=False)
     ui.command("open_in_browser", open_in_browser, undoable=False)
     ui.command("copy_link", copy_link, undoable=False)
     ui.action("webvideo.add", "webvideo.add_dialog", "Add Online Video…", icon="movie",
@@ -250,6 +364,15 @@ def activate_webvideo_ui(ui: Any) -> None:
               keywords="youtube vimeo browser web page", category="Online Video")
     ui.action("webvideo.copy_link", "webvideo.copy_link", "Copy Video Link",
               keywords="youtube vimeo url clipboard", category="Online Video")
+    for key, text, keywords in (
+        ("toggle_pause", "Pause / Resume Online Video", "youtube vimeo pause play"),
+        ("bookmark", "Bookmark Video Time", "youtube vimeo bookmark mark time timeline"),
+        ("set_start", "Start Video Here", "youtube vimeo start time timeline"),
+        ("grab_frame", "Grab Video Frame", "youtube vimeo frame still capture screenshot image"),
+        ("next_bookmark", "Next Video Bookmark", "youtube vimeo bookmark jump"),
+        ("previous_bookmark", "Previous Video Bookmark", "youtube vimeo bookmark jump"),
+    ):
+        ui.action(f"webvideo.{key}", f"webvideo.{key}", text, keywords=keywords, category="Online Video")
 
     has_video = lambda: selected_video() is not None  # noqa: E731
     ui.menu("canvas", "webvideo.add", path="File", group="file.import", order=2)

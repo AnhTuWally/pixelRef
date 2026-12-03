@@ -186,8 +186,21 @@ the plugin that provides it.
   camera. `Esc` stops it. It plays only upright (no rotation or flip) and
   one at a time.
 - Videos whose owners turned off embedding open in the web browser instead.
+- While playing, a timeline above it: play/pause, step (about 1/30 s),
+  time, a track to seek with the start (green) and bookmarks (yellow,
+  click to seek, right-click to remove or make the start), previous/next
+  bookmark, *Mark*, *Start*, *Grab*, speed (1×, ¼×, ½×) and mute. Changing
+  `start` and `bookmarks` doesn't stop playback.
+- *Grab* adds the frame as an image node to the right of the video (stacked
+  below earlier grabs), at the player's on-screen size, with metadata
+  `source` (link at that time), `video` and `time`. When the site's overlay
+  may cover the picture (paused, just after play or seek, mouse over it),
+  it replays the few seconds before the frame, muted, and catches it.
 - Commands: `webvideo.add_url(url, translate=…)`, `webvideo.play`,
-  `webvideo.stop`, `webvideo.open_in_browser`, `webvideo.copy_link`.
+  `webvideo.stop`, `webvideo.open_in_browser`, `webvideo.copy_link`,
+  `webvideo.toggle_pause`, `webvideo.bookmark`, `webvideo.set_start`,
+  `webvideo.grab_frame`, `webvideo.next_bookmark`,
+  `webvideo.previous_bookmark` (these need a playing video).
 
 ### Annotations (`text`, `rect`, `arrow`, `pen`, `eraser`, `steps`, `redact`, `color_picker`, `brush`)
 
@@ -507,7 +520,7 @@ such as link endpoints, are left out. Enum choices are in brackets.
 | --- | --- | --- |
 | `image` (image) | `asset` (embedded file hash), `path` (linked file), `crop` | opacity |
 | `movie` (movie) | `path` (linked file, always — no `asset`, never embedded), `url` (streamed web link, when `path` is empty), `muted`, `loop`, `volume`, `autoplay` | opacity |
-| `webvideo` (webvideo) | `url`, `provider` (youtube/vimeo), `video_id`, `start` (s), `title`, `aspect`, `embeddable`, `poster` (embedded asset) | opacity |
+| `webvideo` (webvideo) | `url`, `provider` (youtube/vimeo), `video_id`, `start` (s), `bookmarks` (sorted list of seconds), `title`, `aspect`, `embeddable`, `poster` (embedded asset) | opacity |
 | `group` (grouping) | `pick_members` | opacity |
 | `annotation_text` (text) | `text`, `color`, `font_family`, `font_size`, `bold`, `italic`, `underline`, `strike`, `highlight_color`, `align` (left/center/right/justify), `background_color`, `fill_style`, `border_color`, `border_width`, `border_style`, `corner_radius`, `padding`, `text_width` | color, font_size, bold, italic, align, background_color |
 | `annotation_rect` (rect) | `size`, `stroke_color`, `fill_color`, `fill_opacity`, `fill_style` (solid/dense/sparse/diagonal/cross/horizontal/vertical/grid/none), `thickness`, `stroke_style` (solid/dash/dot/dashdot/none), `corner_radius` | stroke_color, thickness, stroke_style, fill_color, fill_opacity, corner_radius |

@@ -8,9 +8,11 @@ from harness import APP, TMP, make
 from PySide6.QtCore import QMimeData, QPointF, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QWidget
-from pixelref.builtins.webvideo import embed_url, node_size, parse_time, parse_video_url, watch_url
-from pixelref.builtins.webvideo.items import WebVideoItem, WebVideoPlayer, cover_source, player_page
-from pixelref.plugin_api import CommandError
+from pixelref.builtins.webvideo import (check_bookmarks, embed_url, format_time, node_size, parse_time,
+                                        parse_video_url, watch_url)
+from pixelref.builtins.webvideo.items import WebVideoItem, cover_source
+from pixelref.builtins.webvideo.player import WebVideoPlayer, player_page, timeline_rect
+from pixelref.plugin_api import CommandError, SceneError
 
 VIDEO = "dQw4w9WgXcQ"
 
@@ -36,14 +38,43 @@ def _poster_bytes() -> bytes:
 
 
 class FakeWeb(QWidget):
-    """Stands in for the QWebEngineView: records what it was asked to load."""
+    """Stands in for the QWebEngineView: records what it was asked to do, and plays a pretend
+    120-second video whose time the test sets."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self.loaded: list[str] = []
+        self.loaded: list[tuple[str, str, int]] = []
+        self.calls: list[tuple[str, object]] = []
+        self.page_state = {"ready": True, "time": 0.0, "duration": 120.0, "playing": True, "rate": 1.0,
+                           "muted": False, "error": 0}
 
-    def load_video(self, embed: str) -> None:
-        self.loaded.append(embed)
+    def load_video(self, provider: str, video_id: str, start: int = 0) -> None:
+        self.loaded.append((provider, video_id, start))
+        self.page_state["time"] = float(start)
+
+    def request_state(self, callback) -> None:
+        callback(dict(self.page_state))
+
+    def seek(self, seconds: float) -> None:
+        self.calls.append(("seek", seconds))
+        self.page_state["time"] = seconds
+
+    def set_paused(self, paused: bool) -> None:
+        self.calls.append(("paused", paused))
+        self.page_state["playing"] = not paused
+
+    def set_rate(self, rate: float) -> None:
+        self.calls.append(("rate", rate))
+        self.page_state["rate"] = rate
+
+    def set_muted(self, muted: bool) -> None:
+        self.calls.append(("muted", muted))
+        self.page_state["muted"] = muted
+
+    def grab_frame(self) -> QImage:
+        image = QImage(320, 180, QImage.Format_RGB32)
+        image.fill(QColor("#c04040"))
+        return image
 
 
 # ---- Links ---------------------------------------------------------------------------------------
@@ -89,8 +120,17 @@ def test_times_and_player_urls():
     assert "start=5" in embed_url("youtube", VIDEO, 5)
     assert embed_url("vimeo", "1/abcdef12") == "https://player.vimeo.com/video/1?h=abcdef12&autoplay=1"
     assert watch_url("youtube", VIDEO, 7) == f"https://www.youtube.com/watch?v={VIDEO}&t=7s"
-    page = player_page(embed_url("youtube", VIDEO) + '"><script>')
-    assert "<script>" not in page and "referrerpolicy" in page
+    page = player_page("youtube", VIDEO, 12)
+    assert "iframe_api" in page and f'"{VIDEO}"' in page and "start: 12" in page and "controls: 0" in page
+    vimeo = player_page("vimeo", "76979871/abcdef12", 3)
+    assert "player.vimeo.com/api/player.js" in vimeo and "h=abcdef12&amp;autoplay=1&amp;controls=0" in vimeo
+    assert format_time(83.47, fraction=True) == "1:23.4" and format_time(3725) == "1:02:05"
+    assert check_bookmarks([12.345, 3, 12.35, 0]) == [0.0, 3.0, 12.35]
+    try:
+        check_bookmarks([-1])
+        raise AssertionError("should have raised")
+    except SceneError:
+        pass
 
 
 def test_sizes_and_poster_cropping():
@@ -196,7 +236,7 @@ def test_player_sits_on_the_item_and_follows_the_camera():
         APP.processEvents()
         player = _player()
         assert player.play(view, item, "https://example.com")
-        assert player.web.loaded == [item.embed_url()]
+        assert player.web.loaded == [("youtube", VIDEO, 0)]
         assert item.playing and player.is_playing(item)
         expected = view.mapFromScene(item.mapToScene(item.boundingRect())).boundingRect()
         assert player.web.geometry() == expected
@@ -286,5 +326,289 @@ def test_no_webengine_falls_back_to_the_browser():
         player = WebVideoPlayer(make_view=broken, open_external=opened.append)
         assert not player.play(h.view, h.item(name), "https://youtu.be/x")
         assert opened == ["https://youtu.be/x"] and not h.item(name).playing
+    finally:
+        h.close()
+
+
+# ---- Timeline: bookmarks, start time, frames -----------------------------------------------------
+
+
+def _settle() -> None:
+    """Let the canvas catch up the way it does in the app (its deferred, incremental refresh; the
+    harness's refresh() rebuilds every item, which would close the player)."""
+    for _ in range(5):
+        APP.processEvents()
+
+
+def _playing(h, url: str = f"https://youtu.be/{VIDEO}"):
+    """A video playing over the main view through the app's own player (with its timeline)."""
+    name = h.run("webvideo.add_url", url, [0.0, 0.0])
+    h.refresh()
+    h.view.fit_rect(h.app.canvas.scene_bounds([h.item(name)]), margin=200)
+    APP.processEvents()
+    player = h.service("webvideo.ui")["player"]
+    player._make_view = FakeWeb
+    h.select([name])
+    h.run("webvideo.play")
+    assert player.is_playing(h.item(name))
+    # Whether the site's title and controls cover the picture depends on the clock and the mouse:
+    # the tests say so themselves (by default: nothing covers it).
+    player.overlay_likely = lambda: False
+    player.poll()
+    return name, player
+
+
+def test_timeline_sits_above_the_player_and_shows_the_time():
+    from PySide6.QtCore import QRect
+
+    h = make()
+    try:
+        _name, player = _playing(h)
+        bar, web = player.timeline, player.web
+        assert bar is not None and bar.isVisible()
+        assert bar.geometry().bottom() < web.geometry().top(), "above the player when there is room"
+        web.page_state["time"] = 83.47
+        player.poll()
+        assert bar.time_label.text() == "1:23.4 / 2:00"
+        assert bar.play_button.text() == "❚❚"
+        # No room above: the bar goes over the player's top edge, inside the view; never narrower than 620.
+        rect = timeline_rect(QRect(100, 10, 400, 225), QRect(0, 0, 800, 330), 34)
+        assert rect.top() >= 10 and rect.bottom() < 235 and rect.width() == 620 and rect.left() >= 0
+        player.stop()
+        assert player.timeline is None
+    finally:
+        h.close()
+
+
+def test_play_pause_step_speed_and_mute():
+    h = make()
+    try:
+        _name, player = _playing(h)
+        web = player.web
+        web.page_state["time"] = 10.0
+        player.poll()
+        player.toggle_play()
+        assert web.calls[-1] == ("paused", True) and player.timeline.play_button.text() == "▶"
+        player.step(1)
+        assert web.calls[-1][0] == "seek" and abs(web.calls[-1][1] - (10.0 + 1 / 30)) < 1e-6
+        web.page_state["playing"] = True
+        player.poll()
+        player.step(-1)
+        assert ("paused", True) in web.calls[-2:], "stepping pauses first"
+        player.cycle_rate()
+        assert web.calls[-1] == ("rate", 0.25) and player.timeline.rate_button.text() == "¼×"
+        player.cycle_rate()
+        player.cycle_rate()
+        assert web.calls[-1] == ("rate", 1.0)
+        player.toggle_mute()
+        assert web.calls[-1] == ("muted", True) and player.timeline.mute_button.text() == "Unmute"
+        player.seek(500.0)
+        assert web.calls[-1] == ("seek", 120.0), "seeking stays inside the video"
+    finally:
+        h.close()
+
+
+def test_bookmarks_and_start_time_keep_the_video_playing():
+    h = make()
+    try:
+        name, player = _playing(h)
+        item, web = h.item(name), player.web
+        web.page_state["time"] = 42.123
+        player.poll()
+        h.run("webvideo.bookmark")
+        _settle()
+        assert h.attr(name, "bookmarks") == [42.12]
+        assert h.item(name) is item and player.is_playing(item), "a live attribute: same item, still playing"
+        assert item.bookmarks == [42.12]
+        web.page_state["time"] = 7.9
+        player.poll()
+        h.run("webvideo.bookmark")
+        h.run("webvideo.set_start")
+        _settle()
+        assert h.attr(name, "bookmarks") == [7.9, 42.12] and h.attr(name, "start") == 7
+        assert player.is_playing(item) and item.start == 7
+        # Jumping: next from 7.9 is 42.12; previous from there is the bookmark at 7.9.
+        player.jump_bookmark(1)
+        assert web.calls[-1] == ("seek", 42.12)
+        player.poll()
+        player.jump_bookmark(-1)
+        assert web.calls[-1] == ("seek", 7.9)
+        player.remove_bookmark(42.12)
+        assert h.attr(name, "bookmarks") == [7.9]
+        h.undo()
+        _settle()
+        assert h.attr(name, "bookmarks") == [7.9, 42.12] and item.bookmarks == [7.9, 42.12]
+        assert player.is_playing(item), "undoing a bookmark doesn't stop the video either"
+        # Another attribute (not live) still rebuilds the item, which closes the player.
+        h.run("set_attrs", name, {"title": "Renamed"})
+        _settle()
+        assert not player.is_playing()
+    finally:
+        h.close()
+
+
+def test_the_track_seeks_and_finds_markers():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    h = make()
+    try:
+        name, player = _playing(h)
+        h.run("set_attrs", name, {"bookmarks": [30.0], "start": 90})
+        _settle()
+        track = player.timeline.track
+        assert abs(track.time_at(track.x_for(60.0)) - 60.0) < 0.5
+        assert track.mark_at(track.x_for(30.0) + 3) == ("bookmark", 30.0)
+        assert track.mark_at(track.x_for(90.0)) == ("start", 90.0)
+        assert track.mark_at(track.x_for(60.0)) is None
+        QTest.mouseClick(track, Qt.LeftButton, pos=QPoint(round(track.x_for(30.0)), track.height() // 2))
+        assert player.web.calls[-1] == ("seek", 30.0), "clicking a bookmark goes to it exactly"
+        QTest.mouseClick(track, Qt.LeftButton, pos=QPoint(round(track.x_for(60.0)), track.height() // 2))
+        assert abs(player.web.calls[-1][1] - 60.0) < 0.5
+    finally:
+        h.close()
+
+
+def test_grab_frame_adds_an_image_beside_the_video():
+    h = make()
+    try:
+        name, player = _playing(h)
+        player.web.page_state["time"] = 83.4
+        player.poll()
+        before = set(h.scene.nodes)
+        h.run("webvideo.grab_frame")
+        created = [n for n in h.scene.nodes if n not in before]
+        assert len(created) == 1 and h.type_of(created[0]) == "image"
+        image = created[0]
+        assert image.endswith("@ 1:23"), image
+        _settle()
+        video_rect = h.item(name).sceneBoundingRect()
+        image_rect = h.item(image).sceneBoundingRect()
+        assert image_rect.left() > video_rect.right() and abs(image_rect.top() - video_rect.top()) < 0.5
+        assert abs(image_rect.width() - video_rect.width()) < 0.5, "as wide as the video on the board"
+        metadata = h.attr(image, "metadata")
+        assert metadata["source"] == f"https://www.youtube.com/watch?v={VIDEO}&t=83s"
+        assert metadata["time"] == "1:23.4"
+        assert player.is_playing(h.item(name))
+        h.run("webvideo.grab_frame")
+        second = [n for n in h.scene.nodes if n not in before and n != image][0]
+        _settle()
+        assert h.item(second).sceneBoundingRect().top() > image_rect.bottom(), "the next grab goes below"
+        h.undo()
+        assert not h.has(second) and h.has(image)
+    finally:
+        h.close()
+
+
+def test_grabbing_while_paused_plays_up_to_the_frame_without_the_pause_overlay():
+    h = make()
+    try:
+        name, player = _playing(h)
+        web = player.web
+        web.page_state.update({"time": 50.0, "playing": False})
+        player.poll()
+        before = set(h.scene.nodes)
+        assert player.grab_frame()
+        assert ("muted", True) in web.calls and ("seek", 45.0) in web.calls and web.calls[-1] == ("paused", False)
+        assert not player.timeline.grab_button.isEnabled(), "the controls wait for the grab"
+        assert not player.grab_frame(), "one grab at a time"
+        # The first answer can still have the old time: nothing is captured until it has rewound.
+        web.page_state.update({"time": 50.0, "playing": True})
+        player._on_state(dict(web.page_state))
+        assert set(h.scene.nodes) == before
+        web.page_state["time"] = 46.0
+        player.poll()
+        assert set(h.scene.nodes) == before
+        web.page_state["time"] = 50.01
+        player.poll()
+        created = [n for n in h.scene.nodes if n not in before]
+        assert len(created) == 1 and created[0].endswith("@ 0:50")
+        assert web.calls[-3:] == [("muted", False), ("paused", True), ("seek", 50.0)], web.calls[-3:]
+        assert player.state["playing"] is False and player.current_time() == 50.0
+        assert player.is_playing(h.item(name)) and player.timeline.grab_button.isEnabled()
+        # Grabbing the same paused frame again uses the picture it caught: no replay.
+        calls = len(web.calls)
+        player.grab_frame()
+        assert len(web.calls) == calls and len([n for n in h.scene.nodes if n not in before]) == 2
+    finally:
+        h.close()
+
+
+def test_pausing_keeps_the_clean_picture_for_an_instant_grab():
+    h = make()
+    try:
+        _name, player = _playing(h)
+        web = player.web
+        web.page_state["time"] = 20.0
+        player.poll()
+        player.toggle_play()  # pauses: the picture is kept before the site's pause overlay covers it
+        web.page_state["time"] = 20.03  # where it really stopped
+        player.poll()
+        before = set(h.scene.nodes)
+        calls = len(web.calls)
+        assert player.grab_frame()
+        assert len(web.calls) == calls, "no replay: the kept picture is used"
+        created = [n for n in h.scene.nodes if n not in before]
+        assert len(created) == 1 and h.attr(created[0], "metadata")["time"] == "0:20.0"
+        # After a seek the kept picture no longer matches: grabbing replays up to the frame.
+        player.seek(30.0)
+        player.poll()
+        player.grab_frame()
+        assert ("seek", 25.0) in web.calls[calls:]
+    finally:
+        h.close()
+
+
+def test_grabs_wait_for_the_site_overlay_to_fade_when_it_may_cover_the_picture():
+    h = make()
+    try:
+        _name, player = _playing(h)
+        web = player.web
+        covered = [True]
+        player.overlay_likely = lambda: covered[0]
+        # Playing, just after a seek: replay from 5 s before, catch the frame, keep playing.
+        web.page_state.update({"time": 30.0, "playing": True})
+        player.poll()
+        before = set(h.scene.nodes)
+        player.grab_frame()
+        assert ("seek", 25.0) in web.calls and set(h.scene.nodes) == before
+        web.page_state["time"] = 26.0
+        player.poll()
+        web.page_state["time"] = 30.0
+        player.poll()
+        assert len([n for n in h.scene.nodes if n not in before]) == 1
+        assert web.calls[-1] == ("muted", False), "it keeps playing: no pause or seek back"
+        assert player.state["playing"] is True
+        # Paused while the overlay was up: the kept picture isn't used.
+        player.toggle_play()
+        player.poll()
+        calls = len(web.calls)
+        player.grab_frame()
+        assert ("muted", True) in web.calls[calls:], "replays instead of using a covered picture"
+    finally:
+        h.close()
+
+
+def test_a_video_that_refuses_embedding_while_loading_opens_in_the_browser():
+    h = make()
+    try:
+        _name, player = _playing(h)
+        opened: list[str] = []
+        player._open_external = opened.append
+        player.web.page_state["error"] = 150
+        player.poll()
+        assert not player.is_playing() and opened and opened[0].startswith("https://www.youtube.com/watch")
+    finally:
+        h.close()
+
+
+def test_timeline_commands_need_a_playing_video():
+    h = make()
+    try:
+        name = h.run("webvideo.add_url", f"https://youtu.be/{VIDEO}", [0.0, 0.0])
+        h.run("webvideo.bookmark")
+        h.run("webvideo.grab_frame")
+        assert h.attrs(name).get("bookmarks", []) == []
+        assert h.nodes_of("image") == []
     finally:
         h.close()
