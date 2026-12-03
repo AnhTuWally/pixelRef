@@ -43,6 +43,7 @@
         <li><a href="#settings">Which setting wins</a></li>
         <li><a href="#color">6. EXRs &amp; colour (OCIO)</a></li>
         <li><a href="#roundtrip">7. A render remembers its inputs</a></li>
+        <li><a href="#bake">8. Bake into a board</a></li>
         <li><a href="./">← Documentation Hub</a></li>
       </ul>
     </aside>
@@ -109,10 +110,13 @@ exr/
       <section id="fill">
         <h2>2. Fill it in the app</h2>
         <p>
-          Select a template and click <strong>Fill…</strong> in its inspector section. The form has a text box per
-          text and a drop well per image, and the board updates live. <strong>Save Inputs…</strong> writes what you
+          Select a template and click <strong>Fill…</strong> in its inspector section. The form lists the words
+          first, then a drop well per image, in the order they sit on the sheet, and the board updates live. Each
+          image says how it fits its slot; <strong>⋯</strong> beside it changes that. <strong>⋯ More › Save
+          Inputs…</strong> writes what you
           entered to a JSON file. <strong>Batch…</strong> opens a table of many sheets: paste rows from a spreadsheet,
-          or use <em>Fill from Folder</em> to make a sheet from each subfolder.
+          or use <em>Fill from Folder</em> to make a sheet from each subfolder. To keep a filled sheet as plain
+          images and text instead of an image file, see <a href="#bake">step 8</a>.
         </p>
       </section>
 
@@ -170,8 +174,9 @@ exr/
             <tr><td><code>--sheets FILE</code></td><td>Many sheets from JSON (<code>{"sheets": [...]}</code>), CSV or TSV</td></tr>
             <tr><td><code>--folder DIR</code></td><td>A sheet per subfolder, images matched to fields by name</td></tr>
             <tr><td><code>--template NAME</code></td><td>Render only this template (a render area's title; repeatable)</td></tr>
-            <tr><td><code>--out DIR</code></td><td>Where the images go (default <code>renders</code>)</td></tr>
-            <tr><td><code>--format png|jpg|tif</code></td><td>Image format (default PNG)</td></tr>
+            <tr><td><code>--out DIR</code></td><td>Where the files go (default <code>renders</code>)</td></tr>
+            <tr><td><code>--format png|jpg|tif|pxref</code></td><td>Image format (default PNG), or <code>pxref</code> for
+              a <a href="#bake">baked board</a></td></tr>
             <tr><td><code>--name PATTERN</code></td><td>Names for sheets without <code>"file"</code>: <code>{{asset_name}}_v{{#}}</code></td></tr>
             <tr><td><code>--check</code></td><td>Only check the inputs; exit status 1 if something is wrong</td></tr>
           </tbody>
@@ -303,7 +308,7 @@ python -m pixelref render examples/templates/exr/plate_review.pxref \
         <h2>7. A render remembers its inputs</h2>
         <p>
           Every PNG a template renders carries the inputs that made it, with image paths relative to the PNG. Give
-          the PNG back as inputs to make it again, from the command line or with <strong>Load Inputs…</strong> in
+          the PNG back as inputs to make it again, from the command line or with <strong>⋯ More › Load Inputs…</strong> in
           the Fill form. The Batch table loads renders too.
         </p>
         <div class="code-wrap">
@@ -315,6 +320,51 @@ python -m pixelref render examples/templates/exr/plate_review.pxref \
           The new renders match the old ones pixel for pixel, per-template values and defaults included. Programs
           that re-save the picture drop the inputs, so an edited image never claims inputs it no longer shows.
         </p>
+      </section>
+
+      <section id="bake">
+        <h2>8. Bake into a board</h2>
+        <p>
+          A render is a flat picture. To keep a filled sheet editable instead, save it as a
+          <strong>PixelRef board (.pxref)</strong>. The filled images and words are locked in as plain items: no
+          fields, slots or grids are left, so it is a sheet and no longer a template. Each board holds just the
+          render area and what is in it, and its images are embedded, so it still opens after the source renders
+          move. The template you filled from is not changed.
+        </p>
+        <ul>
+          <li><strong>One sheet:</strong> <strong>Export Render…</strong> (or <strong>Export…</strong> in the Fill form), then pick
+            <em>PixelRef board, baked (*.pxref)</em> as the file type.</li>
+          <li><strong>Many sheets:</strong> in <strong>Batch…</strong>, choose <em>PixelRef board (baked)</em> as the
+            format before <em>Export All…</em>.</li>
+          <li><strong>Command line:</strong> add <code>--format pxref</code>.</li>
+        </ul>
+        <div class="code-wrap">
+          <div class="code-header"><span>Bake two sheets into boards</span><button class="copy-btn" type="button">Copy</button></div>
+          <pre><code>python -m pixelref render examples/templates/contact_sheet.pxref \
+    --inputs examples/templates/trinity.json \
+    --inputs examples/templates/morpheus.json \
+    --format pxref --out baked</code></pre>
+        </div>
+        <div class="code-wrap">
+          <div class="code-header"><span>Output</span></div>
+          <pre><code>[1/2] trinity
+[2/2] morpheus
+…/baked/trinity - contact_sheet_h.pxref
+…/baked/trinity - contact_sheet_v.pxref
+…/baked/morpheus - contact_sheet_h.pxref
+…/baked/morpheus - contact_sheet_v.pxref</code></pre>
+        </div>
+        <p>
+          To bake the template <em>on the board itself</em>, choose <strong>⋯ More › Bake into Board</strong> in the Fill form
+          (or use <strong>Clear Template</strong>). The render area becomes a plain one that shows what it holds now,
+          and undo brings the template back.
+        </p>
+        <ul>
+          <li><strong>Embedded images make big files.</strong> A sheet of full-size EXRs can be many megabytes per
+            board.</li>
+          <li><strong>EXRs keep their view.</strong> Each image keeps its colour space, exposure and channel
+            settings. The command line's colour options only change image renders, not baked boards.</li>
+        </ul>
         <p><a href="./">← Back to the Documentation Hub</a></p>
       </section>
     </article>
