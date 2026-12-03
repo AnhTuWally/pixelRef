@@ -24,7 +24,7 @@ import pkgutil
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 
 ROOT = Path(SPECPATH).resolve().parent  # noqa: F821  (SPECPATH is set by PyInstaller)
 
@@ -73,8 +73,9 @@ hiddenimports = (
     collect_submodules("pixelref")  # plugins are imported by name at runtime
     + collect_submodules("pip")
     # EXR and OCIO support ship with the app: the exr and ocio plugins import these lazily (inside
-    # functions), so name them.
-    + ["OpenEXR", "numpy", "PyOpenColorIO"]
+    # functions), so name them. Imath is a module of the OpenEXR wheel that OpenEXR's compiled
+    # module imports when it loads: no import statement shows it to PyInstaller.
+    + ["OpenEXR", "Imath", "numpy", "PyOpenColorIO"]
     + stdlib_modules()
 )
 datas = (
@@ -99,6 +100,11 @@ if HELPER.is_dir():
 a = Analysis(  # noqa: F821
     [str(ROOT / "packaging" / "launcher.py")],
     pathex=[str(ROOT)],
+    # OpenColorIO's own library on Windows: PyOpenColorIO/bin/OpenColorIO_2_6.dll, which the package's
+    # __init__ adds to the DLL search path at run time, so PyInstaller's dependency scan of
+    # PyOpenColorIO.pyd doesn't find it. Collected keeping the bin/ folder __init__ looks in.
+    # (Elsewhere the library sits next to the module and is found.)
+    binaries=collect_dynamic_libs("PyOpenColorIO") if sys.platform == "win32" else [],
     datas=datas,
     hiddenimports=hiddenimports,
     excludes=QT_EXCLUDES + sorted(STDLIB_SKIP),
