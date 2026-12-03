@@ -55,8 +55,8 @@ class FakeWeb(QWidget):
     def request_state(self, callback) -> None:
         callback(dict(self.page_state))
 
-    def seek(self, seconds: float) -> None:
-        self.calls.append(("seek", seconds))
+    def seek(self, seconds: float, ahead: bool = True) -> None:
+        self.calls.append(("seek", seconds) if ahead else ("scrub", seconds))
         self.page_state["time"] = seconds
 
     def set_paused(self, paused: bool) -> None:
@@ -121,9 +121,9 @@ def test_times_and_player_urls():
     assert embed_url("vimeo", "1/abcdef12") == "https://player.vimeo.com/video/1?h=abcdef12&autoplay=1"
     assert watch_url("youtube", VIDEO, 7) == f"https://www.youtube.com/watch?v={VIDEO}&t=7s"
     page = player_page("youtube", VIDEO, 12)
-    assert "iframe_api" in page and f'"{VIDEO}"' in page and "start: 12" in page and "controls: 0" in page
+    assert "iframe_api" in page and f'"{VIDEO}"' in page and "start: 12" in page and "controls: 1" in page
     vimeo = player_page("vimeo", "76979871/abcdef12", 3)
-    assert "player.vimeo.com/api/player.js" in vimeo and "h=abcdef12&amp;autoplay=1&amp;controls=0" in vimeo
+    assert "player.vimeo.com/api/player.js" in vimeo and "h=abcdef12&amp;autoplay=1" in vimeo and "controls=0" not in vimeo
     assert format_time(83.47, fraction=True) == "1:23.4" and format_time(3725) == "1:02:05"
     assert check_bookmarks([12.345, 3, 12.35, 0]) == [0.0, 3.0, 12.35]
     try:
@@ -401,7 +401,7 @@ def test_play_pause_step_speed_and_mute():
         player.cycle_rate()
         assert web.calls[-1] == ("rate", 1.0)
         player.toggle_mute()
-        assert web.calls[-1] == ("muted", True) and player.timeline.mute_button.text() == "Unmute"
+        assert web.calls[-1] == ("muted", True) and player.state["muted"]
         player.seek(500.0)
         assert web.calls[-1] == ("seek", 120.0), "seeking stays inside the video"
     finally:
@@ -464,7 +464,80 @@ def test_the_track_seeks_and_finds_markers():
         QTest.mouseClick(track, Qt.LeftButton, pos=QPoint(round(track.x_for(30.0)), track.height() // 2))
         assert player.web.calls[-1] == ("seek", 30.0), "clicking a bookmark goes to it exactly"
         QTest.mouseClick(track, Qt.LeftButton, pos=QPoint(round(track.x_for(60.0)), track.height() // 2))
-        assert abs(player.web.calls[-1][1] - 60.0) < 0.5
+        seeks = [c for c in player.web.calls if c[0] == "seek"]
+        assert abs(seeks[-1][1] - 60.0) < 0.5 and player.web.calls[-1] == ("paused", False)
+    finally:
+        h.close()
+
+
+def test_the_playhead_stays_where_it_was_sent_while_the_page_still_reports_the_old_time():
+    import pixelref.builtins.webvideo.player as player_module
+
+    h = make()
+    try:
+        _name, player = _playing(h)
+        web = player.web
+        web.page_state["time"] = 10.0
+        player.poll()
+        player.seek(80.0)
+        stale = dict(web.page_state, time=10.2)  # the site hasn't moved yet
+        player._on_state(stale)
+        assert player.current_time() == 80.0, "no jump back to the old time"
+        # Steps add up from where it was sent, not from the stale report (paused, a stale
+        # report one step away isn't taken for having arrived).
+        player.step(1)
+        player._on_state(dict(stale, time=10.25, playing=False))
+        player.step(1)
+        player._on_state(dict(stale, time=80.0 + 1 / 30, playing=False))
+        assert abs(player.current_time() - (80.0 + 2 / 30)) < 1e-6
+        # Once the page reports a time near it, the page's time counts again.
+        player._on_state(dict(web.page_state, time=80.0 + 2 / 30, playing=False))
+        player.toggle_play()
+        player._on_state(dict(web.page_state, time=80.4, playing=True))
+        assert player.current_time() == 80.4
+        player._on_state(dict(web.page_state, time=81.0))
+        assert player.current_time() == 81.0
+        # A seek the site never makes doesn't hold the playhead forever.
+        player.seek(30.0)
+        player._seek_hold["until"] = 0.0
+        player._on_state(dict(web.page_state, time=12.0))
+        assert player.current_time() == 12.0
+        assert player_module.SEEK_HOLD_S > 1.0
+    finally:
+        h.close()
+
+
+def test_dragging_the_playhead_pauses_follows_the_mouse_and_resumes():
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    h = make()
+    try:
+        _name, player = _playing(h)
+        web = player.web
+        track = player.timeline.track
+        middle = track.height() // 2
+        web.page_state["time"] = 5.0
+        player.poll()
+        assert player.state["playing"]
+        QTest.mousePress(track, Qt.LeftButton, pos=QPoint(round(track.x_for(20.0)), middle))
+        assert ("paused", True) in web.calls, "scrubbing pauses"
+        QTest.mouseMove(track, QPoint(round(track.x_for(50.0)), middle))
+        assert abs(player.current_time() - 50.0) < 0.5, "the playhead follows the mouse at once"
+        # The page's reports (time and playing) don't move the playhead under the mouse.
+        player._on_state(dict(web.page_state, time=5.2, playing=True))
+        assert abs(player.current_time() - 50.0) < 0.5 and not player.state["playing"]
+        track._flush_seek()
+        assert web.calls[-1][0] == "scrub", "while dragging: quick seeks"
+        QTest.mouseRelease(track, Qt.LeftButton, pos=QPoint(round(track.x_for(70.0)), middle))
+        seek = [c for c in web.calls if c[0] == "seek"][-1]
+        assert abs(seek[1] - 70.0) < 0.5 and web.calls[-1] == ("paused", False), "a real seek, then plays on"
+        assert player.state["playing"] and player._scrub is None
+        # Paused before the drag: stays paused after it.
+        player.toggle_play()
+        QTest.mousePress(track, Qt.LeftButton, pos=QPoint(round(track.x_for(40.0)), middle))
+        QTest.mouseRelease(track, Qt.LeftButton, pos=QPoint(round(track.x_for(40.0)), middle))
+        assert web.calls[-1][0] == "seek" and not player.state["playing"]
     finally:
         h.close()
 
@@ -526,35 +599,47 @@ def test_grabbing_while_paused_plays_up_to_the_frame_without_the_pause_overlay()
         assert web.calls[-3:] == [("muted", False), ("paused", True), ("seek", 50.0)], web.calls[-3:]
         assert player.state["playing"] is False and player.current_time() == 50.0
         assert player.is_playing(h.item(name)) and player.timeline.grab_button.isEnabled()
-        # Grabbing the same paused frame again uses the picture it caught: no replay.
-        calls = len(web.calls)
-        player.grab_frame()
-        assert len(web.calls) == calls and len([n for n in h.scene.nodes if n not in before]) == 2
     finally:
         h.close()
 
 
-def test_pausing_keeps_the_clean_picture_for_an_instant_grab():
+def test_the_picture_counts_as_clear_only_after_playing_on_smoothly():
     h = make()
     try:
         _name, player = _playing(h)
         web = player.web
-        web.page_state["time"] = 20.0
-        player.poll()
-        player.toggle_play()  # pauses: the picture is kept before the site's pause overlay covers it
-        web.page_state["time"] = 20.03  # where it really stopped
-        player.poll()
-        before = set(h.scene.nodes)
+        del player.overlay_likely  # the real check (the helper had it say "clear")
+        player._settled_at = 0.0  # (time since the last disturbance: these steps are instant)
+
+        def report(seconds: float, playing: bool = True) -> None:
+            web.page_state.update({"time": seconds, "playing": playing})
+            player.poll()
+
+        report(10.0)
+        assert player.overlay_likely(), "just started counting"
+        for t in (10.5, 11.5, 12.5, 13.5, 14.5):
+            report(t)
+        assert player.overlay_likely(), "4.5 s of playing isn't enough"
+        report(15.5)
+        assert not player.overlay_likely(), "5 s played smoothly: clear"
+        report(15.5)  # stalled to load: the site shows its controls again when it goes on
+        report(16.0)
+        assert player.overlay_likely()
+        for t in range(17, 22):
+            report(float(t))
+        assert not player.overlay_likely()
+        report(60.0)  # a jump (a seek made in the site's own controls)
+        assert player.overlay_likely()
+        for t in range(61, 67):
+            report(float(t))
+        assert not player.overlay_likely()
+        player.toggle_play()
+        report(66.0, playing=False)
+        assert player.overlay_likely(), "paused: the pause overlay shows"
+        # So a grab while paused always replays up to the frame.
         calls = len(web.calls)
-        assert player.grab_frame()
-        assert len(web.calls) == calls, "no replay: the kept picture is used"
-        created = [n for n in h.scene.nodes if n not in before]
-        assert len(created) == 1 and h.attr(created[0], "metadata")["time"] == "0:20.0"
-        # After a seek the kept picture no longer matches: grabbing replays up to the frame.
-        player.seek(30.0)
-        player.poll()
         player.grab_frame()
-        assert ("seek", 25.0) in web.calls[calls:]
+        assert ("seek", 61.0) in web.calls[calls:]
     finally:
         h.close()
 
@@ -579,7 +664,14 @@ def test_grabs_wait_for_the_site_overlay_to_fade_when_it_may_cover_the_picture()
         assert len([n for n in h.scene.nodes if n not in before]) == 1
         assert web.calls[-1] == ("muted", False), "it keeps playing: no pause or seek back"
         assert player.state["playing"] is True
-        # Paused while the overlay was up: the kept picture isn't used.
+        # Having played up to the frame, the picture is clear: the next grab is at once.
+        covered[0] = False
+        before = set(h.scene.nodes)
+        calls = len(web.calls)
+        player.grab_frame()
+        assert len(web.calls) == calls and len([n for n in h.scene.nodes if n not in before]) == 1
+        # Paused: replays.
+        covered[0] = True
         player.toggle_play()
         player.poll()
         calls = len(web.calls)

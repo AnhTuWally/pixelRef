@@ -9,8 +9,8 @@ the item can't be shown upright on screen (the view or the item is rotated or
 flipped), or leaves the view, the player closes and the poster is back.
 
 The page in the web view drives the site's player through its JavaScript API
-(YouTube's IFrame API, Vimeo's player.js), with the site's own controls hidden
-where the site allows it. The timeline under the player (``timeline.py``) reads
+(YouTube's IFrame API, Vimeo's player.js). The site's own controls stay, for
+what only they can do (quality, captions, volume). The timeline above the player (``timeline.py``) reads
 the time from it a few times a second and plays, pauses, seeks and steps it;
 it also adds bookmarks, sets the start time and grabs the frame on screen, which
 change the node through ``actions`` (the UI half).
@@ -47,6 +47,11 @@ OVERLAY_S = 5.0
 # A grab while the overlay may show plays (muted) from this much before the frame and catches it.
 GRAB_LEAD = 5.0
 GRAB_TIMEOUT_MS = 10000
+# After a seek the page goes on reporting the old time until the site has moved: the playhead stays
+# at the new time until the page reports one this close to it, or this long has passed.
+SEEK_SETTLE_S = 0.75  # while playing (it moves on from the new time)
+SEEK_SETTLE_PAUSED_S = 0.015  # while paused it lands on it (a stale time can be one 1/30 s step away)
+SEEK_HOLD_S = 2.5
 FRAME_STEP = 1.0 / 30.0  # the sites don't say a video's frame rate: a step is about one frame at 30 fps
 RATES = (0.25, 0.5, 1.0)
 EMBED_ERRORS = {101, 150, 153}  # YouTube: the owner doesn't allow playing it on other sites
@@ -111,10 +116,13 @@ class WebVideoPlayer(QObject):
         self._poll.timeout.connect(self.poll)
         # A grab of a paused video in progress: {"target", "lead", "rewound", "muted"} (see grab_frame).
         self._grabbing: dict[str, Any] | None = None
-        # The picture taken just before the timeline paused the video: {"image", "time", "clean"}
-        # (the time is filled in by the first report after pausing). Seeking drops it.
-        self._paused_frame: dict[str, Any] | None = None
-        self._settled_at = 0.0  # time.monotonic() after which no site overlay should cover the picture
+        self._settled_at = 0.0  # time.monotonic() before which the site's overlay may well show
+        # The video time from which it has played smoothly (no seek, stall, pause or jump since),
+        # and the last time it reported: see overlay_likely().
+        self._smooth_from: float | None = None
+        self._last_time: float | None = None
+        self._seek_hold: dict[str, float] | None = None  # {"target", "until"}: see seek()
+        self._scrub: dict[str, Any] | None = None  # {"resume"}: while the timeline's playhead is dragged
         self._grab_timeout = QTimer(self)
         self._grab_timeout.setSingleShot(True)
         self._grab_timeout.setInterval(GRAB_TIMEOUT_MS)
@@ -167,7 +175,9 @@ class WebVideoPlayer(QObject):
         item, web, timeline, signal = self.item, self.web, self.timeline, self._camera_connection
         self.item = self.web = self.view = self.timeline = self._camera_connection = None
         self._grabbing = None
-        self._paused_frame = None
+        self._seek_hold = None
+        self._scrub = None
+        self._smooth_from = self._last_time = None
         self._grab_timeout.stop()
         self._follow.stop()
         self._poll.stop()
@@ -208,13 +218,45 @@ class WebVideoPlayer(QObject):
     def unsettle(self) -> None:
         """The site may be showing its title and controls over the picture for a while."""
         self._settled_at = time.monotonic() + OVERLAY_S
+        self._smooth_from = None
 
     def overlay_likely(self) -> bool:
-        return time.monotonic() < self._settled_at
+        """Whether the site's title and controls may cover the picture. It is clear only once the
+        video has played on smoothly for a while (the sites show them again when playing resumes
+        after a seek, a pause or a stall to load) with the mouse off it."""
+        if time.monotonic() < self._settled_at or self._smooth_from is None:
+            return True
+        rate = float(self.state.get("rate", 1.0) or 1.0)
+        return self.current_time() - self._smooth_from < OVERLAY_S * rate
+
+    def _track_smoothness(self) -> None:
+        now = self.current_time()
+        last, self._last_time = self._last_time, now
+        if not self.state.get("playing") or self._scrub is not None or self._seek_hold is not None:
+            self._smooth_from = None
+        elif last is None or not 0.0 < now - last <= 1.0:
+            # A jump, or no progress since the last report (stalled to load): start counting again.
+            self._smooth_from = now
+        elif self._smooth_from is None:
+            self._smooth_from = last
 
     def _on_state(self, state: Any) -> None:
         if self.web is None or not isinstance(state, dict):
             return
+        state = dict(state)
+        if self._scrub is not None:
+            state.pop("time", None)  # the playhead is where the mouse is
+            state.pop("playing", None)
+        hold = self._seek_hold
+        if hold is not None and "time" in state:
+            reported = state["time"]
+            playing = state.get("playing", self.state.get("playing"))
+            near = SEEK_SETTLE_S if playing else SEEK_SETTLE_PAUSED_S
+            arrived = isinstance(reported, (int, float)) and abs(reported - hold["target"]) <= near
+            if arrived or time.monotonic() > hold["until"]:
+                self._seek_hold = None
+            else:
+                state.pop("time")  # still the time from before the seek
         self.state.update({key: state[key] for key in ("time", "duration", "playing", "rate", "muted", "ready",
                                                        "error") if key in state})
         error = self.state.get("error")
@@ -223,9 +265,7 @@ class WebVideoPlayer(QObject):
             self.stop()
             self._external(url, "This video can only be played on its own site: opened in the browser")
             return
-        paused_frame = self._paused_frame
-        if paused_frame is not None and paused_frame["time"] is None and not self.state.get("playing"):
-            paused_frame["time"] = self.current_time()
+        self._track_smoothness()
         grabbing = self._grabbing
         if grabbing is not None:
             now = self.current_time()
@@ -252,30 +292,58 @@ class WebVideoPlayer(QObject):
             if playing:
                 self._pause()
             else:
-                self._paused_frame = None
                 self.web.set_paused(False)
                 self.state["playing"] = True
                 self.unsettle()
             self._refresh()
 
     def _pause(self) -> None:
-        """Pause, keeping the picture as it was (the site's pause overlay covers the one on screen)."""
-        image = self.web.grab_frame()
-        self._paused_frame = ({"image": image, "time": None, "clean": not self.overlay_likely()}
-                              if image is not None and not image.isNull() else None)
         self.web.set_paused(True)
         self.state["playing"] = False
+        self._smooth_from = None
 
-    def seek(self, seconds: float) -> None:
+    def seek(self, seconds: float, final: bool = True) -> None:
+        """Go to ``seconds``. ``final=False`` while scrubbing: a quick seek within what has loaded
+        (the release seeks for real)."""
         if self.web is None:
             return
         duration = self.duration()
         seconds = max(0.0, min(seconds, duration) if duration > 0 else seconds)
-        self._paused_frame = None
-        self.web.seek(seconds)
+        if final:
+            self.web.seek(seconds)
+        else:
+            self.web.seek(seconds, ahead=False)
         self.state["time"] = seconds
+        self._seek_hold = {"target": seconds, "until": time.monotonic() + SEEK_HOLD_S}
         self.unsettle()
         self._refresh()
+
+    def begin_scrub(self) -> bool:
+        """The timeline's playhead is grabbed: pause until it is let go. False while a grab runs."""
+        if self.web is None or self._grabbing is not None:
+            return False
+        playing = bool(self.state.get("playing"))
+        if self._scrub is None:
+            self._scrub = {"resume": playing}
+            if playing:
+                self.web.set_paused(True)
+                self.state["playing"] = False
+        return True
+
+    def scrub(self, seconds: float) -> None:
+        """The playhead is dragged to ``seconds`` (shown at once; the seek can lag behind)."""
+        if self._scrub is not None:
+            self.seek(seconds, final=False)
+
+    def end_scrub(self, seconds: float) -> None:
+        scrubbing, self._scrub = self._scrub, None
+        if scrubbing is None or self.web is None:
+            return
+        self.seek(seconds)
+        if scrubbing["resume"]:
+            self.web.set_paused(False)
+            self.state["playing"] = True
+            self._refresh()
 
     def step(self, frames: int) -> None:
         """Pause and move by about ``frames`` frames (the sites don't say the frame rate)."""
@@ -337,22 +405,18 @@ class WebVideoPlayer(QObject):
 
         The sites cover the picture with their title and controls when paused, for a few seconds
         after playing starts, resumes or seeks, and while the mouse is over the player, and don't
-        let a page turn that off. So the picture is taken at once only when nothing should cover
-        it: while it has played undisturbed for a while, or from the picture kept on pausing then.
-        Otherwise the grab plays, muted, from a few seconds before the frame, catches the picture
-        as it reaches it (within a frame or two), then goes back to pausing there (or playing)."""
+        let a page turn that off. So the picture is taken at once only while it has played on
+        smoothly for a while with the mouse off it. Otherwise the grab plays, muted, from a few
+        seconds before the frame, catches the picture as it reaches it (within a frame or two),
+        then goes back to pausing there (or playing on)."""
         if self.web is None or self.item is None or self._grabbing is not None:
             return False
         playing = bool(self.state.get("playing"))
         target = self.current_time()
         if playing and not self.overlay_likely():
             return self._capture(target)
-        kept = self._paused_frame
-        if (not playing and kept is not None and kept["clean"] and kept["time"] is not None
-                and abs(kept["time"] - target) < 0.05):
-            self.actions.grab(self.item, kept["image"], kept["time"])
-            return True
         lead = min(GRAB_LEAD, target)
+        self._seek_hold = None  # the grab follows the reported time itself
         # Right at the beginning there is nothing to rewind to: play from 0 and catch it at once.
         self._grabbing = {"target": target, "lead": lead, "rewound": lead < 0.1, "resume": playing,
                           "muted": bool(self.state.get("muted"))}
@@ -381,13 +445,13 @@ class WebVideoPlayer(QObject):
         self.web.set_muted(grabbing["muted"])
         self.state["muted"] = grabbing["muted"]
         if grabbing["resume"] and not timed_out:
-            self._settled_at = 0.0  # it played undisturbed up to here: the picture is clear now
+            # Playing on: it played undisturbed up to here, so the picture is clear now.
+            self._smooth_from = self.current_time() - OVERLAY_S * float(self.state.get("rate", 1.0) or 1.0)
         else:
             self.web.set_paused(True)
             self.web.seek(grabbing["target"])
             self.state.update({"playing": False, "time": grabbing["target"]})
-            if image is not None and not image.isNull():  # grabbing it again is instant
-                self._paused_frame = {"image": image, "time": grabbing["target"], "clean": True}
+            self._smooth_from = None
         if timed_out:
             self._status("Couldn't catch the frame: the video didn't play. Grab it while it plays instead")
         self._refresh()
@@ -490,7 +554,7 @@ var player = null;
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
     host: 'https://www.youtube-nocookie.com', videoId: VIDEO_ID, width: '100%', height: '100%',
-    playerVars: {autoplay: 1, start: START, controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3,
+    playerVars: {autoplay: 1, start: START, controls: 1, rel: 0, playsinline: 1, iv_load_policy: 3,
                  disablekb: 1, fs: 0, origin: location.origin},
     events: {
       onReady: function () { px.ready = true; player.playVideo(); },
@@ -504,7 +568,7 @@ setInterval(function () {
   var s = player.getPlayerState(); px.playing = (s === 1 || s === 3);
   px.rate = player.getPlaybackRate(); px.muted = player.isMuted();
 }, 40);
-function pxSeek(t) { if (px.ready) { player.seekTo(t, true); px.time = t; } }
+function pxSeek(t, ahead) { if (px.ready) { player.seekTo(t, ahead !== false); px.time = t; } }
 function pxPaused(p) { if (px.ready) { p ? player.pauseVideo() : player.playVideo(); } }
 function pxRate(r) { if (px.ready) player.setPlaybackRate(r); }
 function pxMuted(m) { if (px.ready) { m ? player.mute() : player.unMute(); } }
@@ -523,7 +587,7 @@ setInterval(function () {
   player.getPlaybackRate().then(function (r) { px.rate = r; }, ignore);
   player.getMuted().then(function (m) { px.muted = m; }, ignore);
 }, 60);
-function pxSeek(t) { player.setCurrentTime(t).catch(ignore); px.time = t; }
+function pxSeek(t, ahead) { player.setCurrentTime(t).catch(ignore); px.time = t; }
 function pxPaused(p) { (p ? player.pause() : player.play()).catch(ignore); }
 function pxRate(r) { player.setPlaybackRate(r).catch(ignore); }
 function pxMuted(m) { player.setMuted(m).catch(ignore); }
@@ -540,8 +604,7 @@ def player_page(provider: str, video_id: str, start: int = 0) -> str:
             "<script>window.px = {ready: false, time: 0, duration: 0, playing: false, rate: 1, muted: false,"
             " error: 0};</script></head><body>")
     if provider == "vimeo":
-        # controls=0 hides Vimeo's own controls where the video's owner's plan allows it.
-        src = embed_url("vimeo", video_id, start).replace("autoplay=1", "autoplay=1&controls=0", 1)
+        src = embed_url("vimeo", video_id, start)
         body = (f"<iframe id='player' src=\"{html.escape(src, quote=True)}\" "
                 "referrerpolicy='strict-origin-when-cross-origin' "
                 "allow='autoplay; encrypted-media; picture-in-picture'></iframe>"
@@ -590,11 +653,13 @@ def make_web_view(parent: QWidget) -> Any:
 
             self.page().runJavaScript(_STATE_JS, 0, parsed)
 
-        def _call(self, function: str, value: Any) -> None:
-            self.page().runJavaScript(f"window.{function} && {function}({json.dumps(value)})", 0)
+        def _call(self, function: str, *values: Any) -> None:
+            arguments = ", ".join(json.dumps(value) for value in values)
+            self.page().runJavaScript(f"window.{function} && {function}({arguments})", 0)
 
-        def seek(self, seconds: float) -> None:
-            self._call("pxSeek", float(seconds))
+        def seek(self, seconds: float, ahead: bool = True) -> None:
+            """``ahead=False`` (while scrubbing): YouTube seeks only within what it has loaded."""
+            self._call("pxSeek", float(seconds), bool(ahead))
 
         def set_paused(self, paused: bool) -> None:
             self._call("pxPaused", bool(paused))

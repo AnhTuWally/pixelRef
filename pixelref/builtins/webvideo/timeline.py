@@ -1,9 +1,9 @@
-"""The online video player's timeline: a bar under the player on the board.
+"""The online video player's timeline: a bar above the player on the board.
 
 Play/pause, a step of about one frame either way, the time, a scrub track with
 the start time (green) and bookmarks (yellow) on it, and buttons to bookmark
-the current time, start the video here, grab the frame on screen, change the
-speed and mute. Click a marker to go to it; right-click one to remove it or
+the current time, start the video here, grab the frame on screen and change the
+speed. Volume, quality and captions are in the site's own controls. Click a marker to go to it; right-click one to remove it or
 make it the start; right-click the track to bookmark or start at that point.
 """
 
@@ -70,7 +70,6 @@ class TimelineBar(QFrame):
         self.grab_button = button("Grab", "Add the picture on screen to the board as an image, beside the video",
                                   player.grab_frame)
         self.rate_button = button("1×", "Playback speed (1×, ¼×, ½×)", player.cycle_rate)
-        self.mute_button = button("Mute", "Sound on / off", player.toggle_mute)
         self.refresh()
 
     def sizeHint(self) -> QSize:  # noqa: N802
@@ -91,7 +90,6 @@ class TimelineBar(QFrame):
         self.time_label.setText(f"{format_time(now, fraction=True)} / {format_time(duration) if duration else '--:--'}")
         rate = float(state.get("rate", 1.0) or 1.0)
         self.rate_button.setText({0.25: "¼×", 0.5: "½×"}.get(rate, f"{rate:g}×"))
-        self.mute_button.setText("Unmute" if state.get("muted") else "Mute")
         self.track.update()
 
 
@@ -198,6 +196,8 @@ class TimelineTrack(QWidget):
         if mark is not None:
             self.player.seek(mark[1])
             return
+        if not self.player.begin_scrub():
+            return
         self._dragging = True
         self._scrub(x)
 
@@ -214,9 +214,18 @@ class TimelineTrack(QWidget):
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802
         if self._dragging and event.button() == Qt.LeftButton:
-            self._dragging = False
-            self._scrub(event.position().x())
-            self._flush_seek()
+            self._end_drag(self.time_at(event.position().x()))
+
+    def hideEvent(self, event: Any) -> None:  # noqa: N802
+        if self._dragging:  # let go of the video if the bar goes away mid-drag
+            self._end_drag(self.player.current_time())
+        super().hideEvent(event)
+
+    def _end_drag(self, seconds: float) -> None:
+        self._dragging = False
+        self._seek_timer.stop()
+        self._pending = None
+        self.player.end_scrub(seconds)
 
     def _scrub(self, x: float) -> None:
         self._pending = self.time_at(x)
@@ -227,9 +236,9 @@ class TimelineTrack(QWidget):
 
     def _flush_seek(self) -> None:
         self._seek_timer.stop()
-        if self._pending is not None:
+        if self._pending is not None and self._dragging:
             seconds, self._pending = self._pending, None
-            self.player.seek(seconds)
+            self.player.scrub(seconds)
 
     def _menu(self, event: Any) -> None:
         if self.player.duration() <= 0:

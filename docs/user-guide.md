@@ -160,14 +160,16 @@ can recognise the file again wherever it is, whatever its name.
 - The video shows as its **poster** with its title: pixelRef asks the site
   for both when the link is added and embeds the poster in the board, so it
   still shows offline and in exports. Nothing else is downloaded.
-- **Double-click** it to play it on the board, in the site's own player.
+- **Double-click** it to play it on the board, in the site's own player,
+  with its own controls: volume, captions and quality (the gear) are there.
   It follows the camera as you pan and zoom. `Esc` (or *Stop Online Video*
   in the command palette) stops it and the poster is back. Only one plays at
   a time: playing another stops the first.
 - While it plays, a **timeline** sits above it:
   - play / pause, `◂` `▸` to step back or forward about one frame (this
-    pauses), the time, and speed (1×, ¼×, ½×) and mute;
-  - the track: click or drag to seek. The green mark is the start time and
+    pauses), the time, and speed (1×, ¼×, ½×);
+  - the track: click or drag to seek (the video waits while you drag, and
+    plays on when you let go if it was playing). The green mark is the start time and
     the yellow diamonds are bookmarks: click one to go exactly there, or
     right-click it to remove it or make it the start;
   - `◂◆` / `◆▸` jump to the previous or next bookmark;
@@ -180,12 +182,12 @@ can recognise the file again wherever it is, whatever its name.
     and its metadata has a link that opens the video at that moment.
 - About grabbing: the image has the player's size on screen, so zoom in
   first for a bigger one. The sites cover the picture with their title and
-  controls when paused, for a few seconds after playing or seeking, and
-  while the mouse is over the video. When that may be the case, Grab plays
-  the few seconds up to the frame, muted, and catches it as it comes (the
-  timeline waits meanwhile, a few seconds); keep the mouse off the video.
-  Pausing with the timeline keeps the clean picture, so grabbing right after
-  is instant.
+  controls when paused, for a few seconds after playing, seeking or a pause
+  to load, and while the mouse is over the video. So Grab is instant only
+  once the video has played on for a few seconds with the mouse off it.
+  Otherwise (and always when paused) it plays the five seconds up to the
+  frame, muted, and catches it as it comes; the timeline waits meanwhile.
+  Keep the mouse off the video.
 - They are also commands (in the palette, and for shortcuts): *Pause / Resume Online Video*,
   *Bookmark Video Time*, *Start Video Here*, *Grab Video Frame*, *Next / Previous
   Video Bookmark*.

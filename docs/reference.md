@@ -189,13 +189,16 @@ the plugin that provides it.
 - While playing, a timeline above it: play/pause, step (about 1/30 s),
   time, a track to seek with the start (green) and bookmarks (yellow,
   click to seek, right-click to remove or make the start), previous/next
-  bookmark, *Mark*, *Start*, *Grab*, speed (1×, ¼×, ½×) and mute. Changing
-  `start` and `bookmarks` doesn't stop playback.
+  bookmark, *Mark*, *Start*, *Grab* and speed (1×, ¼×, ½×). Dragging on the
+  track pauses until release. The site's own controls stay (volume,
+  captions, quality). Changing `start` and `bookmarks` doesn't stop
+  playback.
 - *Grab* adds the frame as an image node to the right of the video (stacked
   below earlier grabs), at the player's on-screen size, with metadata
-  `source` (link at that time), `video` and `time`. When the site's overlay
-  may cover the picture (paused, just after play or seek, mouse over it),
-  it replays the few seconds before the frame, muted, and catches it.
+  `source` (link at that time), `video` and `time`. Unless the video has
+  played on smoothly for 5 s with the mouse off it (the site's overlay may
+  cover the picture: paused, after play, seek or a stall, mouse over it),
+  it replays the 5 s before the frame, muted, and catches it.
 - Commands: `webvideo.add_url(url, translate=…)`, `webvideo.play`,
   `webvideo.stop`, `webvideo.open_in_browser`, `webvideo.copy_link`,
   `webvideo.toggle_pause`, `webvideo.bookmark`, `webvideo.set_start`,
