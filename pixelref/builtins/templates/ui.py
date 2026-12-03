@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QActionGroup, QColor, QFont, QIcon, QPainter, QPen, QPixmap, QPolygonF, QTextCharFormat
+from PySide6.QtGui import (QActionGroup, QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QPolygonF,
+                           QTextCharFormat)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QTextEdit, QToolButton,
@@ -22,15 +23,15 @@ from pixelref.plugin_api import CommandError
 from pixelref.plugin_api.contracts import InspectorSection
 from pixelref.plugin_api.ui import widgets as w
 
-from . import (ANCHOR_LABELS, ANCHORS, FIT_LABELS, FITS, IMAGE, RENDER_AREA, TEXT, TOKEN, UPSCALE_LABELS, UPSCALES,
-               tokens)
+from . import (ANCHOR_LABELS, ANCHORS, BUILTIN, FIT_LABELS, FITS, IMAGE, RENDER_AREA, TEXT, TOKEN, UPSCALE_LABELS,
+               UPSCALES, tokens)
 from .batch import BatchDialog, export_batch
 from .sheets import PNG_CHUNK, inputs_chunk, relative
 
 LIBRARY_KEY = "library_dir"
 INPUTS_DIR_KEY = "inputs_dir"
 FIELD_COLOR = QColor(70, 150, 110)
-WELL_SIZE = QSize(112, 80)
+WELL_SIZE = QSize(96, 64)
 TEXT_REFRESH_MS = 350  # typing in the form fills the field after this pause
 FORM_REFRESH_MS = 500  # the form follows undo / other edits this often
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff *.exr);;All files (*)"
@@ -903,6 +904,15 @@ class GridWell(QListWidget):
         super().dropEvent(event)
 
 
+def quiet(label: QLabel) -> None:
+    """Secondary text: the theme's own text colour, softened (readable in light and dark themes)."""
+    palette = label.palette()
+    colour = palette.color(QPalette.WindowText)
+    colour.setAlphaF(0.68)
+    palette.setColor(QPalette.WindowText, colour)
+    label.setPalette(palette)
+
+
 class FillForm(QDialog):
     """One row per field: type texts, drop images. Every change fills the board at once (undoable)."""
 
@@ -929,15 +939,30 @@ class FillForm(QDialog):
         scroll.setMinimumSize(560, 360)
         layout.addWidget(scroll, 1)
         bar = QHBoxLayout()
+        # Less used: behind one menu, so the bar holds only the next steps.
+        self.more = QToolButton(self)
+        self.more.setText("⋯ More")
+        self.more.setPopupMode(QToolButton.InstantPopup)
+        self.more.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        menu = QMenu(self.more)
+        menu.setToolTipsVisible(True)
         for text, tip, slot in (
-                ("Load Inputs…", "Fill every field from a saved inputs file (JSON), or from a render (PNG) of this template",
-                 self._load),
+                ("Load Inputs…", "Fill every field from a saved inputs file (JSON), or from a render (PNG) of this "
+                 "template", self._load),
                 ("Save Inputs…", "Save what the fields hold now, to reuse or to hand to a pipeline", self._save),
-                ("Reset to Samples", "Show the template's own images and words again", self._reset)):
-            button = QPushButton(text, self)
-            button.setToolTip(tip)
-            button.clicked.connect(slot)
-            bar.addWidget(button)
+                ("Reset to Samples", "Show the template's own images and words again", self._reset),
+                (None, None, None),
+                ("Bake into Board", "Keep what the fields show now as plain images and texts: the render area stops "
+                 "being a template (undo brings it back). To keep the template and get a baked copy, use Export… "
+                 "and save as a PixelRef board (.pxref)", self._bake)):
+            if text is None:
+                menu.addSeparator()
+                continue
+            action = menu.addAction(text)
+            action.setToolTip(tip)
+            action.triggered.connect(lambda _c=False, s=slot: s())
+        self.more.setMenu(menu)
+        bar.addWidget(self.more)
         bar.addStretch(1)
         batch = QPushButton("Batch…", self)
         batch.setToolTip("Make many sheets at once: a table of sheets, from a spreadsheet or a folder per sheet")
@@ -946,15 +971,10 @@ class FillForm(QDialog):
         preview = QPushButton("Preview…", self)
         preview.setToolTip("See the render at 100%")
         preview.clicked.connect(lambda: self._area_command("render_area.preview"))
-        export = QPushButton("Export Render…", self)
+        export = QPushButton("Export…", self)
+        export.setToolTip("Save the render as an image, or as a baked PixelRef board (.pxref)")
         export.setDefault(True)
         export.clicked.connect(self._export)
-        bake = QPushButton("Bake into Board", self)
-        bake.setToolTip("Keep what the fields show now as plain images and texts: the render area stops "
-                        "being a template (undo brings it back). To keep the template and get a baked copy, "
-                        "use Export Render… and save as a PixelRef board (.pxref)")
-        bake.clicked.connect(self._bake)
-        bar.addWidget(bake)
         bar.addWidget(preview)
         bar.addWidget(export)
         layout.addLayout(bar)
@@ -966,7 +986,7 @@ class FillForm(QDialog):
         self.poll.setInterval(FORM_REFRESH_MS)
         self.poll.timeout.connect(self.sync)
         self.poll.start()
-        self.resize(720, 520)
+        self.resize(760, 640)
         self.sync(force=True)
 
     # ---- Building and following the board ------------------------------------------------------
@@ -1015,67 +1035,137 @@ class FillForm(QDialog):
                 item.widget().deleteLater()
         self.rows = {}
         self._shape = [(f["name"], f["kind"]) for f in fields]
-        for row, field in enumerate(fields):
-            name = field["name"]
-            label = QLabel(f"<b>{name}</b>")
-            self.grid.addWidget(label, row, 0, Qt.AlignTop)
-            if field["kind"] == "image":
-                self._image_row(row, name)
-            elif field["kind"] == "grid":
-                self._grid_row(row, name)
-            else:
-                self._text_row(row, name, field)
-            undo = QToolButton()
-            undo.setText("↺")
-            undo.setToolTip("Back to the template's sample")
-            undo.clicked.connect(lambda _c=False, n=name: self._fill({n: None}))
-            self.grid.addWidget(undo, row, 3, Qt.AlignTop)
-        self.grid.setRowStretch(len(fields), 1)
+        words = self.in_sheet_order([f for f in fields if f["kind"] == "text"])
+        images = self.in_sheet_order([f for f in fields if f["kind"] != "text"])
+        row = 0
+        for heading, section in (("Words", words), ("Images", images)):
+            if not section:
+                continue
+            header = QLabel(heading.upper())
+            font = header.font()
+            font.setBold(True)
+            font.setPointSizeF(font.pointSizeF() * 0.85)
+            font.setLetterSpacing(QFont.PercentageSpacing, 108)
+            header.setFont(font)
+            quiet(header)
+            header.setContentsMargins(0, 6, 0, 2)
+            self.grid.addWidget(header, row, 0, 1, 4)
+            row += 1
+            for field in section:
+                self._field_row(row, field)
+                row += 1
+        self.grid.setRowStretch(row, 1)
+
+    def in_sheet_order(self, fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Fields in the order they sit on the sheet: by render area, then row by row (things whose
+        tops are above the row's first item's middle share its row), left to right in a row (each
+        field's first node). Fields not on the canvas keep their order, last."""
+        areas = self.areas()
+        scene = self.session.scene
+        placed: dict[int, list[tuple[Any, int, dict[str, Any]]]] = {}
+        loose = []
+        for index, field in enumerate(fields):
+            node = field["nodes"][0] if field["nodes"] else None
+            item = self.ui.canvas.item(node) if node and scene.has(node) else None
+            if item is None:
+                loose.append(field)
+                continue
+            area = next((a for a in scene.ancestors(node) if a in areas), None)
+            placed.setdefault(areas.index(area) if area in areas else len(areas), []).append(
+                (item.sceneBoundingRect(), index, field))
+        ordered = []
+        for _area, members in sorted(placed.items()):
+            members.sort(key=lambda m: (m[0].top(), m[0].left(), m[1]))
+            while members:
+                first = members[0][0]
+                row = [m for m in members if m[0].top() < first.center().y()]
+                members = [m for m in members if m not in row]
+                ordered.extend(f for _r, _i, f in sorted(row, key=lambda m: (m[0].left(), m[1])))
+        return ordered + loose
+
+    def _field_row(self, row: int, field: dict[str, Any]) -> None:
+        name = field["name"]
+        self.grid.addWidget(QLabel(f"<b>{name}</b>"), row, 0, Qt.AlignTop)
+        if field["kind"] == "image":
+            self._image_row(row, name)
+        elif field["kind"] == "grid":
+            self._grid_row(row, name)
+        else:
+            self._text_row(row, name, field)
+        undo = QToolButton()
+        undo.setText("↺")
+        undo.setToolTip("Back to the template's sample")
+        undo.clicked.connect(lambda _c=False, n=name: self._fill({n: None}))
+        self.grid.addWidget(undo, row, 3, Qt.AlignTop)
+
+    def _settings(self, name: str, on_change: Callable[[str, Any], None]) -> dict[str, Any]:
+        """Fit and Keep for an image or grid row: a one-line summary, and the dropdowns, hidden until
+        ⋯ is clicked (or the artist has chosen something other than the template's choice)."""
+        fit = QComboBox()
+        fit.addItem("Template's choice", None)
+        for key in FITS:
+            fit.addItem(FIT_LABELS[key], key)
+        fit.setToolTip("How an image of another shape fits this slot")
+        anchor = QComboBox()
+        anchor.addItem("Template's choice", None)
+        for key in ANCHORS:
+            anchor.addItem(ANCHOR_LABELS[key], key)
+        anchor.setToolTip("Keep: which part stays in frame when cropping, or where the image sits")
+        fit.activated.connect(lambda _i: on_change("fit", fit.currentData()))
+        anchor.activated.connect(lambda _i: on_change("anchor", anchor.currentData()))
+        details = QWidget()
+        line = QHBoxLayout(details)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(QLabel("Fit"))
+        line.addWidget(fit, 1)
+        line.addWidget(QLabel("Keep"))
+        line.addWidget(anchor, 1)
+        details.setVisible(False)
+        summary = QLabel()
+        quiet(summary)
+        low = QLabel()
+        low.setStyleSheet("color: #e0603c; font-weight: bold;")
+        more = QToolButton()
+        more.setText("⋯")
+        more.setCheckable(True)
+        more.setToolTip("Change how this image fits its slot")
+        more.toggled.connect(lambda _on, n=name: self._show_details(n))
+        heading = QHBoxLayout()
+        heading.setContentsMargins(0, 0, 0, 0)
+        heading.addWidget(summary)
+        heading.addWidget(low)
+        heading.addStretch(1)
+        heading.addWidget(more)
+        return {"fit": fit, "anchor": anchor, "details": details, "summary": summary, "low": low, "more": more,
+                "heading": heading, "chosen": False}
+
+    def _show_details(self, name: str) -> None:
+        row = self.rows.get(name)
+        if row is not None:
+            row["details"].setVisible(row["more"].isChecked() or row["chosen"])
 
     def _image_row(self, row: int, name: str) -> None:
         well = DropWell(lambda path, n=name: self._set_image(n, path),
                         lambda fx, fy, n=name: self._set_focus(n, fx, fy))
         info = QLabel()
         info.setWordWrap(True)
-        fit = QComboBox()
-        fit.addItem("Template's choice", None)
-        for key in FITS:
-            fit.addItem(FIT_LABELS[key], key)
-        anchor = QComboBox()
-        anchor.addItem("Template's choice", None)
-        for key in ANCHORS:
-            anchor.addItem(ANCHOR_LABELS[key], key)
-        fit.activated.connect(lambda _i, n=name: self._set_setting(n, "fit", self.rows[n]["fit"].currentData()))
-        anchor.activated.connect(lambda _i, n=name: self._set_setting(n, "anchor",
-                                                                      self.rows[n]["anchor"].currentData()))
-        low = QLabel()
-        low.setStyleSheet("color: #e0603c; font-weight: bold;")
+        parts = self._settings(name, lambda key, value, n=name: self._set_setting(n, key, value))
         side = QWidget()
-        form = QGridLayout(side)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.addWidget(info, 0, 0, 1, 2)
-        form.addWidget(QLabel("Fit"), 1, 0)
-        form.addWidget(fit, 1, 1)
-        form.addWidget(QLabel("Keep"), 2, 0)
-        form.addWidget(anchor, 2, 1)
-        form.addWidget(low, 3, 0, 1, 2)
+        column = QVBoxLayout(side)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(2)
+        column.addWidget(info)
+        column.addLayout(parts.pop("heading"))
+        column.addWidget(parts["details"])
+        column.addStretch(1)
         self.grid.addWidget(well, row, 1, Qt.AlignTop)
         self.grid.addWidget(side, row, 2)
-        self.rows[name] = {"kind": "image", "well": well, "info": info, "fit": fit, "anchor": anchor, "low": low}
+        self.rows[name] = {"kind": "image", "well": well, "info": info, **parts}
 
     def _grid_row(self, row: int, name: str) -> None:
         well = GridWell(lambda n=name: self._grid_changed(n))
         info = QLabel()
-        fit = QComboBox()
-        fit.addItem("Template's choice", None)
-        for key in FITS:
-            fit.addItem(FIT_LABELS[key], key)
-        anchor = QComboBox()
-        anchor.addItem("Template's choice", None)
-        for key in ANCHORS:
-            anchor.addItem(ANCHOR_LABELS[key], key)
-        fit.activated.connect(lambda _i, n=name: self._grid_changed(n))
-        anchor.activated.connect(lambda _i, n=name: self._grid_changed(n))
+        parts = self._settings(name, lambda _key, _value, n=name: self._grid_changed(n))
         buttons = QHBoxLayout()
         for text, slot in (("Add Images…", lambda _c=False, n=name: self._grid_add(n, folder=False)),
                            ("Add Folder…", lambda _c=False, n=name: self._grid_add(n, folder=True)),
@@ -1085,21 +1175,17 @@ class FillForm(QDialog):
             button.clicked.connect(slot)
             buttons.addWidget(button)
         buttons.addStretch(1)
-        low = QLabel()
-        low.setStyleSheet("color: #e0603c; font-weight: bold;")
         side = QWidget()
-        form = QGridLayout(side)
-        form.setContentsMargins(0, 0, 0, 0)
-        form.addWidget(well, 0, 0, 1, 4)
-        form.addLayout(buttons, 1, 0, 1, 4)
-        form.addWidget(info, 2, 0, 1, 4)
-        form.addWidget(QLabel("Fit"), 3, 0)
-        form.addWidget(fit, 3, 1)
-        form.addWidget(QLabel("Keep"), 3, 2)
-        form.addWidget(anchor, 3, 3)
-        form.addWidget(low, 4, 0, 1, 4)
+        column = QVBoxLayout(side)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(2)
+        column.addWidget(well)
+        column.addLayout(buttons)
+        column.addWidget(info)
+        column.addLayout(parts.pop("heading"))
+        column.addWidget(parts["details"])
         self.grid.addWidget(side, row, 1, 1, 2)
-        self.rows[name] = {"kind": "grid", "well": well, "info": info, "fit": fit, "anchor": anchor, "low": low}
+        self.rows[name] = {"kind": "grid", "well": well, "info": info, **parts}
 
     def _grid_add(self, name: str, folder: bool) -> None:
         if folder:
@@ -1160,22 +1246,38 @@ class FillForm(QDialog):
         else:
             size = resolved.get("size")
             row["info"].setText(f"{Path(value['image']).name}" + (f"  ({size[0]} × {size[1]})" if size else ""))
-        settings = resolved.get("settings") or {}
-        sources = resolved.get("sources") or {}
-        for key in ("fit", "anchor"):
-            combo = row[key]
-            combo.setEnabled(value is not None)
-            chosen = (value or {}).get(key)
-            combo.setCurrentIndex(max(0, combo.findData(chosen)) if chosen else 0)
-            if chosen is None and key in settings:
-                labels = FIT_LABELS if key == "fit" else ANCHOR_LABELS
-                combo.setItemText(0, f"Template's choice ({labels.get(settings[key], settings[key])})"
-                                  if sources.get(key) != "inputs defaults"
-                                  else f"Inputs default ({labels.get(settings[key], settings[key])})")
+        # What is used now: the last fill's settings, or (showing the sample) the slot's own.
+        settings = {**(field.get("settings") or {}), **(resolved.get("settings") or {})} if value is not None \
+            else dict(field.get("settings") or {})
+        sources = (resolved.get("sources") or {}) if value is not None else {}
+        self._show_settings(row, value or {}, settings, sources, enabled=value is not None)
         row["well"].focusable = value is not None and settings.get("fit") == "cover"
-        low = resolved.get("low_res")
+        low = resolved.get("low_res") if value is not None else None
         row["low"].setText(f"LOW RES: {low[0]} px shown as {low[1]} px" if low and settings.get("upscale") == "warn"
                            else "")
+
+    def _show_settings(self, row: dict[str, Any], chosen: dict[str, Any], settings: dict[str, Any],
+                       sources: dict[str, Any], enabled: bool = True) -> None:
+        """Fit / Keep: the dropdowns (first entry: what the template or the inputs' defaults give),
+        the summary line, and the dropdowns shown while something else than that is chosen."""
+        words = []
+        for key in ("fit", "anchor"):
+            combo = row[key]
+            labels = FIT_LABELS if key == "fit" else ANCHOR_LABELS
+            combo.blockSignals(True)
+            combo.setEnabled(enabled)
+            current = settings.get(key, BUILTIN[key])
+            label = labels.get(current, str(current))
+            combo.setItemText(0, f"Inputs default ({label})" if sources.get(key) == "inputs defaults"
+                              else f"Template's choice ({label})")
+            combo.setCurrentIndex(max(0, combo.findData(chosen[key])) if chosen.get(key) else 0)
+            combo.blockSignals(False)
+            words.append(label)
+        if chosen.get("focus") is not None and settings.get("fit") == "cover":
+            words[1] = "framed by hand"
+        row["summary"].setText(" · ".join(words))
+        row["chosen"] = any(chosen.get(k) for k in ("fit", "anchor"))
+        row["details"].setVisible(row["more"].isChecked() or row["chosen"])
 
     def _show_grid(self, row: dict[str, Any], field: dict[str, Any]) -> None:
         value = field["value"]
@@ -1189,11 +1291,7 @@ class FillForm(QDialog):
             image = self.ui.canvas.render_items([item], max_side=144, final=True) if item is not None else None
             icons.append(QPixmap.fromImage(image) if image is not None else None)
         row["well"].set_items([{"image": i} if isinstance(i, str) else dict(i) for i in items], icons)
-        for key in ("fit", "anchor"):
-            combo = row[key]
-            combo.blockSignals(True)
-            combo.setCurrentIndex(max(0, combo.findData(defaults.get(key))) if defaults.get(key) else 0)
-            combo.blockSignals(False)
+        self._show_settings(row, defaults, dict(field.get("settings") or {}), {})
         if value is None:
             row["info"].setText(f"<i>Showing the template's {field['sample']} sample images</i> · "
                                 "drop images or a folder above")

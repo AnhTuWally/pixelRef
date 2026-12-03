@@ -16,6 +16,18 @@ All notable changes to pixelRef are documented here.
 - Plugins can add more render-area export formats through the
   `render_area.export_formats` extension point.
 
+### Changed — Fill Template form
+
+- Words come first, then images, each in the order they sit on the sheet (row by
+  row, left to right), under **Words** and **Images** headings.
+- Image rows are compact: a smaller thumbnail, the file, and one line saying how it
+  fits (e.g. *Fill (crop) · Centre*). The Fit and Keep choices open with **⋯**, and
+  stay open while an image has a choice of its own. They always say what the
+  template's choice is, before and after filling.
+- Load Inputs, Save Inputs, Reset to Samples and Bake into Board moved into a
+  **⋯ More** menu; the bar keeps Batch…, Preview… and **Export…**. The form opens
+  larger, so a typical sheet fits without scrolling.
+
 ### Added — Alembic (.abc) 3D models
 
 - 3D objects open Alembic caches (.abc) from Maya, Houdini, Blender and other DCCs:

@@ -353,6 +353,53 @@ def test_grid_settings_inputs_and_bad_items():
         h.close()
 
 
+def form_order(window):
+    """The form's rows top to bottom: section headings and field names."""
+    import re
+
+    grid, names = window.grid, []
+    for r in range(grid.rowCount()):
+        item = grid.itemAtPosition(r, 0)
+        if item is not None and item.widget() is not None:
+            names.append(re.sub(r"<[^>]+>", "", item.widget().text()))
+    return names
+
+
+def test_the_form_puts_words_first_in_sheet_order_and_keeps_settings_tucked_away():
+    h = make()
+    try:
+        area = h.run("render_area.create", 0, 0, None, None, 800, 400, title="Sheet")
+        lower = h.add_image("lower", 0, 250, 300, 150)  # made first, but lower on the sheet
+        upper = h.add_image("upper", 450, 0, 300, 150)
+        beside = h.add_image("beside", 450, 245, 300, 140)  # a few px higher than Lower, but on its row
+        cap = h.create("annotation_text", "cap", text="Hero Rifle", translate=[20.0, 20.0])
+        h.run("backdrops.settle", [lower, upper, beside, cap])
+        h.refresh()
+        h.run("templates.make", area, {lower: "Lower", upper: "Upper", beside: "Beside"}, {cap: "Title"})
+        h.app.run_command("templates.fill_form")
+        window = next(w for w in QApplication.topLevelWidgets() if isinstance(w, FillForm) and w.isVisible())
+        assert form_order(window) == ["WORDS", "Title", "IMAGES", "Upper", "Lower", "Beside"], \
+            "words first, then the sheet row by row, left to right"
+
+        row = window.rows["Upper"]
+        assert row["fit"].itemText(0).startswith("Template's choice ("), "says what the template does, before a fill"
+        assert row["details"].isHidden() and row["summary"].text()
+        window._set_image("Upper", wide_png())
+        assert row["details"].isHidden(), "filling alone keeps the settings tucked away"
+        window._set_setting("Upper", "fit", "cover")
+        assert not row["details"].isHidden() and "Fill (crop)" in row["summary"].text(), "a choice stays in view"
+        window._set_setting("Upper", "fit", None)
+        assert row["details"].isHidden()
+        row["more"].setChecked(True)
+        assert not row["details"].isHidden(), "⋯ shows them on request"
+
+        actions = [a.text() for a in window.more.menu().actions() if not a.isSeparator()]
+        assert actions == ["Load Inputs…", "Save Inputs…", "Reset to Samples", "Bake into Board"]
+        window.close()
+    finally:
+        h.close()
+
+
 def test_the_form_shows_a_grid_well():
     h = make()
     try:
