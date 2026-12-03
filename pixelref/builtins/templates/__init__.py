@@ -67,6 +67,58 @@ TOKEN = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 LOW_RES_TOLERANCE = 1.01  # enlarging by less than 1 % is not worth a warning
 
 
+# What the plugin adds to every canvas node. All are hidden and left out of files at their defaults,
+# so resetting them makes a node plain again (see strip_template).
+ATTRS = (
+    Attr("tpl_field", "string", "", group="Template", hidden=True, omit_default=True,
+         doc="Image field name: the image is replaced when the template is filled"),
+    Attr("tpl_fit", "enum", "contain", choices=FITS, group="Template", hidden=True, omit_default=True,
+         doc="How a filling image fits the slot: contain, cover (crop), actual pixels, stretch"),
+    Attr("tpl_anchor", "enum", "center", choices=ANCHORS, group="Template", hidden=True, omit_default=True,
+         doc="Which part of the slot / image is kept when it doesn't fill it exactly"),
+    Attr("tpl_upscale", "enum", "warn", choices=UPSCALES, group="Template", hidden=True, omit_default=True,
+         doc="Small images: warn (allow, flagged LOW RES on screen), allow, or never enlarge"),
+    Attr("tpl_lock", "bool", False, group="Template", hidden=True, omit_default=True,
+         doc="Inputs can't change this slot's fit"),
+    Attr("tpl_box", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="The slot: [x, y, w, h] in the parent's space"),
+    Attr("tpl_view", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="The slot's own EXR view ({colorspace, exposure, gamma, layer, channel}, those set)"),
+    Attr("tpl_sample", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="The image the template was made with: {asset, path, crop}"),
+    Attr("tpl_value", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="What filled the field last: {image, <settings>} (None: the sample)"),
+    Attr("tpl_resolved", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="The settings the fill used and where each came from, plus low_res"),
+    Attr("tpl_text", "text", "", group="Template", hidden=True, omit_default=True,
+         doc="Text with {{Field}} tokens"),
+    Attr("tpl_runs", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="The template text's formatting runs (tokens inside them)"),
+    Attr("tpl_samples", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="{field: the words it replaced}"),
+    Attr("tpl_values", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="{field: text filled in} for this text's fields"),
+    Attr("tpl_grid", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="On a grid's first cell: {name, region, cell, gap, columns, caption, caption_offset, samples, "
+             "value}"),
+    Attr("tpl_cell", "string", "", group="Template", hidden=True, omit_default=True,
+         doc="The grid this image or caption is a cell of"),
+    Attr("tpl_inputs", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="On a template's render area: what it was last filled with, {shared, own}"),
+    Attr("tpl_defaults", "any", None, group="Template", hidden=True, omit_default=True,
+         doc="On a render area: the inputs' defaults (fit, anchor, upscale, focus) for its fields"),
+)
+
+
+def strip_template(scene: Any) -> None:
+    """Make every node of a (scratch) scene plain: no fields, slots, grids or remembered inputs.
+    Images and texts keep what they show. The attributes are removed (what the scene does for an
+    omit_default attribute set back to its default), so the file carries none of them."""
+    for node in scene.iter_nodes():
+        for attr in ATTRS:
+            node.attrs.pop(attr.name, None)
+
+
 def anchor_xy(anchor: str) -> tuple[float, float]:
     """Where in the box (0..1, 0..1) an anchor sits."""
     x = 0.0 if "left" in anchor else 1.0 if "right" in anchor else 0.5
@@ -254,45 +306,7 @@ def activate(ctx: Any) -> None:
         return {attr: settings.get(key, VIEW_DEFAULTS[key]) for key, attr in VIEW.items()
                 if scene.attr_spec(node, attr) is not None}
 
-    ctx.extend_node_type("canvas_node", (
-        Attr("tpl_field", "string", "", group="Template", hidden=True, omit_default=True,
-             doc="Image field name: the image is replaced when the template is filled"),
-        Attr("tpl_fit", "enum", "contain", choices=FITS, group="Template", hidden=True, omit_default=True,
-             doc="How a filling image fits the slot: contain, cover (crop), actual pixels, stretch"),
-        Attr("tpl_anchor", "enum", "center", choices=ANCHORS, group="Template", hidden=True, omit_default=True,
-             doc="Which part of the slot / image is kept when it doesn't fill it exactly"),
-        Attr("tpl_upscale", "enum", "warn", choices=UPSCALES, group="Template", hidden=True, omit_default=True,
-             doc="Small images: warn (allow, flagged LOW RES on screen), allow, or never enlarge"),
-        Attr("tpl_lock", "bool", False, group="Template", hidden=True, omit_default=True,
-             doc="Inputs can't change this slot's fit"),
-        Attr("tpl_box", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="The slot: [x, y, w, h] in the parent's space"),
-        Attr("tpl_view", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="The slot's own EXR view ({colorspace, exposure, gamma, layer, channel}, those set)"),
-        Attr("tpl_sample", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="The image the template was made with: {asset, path, crop}"),
-        Attr("tpl_value", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="What filled the field last: {image, <settings>} (None: the sample)"),
-        Attr("tpl_resolved", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="The settings the fill used and where each came from, plus low_res"),
-        Attr("tpl_text", "text", "", group="Template", hidden=True, omit_default=True,
-             doc="Text with {{Field}} tokens"),
-        Attr("tpl_runs", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="The template text's formatting runs (tokens inside them)"),
-        Attr("tpl_samples", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="{field: the words it replaced}"),
-        Attr("tpl_values", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="{field: text filled in} for this text's fields"),
-        Attr("tpl_grid", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="On a grid's first cell: {name, region, cell, gap, columns, caption, caption_offset, samples, "
-                 "value}"),
-        Attr("tpl_cell", "string", "", group="Template", hidden=True, omit_default=True,
-             doc="The grid this image or caption is a cell of"),
-        Attr("tpl_inputs", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="On a template's render area: what it was last filled with, {shared, own}"),
-        Attr("tpl_defaults", "any", None, group="Template", hidden=True, omit_default=True,
-             doc="On a render area: the inputs' defaults (fit, anchor, upscale, focus) for its fields"),
-    ))
+    ctx.extend_node_type("canvas_node", ATTRS)
 
     def images_api() -> Any:
         api = session.services.get("images")
@@ -1427,12 +1441,34 @@ def activate(ctx: Any) -> None:
         make_text_fields(name, text, dict(samples or {}), runs)
         return tokens(text)
 
+    def save_baked(area: str, path: str) -> str:
+        """Write one render area, as it is filled now, to a .pxref board of its own: its images
+        embedded and every field, slot and grid made plain, so it no longer is a template. The board
+        here is not changed. Returns the path."""
+        from pixelref.core.scene_file import SceneParser
+        from pixelref.core.scene_merge import extract_subset
+
+        name = scene.resolve(area)
+        if scene.get_node(name).node_type != RENDER_AREA:
+            raise CommandError(f"{area!r} is not a render area")
+        subset, warnings = extract_subset(scene, [name], session.resolve_path)
+        if warnings:
+            raise CommandError(f"Could not bake {Path(path).name}: {warnings[0]}")
+        strip_template(subset)
+        target = Path(path)
+        try:
+            SceneParser.write_text(target, SceneParser().dumps(subset))
+        except OSError as exc:
+            raise CommandError(f"Could not write {target}: {exc}") from exc
+        return str(target)
+
     ctx.command("set_text_fields", set_text_fields, label="Change text fields")
     ctx.command("clear_fields", clear_fields, label="Stop being a field")
     ctx.command("clear", clear_template, label="Clear template")
     ctx.command("set_slot", set_slot, label="Change slot")
     ctx.command("rename_field", rename_field, label="Rename field")
     ctx.command("instantiate", instantiate, label="New from template")
+    ctx.command("save_baked", save_baked, undoable=False)
 
 
 def activate_ui(ui: Any) -> None:

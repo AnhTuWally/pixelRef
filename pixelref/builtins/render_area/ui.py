@@ -432,6 +432,10 @@ def activate_render_area_ui(ui: Any) -> None:
     ui.declare_extension_point("render_area.png_chunks",
                                "Data added to a render area's PNG renders: a callable(area name, PNG path) returning "
                                "[(4-byte chunk type, payload bytes)] (a private chunk type, e.g. b\"pxIN\")")
+    ui.declare_extension_point("render_area.export_formats",
+                               "More file types a render area exports to: (suffix like \".pxref\", label, "
+                               "callable(area name, path)). Export Render offers them, and export_to hands "
+                               "a path with that suffix to the callable instead of rendering an image")
     ui.node_ui(RENDER_AREA, factory=factory, label="Render Area", icon="camera", badge=("#e67846", "R"),
                describe=describe, double_click=edit_title)
     tool = RenderAreaTool(ui)
@@ -471,6 +475,10 @@ def activate_render_area_ui(ui: Any) -> None:
         target = Path(path)
         if not target.suffix:
             target = target.with_suffix(".png")
+        for suffix, _label, writer in extra_formats():
+            if target.suffix.lower() == suffix:
+                writer(name, str(target))
+                return list(resolution(scene.get_node(name).attrs))
         image = render_area_image(canvas, item_of(name), opaque=target.suffix.lower() in OPAQUE_SUFFIXES)
         if target.suffix.lower() in OPAQUE_SUFFIXES:
             image = image.convertToFormat(QImage.Format_RGB32)
@@ -490,6 +498,13 @@ def activate_render_area_ui(ui: Any) -> None:
                     data = png_meta.insert_chunk(data, kind, payload)
                 png_meta.write_atomic(target, data)
         return [image.width(), image.height()]
+
+    def extra_formats() -> list[tuple[str, str, Any]]:
+        return [(str(suffix).lower(), str(label), writer)
+                for suffix, label, writer in ui.contributions("render_area.export_formats")]
+
+    def file_filter() -> str:
+        return FORMATS + "".join(f";;{label} (*{suffix})" for suffix, label, _writer in extra_formats())
 
     def export_folder(folder: str, nodes: Any = None, suffix: str = ".png") -> list[str]:
         """Render areas (default: the selected ones) into a folder, one file per area named by its title."""
@@ -534,7 +549,8 @@ def activate_render_area_ui(ui: Any) -> None:
         if len(names) == 1:
             title = str(scene.get_node(names[0]).attrs.get("title", "")) or names[0]
             default = Path(start_dir()) / f"{file_stem(title)}.png"
-            path, _filter = QFileDialog.getSaveFileName(app.main_window(), "Export Render", str(default), FORMATS)
+            path, _filter = QFileDialog.getSaveFileName(app.main_window(), "Export Render", str(default),
+                                                      file_filter())
             if not path:
                 return
             ui.settings.setValue(LAST_DIR, str(Path(path).parent))

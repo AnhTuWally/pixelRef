@@ -1,7 +1,7 @@
 """``python -m pixelref render``: fill a template board from inputs files and render it, no window.
 
     python -m pixelref render BOARD.pxref [--inputs FILE ...] [--sheets FILE ...] [--folder DIR ...]
-                                         [--template NAME ...] [--out DIR] [--format png|jpg|tif]
+                                         [--template NAME ...] [--out DIR] [--format png|jpg|tif|pxref]
                                          [--name PATTERN] [--check]
                                          [--ocio CONFIG] [--display D] [--view V] [--look L]
                                          [--input-colorspace CS] [--builtin-color]
@@ -12,6 +12,9 @@ With none, the template renders as designed (its samples). Every template on the
 for every sheet, or only those named by ``--template`` (a render area's title). Everything is
 checked first: a problem stops the run before anything is written. The board file is not changed,
 and neither are your preferences (the run works on a copy of them).
+
+``--format pxref`` bakes each filled template into a board of its own instead of an image: the render
+area with plain images (embedded) and texts, no fields left, ready to open and edit.
 
 EXR images render through the board's colour view: its saved colour settings, else your
 preferences, else ``$OCIO``. The colour options override that for this run only.
@@ -25,13 +28,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-FORMATS = {"png": ".png", "jpg": ".jpg", "jpeg": ".jpg", "tif": ".tif", "tiff": ".tif"}
+FORMATS = {"png": ".png", "jpg": ".jpg", "jpeg": ".jpg", "tif": ".tif", "tiff": ".tif", "pxref": ".pxref"}
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="python -m pixelref render",
-        description="Fill a template board from inputs files and render its templates to images.")
+        description="Fill a template board from inputs files and render its templates to images, "
+                    "or bake them into boards of their own (--format pxref).")
     p.add_argument("board", help="the template board (.pxref)")
     p.add_argument("--inputs", action="append", default=[], metavar="FILE",
                    help="a JSON inputs file: one sheet, named after the file (repeatable)")
@@ -41,8 +45,8 @@ def parser() -> argparse.ArgumentParser:
                    help="a sheet per folder in DIR, images matched to fields by name (repeatable)")
     p.add_argument("--template", action="append", default=[], metavar="NAME",
                    help="render only this template (a render area's title; repeatable)")
-    p.add_argument("--out", default="renders", metavar="DIR", help="where the images go (default: renders)")
-    p.add_argument("--format", default="png", choices=sorted(FORMATS), help="image format (default: png)")
+    p.add_argument("--out", default="renders", metavar="DIR", help="where the files go (default: renders)")
+    p.add_argument("--format", default="png", choices=sorted(FORMATS), help="png, jpg, tif, or pxref: a baked board (default: png)")
     p.add_argument("--name", default="", metavar="PATTERN",
                    help="file names for sheets without one: {{Field}} words, {{#}} the sheet's number")
     p.add_argument("--check", action="store_true", help="only check the inputs; render nothing")
@@ -126,6 +130,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             if said:
                 print(said, file=sys.stderr)
+                if args.format == "pxref":
+                    print("pixelref render: colour options don't change a baked board (its EXRs keep their own "
+                          "view settings)", file=sys.stderr)
             if not run("templates.fields") and not args.check:
                 print(f"pixelref render: {board.name} has no template fields; rendering its render areas as they are",
                       file=sys.stderr)

@@ -450,6 +450,118 @@ def test_batch_export_renders_every_sheet_and_leaves_the_board_alone():
         h.close()
 
 
+def load_board(h, path):
+    """A .pxref file read into a scratch scene (the harness's board is not touched)."""
+    from pixelref.core.scene import SceneGraph
+    from pixelref.core.scene_file import SceneParser
+
+    board = SceneGraph(types=h.scene.types, app_version=h.scene.app_version)
+    SceneParser().load_into_scene(board, Path(path).read_text(encoding="utf-8"))
+    return board
+
+
+def template_attrs(board):
+    """Every template attribute still written on a scratch scene's nodes (defaults included)."""
+    return {(n.name, k) for n in board.iter_nodes() for k in n.attrs if k.startswith("tpl_")}
+
+
+def asset_colour(board, node):
+    from PySide6.QtGui import QImage
+
+    image = QImage()
+    assert image.loadFromData(board.assets[node.attrs["asset"]].data), "the image is embedded"
+    return image.pixelColor(image.width() // 2, image.height() // 2)
+
+
+def test_batch_export_bakes_sheets_into_plain_boards():
+    h = make()
+    try:
+        area, hero, cap = sheet(h)
+        make_template(h, area, hero, cap)
+        h.run("templates.fill", {"Artist": "Me"})
+        steps = h.session.undo.stack.labels()
+        red, blue = str(make_png("k_red.png", 400, 400, "#ff0000")), str(make_png("k_blue.png", 400, 400, "#0000ff"))
+        sheets = [{"Hero": red, "Title": "Red"}, {"Hero": blue, "Title": "Blue", "file": "second"}]
+        out = TMP / "bake_out"
+        written = h.run("templates.export_batch", sheets, str(out), ".pxref", "{{Title}}")
+        assert [p.rsplit("/", 1)[-1] for p in written] == ["Red.pxref", "second.pxref"]
+        for path, colour, title in zip(written, ("red", "blue"), ("Red", "Blue")):
+            board = load_board(h, path)
+            assert [board.nodes[r].node_type for r in board.roots] == ["render_area"], "just the render area"
+            assert template_attrs(board) == set(), "nothing of the template is left"
+            image = next(n for n in board.iter_nodes() if n.node_type == "image")
+            assert not image.attrs.get("path"), "embedded, not linked"
+            assert getattr(asset_colour(board, image), colour)() > 200
+            text = next(n for n in board.iter_nodes() if n.node_type == "annotation_text")
+            assert text.attrs["text"] == f"{title} by J. Tran"
+        assert h.attr(cap, "text") == "Hero Rifle by Me", "the board is as it was"
+        assert h.session.undo.stack.labels() == steps, "and there's nothing to undo"
+        assert h.run("templates.fields"), "still a template"
+    finally:
+        h.close()
+
+
+def test_export_to_dispatches_pxref_and_still_renders_images():
+    from PySide6.QtGui import QImage
+
+    h = make()
+    try:
+        area, hero, cap = sheet(h)
+        make_template(h, area, hero, cap)
+        green = str(make_png("k_green.png", 400, 400, "#00ff00"))
+        h.run("templates.fill", {"Hero": green, "Title": "Green"})
+        size = h.run("render_area.export_to", area, str(TMP / "one.pxref"))
+        assert size == [800, 400]
+        board = load_board(h, TMP / "one.pxref")
+        assert template_attrs(board) == set()
+        assert asset_colour(board, next(n for n in board.iter_nodes() if n.node_type == "image")).green() > 200
+        h.run("render_area.export_to", area, str(TMP / "one.png"))
+        assert QImage(str(TMP / "one.png")).width() == 800, "images render as before"
+        try:
+            h.run("templates.save_baked", hero, str(TMP / "nope.pxref"))
+            raise AssertionError("only a render area bakes")
+        except Exception as exc:  # noqa: BLE001
+            assert "not a render area" in str(exc)
+    finally:
+        h.close()
+
+
+def test_a_baked_grid_keeps_its_cells_as_plain_images():
+    h = make()
+    try:
+        area, images, captions = turntable(h)
+        h.run("templates.make", area, {}, {}, {"Views": {"nodes": images, "captions": captions}})
+        paths = [str(make_png(f"kturn{i}.png", 300, 150, "#2080c0")) for i in range(6)]
+        h.run("templates.fill", {"Views": paths})
+        path = h.run("templates.save_baked", area, str(TMP / "grid.pxref"))
+        board = load_board(h, path)
+        assert template_attrs(board) == set()
+        assert sum(1 for n in board.iter_nodes() if n.node_type == "image") == 6
+        texts = sorted(n.attrs["text"] for n in board.iter_nodes() if n.node_type == "annotation_text")
+        assert texts == sorted(Path(p).stem for p in paths)
+        assert len(grid_cells(h)) == 6, "the board's template is untouched"
+    finally:
+        h.close()
+
+
+def test_bake_in_place_from_the_form():
+    h = make()
+    try:
+        area, hero, cap = sheet(h)
+        make_template(h, area, hero, cap)
+        h.run("templates.fill", {"Title": "Baked"})
+        h.app.run_command("templates.fill_form")
+        form = next(w for w in QApplication.topLevelWidgets() if isinstance(w, FillForm) and w.isVisible())
+        form._bake()
+        assert not form.isVisible(), "the form closes: nothing left to fill"
+        assert h.run("templates.fields") == [] and h.attr(cap, "text") == "Baked by J. Tran"
+        assert not h.attr(cap, "tpl_text") and not h.attr(hero, "tpl_field")
+        h.undo()
+        assert h.run("templates.fields"), "undo brings the template back"
+    finally:
+        h.close()
+
+
 def test_the_batch_table():
     from pixelref.builtins.templates.batch import BatchDialog
 

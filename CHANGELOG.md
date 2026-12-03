@@ -4,6 +4,18 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added — Bake a filled template into a board
+
+- A filled template can be saved as a **PixelRef board (.pxref)** instead of an
+  image: the render area alone, its images embedded, every field, slot and grid
+  made plain, ready to open and edit. Offered by Export Render… (and so the Fill
+  form), Batch Export's format list, and `python -m pixelref render --format pxref`.
+  The template board itself is not changed.
+- **Bake into Board** in the Fill form turns the template on the board into plain
+  images and texts in place (the same as Clear Template; undo brings it back).
+- Plugins can add more render-area export formats through the
+  `render_area.export_formats` extension point.
+
 ### Added — Alembic (.abc) 3D models
 
 - 3D objects open Alembic caches (.abc) from Maya, Houdini, Blender and other DCCs:

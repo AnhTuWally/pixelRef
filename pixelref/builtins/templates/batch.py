@@ -16,7 +16,7 @@ from pixelref.plugin_api import CommandError
 from . import RENDER_AREA
 from .sheets import FILE_KEY, LIST_SPLIT, SheetError, file_names, flatten_templates, plain, sheets_from_table
 
-FORMATS = ((".png", "PNG"), (".jpg", "JPEG"), (".tif", "TIFF"))
+FORMATS = ((".png", "PNG"), (".jpg", "JPEG"), (".tif", "TIFF"), (".pxref", "PixelRef board (baked)"))
 PATTERN_KEY = "templates/batch_pattern"
 FORMAT_KEY = "templates/batch_format"
 FOLDER_KEY = "templates/batch_folder"
@@ -462,6 +462,7 @@ class BatchDialog(QDialog):
             return []
         finally:
             dialog.close()
-        self.ui.status(f"Exported {len(written)} render{'s' if len(written) != 1 else ''} to {folder}")
+        what = "board" if suffix == ".pxref" else "render"
+        self.ui.status(f"Exported {len(written)} {what}{'s' if len(written) != 1 else ''} to {folder}")
         self.problem.setText("")
         return written

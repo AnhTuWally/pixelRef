@@ -949,6 +949,12 @@ class FillForm(QDialog):
         export = QPushButton("Export Render…", self)
         export.setDefault(True)
         export.clicked.connect(self._export)
+        bake = QPushButton("Bake into Board", self)
+        bake.setToolTip("Keep what the fields show now as plain images and texts: the render area stops "
+                        "being a template (undo brings it back). To keep the template and get a baked copy, "
+                        "use Export Render… and save as a PixelRef board (.pxref)")
+        bake.clicked.connect(self._bake)
+        bar.addWidget(bake)
         bar.addWidget(preview)
         bar.addWidget(export)
         layout.addLayout(bar)
@@ -1301,6 +1307,17 @@ class FillForm(QDialog):
     def _export(self) -> None:
         self._flush_texts()
         self._area_command("render_area.export_dialog")
+
+    def _bake(self) -> None:
+        self._flush_texts()
+        areas = self.areas()
+        if not areas:
+            self.ui.status("No render area holds these fields")
+            return
+        if self.app.run_command("templates.clear", areas):
+            titles = ", ".join(str(self.session.scene.get_node(a).attrs.get("title", "") or a) for a in areas)
+            self.ui.status(f"Baked {titles}: no longer a template (undo brings it back)")
+            self.close()
 
 
 # ---- Template library -----------------------------------------------------------------------------------
@@ -1692,7 +1709,8 @@ def activate_templates_ui(ui: Any) -> None:
 
     ui.command("clear_selected", clear_selected, undoable=False, echo=False)
     ui.action("templates.clear", "templates.clear_selected", "Clear Template", icon="checklist", category="Edit",
-              keywords="template remove stop unmake plain render area fields grid delete clear",
+              keywords="template remove stop unmake plain render area fields grid delete clear bake lock "
+                       "flatten permanent",
               tip="Make the render area a plain one again: its images and texts stay as they are now")
     ui.menu("canvas", "templates.clear", path="Render Area", group="template", order=3,
             when=lambda: (area := selected_area()) is not None and is_template(area))
@@ -1865,6 +1883,9 @@ def activate_templates_ui(ui: Any) -> None:
         return [(PNG_CHUNK, inputs_chunk(title, board, inputs))]
 
     ui.contribute("render_area.png_chunks", render_inputs)
+    # A filled template saved as a board of its own: plain images and texts, images embedded.
+    ui.contribute("render_area.export_formats",
+                  (".pxref", "PixelRef board, baked", lambda area, path: ui.run("templates.save_baked", area, path)))
 
     ui.command("export_batch", lambda sheets, folder, suffix=".png", pattern="", base_dir=None, progress=None,
                templates=None: export_batch(ui, sheets, folder, suffix, pattern, base_dir, progress, templates),
