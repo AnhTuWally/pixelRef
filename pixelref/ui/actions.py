@@ -731,7 +731,7 @@ GROUP_ORDER = {
     "view.behaviour": 74.6, "view.background": 75,
     # File: the document (new, open, save), closing, where it lives, in, out, then the settings
     # (the Preferences sub-menu: switches first, then its own sub-menus).
-    "file.close": 75.2, "file.location": 75.5, "file.import": 76, "file.export": 77, "file.storage": 78,
+    "file.close": 75.2, "file.snapshots": 75.3, "file.collab": 75.4, "file.location": 75.5, "file.import": 76, "file.export": 77, "file.storage": 78,
     "file.session": 78.5, "file.input": 78.55, "file.open_pref": 78.6, "file.watch": 78.7, "file.prefs": 79,
     "window.panels": 81, "w_modes": 82, "window.extras": 83,
     # Help: learn first, then safety, updates and About.
