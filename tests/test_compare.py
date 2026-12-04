@@ -245,3 +245,139 @@ def test_compare_shift_rotate_and_toggle_hotkeys():
         assert h.attr(viewer, "active_input") == "a"
     finally:
         h.close()
+
+
+def _centre_pixel(item):
+    """Paint the viewer at 1:1 and read the pixel at the middle of its frame."""
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    rect = item.content_rect()
+    image = QImage(int(rect.width()), int(rect.height()), QImage.Format_ARGB32)
+    image.fill(QColor(0, 0, 0))
+    painter = QPainter(image)
+    item.paint_content(painter, None, None)
+    painter.end()
+    return image.pixelColor(int(rect.width() / 2), int(rect.height() / 2))
+
+
+def _solid_pair(h, color_a, color_b):
+    from harness import make_png
+
+    for name, color, x in (("A", color_a, 0), ("B", color_b, 300)):
+        path = make_png(f"overlay_{name}_{color[1:]}.png", 200, 100, color)
+        h.create("image", name, path=path.as_posix(), translate=[x, 0])
+    h.refresh()
+
+
+def test_overlay_selected_creates_a_linked_overlay_viewer():
+    h = make()
+    try:
+        h.add_image("Base", 0, 0)
+        h.add_image("Top", 300, 0)
+        h.refresh()
+
+        h.session.selection.set(["Base", "Top"])
+        viewer = h.run("compare.overlay_selected")
+        h.refresh()
+
+        assert viewer == "OverlayViewer"
+        assert h.attr(viewer, "mode") == "overlay"
+        assert h.attr(viewer, "blend_mode") == "normal"
+        assert h.attr(viewer, "input_a") == h.scene.get_node("Base").id, "the first selected is the base"
+        assert h.attr(viewer, "input_b") == h.scene.get_node("Top").id
+        viewer_id = h.scene.get_node(viewer).id
+        cables = [n for n in h.scene.iter_nodes() if n.node_type == "link" and n.attrs.get("target") == viewer_id]
+        assert len(cables) == 2
+        assert h.sel() == [viewer]
+    finally:
+        h.close()
+
+
+def test_overlay_selected_needs_two_images():
+    import pytest
+    from pixelref.plugin_api import CommandError
+
+    h = make()
+    try:
+        h.add_image("Only", 0, 0)
+        h.session.selection.set(["Only"])
+        with pytest.raises(CommandError):
+            h.run("compare.overlay_selected")
+    finally:
+        h.close()
+
+
+def test_overlay_blend_modes():
+    from pixelref.builtins.compare import BLEND_MODES
+
+    h = make()
+    try:
+        _solid_pair(h, "#ffffff", "#808080")
+        viewer = h.run("compare.compare_nodes", "A", "B", mode="overlay")
+        h.refresh()
+        seen = {}
+        for blend in BLEND_MODES:
+            h.scene.set_attr(viewer, "blend_mode", blend)
+            h.refresh()
+            seen[blend] = _centre_pixel(h.item(viewer)).red()
+        assert abs(seen["normal"] - 128) <= 2
+        assert abs(seen["multiply"] - 128) <= 2, "white x grey = grey"
+        assert abs(seen["darken"] - 128) <= 2
+        assert abs(seen["difference"] - 127) <= 2
+        assert seen["screen"] == 255 and seen["lighten"] == 255 and seen["add"] == 255
+        assert seen["overlay"] == 255, "overlay onto white stays white"
+    finally:
+        h.close()
+
+
+def test_overlay_opacity_and_mix_are_true_crossfades():
+    h = make()
+    try:
+        _solid_pair(h, "#ff0000", "#0000ff")
+        viewer = h.run("compare.compare_nodes", "A", "B", mode="overlay", b_opacity=0.5)
+        h.refresh()
+        px = _centre_pixel(h.item(viewer))
+        assert abs(px.red() - 128) <= 2 and abs(px.blue() - 128) <= 2 and px.green() == 0
+
+        # Mix at 50% is the same half-and-half blend, with no dark background showing through.
+        h.scene.set_attrs(viewer, {"mode": "mix", "mix": 0.5})
+        h.refresh()
+        px = _centre_pixel(h.item(viewer))
+        assert abs(px.red() - 128) <= 2 and abs(px.blue() - 128) <= 2 and px.green() == 0
+    finally:
+        h.close()
+
+
+def test_overlay_alt_drag_moves_image_b_in_one_undo_step():
+    from PySide6.QtCore import Qt
+
+    h = make()
+    try:
+        h.add_image("A", 0, 0)
+        h.add_image("B", 300, 0)
+        h.refresh()
+        viewer = h.run("compare.compare_nodes", "A", "B", mode="overlay")
+        h.scene.set_attr(viewer, "translate", [0.0, 150.0])  # on screen, below the inputs
+        h.refresh()
+        item = h.item(viewer)
+        translate = h.attr(viewer, "translate")
+        centre = item.sceneTransform().map(item.content_rect().center())
+        start, end = h.vp(centre.x(), centre.y()), h.vp(centre.x() + 40, centre.y() + 3)
+
+        h.drag(start, end, modifiers=Qt.AltModifier)
+        h.refresh()
+        dx, dy = h.attr(viewer, "offset_b")
+        assert dx > 10 and dy > 0, f"Alt+drag should move B, got {(dx, dy)}"
+        assert h.attr(viewer, "translate") == translate, "the viewer itself stays put"
+
+        h.undo()
+        h.refresh()
+        assert h.attr(viewer, "offset_b") == [0.0, 0.0], "one undo puts B back"
+
+        # Shift keeps the move to one axis.
+        h.drag(start, end, modifiers=Qt.AltModifier | Qt.ShiftModifier)
+        h.refresh()
+        dx, dy = h.attr(viewer, "offset_b")
+        assert dx > 10 and dy == 0.0
+    finally:
+        h.close()

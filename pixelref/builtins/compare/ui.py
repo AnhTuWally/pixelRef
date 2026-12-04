@@ -10,6 +10,7 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QFont,
+    QFontMetrics,
     QImage,
     QPainter,
     QPainterPath,
@@ -23,6 +24,66 @@ from pixelref.plugin_api import crop as crop_geom
 from pixelref.plugin_api.contracts import PaletteButton
 from pixelref.plugin_api.ui import HANDLED, InputHandler, KeyEvent, NodeItemMixin, PointerEvent, theme, widgets as w
 from . import COMPARE_TYPE_NAME, frame_size, input_sizes
+
+BLEND_COMPOSITION = {
+    "normal": QPainter.CompositionMode_SourceOver,
+    "multiply": QPainter.CompositionMode_Multiply,
+    "screen": QPainter.CompositionMode_Screen,
+    "overlay": QPainter.CompositionMode_Overlay,
+    "add": QPainter.CompositionMode_Plus,
+    "difference": QPainter.CompositionMode_Difference,
+    "darken": QPainter.CompositionMode_Darken,
+    "lighten": QPainter.CompositionMode_Lighten,
+}
+BLEND_LABELS = {"add": "Add", "normal": "Normal"}  # the rest are their name, capitalised
+ALIGN_MODES = ("overlay", "mix", "difference")  # modes where B is lined up on A (Alt+drag, arrow keys)
+MAX_COMPOSITE_PIXELS = 16_000_000  # offscreen composite cap, so zooming in can't exhaust memory
+BACKGROUND = QColor(20, 21, 24)
+# One input drawn into a composite: pixmap, source crop, where it lands, how it blends, opacity.
+Layer = tuple[QPixmap, "QRectF | None", QRectF, QPainter.CompositionMode, float]
+
+
+def _painter_scale(painter: QPainter) -> float:
+    """Device pixels per local unit for what the painter is drawing (zoom x screen DPR)."""
+    t = painter.worldTransform()
+    scale = math.sqrt(abs(t.m11() * t.m22() - t.m12() * t.m21())) or 1.0
+    device = painter.device()
+    ratio = float(device.devicePixelRatioF()) if device is not None else 1.0
+    return scale * max(ratio, 1.0)
+
+
+def composite_image(rect: QRectF, layers: list[Layer], scale: float) -> QImage:
+    """Draw the layers, in order and each with its own blend mode, into a transparent image of `rect`.
+
+    The image has `scale` pixels per local unit, lowered to no finer than the sharpest input
+    (more pixels than the sources hold add nothing) and to MAX_COMPOSITE_PIXELS.
+    Areas no layer covers stay transparent, so the caller's frame background shows there.
+    """
+    native = 0.0
+    for pix, crop, dest, _mode, _opacity in layers:
+        src_w = crop.width() if crop is not None else pix.width()
+        if dest.width() > 0:
+            native = max(native, src_w / dest.width())
+    scale = min(scale, native) if native > 0 else scale
+    area = rect.width() * rect.height() * scale * scale
+    if area > MAX_COMPOSITE_PIXELS:
+        scale *= math.sqrt(MAX_COMPOSITE_PIXELS / area)
+    w_px = max(1, int(math.ceil(rect.width() * scale)))
+    h_px = max(1, int(math.ceil(rect.height() * scale)))
+    sx, sy = w_px / max(rect.width(), 1e-6), h_px / max(rect.height(), 1e-6)
+
+    image = QImage(w_px, h_px, QImage.Format_ARGB32_Premultiplied)
+    image.fill(Qt.transparent)
+    p = QPainter(image)
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    for pix, crop, dest, mode, opacity in layers:
+        target = QRectF((dest.left() - rect.left()) * sx, (dest.top() - rect.top()) * sy,
+                        dest.width() * sx, dest.height() * sy)
+        p.setCompositionMode(mode)
+        p.setOpacity(max(0.0, min(1.0, opacity)))
+        p.drawPixmap(target, pix, crop if crop is not None else QRectF(pix.rect()))
+    p.end()
+    return image
 
 
 def calculate_wipe_geometry(rect: QRectF, wipe_pos: float, wipe_angle_deg: float) -> tuple[QPainterPath, QPointF, QPointF, QPointF]:
@@ -193,7 +254,7 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
             return
 
         # Frame background
-        painter.fillRect(rect, QColor(20, 21, 24))
+        painter.fillRect(rect, BACKGROUND)
 
         # Both images are placed in the shared frame the same way; only B gets the manual offset.
         off_b = self.attrs.get("offset_b", [0.0, 0.0])
@@ -226,7 +287,7 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
             if pix_b is not None:
                 painter.save()
                 painter.setClipPath(clip_b, Qt.IntersectClip)
-                painter.fillRect(rect, QColor(20, 21, 24))  # hide A where B's letterbox is empty
+                painter.fillRect(rect, BACKGROUND)  # hide A where B's letterbox is empty
                 draw_img(painter, pix_b, crop_b, rect_b)
                 painter.restore()
 
@@ -236,55 +297,44 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
             painter.setPen(QPen(div_col, div_width))
             painter.drawLine(p1, p2)
 
-        elif mode == "difference":
-            # Render composite onto an isolated offscreen QImage to guarantee hardware/platform compatibility
-            w_px = max(1, int(rect.width()))
-            h_px = max(1, int(rect.height()))
-            diff_img = QImage(w_px, h_px, QImage.Format_ARGB32_Premultiplied)
-            diff_img.fill(QColor(0, 0, 0, 255))
-
-            p_diff = QPainter(diff_img)
-            p_diff.setRenderHint(QPainter.SmoothPixmapTransform, True)
-            sx, sy = w_px / rect.width(), h_px / rect.height()
-
-            def to_img(r: QRectF) -> QRectF:
-                return QRectF((r.left() - rect.left()) * sx, (r.top() - rect.top()) * sy,
-                              r.width() * sx, r.height() * sy)
-
+        elif mode in ("difference", "mix", "overlay"):
+            # B is blended onto A offscreen, so the blend sees only the two images (not the canvas).
+            layers: list[Layer] = []
             if pix_a is not None:
-                draw_img(p_diff, pix_a, crop_a, to_img(rect_a))
+                layers.append((pix_a, crop_a, rect_a, QPainter.CompositionMode_SourceOver, 1.0))
+            if mode == "difference":
+                b_mode, b_opacity = QPainter.CompositionMode_Difference, 1.0
+            elif mode == "mix":
+                b_mode = QPainter.CompositionMode_SourceOver
+                b_opacity = max(0.0, min(1.0, float(self.attrs.get("mix", 0.5))))
+            else:
+                blend = str(self.attrs.get("blend_mode", "normal"))
+                b_mode = BLEND_COMPOSITION.get(blend, QPainter.CompositionMode_SourceOver)
+                b_opacity = max(0.0, min(1.0, float(self.attrs.get("b_opacity", 1.0))))
             if pix_b is not None:
-                p_diff.setCompositionMode(QPainter.CompositionMode_Difference)
-                draw_img(p_diff, pix_b, crop_b, to_img(rect_b))
-            p_diff.end()
+                layers.append((pix_b, crop_b, rect_b, b_mode, b_opacity))
+            image = composite_image(rect, layers, _painter_scale(painter))
 
-            # Faint difference amplification if diff_gain is specified
-            gain = float(self.attrs.get("diff_gain", 1.0))
-            if gain > 1.0:
-                # Amplify pixels directly
-                p_gain = QPainter(diff_img)
-                p_gain.setCompositionMode(QPainter.CompositionMode_Plus)
-                copies = int(min(gain, 10.0)) - 1
-                for _ in range(copies):
-                    p_gain.drawImage(0, 0, diff_img)
-                p_gain.end()
+            if mode == "difference":
+                # Amplify faint differences by adding the image onto itself.
+                gain = float(self.attrs.get("diff_gain", 1.0))
+                if gain > 1.0:
+                    once = image.copy()
+                    p_gain = QPainter(image)
+                    p_gain.setCompositionMode(QPainter.CompositionMode_Plus)
+                    for _ in range(int(min(gain, 10.0)) - 1):
+                        p_gain.drawImage(0, 0, once)
+                    p_gain.end()
+                badge = f"DIFF {f'{gain}x' if gain > 1.0 else ''}".strip()
+            elif mode == "mix":
+                badge = f"MIX {int(round(b_opacity * 100))}%"
+            else:
+                blend = str(self.attrs.get("blend_mode", "normal"))
+                label = BLEND_LABELS.get(blend, blend.capitalize())
+                badge = f"OVERLAY · {label} {int(round(b_opacity * 100))}%"
 
-            painter.drawImage(rect, diff_img)
-            self._draw_mode_badge(painter, rect, f"DIFF {f'{gain}x' if gain > 1.0 else ''}".strip())
-
-        elif mode == "mix":
-            mix = max(0.0, min(1.0, float(self.attrs.get("mix", 0.5))))
-            if pix_a is not None:
-                painter.save()
-                painter.setOpacity(1.0 - mix)
-                draw_img(painter, pix_a, crop_a, rect_a)
-                painter.restore()
-            if pix_b is not None:
-                painter.save()
-                painter.setOpacity(mix)
-                draw_img(painter, pix_b, crop_b, rect_b)
-                painter.restore()
-            self._draw_mode_badge(painter, rect, f"MIX {int(round(mix * 100))}%")
+            painter.drawImage(rect, image)
+            self._draw_mode_badge(painter, rect, badge)
 
         elif mode == "toggle":
             active = self.attrs.get("active_input", "a")
@@ -332,7 +382,8 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
         painter.save()
         font = QFont("sans-serif", 9, QFont.Bold)
         painter.setFont(font)
-        badge_rect = QRectF(rect.left() + 10.0, rect.top() + 10.0, 95.0, 24.0)
+        text_w = QFontMetrics(font).horizontalAdvance(text)
+        badge_rect = QRectF(rect.left() + 10.0, rect.top() + 10.0, max(95.0, text_w + 20.0), 24.0)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(20, 24, 30, 200))
         painter.drawRoundedRect(badge_rect, 4.0, 4.0)
@@ -412,7 +463,7 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
         painter.drawText(
             QRectF(rect.left() + 20, cy + 44, rect.width() - 40, 40),
             Qt.AlignCenter | Qt.TextWordWrap,
-            "Select 2 images and press Ctrl+Alt+B\nor set Input A & Input B in Attributes",
+            "Select 2 images: Ctrl+Alt+B to compare, Ctrl+Alt+O to overlay\nor set Input A & Input B in Attributes",
         )
 
 
@@ -452,6 +503,38 @@ class CompareWipeGrabber(InputHandler):
                     return item, "a" if local_pos.x() <= pill.left() + half_w else "b"
         return None, ""
 
+    def _align_target_at(self, e: PointerEvent) -> CompareViewerItem | None:
+        """The topmost viewer under the pointer whose mode lines B up on A (overlay, mix, difference)."""
+        hits = [item for item in self.ui.canvas.items.values()
+                if isinstance(item, CompareViewerItem) and item.isVisible()
+                and item.attrs.get("mode") in ALIGN_MODES
+                and item.content_rect().contains(item.mapFromScene(e.scene_pos))]
+        return max(hits, key=lambda item: item.zValue(), default=None)
+
+    def _drag_offset(self, e: PointerEvent) -> str:
+        """Alt+drag: move Image B inside the viewer (Shift keeps it to one axis)."""
+        drag = self.dragging
+        item = drag["item"]
+        if e.kind == "move":
+            local = item.mapFromScene(e.scene_pos)
+            dx = local.x() - drag["press_local"].x()
+            dy = local.y() - drag["press_local"].y()
+            if e.modifiers & Qt.ShiftModifier:
+                if abs(dx) >= abs(dy):
+                    dy = 0.0
+                else:
+                    dx = 0.0
+            x0, y0 = drag["start_offset"]
+            # Only the item's copy changes while dragging; the scene gets one command on release.
+            item.attrs["offset_b"] = [round(x0 + dx, 2), round(y0 + dy, 2)]
+            item.update()
+        elif e.kind == "release":
+            self.dragging = None
+            final = [float(v) for v in item.attrs.get("offset_b", [0.0, 0.0])]
+            if final != drag["start_offset"]:
+                self.ui.session.run("set_attrs", item.node_name, {"offset_b": final})
+        return HANDLED
+
     def _set_active_input(self, item: CompareViewerItem, choice: str) -> None:
         """Switch active input and trigger canvas update."""
         item.attrs["active_input"] = choice
@@ -460,6 +543,10 @@ class CompareWipeGrabber(InputHandler):
 
     def hover(self, e: PointerEvent) -> None:
         if self.dragging is not None:
+            return
+
+        if e.modifiers & Qt.AltModifier and self._align_target_at(e) is not None:
+            e.cursor = Qt.SizeAllCursor
             return
 
         # Check pill hover
@@ -511,7 +598,19 @@ class CompareWipeGrabber(InputHandler):
                 self._set_active_input(pill_item, choice)
                 return HANDLED
 
-            # 2. Check wipe handle click
+            # 2. Alt+drag inside an overlay/mix/difference viewer lines B up on A
+            if e.modifiers & Qt.AltModifier:
+                align_item = self._align_target_at(e)
+                if align_item is not None:
+                    self.dragging = {
+                        "kind": "offset",
+                        "item": align_item,
+                        "start_offset": [float(v) for v in align_item.attrs.get("offset_b", [0.0, 0.0])],
+                        "press_local": align_item.mapFromScene(e.scene_pos),
+                    }
+                    return HANDLED
+
+            # 3. Check wipe handle click
             item, handle_pt = self._target_item_at(e.view, e)
             if item is not None:
                 self.dragging = {
@@ -524,7 +623,7 @@ class CompareWipeGrabber(InputHandler):
                 }
                 return HANDLED
 
-            # 3. If in toggle mode, clicking inside viewer flips between A and B
+            # 4. If in toggle mode, clicking inside viewer flips between A and B
             for cand in self.ui.canvas.items.values():
                 if isinstance(cand, CompareViewerItem) and cand.attrs.get("mode") == "toggle":
                     local_pos = cand.mapFromScene(e.scene_pos)
@@ -536,6 +635,8 @@ class CompareWipeGrabber(InputHandler):
 
         if self.dragging is None:
             return None
+        if self.dragging.get("kind") == "offset":
+            return self._drag_offset(e)
 
         item = self.dragging["item"]
         rect = item.content_rect()
@@ -626,6 +727,14 @@ def activate_compare_ui(ui: Any) -> None:
         category="Tools",
     )
     ui.action(
+        "compare.overlay_selected",
+        "compare.overlay_selected",
+        "Overlay Selected Images",
+        icon="layer",
+        keywords="overlay composite blend multiply screen onion stack layer",
+        category="Tools",
+    )
+    ui.action(
         "compare.create",
         "compare.create",
         "Create Compare Viewer",
@@ -652,11 +761,14 @@ def activate_compare_ui(ui: Any) -> None:
 
     # Shortcuts
     ui.bind("Ctrl+Alt+B", "compare.compare_selected", scope="canvas")
+    ui.bind("Ctrl+Alt+O", "compare.overlay_selected", scope="canvas")
     ui.bind("\\", "compare.toggle_active", scope="canvas")
 
     # Context Menus
     ui.menu("canvas", "compare.compare_selected", path="Image", group="item", order=60, when="selection.count > 1")
+    ui.menu("canvas", "compare.overlay_selected", path="Image", group="item", order=61, when="selection.count > 1")
     ui.menu("canvas", "compare.create", group="create", order=25, when="selection.count == 0")
 
     # Tool palette button
     ui.contribute("palette.buttons", PaletteButton("compare.compare_selected", "Compare", "split_right", order=35.0))
+    ui.contribute("palette.buttons", PaletteButton("compare.overlay_selected", "Overlay", "layer", order=35.5))

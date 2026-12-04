@@ -299,6 +299,7 @@ the rest also work headless (batch mode, scripts).
 | `compare.compare_nodes(node_a: str, node_b: str, name: str = 'CompareViewer', link_cables: bool = True, **attrs: Any)` |  | yes | Create a compare viewer comparing two nodes, placing it adjacent and linking them. |
 | `compare.compare_selected()` | `compare_selected` | yes | Compare the two selected items in a new compare viewer. |
 | `compare.create(x: float = 0.0, y: float = 0.0, input_a: str = '', input_b: str = '', name: str = 'CompareViewer', **attrs: Any)` |  | yes | Create a compare viewer node on the canvas. |
+| `compare.overlay_selected(blend_mode: str = 'normal')` |  | yes | Composite the second selected image on top of the first in a new overlay viewer. |
 | `compare.swap_inputs(node: str \| None = None)` |  | yes | Swap input_a and input_b on the given or selected compare viewer. |
 | `compare.toggle_active(node: str \| None = None)` |  | yes | Toggle active_input between 'a' and 'b' on the given or selected compare viewer. |
 
@@ -899,6 +900,7 @@ the rest also work headless (batch mode, scripts).
 | `templates.repair(area)` |  | yes |  |
 | `templates.reset()` |  | yes | Put every field of every template back to its sample, forgetting the inputs. |
 | `templates.save_as_template(name: str \| None = None, area: str \| None = None)` |  |  | Save a render area (default: the selected one) with what it holds as a template in the |
+| `templates.save_baked(area: str, path: str)` |  |  | Write one render area, as it is filled now, to a .pxref board of its own: its images |
 | `templates.save_inputs(path: str)` |  |  | Write the fields' current values to a JSON file (paths stay absolute). |
 | `templates.save_sheets(sheets: Any, path: str)` |  |  | Write sheets to a JSON file (``{"sheets": [...]}``). |
 | `templates.set_slot(nodes: Any = None, fit: str \| None = None, anchor: str \| None = None, upscale: str \| None = None, lock: bool \| None = None)` |  | yes | Change image fields' slot settings (default: the selected ones) and place them again. |
