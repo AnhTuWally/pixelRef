@@ -564,9 +564,9 @@ def register_kernel_commands(session: "Session") -> None:
 
     def undo_info() -> dict[str, Any]:
         """The undo and redo labels, oldest first."""
-        stack = session.undo.stack
-        return {"undo": stack.labels(), "next_undo": stack.undo_label(), "next_redo": stack.redo_label(),
-                "can_undo": stack.can_undo(), "can_redo": stack.can_redo()}
+        undo = session.undo
+        return {"undo": undo.stack.labels(), "next_undo": undo.undo_label(), "next_redo": undo.redo_label(),
+                "can_undo": undo.can_undo(), "can_redo": undo.can_redo()}
 
     reg("undo", undo, undoable=False)
     reg("redo", redo, undoable=False)

@@ -527,11 +527,11 @@ class App:
         a = self.actions.define
         self._disposables += [
             a("undo", "undo", "Undo", keywords="back revert", category="Edit", icon_name="undo",
-              dynamic_text=lambda: f"Undo {app.session.undo.stack.undo_label()}".strip(),
-              enabled=lambda: app.session.undo.stack.can_undo()),
+              dynamic_text=lambda: f"Undo {app.session.undo.undo_label()}".strip(),
+              enabled=lambda: app.session.undo.can_undo()),
             a("redo", "redo", "Redo", keywords="again forward", category="Edit", icon_name="redo",
-              dynamic_text=lambda: f"Redo {app.session.undo.stack.redo_label()}".strip(),
-              enabled=lambda: app.session.undo.stack.can_redo()),
+              dynamic_text=lambda: f"Redo {app.session.undo.redo_label()}".strip(),
+              enabled=lambda: app.session.undo.can_redo()),
             a("escape", "escape", "Deselect / Cancel", category="Edit"),
             a("command_search", "command_search", "Search Commands…", keywords="find palette search commands",
               category="Edit"),

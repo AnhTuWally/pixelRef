@@ -1,0 +1,14 @@
+id = "collab"
+name = "Shared boards"
+version = "1.0.0"
+api = 1
+optional = ["snapshots", "edit_trail"]
+description = "Work on one board together over the local network: everyone edits live, one person (the manager) saves the file. Join by opening the board from a shared folder or with a share code. Edits are attributed to each person's OS account."
+
+[permissions]
+network = true
+native_code = true
+write_files = true
+
+[python]
+optional = [{ name = "pyspnego", import = "spnego" }]  # verifies Windows/Kerberos accounts when installed

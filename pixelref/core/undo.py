@@ -100,6 +100,11 @@ class UndoManager:
         self._label = ""
         self._listeners: list[Callable[[str, str], None]] = []
         self.enabled = True
+        # While set, undo/redo go to it instead of the snapshot stack: an object with undo(),
+        # redo() (-> label or None), can_undo(), can_redo(), undo_label() and redo_label().
+        # A shared (collaborative) board sets one, since restoring a whole snapshot there
+        # would also take back other people's edits.
+        self.override: Any = None
 
     def _dump(self) -> str:
         if self._revision is None:
@@ -201,8 +206,22 @@ class UndoManager:
 
     # ---- Undo / redo -------------------------------------------------------------------
 
+    def can_undo(self) -> bool:
+        return self.override.can_undo() if self.override is not None else self.stack.can_undo()
+
+    def can_redo(self) -> bool:
+        return self.override.can_redo() if self.override is not None else self.stack.can_redo()
+
+    def undo_label(self) -> str:
+        return self.override.undo_label() if self.override is not None else self.stack.undo_label()
+
+    def redo_label(self) -> str:
+        return self.override.redo_label() if self.override is not None else self.stack.redo_label()
+
     def undo(self) -> str | None:
         """Undo the last step. Returns its label, or None if there is nothing to undo."""
+        if self.override is not None:
+            return self.override.undo()
         if not self.stack.can_undo():
             return None
         label = self.stack.undo_label()
@@ -213,6 +232,8 @@ class UndoManager:
         return label
 
     def redo(self) -> str | None:
+        if self.override is not None:
+            return self.override.redo()
         if not self.stack.can_redo():
             return None
         label = self.stack.redo_label()
