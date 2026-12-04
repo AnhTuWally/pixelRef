@@ -55,7 +55,13 @@ def activate(ctx: Any) -> None:
         session.selection.set([final])
         return final
 
+    def create_plain_line(x1: float, y1: float, x2: float, y2: float, **attrs: Any) -> str:
+        """Create a plain straight line (no arrowheads) from (x1, y1) to (x2, y2)."""
+        attrs.update(arrow=0, arrow_start=0)
+        return create_line(x1, y1, x2, y2, name="Line", **attrs)
+
     ctx.command("create", create_line, alias="create_arrow", label="Draw Arrow")
+    ctx.command("line", create_plain_line, alias="create_line", label="Draw Line")
 
 
 def activate_ui(ui: Any) -> None:

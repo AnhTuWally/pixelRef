@@ -22,7 +22,7 @@ NOTE_COLOR = "#ffb347"
 LINK_COLOR = "#6ebeff"
 
 # Drawing with these commands on a paused animation pins the result to its frame.
-DRAW_COMMANDS = frozenset({"rect.create", "rect.create_ellipse", "arrow.create", "steps.create",
+DRAW_COMMANDS = frozenset({"rect.create", "rect.create_ellipse", "arrow.create", "arrow.line", "steps.create",
                            "pen.add_stroke", "text.create", "links.connect", "links.connect_selection"})
 
 

@@ -45,6 +45,8 @@ def _draw(name: str, painter: QPainter, color: QColor) -> None:
         painter.drawLine(QPointF(3, 13), QPointF(12, 4))
         painter.setBrush(color)
         painter.drawPolygon(QPolygonF([QPointF(13.5, 2.5), QPointF(13, 8), QPointF(8, 3)]))
+    elif name == "line":
+        painter.drawLine(QPointF(3, 13), QPointF(13, 3))
     elif name == "pen":
         path = QPainterPath(QPointF(2, 11))
         path.cubicTo(QPointF(4, 4), QPointF(7, 4), QPointF(8, 8))

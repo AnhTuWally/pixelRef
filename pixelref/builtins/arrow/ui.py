@@ -195,6 +195,7 @@ class ArrowTool(Tool):
         Attr("arrow_start", "flag", 0, label="Start arrowhead"),
     )
     options_title = "Arrow options"
+    create_command = "arrow.create"
     hint = "Drag to draw arrows (Shift: snap 45°) · drag the selected one's end points · Esc / V to finish"
 
     def __init__(self, ui: Any) -> None:
@@ -246,7 +247,7 @@ class ArrowTool(Tool):
             e.view.viewport().update()
             a, b = view.to_viewport(start), view.to_viewport(end)
             if math.hypot(a.x() - b.x(), a.y() - b.y()) > 4.0:
-                self.app.run_command("arrow.create", start.x(), start.y(), end.x(), end.y(),
+                self.app.run_command(self.create_command, start.x(), start.y(), end.x(), end.y(),
                                      **self.options.as_dict())
             return HANDLED
         return None
@@ -274,6 +275,42 @@ class ArrowTool(Tool):
         return panel
 
 
+class LineTool(ArrowTool):
+    """Draws plain straight lines: the Arrow tool without arrowheads."""
+
+    id = "line"
+    title = "Line"
+    action_text = "Line Tool"
+    icon = "line"
+    tooltip = "Draw straight line (L) · drag its end points to adjust it"
+    keywords = "line straight segment draw annotation"
+    shortcuts = ("L",)
+    order = 21.5
+    option_specs = (
+        Attr("color", "color", [255, 64, 64], label="Color"),
+        Attr("thickness", "float", 4.0, minimum=0.5, maximum=200.0, soft_min=0.5, soft_max=40.0, step=0.5,
+             precision=1, unit="px", label="Width"),
+        Attr("stroke_style", "enum", "solid", choices=LINE_STYLES, label="Line"),
+    )
+    options_title = "Line options"
+    hint = "Drag to draw straight lines (Shift: snap 45°) · drag the selected one's end points · Esc / V to finish"
+    create_command = "arrow.line"
+
+    @property
+    def arrow_end(self) -> bool:
+        return False
+
+    @property
+    def arrow_start(self) -> bool:
+        return False
+
+    def banner(self, view: Any) -> str | None:
+        return "╱  Line · drag to draw (Shift snaps 45°)   —   Esc / V to finish"
+
+    def options_panel(self, parent: QWidget) -> QWidget:
+        return self.ui.service("brush").make_tool_panel(self, parent, names=("stroke_style",))
+
+
 def arrowhead_button(tool: Any, parent: QWidget, option: str, text: str, tip: str) -> Any:
     """A toggle bound to one of a tool's arrowhead (flag) options."""
     button = w.make_tool_button(text, tip + " (right-click: defaults)", True, parent=parent)
@@ -293,5 +330,6 @@ def activate_arrow_ui(ui: Any) -> None:
 
     ui.node_ui("annotation_line", factory=factory, label="Arrow / line", icon="arrow", badge=("#d27b7b", "A"))
     ui.register_tool(ArrowTool(ui))
+    ui.register_tool(LineTool(ui))
     ui.contribute("gizmo.handles", LineHandles())
     ui.contribute("stroke.styles", StrokeStyle("annotation_line", color_attr="color", arrows=True))

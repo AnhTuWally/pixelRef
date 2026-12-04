@@ -431,6 +431,36 @@ def test_rect_and_arrow_tools_stay_active():
         h.close()
 
 
+def test_line_tool_draws_plain_straight_lines():
+    h = make()
+    try:
+        h.set_tool("line")
+        assert h.tool() == "line"
+        h.drag(h.vp(0, 0), h.vp(120, 0))
+        assert h.tool() == "line", "the tool stays active after drawing"
+        line = h.sel()[0]
+        assert line.startswith("Line")
+        assert h.attr(line, "arrow") == 0 and h.attr(line, "arrow_start") == 0
+        item = h.item(line)
+        start = item.sceneTransform().map(item.endpoint("start"))
+        end = item.sceneTransform().map(item.endpoint("end"))
+        assert approx(end.x() - start.x(), 120, 1) and approx(end.y() - start.y(), 0, 1)
+        # Shift snaps to 45° steps.
+        h.drag(h.vp(0, 100), h.vp(100, 108), modifiers=Qt.ShiftModifier)
+        item = h.item(h.sel()[0])
+        start = item.sceneTransform().map(item.endpoint("start"))
+        end = item.sceneTransform().map(item.endpoint("end"))
+        assert approx(end.y(), start.y(), 0.5)
+        assert len(h.nodes_of("annotation_line")) == 2
+        # The panel has no arrowhead toggles, and the Arrow tool keeps its arrowheads.
+        assert not hasattr(h.tool_panel("line"), "arrows_row")
+        h.set_tool("arrow")
+        h.drag(h.vp(0, 200), h.vp(100, 200))
+        assert h.attr(h.sel()[0], "arrow") == 1
+    finally:
+        h.close()
+
+
 def test_arrow_tool_arrowhead_options_are_separate_from_pen():
     h = make()
     try:

@@ -4,6 +4,12 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Line tool (L)**: drag to draw a plain straight line, no arrowheads. Shift snaps
+  to 45°; drag a selected line's end points to adjust it. Colour, width and dash
+  style are set in its options.
+
 ## [1.5.6] - 2026-12-04
 
 ### Added — Online videos (YouTube and Vimeo)
