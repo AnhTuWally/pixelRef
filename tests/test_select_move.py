@@ -96,3 +96,41 @@ def test_a_ghost_outline_shows_where_the_selection_started():
         assert tool.op is None and h.attr("Img", "translate") == [60, 60]
     finally:
         h.close()
+
+
+def test_a_wobble_while_clicking_does_not_move():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        before = h.undo_label()
+        drag(h, h.vp(50, 25), h.vp(53, 27), steps=3)  # a few pixels: inside the dead zone
+        assert h.attr("Img", "translate") == [0, 0], h.attr("Img", "translate")
+        assert h.undo_label() == before  # nothing moved, so no Move to undo
+    finally:
+        h.close()
+
+
+def test_a_wobbly_click_in_a_selection_selects_just_that_item():
+    h = make()
+    try:
+        h.add_image("A", 0, 0, w=100, h=50)
+        h.add_image("B", 300, 0, w=100, h=50)
+        h.select(["A", "B"])
+        drag(h, h.vp(50, 25), h.vp(52, 26), steps=2)
+        assert h.session.selection.names == ["A"], h.session.selection.names
+        assert h.attr("A", "translate") == [0, 0]
+    finally:
+        h.close()
+
+
+def test_leaving_the_dead_zone_moves_with_no_lag():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        drag(h, h.vp(50, 25), h.vp(90, 25), steps=8)  # the first steps are inside the dead zone
+        moved = h.attr("Img", "translate")
+        assert approx(moved[0], 40, 1.0) and approx(moved[1], 0, 1.0), moved  # the full distance, not less
+    finally:
+        h.close()

@@ -116,6 +116,12 @@ the plugin that provides it.
 ### Selecting and transforming (`select`, `gizmo`, `transform`, `crop`, `order`)
 
 - Click, rubber-band, and `Shift`/`Ctrl`-click to add. `Ctrl+A` selects all.
+- **Drag threshold**: a press on an item or a handle moves, scales or turns
+  nothing until the pointer has travelled a few pixels, so a wobbly click only
+  selects. While you hold, a ring around the press point fills as you near the
+  edge, and pops when the item comes free. *File → Preferences → Drag
+  Threshold…* sets the distance (0 = the system drag distance, 10 px by
+  default); command `select.set_drag_threshold(pixels)`.
 - While you drag a selection, a faint dashed ghost outline shows where it
   started.
 - Hold `Shift` while dragging a selection to lock the move horizontally or
@@ -221,7 +227,7 @@ adjusted by its handles without leaving the tool.
 | Rectangle | `R` | `annotation_rect` | corner radius handle, dashed/dotted strokes, hatch fills |
 | Ellipse | `O` | `annotation_rect` with `shape` "ellipse" | `Shift` for a circle; the rectangle's points, strokes and fills |
 | Arrow | `A` | `annotation_line` | a handle on each end (`Shift` snaps to 45°), arrowheads at either or both ends |
-| Line | `L` | `annotation_segment` | drag: a straight line; click, click…: a polyline (`Enter` / double-click / `Esc` ends it, `Backspace` undoes a point). A handle on every point; `Shift` snaps the angle (15/30/45/90° option); `Ctrl` aims at vanishing points. Never arrowheads |
+| Line | `Shift+L` | `annotation_segment` | drag: a straight line; click, click…: a polyline (`Enter` / double-click / `Esc` ends it, `Backspace` undoes a point). A handle on every point; `Shift` snaps the angle (15/30/45/90° option); `Ctrl` aims at vanishing points. Never arrowheads |
 | Pen | `P` | `annotation_drawing` holding `annotation_path` strokes | one drawing per tool session. Double-click a drawing or press `Shift+P` to edit it, `Ctrl+Shift+G` separates it into strokes, `Ctrl+J` combines strokes |
 | Step | `N` | `annotation_step` | counts up (1 2 3, A B C, a b c, I II III). Drag while placing to add a pointer. *Renumber Steps* closes gaps |
 | Blur | `B` | `annotation_blur` | blurs whatever is under it, live |

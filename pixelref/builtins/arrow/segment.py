@@ -388,9 +388,9 @@ class LineTool(Tool):
     title = "Line"
     action_text = "Line Tool"
     icon = "line"
-    tooltip = "Draw straight line (L) · click, click… for a polyline · drag its points to adjust it"
+    tooltip = "Draw straight line (Shift+L) · click, click… for a polyline · drag its points to adjust it"
     keywords = "line straight segment polyline guide perspective vanishing measure ruler draw annotation"
-    shortcuts = ("L",)
+    shortcuts = ("Shift+L",)
     order = 21.5
     cursor = Qt.CrossCursor
     gizmo = "handles"

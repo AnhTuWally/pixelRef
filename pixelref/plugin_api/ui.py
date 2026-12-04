@@ -3,7 +3,17 @@
 from ..ui.app import App, UIContext
 from ..ui.canvas import paint
 from ..ui.canvas.display import BackgroundSpec, DisplaySettings
-from ..ui.canvas.input import DEFAULT, HANDLED, InputHandler, KeyEvent, PointerEvent, WheelEvent
+from ..ui.canvas.dead_zone import DeadZone
+from ..ui.canvas.input import (
+    DEFAULT,
+    DRAG_THRESHOLD_SETTING,
+    HANDLED,
+    InputHandler,
+    KeyEvent,
+    PointerEvent,
+    WheelEvent,
+    drag_threshold,
+)
 from ..ui.canvas import fold
 from ..ui.canvas.fold import FoldButtons
 from ..ui.canvas.items import (
@@ -44,6 +54,9 @@ __all__ = [
     "PaintFilter",
     "PlaceholderItem",
     "PointerEvent",
+    "DRAG_THRESHOLD_SETTING",
+    "DeadZone",
+    "drag_threshold",
     "Tool",
     "UIContext",
     "PanelType",

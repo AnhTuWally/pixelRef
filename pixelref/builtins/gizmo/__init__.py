@@ -27,7 +27,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QPixmap, QPolygonF, QTransform
 
-from pixelref.plugin_api.ui import HANDLED, InputHandler, PointerEvent, paint, rotated_about, scaled_about, theme
+from pixelref.plugin_api.ui import HANDLED, DeadZone, InputHandler, PointerEvent, paint, rotated_about, scaled_about, theme
 
 CORNERS = ("tl", "tr", "br", "bl")
 EDGES = ("tm", "mr", "bm", "ml")
@@ -398,6 +398,7 @@ class GizmoHandler(InputHandler):
     def __init__(self, ui: Any, service: GizmoService) -> None:
         self.ui = ui
         self.service = service
+        self.zone = DeadZone()  # a press on a handle scales or turns nothing until it leaves this
 
     def _mode(self) -> str | None:
         tool = self.ui.tools.active
@@ -417,13 +418,19 @@ class GizmoHandler(InputHandler):
             if handle is None or g is None:
                 return None
             service.start(e.view, handle, g, e.scene_pos)
+            self.zone.press(e.view, e.pos)
             return HANDLED
         if e.kind == "move":
             if service.op is None:
+                self.zone.release()  # Esc cancelled the press: no ring left behind
                 return None
+            if self.zone.holds(e.pos):
+                return HANDLED  # a wobble while clicking a handle: nothing scales or turns yet
+            # Out of the zone: the handle works from the press point, so it catches up with no lag.
             service.drag(e.view.to_scene(e.pos), e.modifiers, e.view)
             return HANDLED
         if e.kind == "release":
+            self.zone.release()
             if service.op is None:
                 return None
             service.finish()
@@ -455,6 +462,12 @@ def activate_ui(ui: Any) -> None:
     service = GizmoService(ui)
     ui.declare_extension_point("gizmo.handles", "Handle providers for single selected nodes of a type")
     ui.provide_service("gizmo", service)
-    ui.input_handler(GizmoHandler(ui, service), 600)
-    ui.overlay(lambda view, painter: service.paint(view, painter), order=50)
+    handler = GizmoHandler(ui, service)
+    ui.input_handler(handler, 600)
+
+    def paint(view: Any, painter: QPainter) -> None:
+        service.paint(view, painter)
+        handler.zone.paint(view, painter)
+
+    ui.overlay(paint, order=50)
     ui.escape_handler(service.cancel, order=10)

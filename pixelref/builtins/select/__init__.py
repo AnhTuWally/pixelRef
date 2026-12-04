@@ -7,9 +7,21 @@ from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
-from PySide6.QtWidgets import QGraphicsItem
+from PySide6.QtWidgets import QApplication, QGraphicsItem, QInputDialog
 
-from pixelref.plugin_api.ui import DEFAULT, HANDLED, NodeItemMixin, PointerEvent, Tool, theme
+from pixelref.plugin_api import CommandError
+
+from pixelref.plugin_api.ui import (
+    DEFAULT,
+    DRAG_THRESHOLD_SETTING,
+    HANDLED,
+    DeadZone,
+    NodeItemMixin,
+    PointerEvent,
+    Tool,
+    drag_threshold,
+    theme,
+)
 
 
 class SelectTool(Tool):
@@ -28,6 +40,7 @@ class SelectTool(Tool):
         super().__init__(ui)
         self.op: dict[str, Any] | None = None
         self.hover_item: Any = None
+        self.zone = DeadZone()  # a press on an item moves nothing until it leaves this
 
     @property
     def busy(self) -> bool:
@@ -42,6 +55,7 @@ class SelectTool(Tool):
 
     def deactivate(self) -> None:
         self.op = None
+        self.zone.release()
         self.ui.app.set_selection_live(False)
         self.hover_item = None
 
@@ -58,7 +72,9 @@ class SelectTool(Tool):
                     self.ui.app.run_command("select", [item.node_name], toggle=True)
                     return HANDLED
                 canvas.begin_interaction()
-                self.op = {"kind": "move", "view": e.view, "press": e.scene_pos}
+                # "armed": a press, not yet a move; it becomes one once the pointer leaves the dead zone.
+                self.op = {"kind": "move", "view": e.view, "press": e.scene_pos, "item": item}
+                self.zone.press(e.view, e.pos)
                 return DEFAULT
             additive = bool(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
             initial = set(canvas.selected_canvas_items()) if additive else set()
@@ -72,6 +88,9 @@ class SelectTool(Tool):
             if op is None:
                 return None
             if op["kind"] == "move":
+                if self.zone.holds(e.pos):
+                    return HANDLED  # a hand's wobble during a click: the item stays put
+                # Out of the zone: Qt moves from the press point, so the item catches up with no lag.
                 snap = self.ui.service("snap")
                 snapping = snap is not None and snap.active(e.ctrl)
                 if "own" not in op:  # the start state, kept so we can take the move over from Qt at any point
@@ -99,6 +118,10 @@ class SelectTool(Tool):
             self.op = None
             if op["kind"] == "move":
                 canvas.end_interaction("Move")
+                if self.zone.armed:  # never moved: a click, so it selects just the clicked item, as a still click does
+                    self.zone.release()
+                    self._click(op["item"], e)
+                    return DEFAULT  # Qt still needs the release, to let go of the item
                 if "own" in op:  # clear the ghost (and any guides)
                     e.view.viewport().update()
                 return DEFAULT
@@ -125,6 +148,14 @@ class SelectTool(Tool):
                     return HANDLED
             return None
         return None
+
+    def _click(self, item: Any, e: PointerEvent) -> None:
+        """A press that wobbled inside the dead zone counts as a click: Qt only treats a release at the
+        exact press point as one, so do what it would: within a selection, select just the clicked item."""
+        if e.ctrl or not item.isSelected():
+            return
+        if self.ui.session.selection.names != [item.node_name]:
+            self.ui.app.run_command("select", [item.node_name])
 
     # ---- Snapped moves (the snap plugin) -------------------------------------------------
 
@@ -188,6 +219,7 @@ class SelectTool(Tool):
             view.viewport().update()
 
     def paint_overlay(self, view: Any, painter: QPainter) -> None:
+        self.zone.paint(view, painter)
         op = self.op
         if op is not None and op["kind"] == "rubber" and op["view"] is view and not op["rect"].isEmpty():
             painter.setPen(QPen(theme.ACCENT, 1.0))
@@ -376,6 +408,35 @@ def activate_ui(ui: Any) -> None:
     # With a selection, everything about selecting more (or other) things is one sub-menu.
     ui.menu("canvas", "select.invert", path="Select", group="select.pick", order=0, when="selection.count > 0")
     ui.place_submenu("canvas", "Select", "select", 0, icon="select_all")
+
+    def set_drag_threshold(pixels: int) -> int:
+        """How far (screen pixels) a press on an item or handle must travel before it moves anything;
+        0 uses the system's drag distance. A bigger dead zone stops a wobbly click from nudging things."""
+        pixels = int(pixels)
+        if not 0 <= pixels <= 100:
+            raise CommandError("The drag threshold is 0 (system default) to 100 pixels")
+        ui.app.settings.setValue(DRAG_THRESHOLD_SETTING, pixels)
+        now = drag_threshold(ui.app)
+        ui.status(f"Drag threshold: {now} px" + (" (system default)" if pixels == 0 else ""))
+        return now
+
+    def choose_drag_threshold() -> int | None:
+        """Ask how far a press must travel before it moves anything."""
+        current = int(ui.app.settings.value(DRAG_THRESHOLD_SETTING, 0) or 0)
+        pixels, ok = QInputDialog.getInt(
+            ui.app.main_window(), "Drag threshold",
+            "Pixels the pointer must move before a press on an item\nor handle moves it (0 = system default, "
+            f"{QApplication.startDragDistance()} px):", current, 0, 100)
+        if not ok:
+            return None
+        return ui.app.run_command("select.set_drag_threshold", pixels)
+
+    ui.command("set_drag_threshold", set_drag_threshold, undoable=False)
+    ui.command("choose_drag_threshold", choose_drag_threshold, undoable=False, echo=False)
+    ui.action("select.drag_threshold", "select.choose_drag_threshold", "Drag Threshold…",
+              keywords="dead zone accidental move nudge click wobble jitter sensitivity", category="Preferences",
+              icon="settings")
+    ui.menu("canvas", "select.drag_threshold", path="File/Preferences", group="file.input", order=0)
 
     def on_selection(_event: Any) -> None:
         names = ui.session.selection.names

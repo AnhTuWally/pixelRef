@@ -36,6 +36,19 @@ if TYPE_CHECKING:
 HANDLED = "handled"
 DEFAULT = "default"
 
+DRAG_THRESHOLD_SETTING = "canvas/drag_threshold"  # screen pixels; 0 = the system's drag distance
+
+
+def drag_threshold(app: Any) -> int:
+    """How far (screen pixels) a press must travel before it becomes a drag: a click's dead zone."""
+    from PySide6.QtWidgets import QApplication
+
+    try:
+        chosen = int(app.settings.value(DRAG_THRESHOLD_SETTING, 0) or 0)
+    except (TypeError, ValueError):
+        chosen = 0
+    return chosen if chosen > 0 else QApplication.startDragDistance()
+
 _MISSING = object()
 
 

@@ -730,8 +730,13 @@ def test_rect_points_on_rotated_rect_and_radius_handle():
         g = h.gizmo()
         assert "radius" in g["handles_vp"]
         corner = item.sceneTransform().map(QPointF(0, 0))
-        # Pull the radius handle 20 units in along the local diagonal.
-        h.drag(g["handles_vp"]["radius"].toPoint(), h.vp(corner.x() - 20, corner.y() + 20))
+        # Pull the radius handle 20 units in along the local diagonal: a small pull, so go out of the
+        # drag dead zone first and come back, as a hand would.
+        target = h.vp(corner.x() - 20, corner.y() + 20)
+        h.mouse("press", g["handles_vp"]["radius"].toPoint())
+        h.mouse("move", h.vp(corner.x() - 40, corner.y() + 40), buttons=Qt.LeftButton)
+        h.mouse("move", target, buttons=Qt.LeftButton)
+        h.mouse("release", target)
         radius = h.attr("Box", "corner_radius")
         assert approx(radius, 20, 1.5), radius
         assert approx(h.section("stroke").shape_radius_spin.value(), radius, 0.01)

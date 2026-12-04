@@ -6,7 +6,7 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
-- **Line tool (L)**: drag to draw a plain straight line. Lines are their own kind of
+- **Line tool (Shift+L)**: drag to draw a plain straight line. Lines are their own kind of
   element, separate from arrows (A), and never have arrowheads; the Line and Arrow
   tools keep their own defaults. Drag a selected line's points to adjust it.
   - **Polylines**: click, click, click… for connected segments in one line; Enter,
@@ -25,6 +25,20 @@ All notable changes to pixelRef are documented here.
     unit, Ends and the end markers.
 
 ## [1.5.6] - 2026-12-04
+
+### Changed — Clicking no longer nudges items
+
+- **Drag threshold**: a press on an item, or on a scale / rotate handle, only becomes a
+  drag once the pointer travels a few pixels, so a small hand wobble while clicking to
+  select no longer moves or scales it. Past that point the item jumps to follow the
+  cursor, so a real drag loses no distance. A wobbly click on one item of a selection
+  still selects just that item.
+- **You can see it**: while you hold a press, a ring around the press point fills as you
+  near the edge of the dead zone, then pops and fades when the item comes free. A still
+  click shows nothing.
+- **File → Preferences → Drag Threshold…** sets the distance (0 = the system's drag
+  distance, 10 px by default); pen users may want more. Command:
+  `select.set_drag_threshold`.
 
 ### Added — Online videos (YouTube and Vimeo)
 
