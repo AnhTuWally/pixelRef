@@ -250,6 +250,40 @@ class Sidebar(QFrame):
             sizes = [fixed[s.ptype.id] if s.ptype.id in fixed else rest * s.ptype.stretch // weights
                      for s in sections]
         self.splitter.setSizes(sizes)
+        self.reflow()
+
+    def reflow(self, opened: PanelSection | None = None) -> None:
+        """Shrink collapsed sections' slots to their headers and share the freed height among the open
+        ones (the splitter keeps a slot's size when its widget's maximum shrinks, leaving a gap).
+        ``opened``, a section just expanded, gets its remembered height back from the others."""
+        widgets = [self.splitter.widget(i) for i in range(self.splitter.count())]
+        sizes = self.splitter.sizes()
+        total = sum(sizes)
+        if total <= 0:
+            return
+        fixed: dict[int, int] = {}
+        for index, widget in enumerate(widgets):
+            if widget.isHidden():
+                fixed[index] = 0
+            elif isinstance(widget, PanelSection) and widget.collapsed:
+                fixed[index] = widget.maximumHeight()
+        free = [i for i in range(len(widgets)) if i not in fixed]
+        if not free:
+            return  # all collapsed: fit_collapsed pins them to the top
+        spare = max(0, total - sum(fixed.values()))
+        if opened is not None and opened in widgets and len(free) > 1:
+            index = widgets.index(opened)
+            stored = self.manager.section_sizes().get(opened.ptype.id)
+            want = int(stored) if stored else min(total // 3, opened.header.height() + (
+                opened.widget.sizeHint().height() if opened.widget is not None else 0))
+            fixed[index] = max(opened.minimumSizeHint().height(), min(want, spare // 2))
+            free.remove(index)
+            spare -= fixed[index]
+        weights = [max(1, sizes[i]) for i in free]
+        shares = [spare * w // sum(weights) for w in weights]
+        shares[-1] += spare - sum(shares)
+        fixed.update(zip(free, shares))
+        self.splitter.setSizes([fixed[i] for i in range(len(widgets))])
 
     def resizeEvent(self, event) -> None:  # noqa: ANN001, N802
         first = event.oldSize().height() < 100 <= event.size().height()
@@ -761,6 +795,7 @@ class PanelManager:
             section.set_collapsed(collapsed)
         if self.sidebar is not None:
             self.sidebar.fit_collapsed()
+            self.sidebar.reflow(opened=None if collapsed else section)
         (self.collapsed.add if collapsed else self.collapsed.discard)(panel_id)
         self._store("collapsed", sorted(self.collapsed))
 

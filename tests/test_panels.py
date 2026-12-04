@@ -440,6 +440,29 @@ def test_collapsed_sections_stack_at_the_top_of_the_sidebar():
         h.close()
 
 
+def test_collapsing_a_section_gives_its_height_to_the_open_ones():
+    h = make()
+    try:
+        panels = h.app.panels
+        for pid in ("find", "pages", "files"):
+            panels.set_mode(pid, "docked")
+        QApplication.processEvents()
+        splitter = panels.sidebar.splitter
+        tools = panels.sections["tool_palette"]
+        index = splitter.indexOf(tools)
+        before = splitter.sizes()[index]
+        panels.set_collapsed("tool_palette", True)
+        QApplication.processEvents()
+        assert splitter.sizes()[index] == tools.header.height() < before, "no empty gap under the header"
+        assert splitter.height() == panels.sidebar.height()
+        panels.set_collapsed("tool_palette", False)
+        QApplication.processEvents()
+        assert splitter.sizes()[index] > tools.header.height() * 2, "reopening gives it room again"
+    finally:
+        h.app.panels.set_collapsed("tool_palette", False)
+        h.close()
+
+
 def test_panel_modes_docked_floating_hidden():
     h = make()
     try:
