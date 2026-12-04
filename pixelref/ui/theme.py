@@ -71,7 +71,8 @@ QLabel { color: #aeb4bf; }
 }
 #toolBtn:hover { background-color: #2b3040; }
 #toolBtn:checked { background-color: #1a3457; border-color: #3d8ef0; }
-#toolBtn[hasShortcut="true"] { text-align: left; padding-left: 6px; padding-right: 4px; }
+/* Tools-palette buttons (ShortcutButton sets hasShortcut either way): left-aligned with or without a key */
+#toolBtn[hasShortcut="true"], #toolBtn[hasShortcut="false"] { text-align: left; padding-left: 6px; padding-right: 4px; }
 #styleBtn {
     background-color: #21242b;
     border: 1px solid #2e3240;
