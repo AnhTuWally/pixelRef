@@ -73,11 +73,17 @@ class SelectTool(Tool):
                 return None
             if op["kind"] == "move":
                 snap = self.ui.service("snap")
-                if "snap" not in op:  # decided on the first move; without snapping Qt moves the items
-                    op["snap"] = self._start_snap_move() if snap is not None and snap.active(e.ctrl) else None
-                if op["snap"] is None:
+                snapping = snap is not None and snap.active(e.ctrl)
+                if "own" not in op:  # the start state, kept so we can take the move over from Qt at any point
+                    op["own"] = self._start_snap_move()
+                    op["taken"] = False
+                if op["own"] is None:
                     return DEFAULT
-                self._snap_move(op, e.scene_pos - op["press"], snap is not None and snap.active(e.ctrl))
+                if not op["taken"]:
+                    if not (snapping or e.shift):
+                        return DEFAULT  # a plain move: Qt moves the items
+                    op["taken"] = True  # snapping or an axis lock: we move them, for the rest of the drag
+                self._snap_move(op, e.scene_pos - op["press"], snapping, e.shift)
                 e.view.viewport().update()
                 return HANDLED
             rect = QRectF(op["origin"], e.pos).normalized()
@@ -91,7 +97,7 @@ class SelectTool(Tool):
             self.op = None
             if op["kind"] == "move":
                 canvas.end_interaction("Move")
-                if op.get("snap") is not None:
+                if op.get("taken"):
                     e.view.viewport().update()
                 return DEFAULT
             self.ui.app.set_selection_live(False)
@@ -132,20 +138,31 @@ class SelectTool(Tool):
             parent = item.parentItem()
             parent_inv = parent.sceneTransform().inverted()[0] if parent is not None else QTransform()
             moving.append((item, item.sceneTransform(), parent_inv))
-        return {"targets": moving, "bounds": bounds, "guides": ([], [])}
+        return {"targets": moving, "bounds": bounds, "guides": ([], []), "axis": None}
 
-    def _snap_move(self, op: dict[str, Any], delta: QPointF, snapping: bool) -> None:
-        state = op["snap"]
+    def _snap_move(self, op: dict[str, Any], delta: QPointF, snapping: bool, lock: bool = False) -> None:
+        """Move the selection by *delta* from where it started: snapped, and with *lock* along one axis."""
+        state = op["own"]
         snap = self.ui.service("snap")
         b = state["bounds"]
         dx, dy = delta.x(), delta.y()
+        axis = ("h" if abs(dx) >= abs(dy) else "v") if lock else None  # the way you've moved further
+        if axis == "h":
+            dy = 0.0
+        elif axis == "v":
+            dx = 0.0
         guides: tuple[list[float], list[float]] = ([], [])
         if snapping and snap is not None:
             view = op["view"]  # snap to the grid lines this view draws
             dx, dy = snap.delta((b.left(), b.top(), b.width(), b.height()), dx, dy, view)
-            guides = ([x for x in (b.left() + dx, b.right() + dx) if snap.on_grid(x, view)],
-                      [y for y in (b.top() + dy, b.bottom() + dy) if snap.on_grid(y, view)])
+            if axis == "h":  # snapping must not push the selection off its axis
+                dy = 0.0
+            elif axis == "v":
+                dx = 0.0
+            guides = ([x for x in (b.left() + dx, b.right() + dx) if axis != "v" and snap.on_grid(x, view)],
+                      [y for y in (b.top() + dy, b.bottom() + dy) if axis != "h" and snap.on_grid(y, view)])
         state["guides"] = guides
+        state["axis"] = axis
         shift = QTransform.fromTranslate(dx, dy)
         for item, s0, parent_inv in state["targets"]:
             try:
@@ -154,7 +171,8 @@ class SelectTool(Tool):
                 pass
         x, y = b.left() + dx, b.top() + dy
         snapped = " · snapped to grid" if snapping else ""
-        self.ui.status(f"Move to {x:.0f}, {y:.0f}{snapped} · Ctrl flips snapping")
+        locked = {"h": " · locked horizontal", "v": " · locked vertical"}.get(axis, "")
+        self.ui.status(f"Move to {x:.0f}, {y:.0f}{locked}{snapped} · Shift locks an axis · Ctrl flips snapping")
 
     def hover(self, e: PointerEvent) -> None:
         hovered = e.item
@@ -174,8 +192,9 @@ class SelectTool(Tool):
             painter.setBrush(theme.RUBBER_FILL)
             painter.drawRect(op["rect"].adjusted(0.5, 0.5, -0.5, -0.5))
             return
-        if op is not None and op.get("snap"):
-            self._paint_guides(view, painter, op["snap"]["guides"])
+        if op is not None and op.get("taken"):
+            self._paint_axis(view, painter, op["own"])
+            self._paint_guides(view, painter, op["own"]["guides"])
             return
         hovered = self.hover_item
         if hovered is None or op is not None or not view.display.show_overlays:
@@ -205,6 +224,19 @@ class SelectTool(Tool):
             painter.drawPath(scene_path)
             painter.restore()
 
+
+    def _paint_axis(self, view: Any, painter: QPainter, state: dict[str, Any]) -> None:
+        """The line a locked move slides along: through the selection's starting centre, across the view."""
+        axis = state.get("axis")
+        if axis is None:
+            return
+        centre = view.to_viewport(state["bounds"].center())
+        size = view.viewport().rect()
+        painter.setPen(QPen(theme.ACCENT, 1.0, Qt.DashLine))
+        if axis == "h":
+            painter.drawLine(QPointF(0.0, centre.y()), QPointF(size.width(), centre.y()))
+        else:
+            painter.drawLine(QPointF(centre.x(), 0.0), QPointF(centre.x(), size.height()))
 
     def _paint_guides(self, view: Any, painter: QPainter, guides: tuple[list[float], list[float]]) -> None:
         """The grid lines the moving selection snapped to, across the view."""

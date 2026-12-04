@@ -116,6 +116,9 @@ the plugin that provides it.
 ### Selecting and transforming (`select`, `gizmo`, `transform`, `crop`, `order`)
 
 - Click, rubber-band, and `Shift`/`Ctrl`-click to add. `Ctrl+A` selects all.
+- Hold `Shift` while dragging a selection to lock the move horizontally or
+  vertically, whichever way you've moved further; a dashed line shows the axis.
+  It works together with `Ctrl` flipping snapping.
 - **Gizmo**: corner handles scale (`Shift` scales freely, `Alt` scales from
   the centre), edge handles stretch, and the top knob or just outside a corner
   rotates (`Shift` snaps to 15°). `Ctrl+Wheel` scales. The arrow keys nudge,
