@@ -1,0 +1,6 @@
+id = "pose_history"
+name = "Pose history"
+version = "1.0.0"
+api = 1
+requires = ["transform"]
+description = "Pose history (Alt+Z): a trail of ghosts showing where the selected item used to be; click one to put the item back. Saved with the scene."
