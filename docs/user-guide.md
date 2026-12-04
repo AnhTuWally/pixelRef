@@ -357,7 +357,7 @@ adjusted by its handles without leaving the tool.
 | Rectangle | `R` | reshape points, a corner-radius handle, dashed/dotted lines, hatch fills |
 | Ellipse | `O` | `Shift` draws a circle; the same points, lines and fills as rectangles |
 | Arrow | `A` | a handle on each end (`Shift` snaps to 45°), arrowheads on either or both ends |
-| Line | `L` | drag for a straight line, or click, click… for a polyline (`Enter` / double-click ends it). A handle on every point; `Shift` snaps the angle, `Ctrl` aims at a vanishing point. Options: ends and end markers, taper, outline, **Infinite** (a guide across the view) and **Measure** (length, angle, or a multiple of the line marked as the measure unit). Never arrowheads |
+| Line | `L` | drag for a straight line, or click, click… for a polyline (`Enter` / double-click ends it). A handle on every point; `Shift` snaps the angle, `Ctrl` aims at a vanishing point. Options (also in the Inspector's Line section): ends and end markers, **Infinite** (a guide across the view) and **Measure** (length, angle, or a multiple of the line marked as the measure unit). Never arrowheads |
 | Blur | `B` | blurs whatever is under it, see [Blur and pixelate](#blur-and-pixelate) |
 | Pixelate | `X` | shows whatever is under it as blocks |
 | Step | `N` | numbered markers, see [Steps](#steps) |

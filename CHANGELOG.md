@@ -19,8 +19,10 @@ All notable changes to pixelRef are documented here.
     **measure unit** and other measured lines show their length as a multiple of it
     (e.g. "×3.50" heads).
   - **Ends**: round, square or flat, with a dot or bar marker on either end.
-  - **Outline**: a contrasting border so the line shows on light and dark images.
-  - **Taper**: thin the line out towards its end, its start or both.
+  - One style for the whole line: colour, width and dash apply to every segment and
+    to an infinite line's extension alike.
+  - The Inspector's **Line** section (under Stroke) has Infinite, Measure, Measure
+    unit, Ends and the end markers.
 
 ## [1.5.6] - 2026-12-04
 

@@ -7,7 +7,7 @@ import math
 from harness import QTest, approx, make, tmp_dir
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 
 
 def choose(combo, value) -> None:
@@ -574,18 +574,12 @@ def test_line_styles_infinite_and_measure():
     h = make()
     try:
         plain = h.run("arrow.polyline", [[0, 0], [100, 0]], thickness=8.0)
-        fancy = h.run("arrow.polyline", [[0, 50], [100, 50]], thickness=8.0, outline=1, start_marker="dot",
+        fancy = h.run("arrow.polyline", [[0, 50], [100, 50]], thickness=8.0, start_marker="dot",
                       end_marker="bar", cap="square")
         h.refresh()
         assert h.item(fancy).boundingRect().height() > h.item(plain).boundingRect().height()
-        for taper in ("end", "start", "both"):
-            path = segment.taper_path([QPointF(0, 0), QPointF(100, 0)], 10.0, taper, "flat", 0.0)
-            rect = path.boundingRect()
-            assert approx(rect.height(), 10.0, 0.5) and approx(rect.width(), 100.0, 0.5), (taper, rect)
-        thin_end = segment.taper_path([QPointF(0, 0), QPointF(100, 0)], 10.0, "end", "flat", 0.0)
-        assert thin_end.contains(QPointF(5, 4)) and not thin_end.contains(QPointF(95, 4))
         # Every look draws.
-        for values in ({"taper": "both", "outline": 1}, {"stroke_style": "dash", "outline": 1},
+        for values in ({"stroke_style": "dash", "cap": "flat"},
                        {"stroke_style": "none", "start_marker": "bar", "end_marker": "dot"}):
             h.run("arrow.polyline", [[0, 100], [60, 130], [120, 100]], **values)
         h.grab()
@@ -597,6 +591,13 @@ def test_line_styles_infinite_and_measure():
         far = h.view.to_viewport(QPointF(250, 300)).toPoint()
         assert QColor(h.grab().pixel(far)).green() > 150
         assert QColor(h.grab(clean=True).pixel(far)).green() < 150
+        # The extension follows the line's style: its colour, and no line at all for "none".
+        h.run("set_attr", guide, "color", [0, 0, 220])
+        h.refresh()
+        assert QColor(h.grab().pixel(far)).blue() > 150
+        h.run("set_attr", guide, "stroke_style", "none")
+        h.refresh()
+        assert QColor(h.grab().pixel(far)).blue() < 150
         # Measure: length, angle, and a multiple of the unit line's length.
         unit = h.run("arrow.polyline", [[0, 400], [100, 400]], measure=1, measure_unit=1)
         ruler = h.run("arrow.polyline", [[0, 450], [250, 450]], measure=1)
@@ -605,11 +606,35 @@ def test_line_styles_infinite_and_measure():
         assert segment.measure_text(h.item(unit), h.item(unit)).startswith("1 unit")
         h.grab()
         # Saved and loaded intact.
-        poly = h.run("arrow.polyline", [[0, 600], [50, 650], [100, 600]], taper="end", end_marker="dot")
+        poly = h.run("arrow.polyline", [[0, 600], [50, 650], [100, 600]], cap="square", end_marker="dot")
         path = tmp_dir() / "lines.pxref"
         assert h.save_to(path) and h.open(path)
-        assert len(h.attr(poly, "points")) == 3 and h.attr(poly, "taper") == "end"
+        assert len(h.attr(poly, "points")) == 3 and h.attr(poly, "end_marker") == "dot"
         assert h.attr(guide, "extend") == 1
+    finally:
+        h.close()
+
+
+def test_line_settings_in_inspector():
+    h = make()
+    try:
+        line = h.run("arrow.polyline", [[0, 0], [100, 0]])
+        h.refresh()
+        h.select([line])
+        sections = [w for w in h.inspector.findChildren(QWidget) if getattr(w, "key", None) == "line"]
+        assert sections, "a Line has a Line section"
+        section = sections[0]
+        assert set(section.editors) == {"extend", "measure", "measure_unit", "cap", "start_marker", "end_marker"}
+        section.editors["extend"].setChecked(True)
+        assert h.attr(line, "extend") == 1
+        h.undo()
+        assert h.attr(line, "extend") == 0
+        h.redo()
+        h.run("set_attr", line, "measure", 1)
+        h.select([])
+        h.select([line])
+        assert section.editors["measure"].isChecked()
+        assert h.app.tools.get("line").options.specs.keys().isdisjoint({"taper", "outline", "outline_color"})
     finally:
         h.close()
 

@@ -1,5 +1,5 @@
-"""Qt side of Lines (``annotation_segment``): the item, its drawing (caps, end markers,
-taper, outline), a handle on every point, the Line tool (straight lines, polylines,
+"""Qt side of Lines (``annotation_segment``): the item, its drawing (caps, end markers),
+the Inspector's Line section, a handle on every point, the Line tool (straight lines, polylines,
 angle steps, aiming at vanishing points), and the view overlay that draws infinite
 lines' extensions and measurements.
 
@@ -23,12 +23,11 @@ from pixelref.plugin_api import Attr
 from pixelref.plugin_api.ui import HANDLED, NodeItemMixin, PointerEvent, Tool, paint, theme
 from pixelref.plugin_api.ui import widgets as _widgets
 
-from . import CAP_STYLES, LINE_STYLES, MARKERS, SEGMENT_STYLE, TAPERS
+from . import CAP_STYLES, LINE_STYLES, MARKERS, SEGMENT_INSPECTOR, SEGMENT_STYLE
 
 NODE_TYPE = "annotation_segment"
 CAPS = {"round": Qt.RoundCap, "square": Qt.SquareCap, "flat": Qt.FlatCap}
 ANGLE_STEPS = ("15", "30", "45", "90")
-TAPER_MIN = 0.12  # a tapered end's width, as a fraction of the full width
 CLICK_SLOP = 4.0  # viewport px: less movement than this is a click, not a drag
 
 _ITEMS: "weakref.WeakSet[SegmentItem]" = weakref.WeakSet()
@@ -75,17 +74,6 @@ def angle_of(a: QPointF, b: QPointF) -> float:
     return math.degrees(math.atan2(-(b.y() - a.y()), b.x() - a.x())) + 0.0
 
 
-def taper_factor(mode: str, s: float) -> float:
-    """Width at ``s`` (0 = first point, 1 = last), as a fraction of the full width."""
-    if mode == "end":
-        return 1.0 - (1.0 - TAPER_MIN) * s
-    if mode == "start":
-        return TAPER_MIN + (1.0 - TAPER_MIN) * s
-    if mode == "both":
-        return TAPER_MIN + (1.0 - TAPER_MIN) * math.sin(math.pi * s)
-    return 1.0
-
-
 # ---- Drawing ------------------------------------------------------------------------------
 
 
@@ -97,18 +85,10 @@ def style_from(values: dict[str, Any]) -> dict[str, Any]:
         "cap": str(values.get("cap", "round")),
         "start_marker": str(values.get("start_marker", "none")),
         "end_marker": str(values.get("end_marker", "none")),
-        "taper": str(values.get("taper", "none")),
-        "outline": bool(values.get("outline", 0)),
-        "outline_color": _widgets.color_from(values.get("outline_color", [0, 0, 0])),
         "extend": bool(values.get("extend", 0)),
         "measure": bool(values.get("measure", 0)),
         "measure_unit": bool(values.get("measure_unit", 0)),
     }
-
-
-def outline_extra(thickness: float) -> float:
-    """How far an outline reaches past the line on each side."""
-    return max(1.5, thickness * 0.35)
 
 
 def marker_reach(kind: str, thickness: float) -> float:
@@ -119,106 +99,41 @@ def marker_reach(kind: str, thickness: float) -> float:
     return 0.0
 
 
-TAPER_SAMPLES = 32  # width samples along the whole line
-
-
-def taper_path(points: list[QPointF], thickness: float, mode: str, cap: str, extra: float) -> QPainterPath:
-    """The outline of a tapered polyline (filled, not stroked): one outline per segment, its
-    width sampled along it, joined by round corners."""
-    total = polyline_length(points)
-
-    def half_width(walked: float) -> float:
-        factor = taper_factor(mode, (walked / total) if total > 1e-9 else 0.0)
-        return thickness * factor / 2.0 + extra * max(0.35, factor)  # an outline thins out with the line
-
-    path = QPainterPath()
-    path.setFillRule(Qt.WindingFill)
-    last = len(points) - 1
-    walked = 0.0
-    for i in range(last):
-        a, b = points[i], points[i + 1]
-        seg = _length(a, b)
-        d = _unit(a, b)
-        n = QPointF(-d.y(), d.x())
-        steps = max(1, math.ceil(TAPER_SAMPLES * seg / total)) if total > 1e-9 else 1
-        samples = [(a + (b - a) * (k / steps), half_width(walked + seg * k / steps)) for k in range(steps + 1)]
-        if cap == "square":  # a square end reaches half its width past the point
-            if i == 0:
-                samples.insert(0, (a - d * samples[0][1], samples[0][1]))
-            if i + 1 == last:
-                samples.append((b + d * samples[-1][1], samples[-1][1]))
-        left = [p + n * w for p, w in samples]
-        right = [p - n * w for p, w in reversed(samples)]
-        piece = QPainterPath()
-        piece.addPolygon(QPolygonF(left + right))
-        piece.closeSubpath()
-        path = path.united(piece)
-        walked += seg
-        if i + 1 < last or cap == "round":  # round corners, and a round last end
-            dot = QPainterPath()
-            w = half_width(walked)
-            dot.addEllipse(b, w, w)
-            path = path.united(dot)
-    if cap == "round":
-        dot = QPainterPath()
-        w = half_width(0.0)
-        dot.addEllipse(points[0], w, w)
-        path = path.united(dot)
-    return path
-
-
-def _marker(painter: QPainter, kind: str, at: QPointF, toward: QPointF, thickness: float, color: QColor,
-            extra: float) -> None:
+def _marker(painter: QPainter, kind: str, at: QPointF, toward: QPointF, thickness: float, color: QColor) -> None:
     if kind == "dot":
-        radius = marker_reach("dot", thickness) + extra
+        radius = marker_reach("dot", thickness)
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
         painter.drawEllipse(at, radius, radius)
     elif kind == "bar":
         d = _unit(at, toward)
         n = QPointF(-d.y(), d.x()) * marker_reach("bar", thickness)
-        painter.setPen(QPen(color, max(1.5, thickness * 0.8) + 2.0 * extra, Qt.SolidLine, Qt.RoundCap))
+        painter.setPen(QPen(color, max(1.5, thickness * 0.8), Qt.SolidLine, Qt.RoundCap))
         painter.setBrush(Qt.NoBrush)
         painter.drawLine(at + n, at - n)
 
 
-def _paint_pass(painter: QPainter, points: list[QPointF], style: dict[str, Any], thickness: float, color: QColor,
-                extra: float, cache: dict[Any, QPainterPath] | None) -> None:
-    if style["taper"] != "none":
-        key = ("taper", extra)
-        path = cache.get(key) if cache is not None else None
-        if path is None:
-            path = taper_path(points, thickness, style["taper"], style["cap"], extra)
-            if cache is not None:
-                cache[key] = path
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(color)
-        painter.drawPath(path)
-    elif style["stroke_style"] != "none":
-        pen_style = paint.PEN_STYLES.get(style["stroke_style"], Qt.SolidLine)
-        width = thickness + 2.0 * extra
-        pen = QPen(color, width, pen_style, CAPS.get(style["cap"], Qt.RoundCap), Qt.RoundJoin)
-        if extra and pen_style != Qt.SolidLine:
-            # Dashes are measured in pen widths: keep the outline's dashes under the line's.
-            pattern = QPen(color, thickness, pen_style).dashPattern()
-            pen.setDashPattern([value * thickness / width for value in pattern])
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawPolyline(QPolygonF(points))
-    _marker(painter, style["start_marker"], points[0], points[1], thickness, color, extra)
-    _marker(painter, style["end_marker"], points[-1], points[-2], thickness, color, extra)
+def line_pen(style: dict[str, Any], thickness: float) -> QPen | None:
+    """The pen for the line and its infinite extension (None: style "none", no line)."""
+    if style["stroke_style"] == "none":
+        return None
+    pen_style = paint.PEN_STYLES.get(style["stroke_style"], Qt.SolidLine)
+    return QPen(style["color"], thickness, pen_style, CAPS.get(style["cap"], Qt.RoundCap), Qt.RoundJoin)
 
 
-def paint_segment(painter: QPainter, points: list[QPointF], style: dict[str, Any], thickness: float,
-                  cache: dict[Any, QPainterPath] | None = None) -> None:
-    """Draw a Line through ``points`` (an outline pass under it when it has one)."""
+def paint_segment(painter: QPainter, points: list[QPointF], style: dict[str, Any], thickness: float) -> None:
+    """Draw a Line through ``points``: one style (colour, width, dash, ends) for all of it."""
     if len(points) < 2:
         return
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing, True)
-    if style["outline"]:
-        _paint_pass(painter, points, style, thickness, style["outline_color"], outline_extra(thickness), cache)
-    _paint_pass(painter, points, style, thickness, style["color"], 0.0, cache)
+    pen = line_pen(style, thickness)
+    if pen is not None:
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPolyline(QPolygonF(points))
+    _marker(painter, style["start_marker"], points[0], points[1], thickness, style["color"])
+    _marker(painter, style["end_marker"], points[-1], points[-2], thickness, style["color"])
     painter.restore()
 
 
@@ -234,7 +149,6 @@ class SegmentItem(NodeItemMixin, QGraphicsItem):
         self._points = [QPointF(0.0, 0.0), QPointF(100.0, 0.0)]
         self._thickness = 2.0
         self.style = style_from({})
-        self._cache: dict[Any, QPainterPath] = {}
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
@@ -247,9 +161,10 @@ class SegmentItem(NodeItemMixin, QGraphicsItem):
             points = [[0.0, 0.0], [100.0, 0.0]]
         self._points = [QPointF(float(p[0]), float(p[1])) for p in points]
         self._thickness = max(0.5, float(attrs.get("thickness", 2.0)))
+        before = self.style
         self.style = style_from(attrs)
-        self._cache = {}
         self.update()
+        self._update_views(before)
 
     @property
     def thickness(self) -> float:
@@ -273,8 +188,8 @@ class SegmentItem(NodeItemMixin, QGraphicsItem):
     def set_point(self, index: int, point: QPointF) -> None:
         self.prepareGeometryChange()
         self._points[index] = QPointF(point)
-        self._cache = {}
         self.update()
+        self._update_views()
         self._notify_moved()
 
     def commit_values(self) -> dict[str, Any]:
@@ -301,8 +216,6 @@ class SegmentItem(NodeItemMixin, QGraphicsItem):
             reach = max(reach, self._thickness * 0.75)
         for kind in (self.style["start_marker"], self.style["end_marker"]):
             reach = max(reach, marker_reach(kind, self._thickness) + self._thickness)
-        if self.style["outline"]:
-            reach += outline_extra(self._thickness)
         pad = reach + 1.0
         return self.content_rect().adjusted(-pad, -pad, pad, pad)
 
@@ -315,13 +228,26 @@ class SegmentItem(NodeItemMixin, QGraphicsItem):
         stroker.setJoinStyle(Qt.RoundJoin)
         return stroker.createStroke(path)
 
+    def _update_views(self, before: dict[str, Any] | None = None) -> None:
+        """An infinite or measured line also draws over the whole view (its extension, its
+        label): repaint all of it, so a change shows on every part at once."""
+        overlays = ("extend", "measure", "measure_unit")
+        if not any(self.style[k] or (before is not None and before[k]) for k in overlays):
+            return
+        qscene = self.scene()
+        for view in qscene.views() if qscene is not None else ():
+            view.viewport().update()
+
     def itemChange(self, change, value):  # noqa: ANN001
+        if change in (QGraphicsItem.ItemPositionHasChanged, QGraphicsItem.ItemTransformHasChanged,
+                      QGraphicsItem.ItemVisibleHasChanged):
+            self._update_views()
         if change == QGraphicsItem.ItemPositionHasChanged:
             self._notify_moved()
         return super().itemChange(change, value)
 
     def paint_content(self, painter: QPainter, option, widget=None) -> None:  # noqa: ANN001
-        paint_segment(painter, self._points, self.style, self._thickness, self._cache)
+        paint_segment(painter, self._points, self.style, self._thickness)
 
 
 def live_items(qscene: Any) -> Iterator[SegmentItem]:
@@ -480,9 +406,6 @@ class LineTool(Tool):
         Attr("cap", "enum", "round", choices=CAP_STYLES, label="Ends"),
         Attr("start_marker", "enum", "none", choices=MARKERS, label="Start marker"),
         Attr("end_marker", "enum", "none", choices=MARKERS, label="End marker"),
-        Attr("taper", "enum", "none", choices=TAPERS, label="Taper"),
-        Attr("outline", "flag", 0, label="Outline"),
-        Attr("outline_color", "color", [0, 0, 0], label="Outline color"),
         Attr("extend", "flag", 0, label="Infinite"),
         Attr("measure", "flag", 0, label="Measure"),
         Attr("angle_step", "enum", "45", choices=ANGLE_STEPS, label="Shift snaps (°)"),
@@ -681,21 +604,15 @@ def _scale_of(item: Any) -> float:
 
 
 def _paint_extension(view: Any, painter: QPainter, item: SegmentItem, points: list[QPointF]) -> None:
+    """The infinite part, past both ends: the same pen as the line itself."""
+    pen = line_pen(item.style, max(1.0, item.thickness * _scale_of(item) * view.zoom_level()))
+    if pen is None:
+        return
     area = QRectF(view.viewport().rect())
     reach = math.hypot(area.width(), area.height())
-    thickness = max(1.0, item.thickness * _scale_of(item) * view.zoom_level())
-    pen_style = paint.PEN_STYLES.get(item.style["stroke_style"], Qt.SolidLine)
-    if item.style["stroke_style"] == "none":
-        pen_style = Qt.DashLine
-    ends = [(points[0], _unit(points[1], points[0])), (points[-1], _unit(points[-2], points[-1]))]
-    passes = [(item.style["color"], thickness)]
-    if item.style["outline"]:
-        passes.insert(0, (item.style["outline_color"], thickness + 2.0 * outline_extra(thickness)))
-    for color, width in passes:
-        painter.setPen(QPen(color, width, pen_style, CAPS.get(item.style["cap"], Qt.RoundCap)))
-        for start, d in ends:
-            far = reach + _length(start, area.center())
-            painter.drawLine(start, start + d * far)
+    painter.setPen(pen)
+    for start, d in ((points[0], _unit(points[1], points[0])), (points[-1], _unit(points[-2], points[-1]))):
+        painter.drawLine(start, start + d * (reach + _length(start, area.center())))
 
 
 def _paint_label(view: Any, painter: QPainter, text: str, points: list[QPointF], offset: float) -> None:
@@ -741,8 +658,44 @@ def paint_segments_overlay(view: Any, painter: QPainter) -> None:
     painter.restore()
 
 
+# ---- Inspector -----------------------------------------------------------------------------
+
+
+class LineSection(_widgets.InspectorSection):
+    """The Inspector's Line section: Infinite, Measure, Measure unit, ends and end markers
+    (colour, width and dash style are in the Stroke section above it)."""
+
+    def __init__(self, ui: Any, parent: QWidget) -> None:
+        super().__init__("line", "Line", parent)
+        self.ui = ui
+        self._name: str | None = None
+        self._updating = False
+        self.editors: dict[str, Any] = {}
+        specs = ui.session.types.attrs(NODE_TYPE)
+        for name in SEGMENT_INSPECTOR:
+            spec = specs[name]
+            editor = _widgets.editor_for(spec, self.body)
+            _widgets.bind_edits(ui.app, editor, lambda value, n=name: self._commit(n, value),
+                                f"Set {spec.nice_name.lower()}")
+            self.editors[name] = editor
+            self.form.addRow(_widgets.attr_label(ui.session, spec, editor, NODE_TYPE, False, self.body), editor)
+
+    def _commit(self, name: str, value: Any) -> None:
+        if not self._updating and self._name is not None:
+            self.ui.app.run_command("set_attr", self._name, name, value)
+
+    def refresh(self, info: Any) -> None:
+        self._name = info.names[0]
+        self._updating = True
+        try:
+            for name, editor in self.editors.items():
+                editor.write(info.attrs.get(name))
+        finally:
+            self._updating = False
+
+
 def activate_segment_ui(ui: Any) -> None:
-    from pixelref.plugin_api.contracts import StrokeStyle
+    from pixelref.plugin_api.contracts import InspectorSection, StrokeStyle
 
     def factory(_canvas: Any, node: dict[str, Any]) -> SegmentItem:
         item = SegmentItem(node["name"])
@@ -754,3 +707,7 @@ def activate_segment_ui(ui: Any) -> None:
     ui.contribute("gizmo.handles", SegmentHandles())
     ui.contribute("stroke.styles", StrokeStyle(NODE_TYPE, color_attr="color"))
     ui.overlay(paint_segments_overlay, order=40.0)
+    ui.contribute("inspector.sections", InspectorSection(
+        key="line", title="Line", order=41,
+        applies=lambda info: info.single and info.node.get("type") == NODE_TYPE,
+        build=lambda parent, _inspector: LineSection(ui, parent)))

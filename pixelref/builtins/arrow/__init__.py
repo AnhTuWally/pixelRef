@@ -10,7 +10,6 @@ from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, CAP_ERASABLE, Attr, 
 LINE_STYLES = ("solid", "dash", "dot", "dashdot", "none")
 CAP_STYLES = ("round", "square", "flat")
 MARKERS = ("none", "dot", "bar")
-TAPERS = ("none", "end", "start", "both")  # which end(s) thin out
 
 
 def _bounds(_session: Any, node: Any) -> list[float]:
@@ -65,20 +64,18 @@ SEGMENT_TYPE = NodeType(
         Attr("thickness", "float", 2.0, minimum=0.5, soft_min=0.5, soft_max=40.0, step=0.5, precision=1, unit="px",
              group="Stroke"),
         Attr("stroke_style", "enum", "solid", choices=LINE_STYLES, group="Stroke"),
-        Attr("cap", "enum", "round", choices=CAP_STYLES, group="Stroke", doc="How the line's ends are shaped"),
+        Attr("cap", "enum", "round", choices=CAP_STYLES, label="Ends", group="Stroke", doc="How the line's ends are shaped"),
         Attr("start_marker", "enum", "none", choices=MARKERS, group="Stroke", doc="A dot or bar on the first point"),
         Attr("end_marker", "enum", "none", choices=MARKERS, group="Stroke", doc="A dot or bar on the last point"),
-        Attr("taper", "enum", "none", choices=TAPERS, group="Stroke",
-             doc="Thin the line out towards its end, its start or both (drawn solid)"),
-        Attr("outline", "flag", 0, group="Stroke", doc="A contrasting border so the line shows on any image"),
-        Attr("outline_color", "color", [0, 0, 0], group="Stroke"),
     ),
-    quick_attrs=("color", "thickness", "stroke_style", "taper", "outline", "extend", "measure"),
+    quick_attrs=("color", "thickness", "stroke_style", "extend", "measure"),
 )
 
 # The attributes the Line tool's options carry over to new lines.
-SEGMENT_STYLE = ("color", "thickness", "stroke_style", "cap", "start_marker", "end_marker", "taper", "outline",
-                 "outline_color", "extend", "measure")
+SEGMENT_STYLE = ("color", "thickness", "stroke_style", "cap", "start_marker", "end_marker", "extend", "measure")
+
+# Shown in the Inspector's Line section (colour, width and dash style are in its Stroke section).
+SEGMENT_INSPECTOR = ("extend", "measure", "measure_unit", "cap", "start_marker", "end_marker")
 
 
 def activate(ctx: Any) -> None:
