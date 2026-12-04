@@ -77,6 +77,8 @@ class SelectTool(Tool):
                 if "own" not in op:  # the start state, kept so we can take the move over from Qt at any point
                     op["own"] = self._start_snap_move()
                     op["taken"] = False
+                    # Where the selection was, drawn as a ghost until you let go (a copy: the cache changes).
+                    op["ghost"] = QPainterPath(_outline_paths(self.ui, e.view)[0])
                 if op["own"] is None:
                     return DEFAULT
                 if not op["taken"]:
@@ -97,7 +99,7 @@ class SelectTool(Tool):
             self.op = None
             if op["kind"] == "move":
                 canvas.end_interaction("Move")
-                if op.get("taken"):
+                if "own" in op:  # clear the ghost (and any guides)
                     e.view.viewport().update()
                 return DEFAULT
             self.ui.app.set_selection_live(False)
@@ -192,6 +194,8 @@ class SelectTool(Tool):
             painter.setBrush(theme.RUBBER_FILL)
             painter.drawRect(op["rect"].adjusted(0.5, 0.5, -0.5, -0.5))
             return
+        if op is not None and op["kind"] == "move" and op.get("ghost") is not None:
+            self._paint_ghost(view, painter, op["ghost"])
         if op is not None and op.get("taken"):
             self._paint_axis(view, painter, op["own"])
             self._paint_guides(view, painter, op["own"]["guides"])
@@ -224,6 +228,21 @@ class SelectTool(Tool):
             painter.drawPath(scene_path)
             painter.restore()
 
+
+    def _paint_ghost(self, view: Any, painter: QPainter, path: QPainterPath) -> None:
+        """The selection's outline where the move started: a faint dashed ghost."""
+        if path.isEmpty():
+            return
+        painter.save()
+        painter.setTransform(view.viewportTransform(), False)
+        painter.setBrush(Qt.NoBrush)
+        color = QColor(theme.MUTED)
+        color.setAlpha(170)
+        pen = QPen(color, 1.0, Qt.DashLine)
+        pen.setCosmetic(True)
+        painter.setPen(pen)
+        painter.drawPath(path)
+        painter.restore()
 
     def _paint_axis(self, view: Any, painter: QPainter, state: dict[str, Any]) -> None:
         """The line a locked move slides along: through the selection's starting centre, across the view."""

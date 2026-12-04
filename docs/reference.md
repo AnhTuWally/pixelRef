@@ -116,6 +116,8 @@ the plugin that provides it.
 ### Selecting and transforming (`select`, `gizmo`, `transform`, `crop`, `order`)
 
 - Click, rubber-band, and `Shift`/`Ctrl`-click to add. `Ctrl+A` selects all.
+- While you drag a selection, a faint dashed ghost outline shows where it
+  started.
 - Hold `Shift` while dragging a selection to lock the move horizontally or
   vertically, whichever way you've moved further; a dashed line shows the axis.
   It works together with `Ctrl` flipping snapping.

@@ -79,3 +79,20 @@ def test_plain_drag_moves_freely():
         assert approx(moved[0], 60, 1.0) and approx(moved[1], 20, 1.0), moved
     finally:
         h.close()
+
+
+def test_a_ghost_outline_shows_where_the_selection_started():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        h.drag(h.vp(50, 25), h.vp(110, 85), release=False)
+        tool = h.app.tools.active
+        ghost = tool.op["ghost"].boundingRect()
+        assert approx(ghost.left(), 0, 0.01) and approx(ghost.top(), 0, 0.01), ghost
+        assert approx(ghost.width(), 100, 0.01) and approx(ghost.height(), 50, 0.01), ghost
+        h.grab()  # painting the ghost mid-move
+        h.mouse("release", h.vp(110, 85))
+        assert tool.op is None and h.attr("Img", "translate") == [60, 60]
+    finally:
+        h.close()
