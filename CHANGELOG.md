@@ -7,9 +7,20 @@ All notable changes to pixelRef are documented here.
 ### Added
 
 - **Line tool (L)**: drag to draw a plain straight line. Lines are their own kind of
-  element, separate from arrows (A), and never have arrowheads. Shift snaps to 45°;
-  drag a selected line's end points to adjust it. Colour, width and dash style are
-  set in its options, and the Line and Arrow tools keep their own defaults.
+  element, separate from arrows (A), and never have arrowheads; the Line and Arrow
+  tools keep their own defaults. Drag a selected line's points to adjust it.
+  - **Polylines**: click, click, click… for connected segments in one line; Enter,
+    a double-click or Esc ends it, Backspace takes the last point back.
+  - **Angle steps**: Shift snaps to 15°, 30°, 45° or 90° steps (a tool option).
+  - **Infinite lines**: extend past both ends across the whole view, as guides for
+    horizons and perspective. Hold **Ctrl** while drawing to aim the new line at a
+    vanishing point (where two infinite lines meet).
+  - **Measure**: show a line's length and angle beside it. Mark one line as the
+    **measure unit** and other measured lines show their length as a multiple of it
+    (e.g. "×3.50" heads).
+  - **Ends**: round, square or flat, with a dot or bar marker on either end.
+  - **Outline**: a contrasting border so the line shows on light and dark images.
+  - **Taper**: thin the line out towards its end, its start or both.
 
 ## [1.5.6] - 2026-12-04
 

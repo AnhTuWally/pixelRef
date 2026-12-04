@@ -216,7 +216,7 @@ adjusted by its handles without leaving the tool.
 | Rectangle | `R` | `annotation_rect` | corner radius handle, dashed/dotted strokes, hatch fills |
 | Ellipse | `O` | `annotation_rect` with `shape` "ellipse" | `Shift` for a circle; the rectangle's points, strokes and fills |
 | Arrow | `A` | `annotation_line` | a handle on each end (`Shift` snaps to 45°), arrowheads at either or both ends |
-| Line | `L` | `annotation_segment` | a plain straight line: a handle on each end (`Shift` snaps to 45°), never arrowheads |
+| Line | `L` | `annotation_segment` | drag: a straight line; click, click…: a polyline (`Enter` / double-click / `Esc` ends it, `Backspace` undoes a point). A handle on every point; `Shift` snaps the angle (15/30/45/90° option); `Ctrl` aims at vanishing points. Never arrowheads |
 | Pen | `P` | `annotation_drawing` holding `annotation_path` strokes | one drawing per tool session. Double-click a drawing or press `Shift+P` to edit it, `Ctrl+Shift+G` separates it into strokes, `Ctrl+J` combines strokes |
 | Step | `N` | `annotation_step` | counts up (1 2 3, A B C, a b c, I II III). Drag while placing to add a pointer. *Renumber Steps* closes gaps |
 | Blur | `B` | `annotation_blur` | blurs whatever is under it, live |
@@ -529,7 +529,7 @@ such as link endpoints, are left out. Enum choices are in brackets.
 | `annotation_text` (text) | `text`, `color`, `font_family`, `font_size`, `bold`, `italic`, `underline`, `strike`, `highlight_color`, `align` (left/center/right/justify), `background_color`, `fill_style`, `border_color`, `border_width`, `border_style`, `corner_radius`, `padding`, `text_width` | color, font_size, bold, italic, align, background_color |
 | `annotation_rect` (rect) | `size`, `stroke_color`, `fill_color`, `fill_opacity`, `fill_style` (solid/dense/sparse/diagonal/cross/horizontal/vertical/grid/none), `thickness`, `stroke_style` (solid/dash/dot/dashdot/none), `corner_radius` | stroke_color, thickness, stroke_style, fill_color, fill_opacity, corner_radius |
 | `annotation_line` (arrow) | `start`, `end`, `color`, `thickness`, `stroke_style`, `arrow`, `arrow_start` | color, thickness, stroke_style, arrow_start, arrow |
-| `annotation_segment` (line) | `start`, `end`, `color`, `thickness`, `stroke_style` | color, thickness, stroke_style |
+| `annotation_segment` (line) | `points`, `extend`, `measure`, `measure_unit`, `color`, `thickness`, `stroke_style`, `cap`, `start_marker`, `end_marker`, `taper`, `outline`, `outline_color` | color, thickness, stroke_style, taper, outline, extend, measure |
 | `annotation_drawing` (pen) | none: a container of strokes | opacity |
 | `annotation_path` (pen) | `color`, `thickness`, `stroke_style`, `smoothing`, `arrow`, `arrow_start` (and its points) | color, thickness, stroke_style, opacity |
 | `annotation_step` (steps) | `number`, `label_style` (number/upper/lower/roman), `radius`, `shape` (circle/rounded/square), `tail`, `fill_color`, `text_color`, `border_color`, `border` | number, fill_color, text_color, radius, label_style |

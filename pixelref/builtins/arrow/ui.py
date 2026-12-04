@@ -277,43 +277,6 @@ class ArrowTool(Tool):
         return panel
 
 
-class LineTool(ArrowTool):
-    """Draws plain straight lines (``annotation_segment``, which have no arrowheads)."""
-
-    id = "line"
-    title = "Line"
-    action_text = "Line Tool"
-    icon = "line"
-    tooltip = "Draw straight line (L) · drag its end points to adjust it"
-    keywords = "line straight segment draw annotation"
-    shortcuts = ("L",)
-    order = 21.5
-    option_specs = (
-        Attr("color", "color", [255, 64, 64], label="Color"),
-        Attr("thickness", "float", 4.0, minimum=0.5, maximum=200.0, soft_min=0.5, soft_max=40.0, step=0.5,
-             precision=1, unit="px", label="Width"),
-        Attr("stroke_style", "enum", "solid", choices=LINE_STYLES, label="Line"),
-    )
-    options_title = "Line options"
-    creates = "annotation_segment"
-    hint = "Drag to draw straight lines (Shift: snap 45°) · drag the selected one's end points · Esc / V to finish"
-    create_command = "arrow.line"
-
-    @property
-    def arrow_end(self) -> bool:
-        return False
-
-    @property
-    def arrow_start(self) -> bool:
-        return False
-
-    def banner(self, view: Any) -> str | None:
-        return "╱  Line · drag to draw (Shift snaps 45°)   —   Esc / V to finish"
-
-    def options_panel(self, parent: QWidget) -> QWidget:
-        return self.ui.service("brush").make_tool_panel(self, parent, names=("stroke_style",))
-
-
 def arrowhead_button(tool: Any, parent: QWidget, option: str, text: str, tip: str) -> Any:
     """A toggle bound to one of a tool's arrowhead (flag) options."""
     button = w.make_tool_button(text, tip + " (right-click: defaults)", True, parent=parent)
@@ -336,11 +299,10 @@ def activate_arrow_ui(ui: Any) -> None:
 
     ui.node_ui("annotation_line", factory=factory("annotation_line"), label="Arrow", icon="arrow",
                badge=("#d27b7b", "A"))
-    ui.node_ui("annotation_segment", factory=factory("annotation_segment"), label="Line", icon="line",
-               badge=("#d27b7b", "L"))
     ui.register_tool(ArrowTool(ui))
-    ui.register_tool(LineTool(ui))
-    for node_type in ("annotation_line", "annotation_segment"):
-        ui.contribute("gizmo.handles", LineHandles(node_type))
+    ui.contribute("gizmo.handles", LineHandles("annotation_line"))
     ui.contribute("stroke.styles", StrokeStyle("annotation_line", color_attr="color", arrows=True))
-    ui.contribute("stroke.styles", StrokeStyle("annotation_segment", color_attr="color"))
+
+    from .segment import activate_segment_ui
+
+    activate_segment_ui(ui)

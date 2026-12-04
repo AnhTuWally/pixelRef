@@ -455,7 +455,7 @@ def test_line_tool_draws_plain_straight_lines():
         assert approx(end.y(), start.y(), 0.5)
         assert len(h.nodes_of("annotation_segment")) == 2 and not h.nodes_of("annotation_line")
         # The selected line's end point can be dragged, like an arrow's.
-        h.drag(h.gizmo()["handles_vp"]["end"].toPoint(), h.vp(150, 150))
+        h.drag(h.gizmo()["handles_vp"]["p1"].toPoint(), h.vp(150, 150))
         end = item.sceneTransform().map(item.endpoint("end"))
         assert approx(end.x(), 150, 1) and approx(end.y(), 150, 1)
         assert len(h.nodes_of("annotation_segment")) == 2, "dragging a handle must not draw a new line"
@@ -483,6 +483,134 @@ def test_line_and_arrow_keep_their_own_style_defaults():
         assert arrow_tool.options.get("thickness") != 13.0 and arrow_tool.options.get("arrow") == 1
     finally:
         h.app.settings.remove("tools")
+        h.close()
+
+
+def _line_points(h, name):
+    item = h.item(name)
+    return [(p.x(), p.y()) for p in item.scene_points()]
+
+
+def test_line_tool_polyline_by_clicking():
+    h = make()
+    try:
+        h.set_tool("line")
+        # Click, click, click, then double-click: one Line through four points.
+        for x, y in ((0, 0), (100, 0), (100, 100)):
+            h.click(h.vp(x, y))
+            assert h.app.tools.active.busy
+        h.mouse("move", h.vp(200, 100), button=Qt.NoButton, buttons=Qt.NoButton)
+        h.grab()  # the polyline in progress is previewed
+        h.mouse("press", h.vp(200, 100))
+        h.mouse("release", h.vp(200, 100))
+        h.mouse("double", h.vp(200, 100))
+        h.mouse("release", h.vp(200, 100))
+        assert not h.app.tools.active.busy and h.tool() == "line"
+        lines = h.nodes_of("annotation_segment")
+        assert len(lines) == 1
+        points = _line_points(h, lines[0])
+        assert len(points) == 4, points
+        assert approx(points[2][0], 100, 1) and approx(points[2][1], 100, 1)
+        assert approx(points[3][0], 200, 1) and approx(points[3][1], 100, 1)
+        # Enter ends it; Backspace takes the last point back.
+        for x, y in ((0, 300), (100, 300), (100, 400)):
+            h.click(h.vp(x, y))
+        h.key(Qt.Key_Backspace)
+        h.key(Qt.Key_Return)
+        assert len(h.nodes_of("annotation_segment")) == 2
+        assert len(_line_points(h, h.sel()[0])) == 2
+        # Esc keeps a polyline that has a segment; a single click is dropped.
+        h.click(h.vp(0, 500))
+        h.click(h.vp(80, 500))
+        h.key(Qt.Key_Escape)
+        assert len(h.nodes_of("annotation_segment")) == 3 and h.tool() == "line"
+        h.click(h.vp(0, 600))
+        h.key(Qt.Key_Escape)
+        assert len(h.nodes_of("annotation_segment")) == 3
+        # A middle point has its own handle.
+        h.set_tool("line")
+        h.select([lines[0]])
+        h.drag(h.gizmo()["handles_vp"]["p1"].toPoint(), h.vp(100, -50))
+        points = _line_points(h, lines[0])
+        assert approx(points[1][0], 100, 1) and approx(points[1][1], -50, 1) and len(points) == 4
+    finally:
+        h.close()
+
+
+def test_line_tool_angle_step_option():
+    h = make()
+    try:
+        h.set_tool("line")
+        h.app.tools.get("line").options.set("angle_step", "15")
+        h.drag(h.vp(0, 0), h.vp(100, 31), modifiers=Qt.ShiftModifier)
+        (x0, y0), (x1, y1) = _line_points(h, h.sel()[0])
+        angle = math.degrees(math.atan2(y1 - y0, x1 - x0))
+        assert approx(angle, 15, 0.5), angle
+    finally:
+        h.app.settings.remove("tools")
+        h.close()
+
+
+def test_line_tool_ctrl_aims_at_vanishing_point():
+    h = make()
+    try:
+        # Two infinite lines that meet at (500, 0).
+        h.run("arrow.polyline", [[0, -100], [250, -50]], extend=1)
+        h.run("arrow.polyline", [[0, 100], [250, 50]], extend=1)
+        h.set_tool("line")
+        h.drag(h.vp(0, 200), h.vp(200, 140), modifiers=Qt.ControlModifier, release=False)
+        h.grab()  # the preview, with the vanishing point marked
+        h.mouse("release", h.vp(200, 140), modifiers=Qt.ControlModifier)
+        (x0, y0), (x1, y1) = _line_points(h, h.sel()[0])
+        # On the line from (0, 200) to (500, 0).
+        assert approx((y1 - y0) / (x1 - x0), -200 / 500, 0.01), (x0, y0, x1, y1)
+    finally:
+        h.close()
+
+
+def test_line_styles_infinite_and_measure():
+    from pixelref.builtins.arrow import segment
+
+    h = make()
+    try:
+        plain = h.run("arrow.polyline", [[0, 0], [100, 0]], thickness=8.0)
+        fancy = h.run("arrow.polyline", [[0, 50], [100, 50]], thickness=8.0, outline=1, start_marker="dot",
+                      end_marker="bar", cap="square")
+        h.refresh()
+        assert h.item(fancy).boundingRect().height() > h.item(plain).boundingRect().height()
+        for taper in ("end", "start", "both"):
+            path = segment.taper_path([QPointF(0, 0), QPointF(100, 0)], 10.0, taper, "flat", 0.0)
+            rect = path.boundingRect()
+            assert approx(rect.height(), 10.0, 0.5) and approx(rect.width(), 100.0, 0.5), (taper, rect)
+        thin_end = segment.taper_path([QPointF(0, 0), QPointF(100, 0)], 10.0, "end", "flat", 0.0)
+        assert thin_end.contains(QPointF(5, 4)) and not thin_end.contains(QPointF(95, 4))
+        # Every look draws.
+        for values in ({"taper": "both", "outline": 1}, {"stroke_style": "dash", "outline": 1},
+                       {"stroke_style": "none", "start_marker": "bar", "end_marker": "dot"}):
+            h.run("arrow.polyline", [[0, 100], [60, 130], [120, 100]], **values)
+        h.grab()
+        # Infinite: the extension is drawn over the view, past the line's own ends.
+        guide = h.run("arrow.polyline", [[-20, 300], [20, 300]], thickness=6.0, color=[0, 200, 0], extend=1)
+        h.refresh()
+        assert h.item(guide).boundingRect().width() < 100, "the line's own bounds stay its points"
+        h.select([])
+        far = h.view.to_viewport(QPointF(250, 300)).toPoint()
+        assert QColor(h.grab().pixel(far)).green() > 150
+        assert QColor(h.grab(clean=True).pixel(far)).green() < 150
+        # Measure: length, angle, and a multiple of the unit line's length.
+        unit = h.run("arrow.polyline", [[0, 400], [100, 400]], measure=1, measure_unit=1)
+        ruler = h.run("arrow.polyline", [[0, 450], [250, 450]], measure=1)
+        h.refresh()
+        assert segment.measure_text(h.item(ruler), h.item(unit)) == "×2.50 · 250 px · 0°"
+        assert segment.measure_text(h.item(unit), h.item(unit)).startswith("1 unit")
+        h.grab()
+        # Saved and loaded intact.
+        poly = h.run("arrow.polyline", [[0, 600], [50, 650], [100, 600]], taper="end", end_marker="dot")
+        path = tmp_dir() / "lines.pxref"
+        assert h.save_to(path) and h.open(path)
+        assert len(h.attr(poly, "points")) == 3 and h.attr(poly, "taper") == "end"
+        assert h.attr(guide, "extend") == 1
+    finally:
         h.close()
 
 
