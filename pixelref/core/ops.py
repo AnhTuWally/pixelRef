@@ -119,7 +119,7 @@ def diff_states(old: State, new: State) -> list[Op]:
     # Changes to nodes that exist on both sides.
     for node_id, before in old_nodes.items():
         after = new_nodes.get(node_id)
-        if after is None:
+        if after is None or after is before:  # the same dict: unchanged (Tracker reuses them)
             continue
         if before["parent"] != after["parent"]:
             ops.append({"op": "reparent", "id": node_id, "o": before["parent"], "n": after["parent"]})
@@ -134,17 +134,20 @@ def diff_states(old: State, new: State) -> list[Op]:
 
     # Child order: what the creates, deletes and reparents above would leave,
     # compared with the real new order.
-    for key in set(old_children) | set(new_children):
+    for key in (set(old_children) | set(new_children)) if old_children is not new_children else ():
         target = new_children.get(key, [])
         if key != _ROOT and key not in new_nodes:
             continue
         before_list = old_children.get(key, [])
         if key != _ROOT and key in removed:
             continue
+        if before_list == target:
+            continue
         expected = [i for i in before_list if i in new_nodes and new_nodes[i]["parent"] == (key or None)]
-        arriving = [i for i in target if i not in expected]
-        for node_id in arriving:  # left to right, so each index is valid when inserted
-            expected.insert(min(target.index(node_id), len(expected)), node_id)
+        staying = set(expected)
+        for position, node_id in enumerate(target):  # arrivals left to right: each index is valid when inserted
+            if node_id not in staying:
+                expected.insert(min(position, len(expected)), node_id)
         if expected != target:
             ops.append({"op": "order", "parent": key or None, "o": list(before_list), "n": list(target)})
 
@@ -435,37 +438,46 @@ def _is_asset_attr(scene: SceneGraph | None, node_type: str | None, key: str,
 class Tracker:
     """Keeps a state of a live scene and reports what changed since the last look.
 
-    ``changes()`` costs about as much as the nodes that changed: it reads
-    ``SceneGraph.node_revisions`` and ``structure_revision``, and falls back to a
-    full capture after deletes, renames and whole-scene loads (``removals``).
-    ``sync()`` accepts the scene as it is now without reporting anything (after
-    applying someone else's batch).
+    ``changes()`` costs about as much as the nodes that changed: a node is read
+    again only when its ``SceneGraph.node_revisions`` entry moved, its name changed
+    or it is a different ``Node`` object than last time (a whole-scene load or an
+    undo restore builds new ones). Unchanged nodes keep the *same* state dict, so
+    ``diff_states`` skips them by identity. ``sync()`` accepts the scene as it is
+    now without reporting anything (after applying someone else's batch).
     """
 
     def __init__(self, scene: SceneGraph) -> None:
         self.scene = scene
+        self._seen: dict[str, Any] = {}  # node id -> the Node object last read
         self.state: State = capture(scene)
+        self._seen = {node.id: node for node in scene.nodes.values()}
         self._mark()
 
     def _mark(self) -> None:
         self._revision = self.scene.revision
         self._structure = self.scene.structure_revision
-        self._removals = self.scene.removals
 
     def _current(self) -> State:
         scene = self.scene
-        if scene.removals != self._removals:
-            return capture(scene)
-        nodes = dict(self.state["nodes"])
+        old = self.state["nodes"]
+        seen = self._seen
         revisions = scene.node_revisions
-        for name, revision in revisions.items():
-            if revision > self._revision and name in scene.nodes:
-                nodes[scene.nodes[name].id] = node_state(scene, name)
+        last = self._revision
+        nodes: dict[str, Any] = {}
+        fresh: dict[str, Any] = {}
+        for name, node in scene.nodes.items():
+            node_id = node.id
+            fresh[node_id] = node
+            before = old.get(node_id)
+            if (before is not None and seen.get(node_id) is node and before["name"] == name
+                    and revisions.get(name, -1) <= last):
+                nodes[node_id] = before
+            else:
+                nodes[node_id] = node_state(scene, name)
+        self._seen = fresh
         children = self.state["children"]
-        if scene.structure_revision > self._structure:
+        if scene.structure_revision > self._structure or len(nodes) != len(old):
             children = _children_state(scene)
-            # A node's parent id can change without its own revision moving (a parent renamed
-            # does not change ids, so only reparent matters, and reparent bumps the node).
         return {"nodes": nodes, "children": children}
 
     def changes(self) -> list[Op]:
@@ -478,5 +490,6 @@ class Tracker:
         return batch
 
     def sync(self) -> None:
-        self.state = capture(self.scene) if self.scene.removals != self._removals else self._current()
+        if self.scene.revision != self._revision:
+            self.state = self._current()
         self._mark()
