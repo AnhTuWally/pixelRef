@@ -196,7 +196,7 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `arrow.create(x1: float, y1: float, x2: float, y2: float, name: str = 'Arrow', arrow: int = 1, arrow_start: int = 0, **attrs: Any)` | `create_arrow` | yes | Create a line from (x1, y1) to (x2, y2); an arrowhead at the end by default. |
-| `arrow.line(x1: float, y1: float, x2: float, y2: float, **attrs: Any)` | `create_line` | yes | Create a plain straight line (no arrowheads) from (x1, y1) to (x2, y2). |
+| `arrow.line(x1: float, y1: float, x2: float, y2: float, **attrs: Any)` | `create_line` | yes | Create a plain straight line from (x1, y1) to (x2, y2): a Line, which has no arrowheads. |
 
 ## attr_transfer
 

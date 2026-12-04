@@ -24,9 +24,9 @@ class LineItem(NodeItemMixin, QGraphicsItem):
     MIN_HIT_WIDTH = 10.0
     is_line = True
 
-    def __init__(self, node_name: str) -> None:
+    def __init__(self, node_name: str, node_type: str = "annotation_line") -> None:
         super().__init__()
-        self._init_node(node_name, "annotation_line", None)
+        self._init_node(node_name, node_type, None)
         self._start = QPointF(0.0, 0.0)
         self._end = QPointF(100.0, 0.0)
         self._stroke = QColor(255, 0, 0)
@@ -115,8 +115,10 @@ class LineItem(NodeItemMixin, QGraphicsItem):
 class LineHandles:
     """A selected line/arrow shows a handle on each end instead of a box."""
 
-    node_type = "annotation_line"
     labels = {"line_point": "Move line point"}
+
+    def __init__(self, node_type: str) -> None:
+        self.node_type = node_type
 
     def build(self, gizmo: Any, view: Any, item: Any, g: dict[str, Any]) -> dict[str, Any]:
         st = item.sceneTransform()
@@ -276,7 +278,7 @@ class ArrowTool(Tool):
 
 
 class LineTool(ArrowTool):
-    """Draws plain straight lines: the Arrow tool without arrowheads."""
+    """Draws plain straight lines (``annotation_segment``, which have no arrowheads)."""
 
     id = "line"
     title = "Line"
@@ -293,6 +295,7 @@ class LineTool(ArrowTool):
         Attr("stroke_style", "enum", "solid", choices=LINE_STYLES, label="Line"),
     )
     options_title = "Line options"
+    creates = "annotation_segment"
     hint = "Drag to draw straight lines (Shift: snap 45°) · drag the selected one's end points · Esc / V to finish"
     create_command = "arrow.line"
 
@@ -323,13 +326,21 @@ def arrowhead_button(tool: Any, parent: QWidget, option: str, text: str, tip: st
 
 
 def activate_arrow_ui(ui: Any) -> None:
-    def factory(_canvas: Any, node: dict[str, Any]) -> LineItem:
-        item = LineItem(node["name"])
-        item.apply_attrs(node.get("attrs", {}))
-        return item
+    def factory(node_type: str) -> Any:
+        def make(_canvas: Any, node: dict[str, Any]) -> LineItem:
+            item = LineItem(node["name"], node_type)
+            item.apply_attrs(node.get("attrs", {}))
+            return item
 
-    ui.node_ui("annotation_line", factory=factory, label="Arrow / line", icon="arrow", badge=("#d27b7b", "A"))
+        return make
+
+    ui.node_ui("annotation_line", factory=factory("annotation_line"), label="Arrow", icon="arrow",
+               badge=("#d27b7b", "A"))
+    ui.node_ui("annotation_segment", factory=factory("annotation_segment"), label="Line", icon="line",
+               badge=("#d27b7b", "L"))
     ui.register_tool(ArrowTool(ui))
     ui.register_tool(LineTool(ui))
-    ui.contribute("gizmo.handles", LineHandles())
+    for node_type in ("annotation_line", "annotation_segment"):
+        ui.contribute("gizmo.handles", LineHandles(node_type))
     ui.contribute("stroke.styles", StrokeStyle("annotation_line", color_attr="color", arrows=True))
+    ui.contribute("stroke.styles", StrokeStyle("annotation_segment", color_attr="color"))

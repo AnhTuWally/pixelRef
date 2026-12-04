@@ -65,7 +65,7 @@ the type's `compute` functions, or the canvas when it knows an item's drawn
 extent better. So scripts can measure things in batch mode too.
 
 Built-in types: `group` (grouping), `link` (links), `image` (image),
-`annotation_text` (text), `annotation_rect` (rect), `annotation_line` (arrow),
+`annotation_text` (text), `annotation_rect` (rect), `annotation_line` (arrow), `annotation_segment` (line),
 `annotation_path` and `annotation_drawing` (pen), `camera` and
 `display_preset` (views).
 

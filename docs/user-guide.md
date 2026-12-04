@@ -356,7 +356,8 @@ adjusted by its handles without leaving the tool.
 | Text note | `T` | see [Text notes](#text-notes) |
 | Rectangle | `R` | reshape points, a corner-radius handle, dashed/dotted lines, hatch fills |
 | Ellipse | `O` | `Shift` draws a circle; the same points, lines and fills as rectangles |
-| Arrow / line | `A` | a handle on each end (`Shift` snaps to 45°), arrowheads on either or both ends |
+| Arrow | `A` | a handle on each end (`Shift` snaps to 45°), arrowheads on either or both ends |
+| Line | `L` | a plain straight line: a handle on each end (`Shift` snaps to 45°), never arrowheads |
 | Blur | `B` | blurs whatever is under it, see [Blur and pixelate](#blur-and-pixelate) |
 | Pixelate | `X` | shows whatever is under it as blocks |
 | Step | `N` | numbered markers, see [Steps](#steps) |

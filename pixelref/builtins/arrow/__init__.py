@@ -1,4 +1,5 @@
-"""Arrows and lines: ``annotation_line`` nodes and the Arrow tool."""
+"""Arrows and lines: ``annotation_line`` nodes (arrows) with the Arrow tool, and
+``annotation_segment`` nodes (plain straight lines, never arrowheads) with the Line tool."""
 
 from __future__ import annotations
 
@@ -19,7 +20,7 @@ def _bounds(_session: Any, node: Any) -> list[float]:
 LINE_TYPE = NodeType(
     name="annotation_line",
     inherits="canvas_node",
-    label="Arrow / line",
+    label="Arrow",
     color_attr="color",
     capabilities=frozenset({CAP_CONTENT, CAP_ERASABLE, CAP_COLORABLE}),
     compute={"local_bounds": _bounds},
@@ -36,9 +37,28 @@ LINE_TYPE = NodeType(
     quick_attrs=("color", "thickness", "stroke_style", "arrow_start", "arrow"),
 )
 
+SEGMENT_TYPE = NodeType(
+    name="annotation_segment",
+    inherits="canvas_node",
+    label="Line",
+    color_attr="color",
+    capabilities=frozenset({CAP_CONTENT, CAP_ERASABLE, CAP_COLORABLE}),
+    compute={"local_bounds": _bounds},
+    attrs=(
+        Attr("start", "float2", [0.0, 0.0], group="Line"),
+        Attr("end", "float2", [100.0, 0.0], group="Line"),
+        Attr("color", "color", [255, 0, 0], group="Stroke"),
+        Attr("thickness", "float", 2.0, minimum=0.5, soft_min=0.5, soft_max=40.0, step=0.5, precision=1, unit="px",
+             group="Stroke"),
+        Attr("stroke_style", "enum", "solid", choices=LINE_STYLES, group="Stroke"),
+    ),
+    quick_attrs=("color", "thickness", "stroke_style"),
+)
+
 
 def activate(ctx: Any) -> None:
     ctx.register_node_type(LINE_TYPE)
+    ctx.register_node_type(SEGMENT_TYPE)
     session = ctx.session
 
     def create_line(x1: float, y1: float, x2: float, y2: float, name: str = "Arrow", arrow: int = 1,
@@ -56,9 +76,19 @@ def activate(ctx: Any) -> None:
         return final
 
     def create_plain_line(x1: float, y1: float, x2: float, y2: float, **attrs: Any) -> str:
-        """Create a plain straight line (no arrowheads) from (x1, y1) to (x2, y2)."""
-        attrs.update(arrow=0, arrow_start=0)
-        return create_line(x1, y1, x2, y2, name="Line", **attrs)
+        """Create a plain straight line from (x1, y1) to (x2, y2): a Line, which has no arrowheads."""
+        attrs.pop("arrow", None)
+        attrs.pop("arrow_start", None)
+        final = session.scene.unique_name("Line")
+        values = {
+            "translate": [round(float(x1), 3), round(float(y1), 3)],
+            "start": [0.0, 0.0],
+            "end": [round(float(x2) - float(x1), 3), round(float(y2) - float(y1), 3)],
+            **attrs,
+        }
+        session.scene.create_node("annotation_segment", final, attrs=values)
+        session.selection.set([final])
+        return final
 
     ctx.command("create", create_line, alias="create_arrow", label="Draw Arrow")
     ctx.command("line", create_plain_line, alias="create_line", label="Draw Line")

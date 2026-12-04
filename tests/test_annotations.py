@@ -440,7 +440,9 @@ def test_line_tool_draws_plain_straight_lines():
         assert h.tool() == "line", "the tool stays active after drawing"
         line = h.sel()[0]
         assert line.startswith("Line")
-        assert h.attr(line, "arrow") == 0 and h.attr(line, "arrow_start") == 0
+        node = h.app.session.scene.get_node(line)
+        assert node.node_type == "annotation_segment", "a Line is its own kind, not an arrow"
+        assert "arrow" not in node.attrs and "arrow_start" not in node.attrs, "a Line can't have arrowheads"
         item = h.item(line)
         start = item.sceneTransform().map(item.endpoint("start"))
         end = item.sceneTransform().map(item.endpoint("end"))
@@ -451,13 +453,36 @@ def test_line_tool_draws_plain_straight_lines():
         start = item.sceneTransform().map(item.endpoint("start"))
         end = item.sceneTransform().map(item.endpoint("end"))
         assert approx(end.y(), start.y(), 0.5)
-        assert len(h.nodes_of("annotation_line")) == 2
+        assert len(h.nodes_of("annotation_segment")) == 2 and not h.nodes_of("annotation_line")
+        # The selected line's end point can be dragged, like an arrow's.
+        h.drag(h.gizmo()["handles_vp"]["end"].toPoint(), h.vp(150, 150))
+        end = item.sceneTransform().map(item.endpoint("end"))
+        assert approx(end.x(), 150, 1) and approx(end.y(), 150, 1)
+        assert len(h.nodes_of("annotation_segment")) == 2, "dragging a handle must not draw a new line"
         # The panel has no arrowhead toggles, and the Arrow tool keeps its arrowheads.
         assert not hasattr(h.tool_panel("line"), "arrows_row")
         h.set_tool("arrow")
         h.drag(h.vp(0, 200), h.vp(100, 200))
         assert h.attr(h.sel()[0], "arrow") == 1
+        assert len(h.nodes_of("annotation_line")) == 1
     finally:
+        h.close()
+
+
+def test_line_and_arrow_keep_their_own_style_defaults():
+    h = make()
+    try:
+        h.set_tool("line")
+        h.drag(h.vp(0, 0), h.vp(120, 0))
+        line = h.sel()[0]
+        h.set_tool("select")
+        h.run("set_attr", line, "thickness", 13.0)
+        h.run("tools.save_defaults_from", line)
+        assert h.app.tools.get("line").options.get("thickness") == 13.0
+        arrow_tool = h.app.tools.get("arrow")
+        assert arrow_tool.options.get("thickness") != 13.0 and arrow_tool.options.get("arrow") == 1
+    finally:
+        h.app.settings.remove("tools")
         h.close()
 
 
