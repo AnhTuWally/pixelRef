@@ -1,9 +1,15 @@
-"""Compare Viewer: A/B image comparison with wipe, difference, mix, toggle and overlay modes.
+"""Compare Viewer: two images, A and B, in one frame: a wipe, an overlay, or a toggle.
 
-Modelled on Nuke and Natron viewers, the Compare Viewer takes two image inputs
-and provides real-time split-screen wiping, pixel difference inspection,
-onion-skin dissolve, 1:1 pixel alignment, and an overlay mode that composites
-B on top of A with a blend mode (multiply, screen, ...) and an opacity.
+Modelled on Nuke and Natron viewers. Three modes:
+
+- **wipe**: A on one side of a draggable (and rotatable) divider, B on the other;
+- **overlay**: B on top of A with a blend mode and an opacity: a crossfade
+  (normal), a pixel difference (difference, with a gain for faint changes),
+  multiply, screen, ... Alt+drag in the viewer lines B up on A;
+- **toggle**: one image at a time, flipped with ``\\`` or a click.
+
+``compare.compare_selected`` (Ctrl+Alt+B) makes a viewer from two selected
+images; with a viewer selected it moves it on to the next mode.
 """
 
 from __future__ import annotations
@@ -13,7 +19,7 @@ from typing import Any
 from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, CAP_ERASABLE, Attr, CommandError, NodeType
 
 COMPARE_TYPE_NAME = "compare_viewer"
-MODES = ("wipe", "difference", "mix", "toggle", "overlay")
+MODES = ("wipe", "overlay", "toggle")  # also the order compare_selected cycles through
 BLEND_MODES = ("normal", "multiply", "screen", "overlay", "add", "difference", "darken", "lighten")
 FIT_MODES = ("fit", "one_to_one", "fill", "stretch")
 ACTIVE_CHOICES = ("a", "b")
@@ -57,41 +63,56 @@ def _compute_local_bounds(session: Any, node: Any) -> list[float]:
     return [0.0, 0.0, w, h]
 
 
+def _upgrade(attrs: dict[str, Any], version: int) -> dict[str, Any]:
+    """Files from before schema 2: the mix and difference modes became overlay blends."""
+    if version < 2:
+        mode = attrs.get("mode")
+        if mode == "mix":
+            attrs.update(mode="overlay", blend_mode="normal", b_opacity=attrs.get("mix", 0.5))
+        elif mode == "difference":
+            attrs.update(mode="overlay", blend_mode="difference", b_opacity=1.0)
+        if "diff_gain" in attrs:
+            attrs["gain"] = min(float(attrs["diff_gain"]), 10.0)
+        for gone in ("mix", "diff_gain", "divider_width"):
+            attrs.pop(gone, None)
+    return attrs
+
+
 COMPARE_TYPE = NodeType(
     name=COMPARE_TYPE_NAME,
     inherits="canvas_node",
     label="Compare Viewer",
     color_attr="divider_color",
     capabilities=frozenset({CAP_CONTENT, CAP_ERASABLE, CAP_COLORABLE}),
-    quick_attrs=("mode", "active_input", "wipe_pos", "wipe_angle", "mix", "blend_mode", "b_opacity", "fit_mode"),
+    # Wipe position and the active image are changed on the canvas (drag, click, backslash key).
+    quick_attrs=("mode", "blend_mode", "b_opacity", "fit_mode"),
     compute={"local_bounds": _compute_local_bounds},
+    schema_version=2,
+    upgrade=_upgrade,
     attrs=(
-        Attr("input_a", "node_ref", "", group="Inputs", doc="Node ID of Image A (Master/Hero)"),
-        Attr("input_b", "node_ref", "", group="Inputs", doc="Node ID of Image B"),
-        Attr("mode", "enum", "wipe", choices=MODES, group="Compare", doc="Comparison composite mode"),
+        Attr("input_a", "node_ref", "", group="Inputs", doc="Image A: the base"),
+        Attr("input_b", "node_ref", "", group="Inputs", doc="Image B: wiped in, or on top in overlay"),
+        Attr("mode", "enum", "wipe", choices=MODES, group="Compare",
+             doc="Wipe: a divider between A and B; overlay: B blended on A; toggle: one at a time"),
         Attr("wipe_pos", "float", 0.5, minimum=0.0, maximum=1.0, soft_min=0.0, soft_max=1.0,
              step=0.01, display_scale=100.0, unit="%", group="Wipe", doc="Divider position along the wipe axis"),
         Attr("wipe_angle", "float", 0.0, minimum=-180.0, maximum=180.0, step=1.0, unit="°",
              group="Wipe", doc="Angle of the wipe divider line in degrees"),
-        Attr("mix", "float", 0.5, minimum=0.0, maximum=1.0, step=0.01, display_scale=100.0,
-             unit="%", group="Mix", doc="Blend mix factor between A and B"),
+        Attr("divider_color", "color", [255, 255, 255], group="Wipe", doc="Wipe divider line color"),
         Attr("blend_mode", "enum", "normal", choices=BLEND_MODES, group="Overlay",
              doc="How Image B is blended onto Image A in overlay mode"),
         Attr("b_opacity", "float", 1.0, minimum=0.0, maximum=1.0, step=0.01, display_scale=100.0,
              unit="%", group="Overlay", doc="Opacity of Image B on top of A in overlay mode"),
+        Attr("gain", "float", 1.0, minimum=1.0, maximum=10.0, step=1.0, group="Overlay",
+             doc="Brightens the difference blend so faint changes show"),
         Attr("active_input", "enum", "a", choices=ACTIVE_CHOICES, group="Toggle",
-             doc="Active image when in toggle mode"),
+             doc="The image shown in toggle mode"),
         Attr("fit_mode", "enum", "fit", choices=FIT_MODES, group="Alignment",
              doc="How both images are placed in the viewer frame (the larger image's size; 1:1 = native pixels)"),
         Attr("offset_b", "float2", [0.0, 0.0], group="Alignment",
-             doc="Manual pixel offset [dx, dy] for Image B relative to A"),
-        Attr("diff_gain", "float", 1.0, minimum=1.0, maximum=20.0, step=0.5, group="Compare",
-             doc="Gain multiplier for difference mode to amplify subtle changes"),
-        Attr("divider_color", "color", [255, 255, 255], group="Look", doc="Wipe divider line color"),
-        Attr("divider_width", "float", 2.0, minimum=0.5, maximum=20.0, group="Look",
-             doc="Divider line width in pixels"),
+             doc="Manual pixel offset [dx, dy] for Image B relative to A (Alt+drag in overlay)"),
     ),
-    doc="An A/B image comparison viewer node with interactive wipe, difference, mix, toggle and overlay modes.",
+    doc="An A/B image comparison viewer node: wipe, overlay (blend modes) and toggle.",
 )
 
 
@@ -170,20 +191,17 @@ def activate(ctx: Any) -> None:
         session.selection.set([viewer_name])  # links.connect selects the new cable
 
     def compare_selected() -> str:
-        """Compare the two selected items in a new compare viewer."""
+        """Compare the two selected images in a new viewer; with a viewer selected, go to its next mode."""
         names = [n for n in session.selection.names if scene.get_node(n).node_type != "link"]
+        if len(names) == 1 and scene.get_node(names[0]).node_type == COMPARE_TYPE_NAME:
+            viewer = scene.get_node(names[0])
+            mode = viewer.attrs.get("mode", "wipe")
+            nxt = MODES[(MODES.index(mode) + 1) % len(MODES)] if mode in MODES else MODES[0]
+            scene.set_attr(names[0], "mode", nxt)
+            return names[0]
         if len(names) < 2:
-            raise CommandError("Select at least two images to compare (Input A and Input B)")
+            raise CommandError("Select two images to compare (the first is A, the second B)")
         return compare_nodes(names[0], names[1])
-
-    def overlay_selected(blend_mode: str = "normal") -> str:
-        """Composite the second selected image on top of the first in a new overlay viewer."""
-        names = [n for n in session.selection.names if scene.get_node(n).node_type != "link"]
-        if len(names) < 2:
-            raise CommandError("Select two images to overlay (the first is the base, the second goes on top)")
-        if blend_mode not in BLEND_MODES:
-            raise CommandError(f"Unknown blend mode '{blend_mode}' (use one of: {', '.join(BLEND_MODES)})")
-        return compare_nodes(names[0], names[1], name="OverlayViewer", mode="overlay", blend_mode=blend_mode)
 
     def toggle_active(node: str | None = None) -> str:
         """Toggle active_input between 'a' and 'b' on the given or selected compare viewer."""
@@ -223,7 +241,6 @@ def activate(ctx: Any) -> None:
     ctx.command("create", create, label="Create Compare Viewer")
     ctx.command("compare_nodes", compare_nodes, label="Compare Nodes")
     ctx.command("compare_selected", compare_selected, alias="compare_selected", label="Compare Selected Images")
-    ctx.command("overlay_selected", overlay_selected, label="Overlay Selected Images")
     ctx.command("toggle_active", toggle_active, label="Toggle A/B Active Input")
     ctx.command("swap_inputs", swap_inputs, label="Swap Compare Inputs")
 

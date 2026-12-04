@@ -1,4 +1,4 @@
-"""Tests for the Compare Viewer: A/B wipe, difference, mix, toggle modes and interactions."""
+"""Tests for the Compare Viewer: wipe, overlay (blend modes) and toggle, and their interactions."""
 
 from __future__ import annotations
 
@@ -84,17 +84,11 @@ def test_compare_viewer_modes_and_geometry():
         assert clip_path.boundingRect().left() >= 399.0
 
         # Switch modes
-        h.scene.set_attr(viewer, "mode", "difference")
+        h.scene.set_attrs(viewer, {"mode": "overlay", "blend_mode": "difference", "b_opacity": 0.75})
         h.refresh()
         item = h.item(viewer)
-        assert item.attrs["mode"] == "difference"
-
-        h.scene.set_attr(viewer, "mode", "mix")
-        h.scene.set_attr(viewer, "mix", 0.75)
-        h.refresh()
-        item = h.item(viewer)
-        assert item.attrs["mode"] == "mix"
-        assert item.attrs["mix"] == 0.75
+        assert item.attrs["mode"] == "overlay"
+        assert item.attrs["b_opacity"] == 0.75
     finally:
         h.close()
 
@@ -118,7 +112,7 @@ def test_compare_different_sizes_and_painting():
         pix = QPixmap(500, 500)
         painter = QPainter(pix)
 
-        for mode in ("wipe", "difference", "mix", "toggle"):
+        for mode in ("wipe", "overlay", "toggle"):
             h.scene.set_attr(viewer, "mode", mode)
             h.refresh()
             cur_item = h.item(viewer)
@@ -269,31 +263,27 @@ def _solid_pair(h, color_a, color_b):
     h.refresh()
 
 
-def test_overlay_selected_creates_a_linked_overlay_viewer():
+def test_compare_again_on_a_viewer_cycles_its_mode():
     h = make()
     try:
-        h.add_image("Base", 0, 0)
-        h.add_image("Top", 300, 0)
-        h.refresh()
+        h.add_image("A", 0, 0)
+        h.add_image("B", 300, 0)
+        h.session.selection.set(["A", "B"])
+        viewer = h.run("compare.compare_selected")
+        assert h.attr(viewer, "mode") == "wipe"
 
-        h.session.selection.set(["Base", "Top"])
-        viewer = h.run("compare.overlay_selected")
-        h.refresh()
-
-        assert viewer == "OverlayViewer"
-        assert h.attr(viewer, "mode") == "overlay"
-        assert h.attr(viewer, "blend_mode") == "normal"
-        assert h.attr(viewer, "input_a") == h.scene.get_node("Base").id, "the first selected is the base"
-        assert h.attr(viewer, "input_b") == h.scene.get_node("Top").id
-        viewer_id = h.scene.get_node(viewer).id
-        cables = [n for n in h.scene.iter_nodes() if n.node_type == "link" and n.attrs.get("target") == viewer_id]
-        assert len(cables) == 2
-        assert h.sel() == [viewer]
+        h.session.selection.set([viewer])
+        seen = []
+        for _ in range(3):
+            h.run("compare.compare_selected")
+            seen.append(h.attr(viewer, "mode"))
+        assert seen == ["overlay", "toggle", "wipe"]
+        assert len([n for n in h.scene.iter_nodes() if n.node_type == "compare_viewer"]) == 1, "no new viewer"
     finally:
         h.close()
 
 
-def test_overlay_selected_needs_two_images():
+def test_compare_selected_needs_two_images():
     import pytest
     from pixelref.plugin_api import CommandError
 
@@ -302,7 +292,72 @@ def test_overlay_selected_needs_two_images():
         h.add_image("Only", 0, 0)
         h.session.selection.set(["Only"])
         with pytest.raises(CommandError):
-            h.run("compare.overlay_selected")
+            h.run("compare.compare_selected")
+    finally:
+        h.close()
+
+
+def test_old_mix_and_difference_viewers_open_as_overlays():
+    import json
+
+    h = make()
+    try:
+        h.add_image("A", 0, 0)
+        h.add_image("B", 300, 0)
+        mix = h.run("compare.compare_nodes", "A", "B")
+        diff = h.run("compare.compare_nodes", "A", "B")
+        data = json.loads(h.session.serialize())
+        data["types"]["compare_viewer"] = 1  # as saved before schema 2
+        for node in data["nodes"]:
+            if node["name"] == mix:
+                node["attrs"].update(mode="mix", mix=0.3, divider_width=4.0)
+            elif node["name"] == diff:
+                node["attrs"].update(mode="difference", diff_gain=4.0)
+        h.session.load_text(json.dumps(data))
+
+        assert h.attr(mix, "mode") == "overlay" and h.attr(mix, "blend_mode") == "normal"
+        assert h.attr(mix, "b_opacity") == 0.3
+        assert h.attr(diff, "mode") == "overlay" and h.attr(diff, "blend_mode") == "difference"
+        assert h.attr(diff, "gain") == 4.0
+        for gone in ("mix", "diff_gain", "divider_width"):
+            assert gone not in h.scene.get_node(mix).attrs and gone not in h.scene.get_node(diff).attrs
+    finally:
+        h.close()
+
+
+def test_inspector_section_shows_only_the_modes_settings():
+    from pixelref.builtins.compare.ui import CompareSection
+
+    h = make()
+    try:
+        h.add_image("A", 0, 0)
+        h.add_image("B", 300, 0)
+        viewer = h.run("compare.compare_nodes", "A", "B")
+        h.session.selection.set([viewer])
+        h.refresh()
+        section = h.section("compare")
+        assert isinstance(section, CompareSection), "a Compare viewer gets its own Inspector section"
+        assert h.section("attributes") is None or not h.section("attributes").isVisible(), \
+            "it replaces the generated list of every setting"
+
+        def shown():
+            return {name for name, editor in section.editors.items() if section.form.isRowVisible(editor)}
+
+        assert {"wipe_pos", "wipe_angle", "divider_color"} <= shown()
+        assert not {"blend_mode", "b_opacity", "gain", "active_input", "offset_b"} & shown()
+
+        h.run("set_attrs", viewer, {"mode": "overlay", "blend_mode": "multiply"})
+        h.refresh()
+        assert {"blend_mode", "b_opacity", "offset_b"} <= shown()
+        assert not {"wipe_pos", "gain", "active_input"} & shown()
+
+        h.run("set_attr", viewer, "blend_mode", "difference")
+        h.refresh()
+        assert "gain" in shown(), "gain is only for the difference blend"
+
+        h.run("set_attr", viewer, "mode", "toggle")
+        h.refresh()
+        assert "active_input" in shown() and not {"blend_mode", "wipe_pos"} & shown()
     finally:
         h.close()
 
@@ -330,20 +385,29 @@ def test_overlay_blend_modes():
         h.close()
 
 
-def test_overlay_opacity_and_mix_are_true_crossfades():
+def test_overlay_opacity_is_a_true_crossfade():
     h = make()
     try:
         _solid_pair(h, "#ff0000", "#0000ff")
         viewer = h.run("compare.compare_nodes", "A", "B", mode="overlay", b_opacity=0.5)
         h.refresh()
         px = _centre_pixel(h.item(viewer))
-        assert abs(px.red() - 128) <= 2 and abs(px.blue() - 128) <= 2 and px.green() == 0
+        assert abs(px.red() - 128) <= 2 and abs(px.blue() - 128) <= 2 and px.green() == 0, \
+            "half A, half B: no dark background showing through"
+    finally:
+        h.close()
 
-        # Mix at 50% is the same half-and-half blend, with no dark background showing through.
-        h.scene.set_attrs(viewer, {"mode": "mix", "mix": 0.5})
+
+def test_difference_gain_brightens_faint_changes():
+    h = make()
+    try:
+        _solid_pair(h, "#808080", "#909090")
+        viewer = h.run("compare.compare_nodes", "A", "B", mode="overlay", blend_mode="difference")
         h.refresh()
-        px = _centre_pixel(h.item(viewer))
-        assert abs(px.red() - 128) <= 2 and abs(px.blue() - 128) <= 2 and px.green() == 0
+        faint = _centre_pixel(h.item(viewer)).red()
+        h.scene.set_attr(viewer, "gain", 4.0)
+        h.refresh()
+        assert abs(faint - 16) <= 2 and abs(_centre_pixel(h.item(viewer)).red() - 4 * faint) <= 4
     finally:
         h.close()
 

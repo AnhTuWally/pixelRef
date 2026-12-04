@@ -297,9 +297,8 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `compare.compare_nodes(node_a: str, node_b: str, name: str = 'CompareViewer', link_cables: bool = True, **attrs: Any)` |  | yes | Create a compare viewer comparing two nodes, placing it adjacent and linking them. |
-| `compare.compare_selected()` | `compare_selected` | yes | Compare the two selected items in a new compare viewer. |
+| `compare.compare_selected()` | `compare_selected` | yes | Compare the two selected images in a new viewer; with a viewer selected, go to its next mode. |
 | `compare.create(x: float = 0.0, y: float = 0.0, input_a: str = '', input_b: str = '', name: str = 'CompareViewer', **attrs: Any)` |  | yes | Create a compare viewer node on the canvas. |
-| `compare.overlay_selected(blend_mode: str = 'normal')` |  | yes | Composite the second selected image on top of the first in a new overlay viewer. |
 | `compare.swap_inputs(node: str \| None = None)` |  | yes | Swap input_a and input_b on the given or selected compare viewer. |
 | `compare.toggle_active(node: str \| None = None)` |  | yes | Toggle active_input between 'a' and 'b' on the given or selected compare viewer. |
 

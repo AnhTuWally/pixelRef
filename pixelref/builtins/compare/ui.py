@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QGraphicsItem
 
 from pixelref.plugin_api import crop as crop_geom
 from pixelref.plugin_api.contracts import PaletteButton
-from pixelref.plugin_api.ui import HANDLED, InputHandler, KeyEvent, NodeItemMixin, PointerEvent, theme, widgets as w
+from pixelref.plugin_api.ui import HANDLED, InputHandler, NodeItemMixin, PointerEvent, theme, widgets as w
 from . import COMPARE_TYPE_NAME, frame_size, input_sizes
 
 BLEND_COMPOSITION = {
@@ -35,8 +35,7 @@ BLEND_COMPOSITION = {
     "darken": QPainter.CompositionMode_Darken,
     "lighten": QPainter.CompositionMode_Lighten,
 }
-BLEND_LABELS = {"add": "Add", "normal": "Normal"}  # the rest are their name, capitalised
-ALIGN_MODES = ("overlay", "mix", "difference")  # modes where B is lined up on A (Alt+drag, arrow keys)
+DIVIDER_WIDTH = 2.0
 MAX_COMPOSITE_PIXELS = 16_000_000  # offscreen composite cap, so zooming in can't exhaust memory
 BACKGROUND = QColor(20, 21, 24)
 # One input drawn into a composite: pixmap, source crop, where it lands, how it blends, opacity.
@@ -293,45 +292,32 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
 
             # 3. Divider Line
             div_col = w.color_from(self.attrs.get("divider_color", [255, 255, 255]))
-            div_width = float(self.attrs.get("divider_width", 2.0))
-            painter.setPen(QPen(div_col, div_width))
+            painter.setPen(QPen(div_col, DIVIDER_WIDTH))
             painter.drawLine(p1, p2)
 
-        elif mode in ("difference", "mix", "overlay"):
+        elif mode == "overlay":
             # B is blended onto A offscreen, so the blend sees only the two images (not the canvas).
+            blend = str(self.attrs.get("blend_mode", "normal"))
+            b_opacity = max(0.0, min(1.0, float(self.attrs.get("b_opacity", 1.0))))
             layers: list[Layer] = []
             if pix_a is not None:
                 layers.append((pix_a, crop_a, rect_a, QPainter.CompositionMode_SourceOver, 1.0))
-            if mode == "difference":
-                b_mode, b_opacity = QPainter.CompositionMode_Difference, 1.0
-            elif mode == "mix":
-                b_mode = QPainter.CompositionMode_SourceOver
-                b_opacity = max(0.0, min(1.0, float(self.attrs.get("mix", 0.5))))
-            else:
-                blend = str(self.attrs.get("blend_mode", "normal"))
-                b_mode = BLEND_COMPOSITION.get(blend, QPainter.CompositionMode_SourceOver)
-                b_opacity = max(0.0, min(1.0, float(self.attrs.get("b_opacity", 1.0))))
             if pix_b is not None:
+                b_mode = BLEND_COMPOSITION.get(blend, QPainter.CompositionMode_SourceOver)
                 layers.append((pix_b, crop_b, rect_b, b_mode, b_opacity))
             image = composite_image(rect, layers, _painter_scale(painter))
 
-            if mode == "difference":
-                # Amplify faint differences by adding the image onto itself.
-                gain = float(self.attrs.get("diff_gain", 1.0))
-                if gain > 1.0:
-                    once = image.copy()
-                    p_gain = QPainter(image)
-                    p_gain.setCompositionMode(QPainter.CompositionMode_Plus)
-                    for _ in range(int(min(gain, 10.0)) - 1):
-                        p_gain.drawImage(0, 0, once)
-                    p_gain.end()
-                badge = f"DIFF {f'{gain}x' if gain > 1.0 else ''}".strip()
-            elif mode == "mix":
-                badge = f"MIX {int(round(b_opacity * 100))}%"
-            else:
-                blend = str(self.attrs.get("blend_mode", "normal"))
-                label = BLEND_LABELS.get(blend, blend.capitalize())
-                badge = f"OVERLAY · {label} {int(round(b_opacity * 100))}%"
+            badge = f"{blend.capitalize()} {int(round(b_opacity * 100))}%"
+            gain = int(max(1.0, min(10.0, float(self.attrs.get("gain", 1.0)))))
+            if blend == "difference" and gain > 1:
+                # Brighten faint differences by adding the image onto itself.
+                once = image.copy()
+                p_gain = QPainter(image)
+                p_gain.setCompositionMode(QPainter.CompositionMode_Plus)
+                for _ in range(gain - 1):
+                    p_gain.drawImage(0, 0, once)
+                p_gain.end()
+                badge += f" ×{gain}"
 
             painter.drawImage(rect, image)
             self._draw_mode_badge(painter, rect, badge)
@@ -463,7 +449,7 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
         painter.drawText(
             QRectF(rect.left() + 20, cy + 44, rect.width() - 40, 40),
             Qt.AlignCenter | Qt.TextWordWrap,
-            "Select 2 images: Ctrl+Alt+B to compare, Ctrl+Alt+O to overlay\nor set Input A & Input B in Attributes",
+            "Select 2 images and press Ctrl+Alt+B\nor set Input A & Input B in the Inspector",
         )
 
 
@@ -504,10 +490,10 @@ class CompareWipeGrabber(InputHandler):
         return None, ""
 
     def _align_target_at(self, e: PointerEvent) -> CompareViewerItem | None:
-        """The topmost viewer under the pointer whose mode lines B up on A (overlay, mix, difference)."""
+        """The topmost overlay viewer under the pointer (where Alt+drag lines B up on A)."""
         hits = [item for item in self.ui.canvas.items.values()
                 if isinstance(item, CompareViewerItem) and item.isVisible()
-                and item.attrs.get("mode") in ALIGN_MODES
+                and item.attrs.get("mode") == "overlay"
                 and item.content_rect().contains(item.mapFromScene(e.scene_pos))]
         return max(hits, key=lambda item: item.zValue(), default=None)
 
@@ -564,32 +550,6 @@ class CompareWipeGrabber(InputHandler):
             else:
                 e.cursor = Qt.SplitHCursor
 
-    def key(self, e: KeyEvent) -> str | None:
-        """Handle \\ and ` shortcuts to toggle A/B immediately when viewer is selected/under mouse."""
-        if e.kind != "press":
-            return None
-
-        target_item = None
-        for item in self.ui.canvas.items.values():
-            if isinstance(item, CompareViewerItem) and (item.isSelected() or item.isUnderMouse()):
-                target_item = item
-                break
-        if target_item is None:
-            for name in self.ui.session.selection.names:
-                cand = self.ui.canvas.items.get(name)
-                if isinstance(cand, CompareViewerItem):
-                    target_item = cand
-                    break
-
-        if target_item is not None:
-            if e.key in (Qt.Key_Backslash, Qt.Key_QuoteLeft) or e.text in ("\\", "`"):
-                cur = target_item.attrs.get("active_input", "a")
-                nxt = "b" if cur == "a" else "a"
-                self._set_active_input(target_item, nxt)
-                return HANDLED
-
-        return None
-
     def pointer(self, e: PointerEvent) -> str | None:
         if e.kind == "press" and e.button == Qt.LeftButton:
             # 1. Check A/B pill click
@@ -598,7 +558,7 @@ class CompareWipeGrabber(InputHandler):
                 self._set_active_input(pill_item, choice)
                 return HANDLED
 
-            # 2. Alt+drag inside an overlay/mix/difference viewer lines B up on A
+            # 2. Alt+drag inside an overlay viewer lines B up on A
             if e.modifiers & Qt.AltModifier:
                 align_item = self._align_target_at(e)
                 if align_item is not None:
@@ -696,7 +656,75 @@ class CompareWipeGrabber(InputHandler):
         return None
 
 
+# The Inspector's Compare section: always-shown rows, then each mode's own rows.
+SECTION_COMMON = ("mode",)  # after the A and B images, shown by name
+SECTION_BY_MODE = {
+    "wipe": ("wipe_pos", "wipe_angle", "divider_color"),
+    "overlay": ("blend_mode", "b_opacity", "gain"),
+    "toggle": ("active_input",),
+}
+SECTION_ALIGNMENT = ("fit_mode", "offset_b")
+
+
+class CompareSection(w.InspectorSection):
+    """Only the selected viewer's mode's settings (the generated Attributes list shows them all)."""
+
+    def __init__(self, ui: Any, parent: Any) -> None:
+        from PySide6.QtWidgets import QLabel, QPushButton
+
+        super().__init__("compare", "Compare", parent)
+        self.ui = ui
+        self._name: str | None = None
+        self._updating = False
+        self.editors: dict[str, Any] = {}
+        # The inputs are node ids underneath: show whose they are (they're set by Compare or Swap).
+        self.inputs = {key: QLabel(self.body) for key in ("input_a", "input_b")}
+        self.form.addRow("A", self.inputs["input_a"])
+        self.form.addRow("B", self.inputs["input_b"])
+        self.swap = QPushButton("Swap A ↔ B", self.body)
+        self.swap.clicked.connect(self._swap)
+        self.form.addRow("", self.swap)
+        specs = self.specs = ui.session.types.attrs(COMPARE_TYPE_NAME)
+        names = [*SECTION_COMMON, *(n for rows in SECTION_BY_MODE.values() for n in rows), *SECTION_ALIGNMENT]
+        for name in names:
+            spec = specs[name]
+            editor = w.editor_for(spec, self.body)
+            w.bind_edits(ui.app, editor, lambda value, n=name: self._commit(n, value), f"Set {spec.nice_name.lower()}")
+            self.editors[name] = editor
+            self.form.addRow(w.attr_label(ui.session, spec, editor, COMPARE_TYPE_NAME, False, self.body), editor)
+
+    def _commit(self, name: str, value: Any) -> None:
+        if not self._updating and self._name is not None:
+            self.ui.app.run_command("set_attr", self._name, name, value)
+
+    def _swap(self) -> None:
+        if self._name is not None:
+            self.ui.app.run_command("compare.swap_inputs", self._name)
+
+    def refresh(self, info: Any) -> None:
+        self._name = info.names[0]
+        mode = info.attrs.get("mode", "wipe")
+        scene = self.ui.session.scene
+        for key, label in self.inputs.items():
+            ref = str(info.attrs.get(key) or "")
+            label.setText((scene.name_of_id(ref) if ref else None) or "—")
+        self._updating = True
+        try:
+            for name, editor in self.editors.items():
+                editor.write(info.attrs.get(name, self.specs[name].default))
+        finally:
+            self._updating = False
+        for rows_mode, rows in SECTION_BY_MODE.items():
+            for name in rows:
+                shown = rows_mode == mode and (name != "gain" or info.attrs.get("blend_mode") == "difference")
+                self.form.setRowVisible(self.editors[name], shown)
+        # Moving B (offset_b) only means something where B lies on A.
+        self.form.setRowVisible(self.editors["offset_b"], mode == "overlay")
+
+
 def activate_compare_ui(ui: Any) -> None:
+    from pixelref.plugin_api.contracts import InspectorSection
+
     session = ui.session
     canvas = ui.canvas
 
@@ -713,6 +741,11 @@ def activate_compare_ui(ui: Any) -> None:
         badge=("#70b0ff", "C"),
     )
 
+    ui.contribute("inspector.sections", InspectorSection(
+        key="compare", title="Compare", order=41,
+        applies=lambda info: info.single and info.node.get("type") == COMPARE_TYPE_NAME,
+        build=lambda parent, _inspector: CompareSection(ui, parent)))
+
     # Interactive handle grabber and shortcuts
     grabber = CompareWipeGrabber(ui)
     ui.input_handler(grabber, 605)
@@ -724,14 +757,6 @@ def activate_compare_ui(ui: Any) -> None:
         "Compare Selected Images (A/B Wipe)",
         icon="split_right",
         keywords="compare wipe difference mix ab nuke natron",
-        category="Tools",
-    )
-    ui.action(
-        "compare.overlay_selected",
-        "compare.overlay_selected",
-        "Overlay Selected Images",
-        icon="layer",
-        keywords="overlay composite blend multiply screen onion stack layer",
         category="Tools",
     )
     ui.action(
@@ -761,14 +786,11 @@ def activate_compare_ui(ui: Any) -> None:
 
     # Shortcuts
     ui.bind("Ctrl+Alt+B", "compare.compare_selected", scope="canvas")
-    ui.bind("Ctrl+Alt+O", "compare.overlay_selected", scope="canvas")
     ui.bind("\\", "compare.toggle_active", scope="canvas")
 
     # Context Menus
     ui.menu("canvas", "compare.compare_selected", path="Image", group="item", order=60, when="selection.count > 1")
-    ui.menu("canvas", "compare.overlay_selected", path="Image", group="item", order=61, when="selection.count > 1")
     ui.menu("canvas", "compare.create", group="create", order=25, when="selection.count == 0")
 
     # Tool palette button
     ui.contribute("palette.buttons", PaletteButton("compare.compare_selected", "Compare", "split_right", order=35.0))
-    ui.contribute("palette.buttons", PaletteButton("compare.overlay_selected", "Overlay", "layer", order=35.5))
