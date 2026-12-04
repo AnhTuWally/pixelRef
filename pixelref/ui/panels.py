@@ -206,7 +206,8 @@ class Sidebar(QFrame):
         self.splitter = QSplitter(Qt.Vertical, self)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.splitterMoved.connect(lambda *_a: manager.remember_section_sizes())
-        layout.addWidget(self.splitter)
+        layout.addWidget(self.splitter, 1)
+        layout.addStretch(0)  # takes the leftover height once fit_collapsed caps the splitter
         self.sections: dict[str, PanelSection] = {}
 
     def set_sections(self, sections: list[PanelSection]) -> None:
@@ -218,6 +219,17 @@ class Sidebar(QFrame):
         for index, section in enumerate(sections):
             self.splitter.setStretchFactor(index, section.ptype.stretch)
         self.distribute()
+        self.fit_collapsed()
+
+    def fit_collapsed(self) -> None:
+        """With every section collapsed, shrink the splitter to its headers so they sit at the top
+        (left alone, the splitter spreads the spare height above and below them, centring them)."""
+        sections = [s for s in self.sections.values() if self.splitter.indexOf(s) >= 0 and not s.isHidden()]
+        if sections and all(s.collapsed for s in sections):
+            height = sum(s.maximumHeight() for s in sections) + self.splitter.handleWidth() * (len(sections) - 1)
+            self.splitter.setMaximumHeight(height)
+        else:
+            self.splitter.setMaximumHeight(QWIDGETSIZE_MAX)
 
     def distribute(self) -> None:
         """Remembered section heights, else: content-sized sections first, the rest by stretch."""
@@ -747,6 +759,8 @@ class PanelManager:
         section = self.sections.get(panel_id)
         if section is not None:
             section.set_collapsed(collapsed)
+        if self.sidebar is not None:
+            self.sidebar.fit_collapsed()
         (self.collapsed.add if collapsed else self.collapsed.discard)(panel_id)
         self._store("collapsed", sorted(self.collapsed))
 

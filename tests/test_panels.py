@@ -419,6 +419,27 @@ def test_sidebar_resizable_side_and_remembered():
         h.close()
 
 
+def test_collapsed_sections_stack_at_the_top_of_the_sidebar():
+    h = make()
+    try:
+        panels = h.app.panels
+        docked = [s for s in panels.sidebar.sections.values() if not s.isHidden()]
+        assert docked
+        for section in docked:
+            panels.set_collapsed(section.ptype.id, True)
+        QApplication.processEvents()
+        top = min(s.mapTo(panels.sidebar, QPoint(0, 0)).y() for s in docked)
+        assert top <= 1, f"collapsed headers sit at the top, not centred (top={top})"
+        assert panels.sidebar.splitter.height() < panels.sidebar.height()
+        panels.set_collapsed(docked[0].ptype.id, False)
+        QApplication.processEvents()
+        assert panels.sidebar.splitter.height() == panels.sidebar.height(), "an open section fills the sidebar again"
+    finally:
+        for section in h.app.panels.sidebar.sections.values():
+            h.app.panels.set_collapsed(section.ptype.id, False)
+        h.close()
+
+
 def test_panel_modes_docked_floating_hidden():
     h = make()
     try:
