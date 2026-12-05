@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (QCheckBox, QColorDialog, QDialog, QDialogButtonBo
                                QVBoxLayout)
 
 RENEW_MS = 2000  # renew holds this often while a drag goes on
+START_TEXT = "○ Start sharing"  # the status-bar block while the board isn't shared and nothing is live
 
 
 def activate_collab_ui(ui: Any) -> None:
@@ -290,6 +291,20 @@ def activate_collab_ui(ui: Any) -> None:
         layout.addWidget(buttons)
         dialog.exec()
 
+    def start_sharing() -> None:
+        """Share the open board in one click (the status bar's "Start sharing"): no password; the
+        share code is a click away in the toast. *Share This Board…* asks for a password."""
+        try:
+            service.share()
+        except Exception as exc:  # noqa: BLE001
+            ui.toast(f"Couldn't share this board: {exc}", duration_ms=8000)
+            return
+        how = ("others who open it from its folder join you, or" if session.scene_path is not None
+               else "it isn't saved yet, so others join")
+        ui.toast(f"Sharing this board: {how} with the share code", duration_ms=8000,
+                 actions=[("Share code…", share_dialog)])
+        refresh_live()
+
     def join_dialog() -> None:
         if service.live is not None and service.live.active:
             QMessageBox.information(parent(), "Join", "Leave the shared board you are on first.")
@@ -468,6 +483,9 @@ def activate_collab_ui(ui: Any) -> None:
                 sub.setToolTip(str(entry["board"]))
                 sub.addAction(str(entry["board"].parent)).setEnabled(False)
                 sub.addAction("Join", lambda e=entry: join_other(e))
+        if here is None and (board is None or not board.active):
+            menu.addSeparator()
+            menu.addAction("Start sharing this board", start_sharing)
         if board is not None and board.active:
             menu.addSeparator()
             if board.is_manager:
@@ -502,7 +520,8 @@ def activate_collab_ui(ui: Any) -> None:
             count = len(nearby)
             return (f"● {count} live board{'s' if count != 1 else ''} nearby",
                     "Boards someone is working on in the folders of your recent files", "")
-        return "", "", ""
+        return (START_TEXT, "Share this board on the local network: others join by opening it from its "
+                            "folder, or with a share code. You manage it: your app saves it.", "#9aa0aa")
 
     def make_block(_app: Any, _output: str) -> Any:
         button = QPushButton("")
@@ -518,7 +537,12 @@ def activate_collab_ui(ui: Any) -> None:
                 return  # nothing changed: leave the bar alone
             shown["state"] = current
             text, tip, colour = current
-            button.setVisible(bool(text))
+            if not text:
+                button.hide()
+            elif button.parentWidget() is not None:
+                # Not before it is in the bar: a parentless widget shown is a window of its own
+                # (it would flash up). The bar's layout shows it with the bar.
+                button.show()
             button.setText(text)
             button.setToolTip(tip)
             button.setStyleSheet("QPushButton#collabBlock{border:none;padding:0 6px;%s}"
@@ -530,6 +554,9 @@ def activate_collab_ui(ui: Any) -> None:
             if board is not None and board.active and board.orphaned:
                 if board.can_take_over():
                     become_manager()
+                return
+            if shown["state"] is not None and shown["state"][0] == START_TEXT:
+                start_sharing()  # nothing else on offer: no menu in between
                 return
             menu = live_menu(button)
             if not menu.isEmpty():

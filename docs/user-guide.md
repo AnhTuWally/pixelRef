@@ -1351,9 +1351,11 @@ Several people can edit one board at the same time over the local network.
 One of them, the **manager**, has the copy of pixelRef that saves the file.
 See [collab.md](collab.md) for how it works.
 
-- **Start:** open a board from a shared folder. It is shared automatically
-  and you are its manager. Or use *File → Collaborate → Share This Board…*,
-  which can also set a password and shows a share code.
+- **Start:** click "○ Start sharing" at the bottom right of the status bar.
+  The board is shared at once and you are its manager; the message that
+  confirms it has **Share code…**. *File → Collaborate → Share This Board…*
+  does the same but can also set a password. Opening a board does not share
+  it, unless you turn on *Collaboration Settings → Share boards I open*.
 - **Join:** open the same board from the shared folder. Nothing pops up:
   the status bar shows "● dan-choi on this board · Join". Click it and choose
   **Join**; until then your copy is read-only. The same menu lists live boards

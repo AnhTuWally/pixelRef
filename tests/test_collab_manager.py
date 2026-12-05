@@ -192,7 +192,10 @@ def test_opening_a_board_shares_it_or_offers_to_join():
         a.run("create_node", "annotation_rect", "Box")
         a.save_file(path)
         board(a, "mai")
-        assert a.services.get("collab").opened(path) == "managing"
+        service = a.services.get("collab")
+        assert service.opened(path) == "", "off by default: opening a board doesn't share it"
+        service._settings().setValue("share_opened", True)  # noqa: SLF001
+        assert service.opened(path) == "managing"
         b.open_file(path)
         board(b, "tom")
         assert b.services.get("collab").opened(path) == "join"

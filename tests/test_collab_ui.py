@@ -155,7 +155,7 @@ def test_the_status_bar_only_changes_when_something_changed():
     try:
         service = h.session.services.get("collab")
         block = _block(h)
-        assert block is not None and not block.isVisible()  # nothing live: nothing shown
+        assert block is not None and "Start sharing" in block.text()  # nothing live: the offer to share
         texts = []
         original = block.setText
         block.setText = lambda text: (texts.append(text), original(text))
@@ -163,4 +163,32 @@ def test_the_status_bar_only_changes_when_something_changed():
             service.refresh_live()
         assert texts == []
     finally:
+        h.close()
+
+
+def test_start_sharing_in_the_status_bar_shares_the_board_in_one_click():
+    from harness import make, tmp_dir
+
+    from pixelref.builtins.collab import livelock
+
+    path = tmp_dir() / "mine.pxref"
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=40, h=40)
+        h.session.save_file(path)
+        h.app.run_command("file.open_path", str(path), confirm=False)
+        service = h.session.services.get("collab")
+        pump(lambda: False, timeout=0.2)  # the opened-board handling runs after the event
+        assert not (service.live is not None and service.live.active), "opening a board doesn't share it"
+        block = _block(h)
+        assert block.isVisible() and "Start sharing" in block.text(), block.text()
+        service._settings().setValue("port", 0)  # noqa: SLF001  (any free port)
+        block.click()
+        assert pump(lambda: "Shared · 1 person · you manage it" in block.text()), block.text()
+        assert livelock.read(path) is not None, "others who open it from its folder find the manager"
+        assert "Start sharing this board" not in [t for t, _ in _menu_texts(h)]
+        _trigger(h, "Leave")
+        assert pump(lambda: "Start sharing" in block.text()), block.text()
+    finally:
+        close_all(h.session)
         h.close()

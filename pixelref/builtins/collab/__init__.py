@@ -9,8 +9,8 @@ share code), ``share_code`` (show the code), ``leave``, ``status``, ``make_manag
 ``become_manager``.
 
 Opening a board (``opened``): a fresh live lock beside it means someone manages it now, so the
-UI asks Join / Read-only copy; no lock (or a stale one) and "Share boards I open" on means this
-app becomes its manager. A read-only copy can't be saved over the shared file while the lock is
+UI asks Join / Read-only copy; no lock (or a stale one) and "Share boards I open" on (it is off
+by default) means this app becomes its manager. A read-only copy can't be saved over the shared file while the lock is
 fresh.
 """
 
@@ -113,7 +113,9 @@ class CollabService:
     # ---- Opening a board from a (shared) folder ----------------------------------------------------
 
     def share_opened(self) -> bool:
-        return bool(self._settings().value("share_opened", True, type=bool))
+        """Whether opening a board nobody manages starts sharing it (off unless turned on: sharing
+        starts from the status bar's "Start sharing" or File > Collaborate)."""
+        return bool(self._settings().value("share_opened", False, type=bool))
 
     def lock_for(self, path: Any) -> dict[str, Any] | None:
         """The fresh live lock of a board someone else manages, if any."""

@@ -23,8 +23,9 @@ There is no list of boards on the network. You join in one of two ways:
   people. Until you join, your copy is read-only. The token lets you in, so
   anyone who can read the shared folder can join.
   - With no live file, or a stale one (no heartbeat for 30 seconds), opening
-    the board makes your copy its manager. You can turn this off with
-    *Collaboration Settings → Share boards I open*.
+    the board doesn't share it: click "○ Start sharing" in the status bar to
+    become its manager. With *Collaboration Settings → Share boards I open*
+    turned on (it is off by default), opening it makes your copy its manager.
   - A read-only copy can't be saved over the shared file while someone
     manages it. *Save As* writes a copy of your own.
 - **From the status bar.** Every 15 seconds pixelRef looks for live files in

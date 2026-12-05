@@ -32,11 +32,19 @@ All notable changes to pixelRef are documented here.
   dialog you must answer first. You can keep working meanwhile: the offered copy is
   set aside rather than overwritten, and the ✕ leaves it for the next launch. Crash
   recovery still asks up front.
+- **Sharing a board is now your choice.** Opening a board no longer shares it on its
+  own: click **○ Start sharing** at the bottom right of the status bar (where
+  "Shared · 1 person · you manage it" then shows) to share it in one click, with
+  **Share code…** in the message that confirms it. *Collaboration Settings → Share
+  boards I open* brings the old behaviour back. Opening a board someone else manages
+  still offers to join.
 
 ### Fixed
 
 - Double-clicking a note to edit it, or an item in a group to go inside, works again
   (Pose history's ghost clicks were swallowing double-clicks).
+- Online videos (YouTube, Vimeo) no longer freeze or stay black while they play on a
+  GPU-drawn canvas, and **Grab** captures the picture instead of a black frame.
 
 ## [1.5.6] - 2026-12-04
 
