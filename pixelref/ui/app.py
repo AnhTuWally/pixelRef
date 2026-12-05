@@ -990,6 +990,15 @@ class App:
         if view is not None:
             view.show_toast(text, color, duration_ms, actions)
 
+    def notice(self, text: str, actions: list[tuple[str, Any]], on_dismiss: Any = None) -> bool:
+        """A non-blocking question in the top-left corner of the active view (see
+        CanvasView.show_notice). False when there is no view to show it in."""
+        view = self.active_view()
+        if view is None:
+            return False
+        view.show_notice(text, actions, on_dismiss)
+        return True
+
     def report_error(self, title: str, message: str) -> None:
         self.set_status(f"{title}: {message}")
         self.toast(f"{title}: {message}", QColor("#d27b7b"))
@@ -1205,6 +1214,10 @@ class UIContext:
     def toast(self, text: str, color: QColor | None = None, duration_ms: int = 2600,
               actions: list[tuple[str, Any]] | None = None) -> None:
         self.app.toast(text, color, duration_ms, actions)
+
+    def notice(self, text: str, actions: list[tuple[str, Any]], on_dismiss: Any = None) -> bool:
+        """A question in the top-left corner that waits for a click without blocking anything."""
+        return self.app.notice(text, actions, on_dismiss)
 
     # ---- Registrations -------------------------------------------------------------------------
 

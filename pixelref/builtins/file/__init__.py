@@ -136,6 +136,7 @@ class RecoveryService:
         self.owned: set[str] = set()  # snapshot ids this window wrote, or took over by restoring
         self.committed: set[str] = set()  # ...of which the text is known to be on disk
         self.current_snapshot: str | None = None  # id of the snapshot that belongs to the current board
+        self.offered: dict[str, dict[str, Any]] = {}  # snapshots the recovery toast offers, by id, until answered
         self._park_gen: dict[str, int] = {}
         self._park_queue: queue.Queue = queue.Queue()
         self._park_thread: threading.Thread | None = None
@@ -184,6 +185,8 @@ class RecoveryService:
         if self._writing is not None:
             return False  # the previous autosave is still being written
         scene_file, meta_file, key = target = self._target()
+        if key is not None:
+            self._set_aside(key)  # the toast still offers last session's copy: never write over it
         try:
             scene_file.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -294,7 +297,29 @@ class RecoveryService:
 
     # ---- Boards parked in the Files list ------------------------------------------------------
 
+    def _set_aside(self, key: str) -> None:
+        """The recovery toast still offers this snapshot, and the board is about to be written over
+        or dropped (edited, parked or saved before you answered): move the offered copy to an id of
+        its own, so the toast (or the next launch) still has it."""
+        info = self.offered.pop(key, None)
+        if info is None:
+            return
+        new_key = f"{key}-{time.time_ns():x}"
+        moved = list(zip(self.store.files_for(key), self.store.files_for(new_key)))
+        try:
+            for old, new in moved:  # the scene first, the metadata last (a snapshot without it is ignored)
+                os.replace(old, new)
+        except OSError:
+            logging.getLogger(__name__).exception("Setting aside an offered recovery copy failed")
+            self.offered[key] = info
+            return
+        self.owned.discard(key)
+        self.committed.discard(key)
+        info["key"], info["path"] = new_key, moved[0][1]  # in place: the toast holds these dicts
+        self.offered[new_key] = info
+
     def _drop(self, key: str) -> None:
+        self._set_aside(key)
         self._park_gen[key] = self._park_gen.get(key, 0) + 1  # a write still in flight is thrown away
         if key in self.owned:
             self.store.remove(key)
@@ -317,6 +342,7 @@ class RecoveryService:
     def park(self, path: str, text: str, items: int | None = None) -> None:
         """Write a parked board's unsaved text to its snapshot (on a worker thread)."""
         key = rs.doc_id(path)
+        self._set_aside(key)
         self.generation += 1  # an autosave of this board still in flight would land older text over it
         gen = self._park_gen[key] = self._park_gen.get(key, 0) + 1
         if self.current_snapshot == key:
@@ -368,6 +394,7 @@ class RecoveryService:
         clean (left on purpose) so the next launch offers it back. False if that failed."""
         self.wait()
         key = rs.doc_id(path)
+        self._set_aside(key)
         scene_file, meta_file = self.store.files(path)
         try:
             snapshot = self.store.read(key) if key in self.committed else None
@@ -522,7 +549,9 @@ class RecoveryService:
             return False
         current = self.session.scene_path
         current_key = rs.doc_id(str(Path(current).resolve())) if current else None
-        active = next((i for i in infos if current_key and i.get("key") == current_key), None)
+        # By the board's path, not the snapshot id: a copy set aside while the toast waited has an id of its own.
+        active = next((i for i in infos if current_key and i.get("scene_file")
+                       and rs.doc_id(str(Path(i["scene_file"]).resolve())) == current_key), None)
         if active is None and current is None and not self.session.scene.nodes:
             active = max(infos, key=rs.recency)  # an empty window: show the one worked on last
         restored = self.restore(active) if active is not None else False
@@ -667,13 +696,50 @@ class RecoveryService:
         return self.offer_unsaved() or opened
 
     def offer_unsaved(self) -> bool:
-        """Offer back, in one dialog, the unsaved work of boards left open on purpose."""
+        """Offer back the unsaved work of boards left open on purpose, in a toast in the top-left
+        corner that waits for an answer without blocking. Nothing is restored here (so False): that
+        happens when you click Recover."""
         items = self.collect(clean=True)
         if not items:
             return False
-        chosen = self._choose(items, crash=False)
-        if chosen is None:
+        if not all(info.get("key") for info in items):
+            # An older pixelRef's single slot has no snapshot of its own to set aside while a toast
+            # waits (an Untitled board's autosave would write over it): ask up front, as before.
+            self.offered = {str(i): info for i, info in enumerate(items)}
+            return self.answer_offer("choose")
+        self.offered = {info["key"]: info for info in items}
+        if len(self.offered) == 1:
+            info = next(iter(self.offered.values()))
+            when = str(info.get("saved_at", "")).replace("T", " ")[:16]
+            changed = " · the file has changed since" if rs.changed_on_disk(info) else ""
+            text = f"Unsaved changes to {self._name(info)} from {when}{changed}"
+            actions = [("Recover", lambda: self.answer_offer("recover")),
+                       ("Discard", lambda: self.answer_offer("discard"))]
+        else:
+            text = f"Unsaved changes to {len(self.offered)} boards from your last session"
+            actions = [("Recover All", lambda: self.answer_offer("recover")),
+                       ("Choose…", lambda: self.answer_offer("choose")),
+                       ("Discard All", lambda: self.answer_offer("discard"))]
+        # The cross decides nothing: the copies stay and are offered again at the next launch.
+        if not self.ui.notice(text, actions, on_dismiss=lambda: self.answer_offer("later")):
+            self.offered = {}
+        return False
+
+    def answer_offer(self, answer: str) -> bool:
+        """The recovery toast's answer: "recover", "discard", "choose" (the dialog with a tick per
+        board) or "later". True if a board became the current one."""
+        items, self.offered = list(self.offered.values()), {}
+        for view in self.ui.app.views.values():
+            view.clear_notice()
+        if not items or answer == "later":
             return False
+        if answer == "discard":
+            for info in items:
+                self._forget(info)
+            return False
+        chosen = items if answer == "recover" else self._choose(items, crash=False)
+        if chosen is None:
+            return False  # Decide Later in the dialog
         for info in items:
             if not any(info is c for c in chosen):
                 self._forget(info)

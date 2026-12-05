@@ -1303,9 +1303,11 @@ data, and every other image, import as before.
   very first launch), reopens your workspace
   exactly as you left it. With a saved file open, closing pixelRef skips the
   save prompt; next launch reopens that file's last saved version, and if you
-  had unsaved edits you're asked whether to bring them back. Boards parked in
-  the Files list with unsaved edits are kept the same way (no prompt on quit)
-  and offered back in the same single question. With an Untitled board, your
+  had unsaved edits a toast in the top-left corner offers them back
+  (**Recover** or **Discard**; its ✕ leaves them for the next launch). It doesn't
+  block anything: you can keep working, and the offered copy stays safe until you
+  answer. Boards parked in the Files list with unsaved edits are kept the same
+  way (no prompt on quit) and offered back in the same toast. With an Untitled board, your
   unsaved draft reopens automatically, no prompt needed.
 - **Resuming an Untitled draft without turning Session Resume on.** Closing an
   Untitled board with unsaved work (even if you choose Discard) still keeps a

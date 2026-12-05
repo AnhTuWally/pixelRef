@@ -271,6 +271,7 @@ class CanvasView(QGraphicsView):
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self._clear_toast)
+        self._notice: dict[str, Any] | None = None  # top-left, kept until answered (see show_notice)
         self._shortcuts: list[Any] = []
         self._camera_center = QPointF(0.0, 0.0)
         self._camera_zoom = 1.0
@@ -1018,7 +1019,9 @@ class CanvasView(QGraphicsView):
               and (self.welcome_widget is None or not self.welcome_widget.isVisible())):
             self._paint_welcome(painter)
         if self._toast is not None:
-            self._paint_toast(painter)
+            self._paint_toast(painter, self._toast)
+        if self._notice is not None:
+            self._paint_toast(painter, self._notice, corner=True)
         if self.display.show_markers:
             self._paint_view_markers(painter)
         if self.display.show_overlays:
@@ -1148,21 +1151,38 @@ class CanvasView(QGraphicsView):
         self._toast = None
         self.viewport().update()
 
+    def show_notice(self, text: str, actions: list[tuple[str, Any]], on_dismiss: Any = None) -> None:
+        """A question in the top-left corner that waits for an answer without blocking: it stays
+        until one of ``actions`` ((label, callback) pairs) or its dismiss cross (``on_dismiss``) is
+        clicked, and ordinary toasts don't replace it."""
+        self._notice = {"text": text, "color": None, "actions": list(actions), "hits": [],
+                        "dismiss": on_dismiss}
+        self.viewport().update()
+
+    def notice_text(self) -> str | None:
+        return self._notice["text"] if self._notice is not None else None
+
+    def clear_notice(self) -> None:
+        if self._notice is not None:
+            self._notice = None
+            self.viewport().update()
+
     def _press_toast(self, pos: QPointF) -> bool:
         """Click on a toast's button (or its dismiss cross): run it. True when the click was used."""
-        toast = self._toast
-        if toast is None:
-            return False
-        for rect, callback in toast["hits"]:
-            if rect.contains(pos):
-                self._clear_toast()
-                if callback is not None:
-                    callback()
-                return True
+        for toast, clear in ((self._notice, self.clear_notice), (self._toast, self._clear_toast)):
+            if toast is None:
+                continue
+            for rect, callback in toast["hits"]:
+                if rect.contains(pos):
+                    clear()
+                    if callback is None:
+                        callback = toast.get("dismiss")
+                    if callback is not None:
+                        callback()
+                    return True
         return False
 
-    def _paint_toast(self, painter: QPainter) -> None:
-        toast = self._toast
+    def _paint_toast(self, painter: QPainter, toast: dict[str, Any], corner: bool = False) -> None:
         metrics = painter.fontMetrics()
         has_swatch = toast["color"] is not None
         height = metrics.height() + 16
@@ -1170,7 +1190,16 @@ class CanvasView(QGraphicsView):
         button_widths = [metrics.horizontalAdvance(label) + 20 for label, _cb in actions]
         buttons_width = sum(w + 6 for w in button_widths) + (height - 6 if actions else 0)
         width = metrics.horizontalAdvance(toast["text"]) + 28 + (height if has_swatch else 0) + buttons_width
-        rect = QRectF((self.viewport().width() - width) / 2.0, self.viewport().height() - height - 18, width, height)
+        if corner:
+            from .fold import floating_widgets
+
+            rect = QRectF(18, 18, width, height)
+            for obstacle in sorted(floating_widgets(self), key=lambda r: r.top()):
+                if rect.intersects(obstacle):
+                    rect.moveTop(obstacle.bottom() + 4)  # below a minimap moved to this corner, say
+        else:
+            rect = QRectF((self.viewport().width() - width) / 2.0, self.viewport().height() - height - 18,
+                          width, height)
         painter.save()
         painter.setPen(QPen(ACCENT, 1.0))
         painter.setBrush(QColor(20, 24, 32, 240))

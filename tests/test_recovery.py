@@ -160,6 +160,11 @@ def test_a_snapshot_write_finishing_after_the_board_was_discarded_leaves_nothing
         h.close()
 
 
+def _notice(h):
+    """The text of the recovery toast in the top-left corner (None when there is none)."""
+    return h.app.active_view().notice_text()
+
+
 def test_quitting_in_workspace_mode_keeps_parked_boards_without_asking_and_offers_them_back():
     h = make()
     box, dialog = file_plugin.QMessageBox, file_plugin.QDialog
@@ -172,9 +177,14 @@ def test_quitting_in_workspace_mode_keeps_parked_boards_without_asking_and_offer
 
         h2 = _launch()
         try:
-            assert h2.service("recovery").resume()
-            assert len(_Ask.asked) == 1 and "unsaved changes" in _Ask.asked[0]
+            recovery = h2.service("recovery")
+            assert recovery.resume()
+            assert not _Ask.asked and not _Dialog.shown, "a toast, not a dialog"
+            assert "Unsaved changes to a.pxref" in _notice(h2)
             files = h2.service("files")
+            assert not dict(files.open_files_state())[a], "nothing restored until you answer"
+            recovery.answer_offer("recover")
+            assert _notice(h2) is None
             assert files.open_files_list() == [a, b, c]
             assert dict(files.open_files_state())[a], "a is back as a board with unsaved changes"
             assert _current(h2) == c, "and the board you were on is still the one shown"
@@ -192,11 +202,12 @@ def test_declining_the_recovery_offer_discards_the_unsaved_work():
     h = make()
     box, dialog = file_plugin.QMessageBox, file_plugin.QDialog
     try:
-        _patch(answer=_Ask.No)
+        _patch()
         a, b, c = _quit_with_parked(h)
         h2 = _launch()
         try:
             h2.service("recovery").resume()
+            h2.service("recovery").answer_offer("discard")
             assert _snap(h2, a) is None, "declined: gone"
             assert not dict(h2.service("files").open_files_state())[a]
             h2.run("file.switch_to", a)
@@ -209,7 +220,7 @@ def test_declining_the_recovery_offer_discards_the_unsaved_work():
         h.close()
 
 
-def test_several_parked_boards_come_back_through_one_dialog():
+def test_several_parked_boards_come_back_through_one_toast():
     h = make()
     box, dialog = file_plugin.QMessageBox, file_plugin.QDialog
     try:
@@ -218,7 +229,8 @@ def test_several_parked_boards_come_back_through_one_dialog():
         h2 = _launch()
         try:
             h2.service("recovery").resume()
-            assert _Dialog.shown == 1 and not _Ask.asked, "one dialog, not one prompt per board"
+            assert "2 boards" in _notice(h2) and not _Dialog.shown and not _Ask.asked
+            h2.service("recovery").answer_offer("recover")
             state = dict(h2.service("files").open_files_state())
             assert state[a] and state[b] and not state[c]
         finally:
@@ -233,19 +245,22 @@ def test_discard_all_and_decide_later():
     h = make()
     box, dialog = file_plugin.QMessageBox, file_plugin.QDialog
     try:
-        _patch(outcome=0)  # Decide Later: closed without choosing
+        _patch()
         a, b, c = _quit_with_parked(h, dirty=("a", "b"))
         h2 = _launch()
         try:
             h2.service("recovery").resume()
+            h2.service("recovery").answer_offer("later")  # the toast's dismiss cross
+            assert _notice(h2) is None
             assert _snap(h2, a) and _snap(h2, b), "nothing was decided: both stay for the next launch"
             assert not dict(h2.service("files").open_files_state())[a]
         finally:
             h2.close()
-        _Dialog.outcome = 2  # Discard All
         h3 = _launch()
         try:
             h3.service("recovery").resume()
+            assert "2 boards" in _notice(h3), "offered again"
+            h3.service("recovery").answer_offer("discard")
             assert _snap(h3, a) is None and _snap(h3, b) is None
         finally:
             h3.close()
@@ -273,9 +288,44 @@ def test_an_unticked_board_is_discarded_and_the_ticked_one_restored():
         h2 = _launch()
         try:
             h2.service("recovery").resume()
+            h2.service("recovery").answer_offer("choose")  # the toast's Choose… opens the tick list
             assert _snap(h2, a) is None, "unticked: discarded"
             state = dict(h2.service("files").open_files_state())
             assert state[b] and not state[a]
+        finally:
+            h2.close()
+    finally:
+        _unpatch(box, dialog)
+        _clear(h)
+        h.close()
+
+
+def test_editing_the_board_before_answering_the_toast_keeps_the_offered_copy():
+    h = make()
+    box, dialog = file_plugin.QMessageBox, file_plugin.QDialog
+    try:
+        _patch()
+        paths = _setup(h, ("a", "b"))
+        a = paths[0]
+        h.service("recovery").resume_enabled = True
+        _dirty(h, a)  # a is current, with one unsaved image added
+        assert h.app.request_close()
+        h2 = _launch()
+        try:
+            recovery = h2.service("recovery")
+            recovery.resume()
+            assert _current(h2) == a and _images(h2) == 1, "the saved version, the toast waiting"
+            assert "a.pxref" in _notice(h2)
+            h2.add_image("new", 200, 200)  # carry on working before answering
+            h2.session.mark_unsaved()
+            assert recovery.autosave()
+            recovery.wait()
+            offered = list(recovery.offered.values())
+            assert len(offered) == 1 and offered[0]["key"] != rs.doc_id(a), "set aside, not written over"
+            assert Path(offered[0]["path"]).exists()
+            recovery.answer_offer("recover")
+            assert _current(h2) == a and h2.session.unsaved
+            assert _images(h2) == 2, "last session's unsaved edit is back (in place of the newer one)"
         finally:
             h2.close()
     finally:

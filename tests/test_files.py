@@ -329,21 +329,12 @@ def test_session_resume_reopens_saved_file_and_offers_unsaved_changes():
         try:
             recovery2 = h2.service("recovery")
             recovery2.resume_enabled = True
-            asked = []
-
-            class _Box:
-                Yes = file_plugin.QMessageBox.Yes
-                No = file_plugin.QMessageBox.No
-
-                @staticmethod
-                def question(_parent, _title, text, *_a, **_k):
-                    asked.append(text)
-                    return _Box.Yes  # recover the unsaved edit
-
-            file_plugin.QMessageBox = _Box
             assert recovery2.resume()
+            notice = h2.app.active_view().notice_text()
+            assert notice and "board.pxref" in notice, "must offer the unsaved edits explicitly (a toast)"
+            assert len(h2.nodes_of("image")) == 1, "not restored silently: the saved version until you answer"
+            recovery2.answer_offer("recover")
             h2.refresh()
-            assert asked, "must offer the unsaved edits explicitly, not restore them silently"
             assert h2.session.scene_path == path, "the saved file reopens at its own path"
             assert len(h2.nodes_of("image")) == 2, "the recovered edit (image B) came back"
             assert h2.session.unsaved, "the recovered state is still unsaved"

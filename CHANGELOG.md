@@ -24,6 +24,20 @@ All notable changes to pixelRef are documented here.
   - The Inspector's **Line** section (under Stroke) has Infinite, Measure, Measure
     unit, Ends and the end markers.
 
+### Changed
+
+- **Recovering unsaved changes no longer interrupts launch.** Unsaved edits kept from
+  the last session are offered in a toast in the top-left corner (Recover /
+  Discard, or Recover All / Choose… / Discard All for several boards) instead of a
+  dialog you must answer first. You can keep working meanwhile: the offered copy is
+  set aside rather than overwritten, and the ✕ leaves it for the next launch. Crash
+  recovery still asks up front.
+
+### Fixed
+
+- Double-clicking a note to edit it, or an item in a group to go inside, works again
+  (Pose history's ghost clicks were swallowing double-clicks).
+
 ## [1.5.6] - 2026-12-04
 
 ### Changed — Clicking no longer nudges items
