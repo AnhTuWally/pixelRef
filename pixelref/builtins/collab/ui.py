@@ -114,7 +114,7 @@ def activate_collab_ui(ui: Any) -> None:
 
     from .sessions import Scanner, SessionsCard
 
-    state: dict[str, Any] = {"pending_join": None, "nearby": [], "card": None}
+    state: dict[str, Any] = {"pending_join": None, "nearby": [], "card": None, "blocks": []}
 
     def same_file(a: Any, b: Any) -> bool:
         try:
@@ -172,6 +172,11 @@ def activate_collab_ui(ui: Any) -> None:
         files = session.services.get("files")
         if files is None:
             return
+        live_board = service.live
+        if live_board is not None and live_board.active and len(live_board.peers) > 1 and QMessageBox.question(
+                parent(), "Join another board",
+                f"Joining {entry['board'].name} closes this shared board for you. Join anyway?") != QMessageBox.Yes:
+            return
         if not files.may_discard():
             return
         state["pending_join"] = entry["board"]
@@ -204,13 +209,33 @@ def activate_collab_ui(ui: Any) -> None:
     def show_nearby() -> bool:
         return bool(settings.value("show_nearby", True, type=bool))
 
+    def nearby_boards() -> list[dict[str, Any]]:
+        """Live boards found nearby, other than the open one. One with the same file name as the
+        open board (a copy elsewhere: the usual mix-up) is marked and listed first."""
+        if not show_nearby():
+            return []
+        current = session.scene_path
+        found = []
+        for entry in state["nearby"]:
+            if current is not None and same_file(entry["board"], current):
+                continue
+            twin = current is not None and entry["board"].name.lower() == Path(current).name.lower()
+            found.append(dict(entry, same_name=twin))
+        found.sort(key=lambda e: not e["same_name"])
+        return found
+
     def refresh_card() -> None:
+        for refresh_block in state["blocks"]:
+            refresh_block()
         widget = card()
         if widget is None:
             return
         live_board = service.live
         if live_board is not None and live_board.active:
-            widget.hide()  # on a shared board: the status bar shows the people
+            if len(live_board.peers) > 1 or live_board.orphaned:
+                widget.hide()  # working with others: the status bar shows the people
+            else:
+                widget.show_boards(None, nearby_boards())  # alone on your board: others may be elsewhere
             return
         here = None
         current = session.scene_path
@@ -221,9 +246,7 @@ def activate_collab_ui(ui: Any) -> None:
                 here = {"board": Path(current), "manager": manager,
                         "people": [str(p) for p in lock.get("people") or [manager]],
                         "password": bool(lock.get("password"))}
-        nearby = [e for e in state["nearby"] if current is None or not same_file(e["board"], current)] \
-            if show_nearby() else []
-        widget.show_boards(here, nearby)
+        widget.show_boards(here, nearby_boards())
 
     def scanned(entries: list) -> None:
         state["nearby"] = entries
@@ -432,8 +455,12 @@ def activate_collab_ui(ui: Any) -> None:
 
         def refresh() -> None:
             board = service.live
+            nearby = nearby_boards()
             if board is None or not board.active:
-                button.setVisible(False)
+                button.setVisible(bool(nearby))
+                count = len(nearby)
+                button.setText(f"● {count} live board{'s' if count != 1 else ''} nearby")
+                button.setToolTip("Boards someone is working on in the folders of your recent files")
                 return
             button.setVisible(True)
             if board.orphaned:
@@ -443,19 +470,43 @@ def activate_collab_ui(ui: Any) -> None:
             people = len(board.peers)
             manager = next((p["display"] for p in board.peers.values() if p.get("manager")), "?")
             role = "you manage it" if board.is_manager else f"★ {manager}"
-            button.setText(f"● Shared · {people} {'person' if people == 1 else 'people'} · {role}")
+            more = f" · {len(nearby)} live nearby" if nearby else ""
+            button.setText(f"● Shared · {people} {'person' if people == 1 else 'people'} · {role}{more}")
             button.setToolTip("\n".join(f"{'★ ' if p.get('manager') else ''}{p['display']} "
                                         f"({p['identity'].get('user', '')})" for p in board.peers.values()))
+
+        def add_nearby(menu: Any) -> None:
+            nearby = nearby_boards()
+            if not nearby:
+                return
+            menu.addSection("Live boards nearby")
+            for entry in nearby[:12]:
+                people = entry["people"]
+                text = f"{entry['board'].name}  ·  ★ {entry['manager']}"
+                if len(people) > 1:
+                    text += f" +{len(people) - 1}"
+                if entry.get("same_name"):
+                    text += "  (same name as your board)"
+                sub = menu.addMenu(text)
+                sub.setToolTip(str(entry["board"]))
+                where = sub.addAction(str(entry["board"].parent))
+                where.setEnabled(False)
+                sub.addAction("Join", lambda e=entry: join_other(e))
 
         def show_menu() -> None:
             board = service.live
             if board is None or not board.active:
+                if nearby_boards():
+                    menu = QMenu(button)
+                    add_nearby(menu)
+                    menu.exec(button.mapToGlobal(button.rect().topLeft()))
                 return
             if board.orphaned:
                 if board.can_take_over():
                     become_manager()
                 return
             menu = QMenu(button)
+            menu.addSection("On this board")
             for peer_id, peer in board.peers.items():
                 label = f"{'★ ' if peer.get('manager') else ''}{peer['display']}"
                 if peer_id == board.peer_id:
@@ -469,6 +520,7 @@ def activate_collab_ui(ui: Any) -> None:
                     act.triggered.connect(lambda _=False, pid=peer_id: make_manager(pid))
                 else:
                     menu.addAction(label).setEnabled(False)
+            add_nearby(menu)
             menu.addSeparator()
             if board.is_manager:
                 menu.addAction("Share code…", share_dialog)
@@ -485,7 +537,15 @@ def activate_collab_ui(ui: Any) -> None:
         if service.live is not None:
             attach(service.live)
         service.listeners.append(attach)
-        button.destroyed.connect(lambda *_: service.listeners.remove(attach) if attach in service.listeners else None)
+        state["blocks"].append(refresh)
+
+        def forget(*_: Any) -> None:
+            if attach in service.listeners:
+                service.listeners.remove(attach)
+            if refresh in state["blocks"]:
+                state["blocks"].remove(refresh)
+
+        button.destroyed.connect(forget)
         refresh()
         return button
 

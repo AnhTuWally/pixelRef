@@ -198,7 +198,8 @@ class SessionsCard(QFrame):
                 row = QHBoxLayout()
                 label = QLabel(f"{entry['board'].stem}  <span style='color:#9aa0a6'>"
                                f"★ {entry['manager']}" + (f" +{len(entry['people']) - 1}"
-                                                           if len(entry["people"]) > 1 else "") + "</span>")
+                                                           if len(entry["people"]) > 1 else "")
+                               + ("  · same name as yours" if entry.get("same_name") else "") + "</span>")
                 label.setTextFormat(Qt.RichText)
                 label.setToolTip(f"{entry['board']}\n" + ", ".join(entry["people"]))
                 row.addWidget(label, 1)

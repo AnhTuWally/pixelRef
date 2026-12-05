@@ -135,3 +135,42 @@ def test_the_card_can_be_dismissed_until_something_changes():
         assert card.isVisible()
     finally:
         h.close()
+
+
+def test_alone_on_your_own_board_you_still_see_live_boards_nearby_in_the_card_and_menu():
+    """Two people opened two copies of a board (same name, different folders): each manages a
+    session of one. They must still find each other."""
+    from harness import make, tmp_dir
+
+    from PySide6.QtWidgets import QPushButton
+
+    share_folder, own_folder = tmp_dir(), tmp_dir()
+    shared, own = share_folder / "Peachy.pxref", own_folder / "Peachy.pxref"
+    a = headless()
+    h = make()
+    try:
+        a.run("create_node", "annotation_rect", "OnTheShare")
+        a.save_file(shared)
+        share(a, "dan")
+        h.add_image("Img", 0, 0, w=40, h=40)
+        h.session.save_file(own)
+        service = h.session.services.get("collab")
+        tom = board(h.session, "tom")
+        service.share()  # what opening it does: a session of one, on the local copy
+        files = h.session.services.get("files")
+        h.app.settings.scoped("plugins/file").setValue("recent_files", [str(own), str(shared)])
+        assert len(files.recent_files()) == 2
+        service.scanner.scan_now()
+        card = service.card()
+        assert pump(lambda: card.isVisible())
+        assert [(e["board"], e["same_name"]) for e in card.nearby] == [(shared.resolve(), True)]
+        blocks = [w for w in h.window.findChildren(QPushButton) if w.objectName() == "collabBlock"]
+        assert any("1 live nearby" in w.text() for w in blocks), [w.text() for w in blocks]
+
+        _join_buttons(card)[0].click()  # leaves the session of one, opens the shared copy, joins
+        assert pump(lambda: tom.active and not tom.is_manager and h.session.scene_path is not None
+                    and h.session.scene_path.parent == shared.parent.resolve())
+        assert "OnTheShare" in h.scene.nodes
+    finally:
+        close_all(h.session, a)
+        h.close()
