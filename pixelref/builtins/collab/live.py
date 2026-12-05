@@ -133,6 +133,10 @@ class LiveBoard(QObject):
         self.password = ""
         self.strict = False
         self.allow: list[str] = []
+        # (client factory, server factory) for Negotiate; None: pyspnego's own (tests pass fakes)
+        self.negotiate_factories: tuple[Any, Any] = (None, None)
+        self._negotiator: Any = None
+        self._connect_host = ""
         self._queue: list[tuple[dict[str, Any], bytes]] = []
         self._flush_timer = QTimer(self)
         self._flush_timer.setInterval(80)
@@ -708,7 +712,7 @@ class LiveBoard(QObject):
         channel.message.connect(lambda m, b, c=channel: self._from_member(c, m, b))
         channel.closed.connect(lambda reason, c=channel: self._member_left(c, reason))
         channel.send({"t": "challenge", "nonce": server_nonce, "password": bool(self.password),
-                      "protocol": PROTOCOL})
+                      "protocol": PROTOCOL, "negotiate": self._can_negotiate(), "strict": self.strict})
 
     def _keys(self) -> dict[str, bytes]:
         return {"token": auth.join_key(self.token, self.password),
@@ -717,6 +721,12 @@ class LiveBoard(QObject):
     def _from_member(self, channel: Channel, message: dict[str, Any], blob: bytes) -> None:
         state = channel.info.get("state")
         kind = message.get("t")
+        if state == "negotiate":
+            if kind == "negotiate":
+                self._negotiate_step(channel, str(message.get("token") or ""))
+            else:
+                channel.abort("expected the account check")
+            return
         if state == "challenge":
             if kind != "hello":
                 channel.abort("expected hello")
@@ -739,12 +749,56 @@ class LiveBoard(QObject):
             channel.send({"t": "refused", "reason": "wrong password or expired invitation"})
             channel.close("refused")
             return
+        channel.info.update(hello=message, key=key)
+        token = message.get("negotiate")
+        if token and self._can_negotiate():
+            try:
+                channel.info["negotiate"] = auth.NegotiateServer(factory=self.negotiate_factories[1])
+            except Exception:  # noqa: BLE001  (no domain here: the account stays as reported)
+                self._admit(channel, None)
+                return
+            channel.info["state"] = "negotiate"
+            self._negotiate_step(channel, str(token))
+            return
+        self._admit(channel, None)
+
+    # Verifying the account: Negotiate (Kerberos / NTLM) inside the TLS connection, when both apps
+    # have pyspnego. The domain names the account; it is used instead of the reported one.
+
+    def _can_negotiate(self) -> bool:
+        return any(self.negotiate_factories) or auth.negotiate_available()
+
+    def _negotiate_step(self, channel: Channel, token: str) -> None:
+        server = channel.info["negotiate"]
+        try:
+            out = server.step(token)
+        except Exception:  # noqa: BLE001  (a failed handshake: not verified)
+            self._admit(channel, None)
+            return
+        if server.complete:
+            self._admit(channel, server.account)
+        elif out:
+            channel.send({"t": "negotiate", "token": out})
+        else:
+            self._admit(channel, None)
+
+    def _admit(self, channel: Channel, verified: tuple[str, str] | None) -> None:
+        """Let a joiner in (or refuse them by this board's rules) once we know who they are."""
+        message = channel.info.pop("hello")
+        key = channel.info.pop("key")
+        channel.info.pop("negotiate", None)
+        via_code = bool(message.get("via_code"))
         identity = Identity.from_dict(message.get("identity") or {}).with_verified(False)
+        if verified is not None and verified[1]:
+            domain, user = verified
+            identity = Identity(user=user, domain=domain or identity.domain, sid=identity.sid,
+                                machine=identity.machine, verified=True)
         if self.strict and not identity.verified:
             channel.send({"t": "refused", "reason": "this board only accepts accounts verified by the domain"})
             channel.close("refused")
             return
-        if self.allow and identity.account.lower() not in {a.lower() for a in self.allow}:
+        if self.allow and identity.account.lower() not in {a.lower() for a in self.allow} \
+                and identity.user.lower() not in {a.lower() for a in self.allow}:
             channel.send({"t": "refused", "reason": f"{identity.account} is not on this board's list"})
             channel.close("refused")
             return
@@ -837,6 +891,7 @@ class LiveBoard(QObject):
             self._join_failed(self._last_reason if hasattr(self, "_last_reason") else "could not reach the manager")
             return
         host, rest = hosts[0], hosts[1:]
+        self._connect_host = host
         channel = Channel(parent=self)
         self.link = channel
         self._client_nonce = auth.nonce()
@@ -865,14 +920,34 @@ class LiveBoard(QObject):
     def _from_manager(self, message: dict[str, Any], blob: bytes) -> None:
         kind = message.get("t")
         if kind == "challenge":
+            self.strict = bool(message.get("strict"))
             from pixelref.builtins.collab.livelock import can_write
 
             can_manage = bool(self._join_board) and can_write(self._join_board.parent)
+            first_token = None
+            self._negotiator = None
+            if message.get("negotiate") and self._can_negotiate():
+                try:
+                    self._negotiator = auth.NegotiateClient(hostname=self._connect_host,
+                                                            factory=self.negotiate_factories[0])
+                    first_token = self._negotiator.step(None)
+                except Exception:  # noqa: BLE001  (no domain ticket: join as reported)
+                    self._negotiator, first_token = None, None
             self.link.send({"t": "hello", "protocol": PROTOCOL, "identity": self.identity.to_dict(),
+                            "negotiate": first_token,
                             "display": self.display, "color": self.color, "via_code": self.via_code,
                             "can_write": can_manage, "nonce": self._client_nonce,
                             "proof": auth.proof(self._join_key, message["nonce"], self._client_nonce, "member")})
             self._server_nonce = message["nonce"]
+            return
+        if kind == "negotiate":
+            out = None
+            if self._negotiator is not None:
+                try:
+                    out = self._negotiator.step(str(message.get("token") or ""))
+                except Exception:  # noqa: BLE001
+                    out = None
+            self.link.send({"t": "negotiate", "token": out or ""})
             return
         if kind == "refused":
             self._last_reason = str(message.get("reason") or "refused")
@@ -1051,6 +1126,11 @@ class LiveBoard(QObject):
             return
         action = message.get("action")
         if self.is_manager:
+            if self.strict and action in ("rename", "delete"):
+                channel = self.channels.get(message.get("_from"))
+                if channel is not None:
+                    channel.send({"t": "notice", "text": "Only the manager renames or deletes snapshots"})
+                return
             self._snapshot_apply(snapshots, action, message)
             self._broadcast({k: v for k, v in message.items() if k != "_from"})
             return
@@ -1074,7 +1154,14 @@ class LiveBoard(QObject):
             snapshots.relay = relay
 
     def _snapshot_relay(self, action: str, payload: dict[str, Any]) -> Any:
-        """Snapshots taken, renamed or deleted here go to everyone (through the manager)."""
+        """Snapshots taken, renamed or deleted here go to everyone (through the manager). In strict
+        mode only the manager restores, renames or deletes them (False: refused)."""
+        if action == "restore":
+            return False if self.strict and not self.is_manager else None
+        if self.strict and not self.is_manager and action in ("rename", "delete"):
+            from pixelref.plugin_api import CommandError
+
+            raise CommandError("On this board only the manager renames or deletes snapshots")
         message = dict(payload, t="snapshot", action=action)
         if self.is_manager:
             _trail, snapshots = self._services()

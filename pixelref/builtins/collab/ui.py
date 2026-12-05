@@ -287,6 +287,15 @@ def activate_collab_ui(ui: Any) -> None:
         share_opened = QCheckBox("Share boards I open (others who open them join me)")
         share_opened.setChecked(service.share_opened())
         form.addRow(share_opened)
+        strict = QCheckBox("Strict: only domain-verified accounts join; only the manager saves, "
+                           "restores or deletes snapshots")
+        strict.setChecked(bool(settings.value("strict", False, type=bool)))
+        form.addRow(strict)
+        allow = QLineEdit(str(settings.value("allow", "") or ""))
+        allow.setPlaceholderText(r"Anyone may join  ·  or e.g. STUDIO\tom, STUDIO\ann")
+        allow.setToolTip("Accounts allowed to join boards you manage (comma separated; empty: anyone "
+                         "who has the board or a code)")
+        form.addRow("Only these accounts:", allow)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
@@ -297,6 +306,8 @@ def activate_collab_ui(ui: Any) -> None:
         settings.setValue("color", color["value"])
         settings.setValue("port", port.value())
         settings.setValue("share_opened", share_opened.isChecked())
+        settings.setValue("strict", strict.isChecked())
+        settings.setValue("allow", allow.text().strip())
         board = live()
         board.display = name.text().strip() or identity.user
         board.color = color["value"]

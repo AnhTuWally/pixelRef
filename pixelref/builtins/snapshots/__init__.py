@@ -167,6 +167,8 @@ class Snapshots:
         """Change the board to match a snapshot (one undo step). A "Before restoring" snapshot of
         the board as it was is taken first, so the restore can be taken back any time later."""
         item = self._find(snapshot)
+        if self.relay is not None and self.relay("restore", {"id": item["id"]}) is False:
+            raise CommandError("On this board only the manager restores snapshots")
         name = item.get("label") or time.strftime("%d %b %H:%M", time.localtime(item.get("t", 0)))
         self.take(f"Before restoring '{name}'", auto=True)
         target = self.state(item["id"])

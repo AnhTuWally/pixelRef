@@ -158,6 +158,29 @@ config's defaults. A config, display or view the opening machine doesn't have
 falls back (your config, then the built-in one) with a warning: the board
 still opens.
 
+**Snapshots** (`snapshots`, from *File → Take Snapshot…*):
+`{"version": 1, "items": […]}`, oldest first. Each item is `{"id", "label",
+"auto", "author", "t", "size", "assets", "hash", "board", "thumbnail"}`:
+`author` is the OS account (`{"user", "domain", "sid", "machine",
+"verified"}`), `t` UTC seconds, `board` the scene JSON without image data,
+zlib-compressed and base64-encoded, `assets` the image ids it uses (they stay
+in `assets` while a snapshot needs them, even after leaving the board), `hash`
+a fingerprint of the board's items and `thumbnail` a small base64 PNG.
+
+**Edit trail** (`edit_trail`): who edited each item, when and how, without
+values. `{"version": 1, "users": [identity, …], "items": {node id: [[user
+index, t, kind, count], …]}}`, oldest first, at most 50 entries per item plus
+the one that created it. Kinds: `created`, `duplicated`, `pasted`, `moved`,
+`transformed`, `cropped`, `edited`, `renamed`, `reparented`, `restacked`,
+`restored`, `undone`, `redone`. Entries of items no longer on the
+board (and in no snapshot) are dropped on save. *Export Clean Copy…* writes
+the board without either section.
+
+While a board is shared, a small `~<name>.pxref.live` file sits next to it
+(hidden on Windows) naming the app that saves it; see
+[collab.md](collab.md). It is not part of the board and is removed when
+sharing ends.
+
 Other top-level keys are kept as they are, so tools can add their own
 sections without pixelRef dropping them.
 

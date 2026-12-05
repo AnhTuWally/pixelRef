@@ -61,6 +61,10 @@ class CollabService:
         path = self.session.scene_path
         if port is None:
             port = int(self._settings().value("port", 47821) or 0)
+        settings = self._settings()
+        live.strict = bool(settings.value("strict", False, type=bool))
+        live.allow = [a.strip() for a in str(settings.value("allow", "") or "").replace(";", ",").split(",")
+                      if a.strip()]
         try:
             info = live.host(path, port=port, password=password)
         except (OSError, RuntimeError) as exc:

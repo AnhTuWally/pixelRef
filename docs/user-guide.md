@@ -19,6 +19,8 @@ searches every command.
 - [Arrange](#arrange)
 - [Export](#export)
 - [Files, autosave and recovery](#files-autosave-and-recovery)
+- [Snapshots and the edit trail](#snapshots-and-the-edit-trail)
+- [Working together on a shared board](#working-together-on-a-shared-board)
 - [Window modes](#window-modes)
 - [Scripting](#scripting)
 - [Keyboard shortcuts and macros](#keyboard-shortcuts-and-macros)
@@ -1315,6 +1317,66 @@ data, and every other image, import as before.
   detaching them into their own windows and the double-click preference is in
   [design-multi-file.md](design-multi-file.md) (Files panel tab on the right
   edge; breadcrumb drawer as the alternative).
+
+## Snapshots and the edit trail
+
+**Snapshots** are safe points you take on purpose and can go back to.
+
+- *File → Take Snapshot…* (**Ctrl+Alt+Shift+S**) records the whole board
+  with an optional label, your account and the time. Snapshots are stored
+  inside the `.pxref` file, so they travel with the board.
+- *File → Snapshots* opens the panel. It lists each snapshot with a picture,
+  its author, time and size, and the total they add to the file. From there:
+  - **Restore** puts the board back as it was. A "Before restoring…"
+    snapshot is taken first, and Ctrl+Z undoes the restore.
+  - **Rename** and **Delete**. Images that only a deleted snapshot used are
+    dropped from the file on the next save.
+- *File → Export Clean Copy…* saves the board without snapshots, and
+  optionally without the edit trail, for sending to someone outside.
+
+**The edit trail** shows, for each item, who edited it, when and how. It
+records the kind of edit, not the values: "STUDIO\tom ✓ · moved ×6 ·
+14:32 today".
+- It is in the Attribute Editor's *Edit trail* section. With several items
+  selected, their trails are merged.
+- Repeated edits of the same kind within a minute make one line.
+- Each item keeps its last 50 entries, plus the one that created it.
+- Undo doesn't erase entries; it adds "undone".
+
+## Working together on a shared board
+
+Several people can edit one board at the same time over the local network.
+One of them, the **manager**, has the copy of pixelRef that saves the file.
+See [collab.md](collab.md) for how it works.
+
+- **Start:** open a board from a shared folder. It is shared automatically
+  and you are its manager. Or use *File → Collaborate → Share This Board…*,
+  which can also set a password and shows a share code.
+- **Join:** open the same board from the shared folder and choose **Join**
+  (or *Read-only copy*), or use *File → Collaborate → Join with Code…* and
+  paste the code.
+- **Editing:** everyone's edits appear for everyone as they happen.
+  - Dragging an item holds it: others see your name on it, and their drags
+    on it snap back until you let go.
+  - For quick edits to the same property, the last one wins.
+  - **Ctrl+Z** undoes only your own edits.
+- **Saving:** anyone's **Ctrl+S** saves the board through the manager's
+  app, and everyone sees "Saved by …". *Save As* elsewhere makes a copy of
+  your own.
+- **Seeing each other:** everyone's cursor, selection and drags in progress
+  show in their colour, but only for people on the same sub-canvas.
+- **Ghost pen** (**Alt+G**): draw a quick suggestion that fades after a few
+  seconds. On a shared board everyone sees it. It is never saved. Right-click
+  a stroke before it fades to keep it as a real pen stroke; Esc clears yours.
+- **People:** the status bar shows "● Shared · 3 people". Click it to see
+  who is there.
+  - The manager can pick **Make manager** on someone.
+  - If the manager leaves, the others keep working, and anyone who opened
+    the board from its folder can click **Become manager**. The first click
+    wins.
+- **Settings** (*File → Collaborate → Collaboration Settings…*): your name
+  and colour, the port, *Share boards I open*, strict mode and the accounts
+  allowed to join.
 
 ## Window modes
 
