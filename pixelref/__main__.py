@@ -3,7 +3,8 @@
 ``python -m pixelref render board.pxref --inputs a.json …`` fills a template board and renders
 it (``--help`` for the options). ``python -m pixelref docs …`` searches the documentation and ``python -m pixelref mcp`` serves it
 to AI agents (Model Context Protocol over stdio). ``python -m pixelref plugin …`` signs and
-checks plugins (for publishers).
+checks plugins (for publishers). ``python -m pixelref shell register|unregister|status`` sets up
+Windows to open .pxref files with pixelRef and adds Start menu and desktop shortcuts (the installer uses it).
 
 ``--run-pip …`` runs the bundled pip (the package manager uses it in the
 standalone executable, which has no ``python -m pip``).
@@ -39,6 +40,10 @@ def main() -> None:
         from .mcp_server import main as mcp_main
 
         raise SystemExit(mcp_main(sys.argv[2:]))
+    if sys.argv[1:2] == ["shell"]:  # Windows integration: .pxref association and shortcuts (core/winshell)
+        from .core.winshell import cli as shell_cli
+
+        raise SystemExit(shell_cli(sys.argv[2:]))
     if "--batch" in sys.argv[1:]:
         from .batch import run_batch
 

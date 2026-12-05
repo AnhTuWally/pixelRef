@@ -161,3 +161,67 @@ pixelRef stays unavailable until the flag is switched on; see
 
 Before distributing builds, sign the executables. Windows SmartScreen and
 antivirus tools treat unsigned PyInstaller apps with suspicion.
+
+Both executables carry a Windows version resource (product name and version,
+read from `pixelref/__init__.py`). It is what Properties → Details and the
+"Open with" list show.
+
+## Windows integration and the installer
+
+pixelRef can set itself up in Windows for the current user. This needs no
+administrator rights:
+
+- `.pxRef` files get pixelRef's icon and open with it when double-clicked.
+  This uses the ProgID `pixelRef.Scene` under `HKCU\Software\Classes`.
+- A **Start menu** shortcut makes pixelRef appear in Windows search. Users can
+  pin it from there (right-click → Pin to taskbar). Windows doesn't let apps
+  pin themselves to the taskbar.
+- An optional **desktop** shortcut.
+
+All of this is done in one place, `pixelref/core/winshell.py`, which has three
+callers:
+
+| Caller | When |
+| --- | --- |
+| `pixelref-cli shell register [--desktop] [--no-start-menu] [--exe PATH]` | the installer; scripted deployment |
+| The first-launch offer | once, on the first start of a standalone, non-portable copy that isn't set up yet |
+| Help → Windows Integration… | any time: set up, change the shortcuts, or **Remove** |
+| "Set up pixelRef for Windows…" link on the empty-board card | while not set up; its **Hide** link removes it for good |
+
+`pixelref-cli shell unregister` removes the association and shortcuts, and
+`pixelref-cli shell status` shows what is set up. What was written is recorded
+under `HKCU\Software\pixelRef\ShellIntegration`. If a registered copy is
+moved, it follows itself on its next start, as long as the old path no longer
+exists.
+
+If a user once chose another app for `.pxRef` through "Open with → Always",
+Windows keeps that choice. They can change it back in Settings → Default apps.
+
+### Opening files in the running pixelRef
+
+When a `.pxRef` file is opened from Explorer while pixelRef is already running,
+the file is handed to that pixelRef (`pixelref/ui/single_instance.py`, a local
+socket per user and per copy). It follows **File → Open on Double-Click**:
+either the current window, asking about unsaved changes first, or a new window.
+`--new-instance` skips the hand-over, and so do windows started by "Open in New
+Window".
+
+### The installer
+
+`build_exe.py` also builds `dist/pixelRef-v<version>-windows-x64-setup.exe`
+from `packaging/installer/pixelref.iss` when [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+is installed. Pass `--installer` to make a missing Inno Setup an error; the
+release workflow does this.
+
+- **Per-user install.** It installs to `%LOCALAPPDATA%\Programs\pixelRef`
+  (`PrivilegesRequired=lowest`). That folder belongs to the user, so in-app
+  updates keep replacing files there as they do in an unzipped copy. The
+  uninstaller's own `unins000.*` files sit at the top level, which the updater
+  never touches.
+- **Same setup as the zip.** The installer runs `pixelref-cli shell register`
+  (adding `--desktop` if that box was ticked), so an installed copy is set up
+  exactly like a zip copy that accepted the first-launch offer. Uninstalling
+  runs `shell unregister`.
+- **Releases.** The setup exe is published next to the zip. Updates still use
+  the signed zip. The setup exe isn't in the signed manifest, and it isn't
+  Authenticode-signed, so expect a SmartScreen warning until it is.

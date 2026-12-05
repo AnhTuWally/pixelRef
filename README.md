@@ -30,7 +30,21 @@ can replace or extend.
 
 ## Install and run
 
-You need Python 3.11 or newer.
+**On Windows**, download one of these from the
+[releases page](https://github.com/AnhTuWally/pixelRef/releases):
+
+- **`pixelRef-v<version>-windows-x64-setup.exe`** installs pixelRef for your
+  user (no administrator rights). `.pxRef` files then open with it when
+  double-clicked, and it is in the Start menu, so you can search for it. To pin
+  it, right-click it in Start → Pin to taskbar.
+- **`pixelRef-v<version>-windows-x64.zip`**: unzip it anywhere and run
+  `pixelRef.exe`. The first launch offers the same setup, once. Until it is
+  set up, a small link on the empty board offers it again, and you can hide
+  that link.
+
+Help → Windows Integration… changes or removes this setup later.
+
+**From source**, you need Python 3.11 or newer.
 
 ```bash
 pip install -r requirements.txt          # PySide6
@@ -597,8 +611,9 @@ python packaging/build_exe.py     # dist/pixelRef/ (pixelRef.exe + pixelref-cli.
 ```
 
 The smoke test runs the built executables. It checks plugins, the bundled pip,
-a package install into the managed folder and offscreen UI rendering. See
-[docs/packaging.md](docs/packaging.md).
+a package install into the managed folder and offscreen UI rendering. With
+[Inno Setup 6](https://jrsoftware.org/isinfo.php) installed it also builds the
+per-user Windows installer. See [docs/packaging.md](docs/packaging.md).
 
 ## License
 

@@ -205,3 +205,39 @@ def test_getting_started_opens_once_on_first_launch_and_again_from_help():
         assert h.session.scene.has("Welcome (card)")
     finally:
         h.close()
+
+
+def test_start_panel_setup_hint_shows_until_set_up_or_hidden(monkeypatch):
+    import sys
+    from pathlib import Path
+
+    import pytest
+
+    if sys.platform != "win32":
+        pytest.skip("Windows Integration is Windows-only")
+    from pixelref.core import winshell
+
+    h = make()
+    try:
+        panel = h.service("start_panel").panels["Main"]
+        h.refresh()
+        APP.processEvents()
+        panel.reload()
+        assert panel.setup_hint.isHidden(), "never shown when running from source"
+
+        state = {"registered": False}
+        monkeypatch.setattr(winshell, "current_exe", lambda: Path("C:/pixelRef/pixelRef.exe"))
+        monkeypatch.setattr(winshell, "status", lambda *a, **k: winshell.Status(
+            state["registered"], "", False, False, False, ""))
+        panel.reload()
+        assert not panel.setup_hint.isHidden() and "Set up pixelRef for Windows" in panel.setup_hint.text()
+        state["registered"] = True
+        panel.reload()
+        assert panel.setup_hint.isHidden(), "gone once set up"
+        state["registered"] = False
+        panel._setup_link("hide")
+        assert panel.setup_hint.isHidden(), "Hide keeps it away"
+        panel.reload()
+        assert panel.setup_hint.isHidden()
+    finally:
+        h.close()

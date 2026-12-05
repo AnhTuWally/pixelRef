@@ -146,11 +146,41 @@ pyz = PYZ(a.pure)  # noqa: F821
 icon = ROOT / "pixelref" / "resources" / "logo.ico"
 icon_args = {"icon": str(icon)} if icon.is_file() else {}
 
+
+def version_resource(description: str):
+    """The Windows version resource: Properties → Details, and the name "Open with" shows."""
+    import re
+
+    from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, StringStruct, StringTable,
+                                                     VarFileInfo, VarStruct, VSVersionInfo)
+
+    text = (ROOT / "pixelref" / "__init__.py").read_text(encoding="utf-8")
+    version = re.search(r'__version__\s*=\s*"([^"]+)"', text)[1]
+    numbers = tuple((list(map(int, re.findall(r"\d+", version)[:3])) + [0, 0, 0, 0])[:4])
+    return VSVersionInfo(
+        ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", "pixelRef"),
+            StringStruct("FileDescription", description),
+            StringStruct("FileVersion", version),
+            StringStruct("ProductName", "pixelRef"),
+            StringStruct("ProductVersion", version),
+            StringStruct("LegalCopyright", "pixelRef contributors"),
+        ])]), VarFileInfo([VarStruct("Translation", [0x0409, 1200])])],
+    )
+
+
+if sys.platform == "win32":
+    app_args = {**icon_args, "version": version_resource("pixelRef")}
+    cli_args = {**icon_args, "version": version_resource("pixelRef command line")}
+else:
+    app_args = cli_args = icon_args
+
 app_exe = EXE(  # noqa: F821
-    pyz, a.scripts, [], exclude_binaries=True, name="pixelRef", console=False, **icon_args,
+    pyz, a.scripts, [], exclude_binaries=True, name="pixelRef", console=False, **app_args,
 )
 cli_exe = EXE(  # noqa: F821
-    pyz, a.scripts, [], exclude_binaries=True, name="pixelref-cli", console=True, **icon_args,
+    pyz, a.scripts, [], exclude_binaries=True, name="pixelref-cli", console=True, **cli_args,
 )
 coll = COLLECT(  # noqa: F821
     app_exe, cli_exe, a.binaries, a.datas, name="pixelRef",

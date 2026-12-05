@@ -2,6 +2,10 @@
 
     python packaging/build_exe.py              build dist/pixelRef/, smoke-test it, zip it for release
     python packaging/build_exe.py --test-only  smoke-test (and zip) an existing build
+    ... --installer                            fail if the Windows installer can't be built
+
+On Windows, when Inno Setup 6 is installed, it also builds the per-user installer
+(dist/pixelRef-v<version>-windows-x64-setup.exe, from packaging/installer/pixelref.iss).
 
 Needs PyInstaller (``pip install -r packaging/requirements-build.txt``).
 
@@ -66,6 +70,55 @@ def package() -> Path:
             archive.write(path, path.relative_to(DIST.parent).as_posix() + ("/" if path.is_dir() else ""))
     print(f"Release zip: {target} ({target.stat().st_size / 1e6:.0f} MB)")
     return target
+
+
+def find_iscc() -> Path | None:
+    """Inno Setup's compiler: ISCC on PATH, or where its installer puts it."""
+    import shutil
+
+    found = shutil.which("ISCC") or shutil.which("iscc")
+    if found:
+        return Path(found)
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
+        for folder in ("Inno Setup 6", r"Programs\Inno Setup 6"):
+            candidate = Path(base or "") / folder / "ISCC.exe"
+            if base and candidate.is_file():
+                return candidate
+    return None
+
+
+def build_installer(required: bool = False) -> Path | None:
+    """The per-user Windows installer, dist/pixelRef-v<version>-windows-x64-setup.exe (Inno Setup 6).
+    Skipped, with a note, when Inno Setup isn't installed, unless ``required`` (--installer)."""
+    if sys.platform != "win32":
+        return None
+    iscc = find_iscc()
+    if iscc is None:
+        message = "Inno Setup 6 (ISCC.exe) not found: no installer built. Get it from https://jrsoftware.org/isinfo.php"
+        if required:
+            raise SystemExit(f"FAILED: {message}")
+        print(message)
+        return None
+    version = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "pixelref" / "__init__.py").read_text(encoding="utf-8"))[1]
+    subprocess.run([str(iscc), "/Q", f"/DAppVersion={version}", f"/DSourceDir={DIST}", f"/DOutputDir={DIST.parent}",
+                    str(ROOT / "packaging" / "installer" / "pixelref.iss")], check=True, cwd=ROOT)
+    target = DIST.parent / f"pixelRef-v{version}-windows-x64-setup.exe"
+    if not target.is_file():
+        raise SystemExit(f"FAILED: Inno Setup finished but {target} is missing")
+    print(f"Installer: {target} ({target.stat().st_size / 1e6:.0f} MB)")
+    return target
+
+
+def smoke_test_shell(env: dict) -> None:
+    """``pixelref-cli shell status`` runs frozen (the installer calls ``shell register`` the same way)."""
+    if sys.platform != "win32":
+        return
+    cli = DIST / f"pixelref-cli{EXE_SUFFIX}"
+    result = subprocess.run([str(cli), "shell", "status"], capture_output=True, text=True, env=env,
+                            encoding="utf-8", errors="replace", timeout=120)
+    if result.returncode != 0 or not result.stdout.strip():
+        raise SystemExit(f"FAILED: pixelref-cli shell status:\n{result.stdout}{result.stderr}")
+    print(f"shell integration: {result.stdout.strip().splitlines()[0]}")
 
 
 def make_wheel(folder: Path, name: str, version: str, code: str) -> Path:
@@ -256,7 +309,9 @@ def main(argv: list[str]) -> int:
     if "--test-only" not in argv:
         build()
     smoke_test()
+    smoke_test_shell(dict(os.environ))
     package()
+    build_installer(required="--installer" in argv)
     return 0
 
 

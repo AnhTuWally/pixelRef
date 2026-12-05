@@ -235,7 +235,10 @@ STYLE = """
 #recentName { color: #e6e9ef; font-weight: bold; }
 #recentPath { color: #6f7787; font-size: 11px; }
 #resumeCheckbox { color: #aeb4bf; }
+#setupHint { color: #6f7787; font-size: 11px; }
 """
+SETUP_HINT = ('<a href="setup" style="color:#7fa8e0; text-decoration:none;">{text}</a>'
+              ' &nbsp;·&nbsp; <a href="hide" style="color:#6f7787; text-decoration:none;">Hide</a>')
 
 
 class StartPanel(QFrame):
@@ -290,6 +293,14 @@ class StartPanel(QFrame):
             "Reopen the files you had open, and the board you were on, next time pixelRef starts")
         self.resume_checkbox.toggled.connect(lambda checked: ui.app.run_command("file.set_resume_enabled", checked))
         layout.addWidget(self.resume_checkbox)
+        # A one-line link, shown only while a plugin (Windows Integration) says something is left to set up.
+        self.setup_hint = QLabel(self)
+        self.setup_hint.setObjectName("setupHint")
+        self.setup_hint.setTextFormat(Qt.RichText)
+        self.setup_hint.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
+        self.setup_hint.linkActivated.connect(self._setup_link)
+        self.setup_hint.hide()
+        layout.addWidget(self.setup_hint)
         self.recent_title = QLabel("Recent", self)
         self.recent_title.setObjectName("startSection")
         layout.addWidget(self.recent_title)
@@ -325,6 +336,26 @@ class StartPanel(QFrame):
         self.resume_checkbox.setChecked(recovery.resume_enabled)
         self.resume_checkbox.blockSignals(blocked)
 
+    def sync_setup_hint(self) -> None:
+        """The quiet "Set up pixelRef for Windows…" line: only while the windows_shell service has
+        something to offer (not set up, and the user hasn't hidden the hint)."""
+        service = self.ui.service("windows_shell")
+        text = service.hint() if service is not None else ""
+        if text:
+            self.setup_hint.setText(SETUP_HINT.format(text=text))
+            self.setup_hint.setToolTip(service.hint_tooltip())
+        self.setup_hint.setVisible(bool(text))
+
+    def _setup_link(self, link: str) -> None:
+        service = self.ui.service("windows_shell")
+        if service is None:
+            return
+        if link == "hide":
+            service.hide_hint()
+        else:
+            service.show_settings()
+        self.sync_setup_hint()
+
     def _update_resume_card(self) -> None:
         """A kept Untitled draft, offered back when Session Resume itself is off
         (it reopens the draft automatically when the setting is on)."""
@@ -354,6 +385,7 @@ class StartPanel(QFrame):
             card.deleteLater()
         self.cards = []
         self.sync_resume_checkbox()
+        self.sync_setup_hint()
         self._update_resume_card()
         files_service = self.ui.service("files")
         opened = {path_key(p) for p in files_service.open_files_list()}

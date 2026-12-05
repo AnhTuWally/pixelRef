@@ -66,10 +66,16 @@ def _user_plugin_dir() -> Path | None:
 def run(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
+    from . import single_instance
+
     argv = list(sys.argv if argv is None else argv)
-    if sys.platform == "win32":
-        # Give the process its own taskbar identity so Windows shows the
-        # pixelRef logo instead of python.exe's icon.
+    if _forward_to_running(argv):
+        return 0
+    if sys.platform == "win32" and not getattr(sys, "frozen", False):
+        # From source: give the process its own taskbar identity so Windows shows the pixelRef logo
+        # instead of python.exe's icon. The standalone pixelRef.exe has its own icon and is left to
+        # Windows' default identity (its exe path), which is what Start menu and pinned taskbar
+        # shortcuts to it carry too, so the running window groups with them.
         try:
             import ctypes
 
@@ -85,6 +91,8 @@ def run(argv: list[str] | None = None) -> int:
             plugin_paths.append(next(args, ""))
         elif arg == "--trust-plugin-path":  # trusted for this run (plugin development)
             trusted_paths.append(next(args, ""))
+        elif arg == single_instance.NEW_INSTANCE_FLAG:
+            continue
         elif Path(arg).suffix:  # scene or a plugin-opened board; checked once the plugins are loaded
             scene_args.append(Path(arg))
     app = create_app(argv, plugin_paths=tuple(p for p in plugin_paths if p),
@@ -96,10 +104,13 @@ def run(argv: list[str] | None = None) -> int:
         # crash-recovery safety net, which still applies either way (and asks only once).
         restored = recovery.resume()
         restored = recovery.offer() or restored
-    foreign = {e for o in app.session.extensions.contributions("file.openers") for e in o.extensions}
-    scene_args = [p for p in scene_args if p.suffix.lower() in SCENE_EXTS or p.suffix.lower() in foreign]
-    if not restored and scene_args and scene_args[0].exists():
-        if scene_args[0].suffix.lower() in SCENE_EXTS:
+    scene_args = [p for p in scene_args if _openable(app, p)]
+    if scene_args and scene_args[0].exists():
+        if restored:
+            # The file that was double-clicked still opens, after the restored workspace (asking
+            # about unsaved changes there first).
+            app.run_command("file.open_path", str(scene_args[0]))
+        elif scene_args[0].suffix.lower() in SCENE_EXTS:
             app.run_command("open_scene", str(scene_args[0]))
         else:  # through File's open path so it lands in Recent and gets framed
             app.run_command("file.open_path", str(scene_args[0]), False)
@@ -108,7 +119,65 @@ def run(argv: list[str] | None = None) -> int:
         onboarding = app.session.services.get("onboarding")
         if onboarding is not None:
             onboarding.show_first_run()
+    if not single_instance.wants_new_instance(argv):
+        _listen_for_files(app)
     return QApplication.instance().exec()
+
+
+def _openable(app: Any, path: Path) -> bool:
+    foreign = {e for o in app.session.extensions.contributions("file.openers") for e in o.extensions}
+    return path.suffix.lower() in SCENE_EXTS or path.suffix.lower() in foreign
+
+
+def _forward_to_running(argv: list[str]) -> bool:
+    """Hand files from the command line to a pixelRef that's already running. True when it took them."""
+    from . import single_instance
+
+    if single_instance.wants_new_instance(argv) or any(a.startswith("--") for a in argv[1:]):
+        return False
+    files = [a for a in argv[1:] if Path(a).suffix and Path(a).is_file()]
+    return single_instance.forward(files)
+
+
+def _listen_for_files(app: Any) -> None:
+    """Become the pixelRef that later launches hand their files to (see single_instance)."""
+    from . import single_instance
+
+    listener = single_instance.Listener(lambda paths: open_forwarded(app, paths))
+    if listener.start():
+        app.single_instance = listener  # kept alive with the app
+
+
+def open_forwarded(app: Any, paths: list[str]) -> None:
+    """Files another launch handed over (a .pxRef double-clicked in Explorer while pixelRef runs).
+    The first one follows File → Open on Double-Click (this window, or a new one); any others open
+    in new windows. The window comes to the front either way."""
+    from ..builtins.file.panel import open_preference, spawn_window
+
+    files = [Path(p) for p in paths if Path(p).is_file() and _openable(app, Path(p))]
+    _bring_to_front(app)
+    for index, path in enumerate(files):
+        if index == 0 and open_preference(app.settings) != "new":
+            app.run_command("file.open_path", str(path))
+            continue
+        try:
+            spawn_window(str(path))
+        except OSError as exc:
+            app.run_command("file.open_path", str(path)) if index == 0 else None
+            print(f"pixelRef: {exc}", file=sys.stderr)
+
+
+def _bring_to_front(app: Any) -> None:
+    from PySide6.QtCore import Qt
+
+    window = app.main_window()
+    if window is None:
+        return
+    if window.windowState() & Qt.WindowMinimized:
+        window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
+    window.show()
+    window.raise_()
+    window.activateWindow()
 
 
 def main() -> None:

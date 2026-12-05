@@ -1,0 +1,170 @@
+"""Windows integration (pixelref.core.winshell) and the single-instance hand-over (ui.single_instance).
+
+The registry tests write under a scratch key in HKCU (removed afterwards), never the real
+Software\\Classes, and the shortcuts go to temporary folders through a fake shortcut maker."""
+
+from __future__ import annotations
+
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+from pixelref.core import winshell
+from pixelref.ui import single_instance
+
+windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows registry")
+
+
+@pytest.fixture
+def layout(tmp_path: Path):
+    root = rf"Software\pixelRefTest-{uuid.uuid4().hex[:8]}"
+    lay = winshell.Layout(classes_key=rf"{root}\Classes", state_key=rf"{root}\State",
+                          start_menu_dir=tmp_path / "start", desktop_dir=tmp_path / "desktop", notify=False)
+    yield lay
+    winshell._delete_tree(root)
+
+
+def fake_shortcut(lnk: Path, target: Path) -> None:
+    lnk.parent.mkdir(parents=True, exist_ok=True)
+    lnk.write_text(str(target), encoding="utf-8")
+
+
+@windows_only
+def test_register_writes_association_and_shortcuts(layout, tmp_path: Path) -> None:
+    exe = tmp_path / "app" / "pixelRef.exe"
+    state = winshell.register(exe, start_menu=True, desktop=True, layout=layout, shortcut=fake_shortcut)
+    classes = layout.classes_key
+    assert winshell._get(rf"{classes}\.pxref") == winshell.PROG_ID
+    assert winshell._get(rf"{classes}\{winshell.PROG_ID}\shell\open\command") == f'"{exe}" "%1"'
+    assert winshell._get(rf"{classes}\{winshell.PROG_ID}\DefaultIcon") == f'"{exe}",0'
+    assert winshell._get(rf"{classes}\Applications\pixelRef.exe", "FriendlyAppName") == "pixelRef"
+    assert (layout.start_menu_dir / "pixelRef.lnk").read_text(encoding="utf-8") == str(exe)
+    assert (layout.desktop_dir / "pixelRef.lnk").is_file()
+    assert state.registered and state.start_menu and state.desktop and state.current
+    assert state.owner_prog_id == winshell.PROG_ID
+
+
+@windows_only
+def test_reregister_drops_unwanted_desktop_shortcut(layout, tmp_path: Path) -> None:
+    exe = tmp_path / "pixelRef.exe"
+    winshell.register(exe, desktop=True, layout=layout, shortcut=fake_shortcut)
+    state = winshell.register(exe, desktop=False, layout=layout, shortcut=fake_shortcut)
+    assert not (layout.desktop_dir / "pixelRef.lnk").exists()
+    assert state.start_menu and not state.desktop
+
+
+@windows_only
+def test_unregister_removes_everything(layout, tmp_path: Path) -> None:
+    exe = tmp_path / "pixelRef.exe"
+    winshell.register(exe, desktop=True, layout=layout, shortcut=fake_shortcut)
+    state = winshell.unregister(layout)
+    assert not state.registered
+    assert winshell._get(rf"{layout.classes_key}\.pxref") == ""
+    assert winshell._get(rf"{layout.classes_key}\{winshell.PROG_ID}") == ""
+    assert not (layout.start_menu_dir / "pixelRef.lnk").exists()
+    assert not (layout.desktop_dir / "pixelRef.lnk").exists()
+
+
+@windows_only
+def test_unregister_keeps_another_apps_mapping(layout, tmp_path: Path) -> None:
+    winshell.register(tmp_path / "pixelRef.exe", start_menu=False, layout=layout, shortcut=fake_shortcut)
+    winshell._set(rf"{layout.classes_key}\.pxref", None, "Other.App")
+    winshell.unregister(layout)
+    assert winshell._get(rf"{layout.classes_key}\.pxref") == "Other.App"
+
+
+@windows_only
+def test_failed_shortcut_still_registers_and_reports(layout, tmp_path: Path) -> None:
+    def broken(_lnk: Path, _target: Path) -> None:
+        raise OSError("no shell")
+
+    with pytest.raises(OSError, match="no shell"):
+        winshell.register(tmp_path / "pixelRef.exe", layout=layout, shortcut=broken)
+    state = winshell.status(layout, tmp_path / "pixelRef.exe")
+    assert state.registered and not state.start_menu
+
+
+@windows_only
+def test_refresh_follows_a_moved_copy_only(layout, tmp_path: Path) -> None:
+    old = tmp_path / "old" / "pixelRef.exe"
+    new = tmp_path / "new" / "pixelRef.exe"
+    winshell.register(old, layout=layout, shortcut=fake_shortcut)
+    old.parent.mkdir()
+    old.write_bytes(b"")  # the old copy still exists: it keeps the registration
+    assert not winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)
+    old.unlink()  # moved away: follow it
+    assert winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)
+    assert winshell.status(layout, new).current
+    assert not winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)  # nothing more to do
+
+
+def test_not_registered_when_running_from_source() -> None:
+    assert winshell.current_exe() is None  # the tests run from source
+
+
+# ---- Single instance -------------------------------------------------------------------------------
+
+def test_message_round_trip() -> None:
+    assert single_instance.decode(single_instance.encode(["a.pxref", "b c.pxref"])) == ["a.pxref", "b c.pxref"]
+    assert single_instance.decode(b"not json") == []
+    assert single_instance.decode(b'{"open": [1, "x.pxref"]}') == ["x.pxref"]
+
+
+def test_new_instance_requests(monkeypatch) -> None:
+    monkeypatch.delenv(single_instance.CHILD_ENV, raising=False)
+    assert not single_instance.wants_new_instance(["pixelref", "a.pxref"])
+    assert single_instance.wants_new_instance(["pixelref", "--new-instance", "a.pxref"])
+    monkeypatch.setenv(single_instance.CHILD_ENV, "1")
+    assert single_instance.wants_new_instance(["pixelref", "a.pxref"])
+
+
+def test_child_env_matches_file_workspace() -> None:
+    from pixelref.builtins.file.workspace import CHILD_ENV
+
+    assert single_instance.CHILD_ENV == CHILD_ENV
+
+
+def test_forward_without_a_listener_returns_false() -> None:
+    assert not single_instance.forward(["x.pxref"], name=f"pixelRef-test-{uuid.uuid4().hex[:8]}", timeout=0.2)
+
+
+def test_forward_reaches_listener(tmp_path: Path) -> None:
+    import threading
+
+    from PySide6.QtCore import QCoreApplication, QDeadlineTimer
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+
+    name = f"pixelRef-test-{uuid.uuid4().hex[:8]}"
+    received: list[list[str]] = []
+    listener = single_instance.Listener(received.append, name=name)
+    assert listener.start()
+    board = tmp_path / "board.pxref"
+    board.write_text("{}", encoding="utf-8")
+    result: list[bool] = []
+    sender = threading.Thread(target=lambda: result.append(single_instance.forward([str(board)], name=name)))
+    sender.start()
+    deadline = QDeadlineTimer(5000)
+    while not received and not deadline.hasExpired():
+        QCoreApplication.processEvents()
+    sender.join(5)
+    listener.close()
+    assert result == [True]
+    assert received == [[str(board.resolve())]]
+
+
+def test_cli_is_routed_from_the_entry_point() -> None:
+    """``pixelref-cli shell …`` is what the installer runs: it must reach winshell.cli."""
+    import subprocess
+
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, "-m", "pixelref", "shell", "--help"], capture_output=True, text=True,
+                            cwd=root, timeout=60)
+    assert result.returncode == 0 and "register" in result.stdout, result.stdout + result.stderr
+    if sys.platform == "win32":  # from source there is no pixelRef.exe: refused, nothing written
+        result = subprocess.run([sys.executable, "-m", "pixelref", "shell", "register"], capture_output=True,
+                                text=True, cwd=root, timeout=60)
+        assert result.returncode == 2 and "pixelRef.exe" in result.stderr

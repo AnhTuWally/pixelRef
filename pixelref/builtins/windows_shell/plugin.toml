@@ -1,0 +1,5 @@
+id = "windows_shell"
+name = "Windows Integration"
+version = "1.0.0"
+api = 1
+description = "Sets up the standalone pixelRef in Windows for the current user (no administrator rights): .pxRef files open with pixelRef when double-clicked, a Start menu shortcut makes it searchable and pinnable, and an optional desktop shortcut. Offered once on the first launch; Help → Windows Integration… changes or removes it. Nothing is changed without asking, and nothing in portable mode or when running from source."

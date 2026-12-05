@@ -2,7 +2,8 @@ name: Release
 
 # Builds, signs and publishes a release when a version tag is pushed. Never runs for pull requests.
 # Three jobs with different powers:
-#   build    no secrets      builds and smoke-tests the Windows x64 one-folder app, zips it
+#   build    no secrets      builds and smoke-tests the Windows x64 one-folder app, zips it, and
+#                            builds the per-user installer (setup.exe) from the same folder
 #   sign     SECRET KEY      only here, only in the protected "release" environment (manual approval)
 #   publish  write access    creates a DRAFT, re-verifies the uploaded files from GitHub, then publishes
 # See docs/update-release-process.md for the one-time setup (key, environment, tag protection).
@@ -37,12 +38,19 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: python tests/run_tests.py test_update test_workflows
-      - name: Build, smoke-test the built executables, zip
-        run: python packaging/build_exe.py
+      - name: Inno Setup (for the installer)
+        run: choco install innosetup -y --no-progress
+      - name: Build, smoke-test the built executables, zip, build the installer
+        run: python packaging/build_exe.py --installer
       - uses: actions/upload-artifact@v4
         with:
           name: archive
           path: dist/pixelRef-v*-windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/pixelRef-v*-windows-x64-setup.exe
           if-no-files-found: error
 
   sign:
@@ -116,6 +124,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: signed
+          path: signed
+      # The installer is for first installs; updates use the signed zip above. It isn't in the manifest.
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer
           path: signed
       - name: Create a draft release
         run: |
