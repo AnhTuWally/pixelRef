@@ -31,10 +31,10 @@ class CollabService:
         self.session = ctx.session
         self.live: Any = None
         self.listeners: list[Any] = []
-        # set by the UI: the live-boards scanner and card (None headless)
+        # set by the UI: the live-boards scanner, the status-bar menu and its refresh (headless: none)
         self.scanner: Any = None
-        self.card: Any = None
-        self.refresh_card: Any = lambda: None
+        self.live_menu: Any = None
+        self.refresh_live: Any = lambda: None
 
     def _settings(self) -> Any:
         return self.ctx.settings
