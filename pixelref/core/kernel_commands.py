@@ -134,26 +134,43 @@ def register_kernel_commands(session: "Session") -> None:
         return new_name
 
     def duplicate(nodes: Any = None, offset: tuple[float, float] = (0.0, 0.0)) -> list[str]:
-        """Copy nodes with their children; copies go on top. ``offset`` moves them (world units)."""
+        """Copy nodes with their children; copies go on top. ``offset`` moves them (world units).
+
+        The copies keep the topology of what was copied: references between copied nodes point at
+        the copies (a link A→B duplicated with A and B joins A2 and B2), and the ``scene.copy_rules``
+        contributions add what goes along (links between copied elements) and adjust the rest
+        (see core/copy_rules.py). Copies that went along are returned after the requested ones."""
+        from . import copy_rules
+
+        requested = names_of(nodes)
+        sources = requested + copy_rules.companions(session, requested)
+        everything = copy_rules.subtree(scene, sources)
+        id_map = copy_rules.new_ids(scene, everything)
+        copied_ids = set(id_map)
         roots: list[str] = []
         taken: set[str] = set()
-        for root in names_of(nodes):
+        for root in sources:
             node = scene.get_node(root)
 
             def copy_tree(name: str, parent: str | None) -> str:
                 source = scene.get_node(name)
                 new_name = scene.unique_name(name, taken)
                 taken.add(new_name)
-                scene.create_node(source.node_type, new_name, parent=parent, attrs=fast_copy(source.attrs),
+                attrs = fast_copy(source.attrs)
+                copy_rules.prepare(session, source, attrs, copied_ids)
+                copy_rules.remap(scene, source.node_type, attrs, source.dynamic, id_map)
+                scene.create_node(source.node_type, new_name, parent=parent, attrs=attrs, node_id=id_map[source.id],
                                   strict=False, dynamic=dict(source.dynamic))
                 for child in source.children:
                     copy_tree(child, new_name)
                 return new_name
 
             copy = copy_tree(root, node.parent)
-            if offset and (offset[0] or offset[1]) and session.types.is_canvas(node.node_type):
-                _move_world(copy, float(offset[0]), float(offset[1]))
             roots.append(copy)
+        if offset and (offset[0] or offset[1]):
+            for copy in roots:
+                if session.types.is_canvas(scene.get_node(copy).node_type):
+                    _move_world(copy, float(offset[0]), float(offset[1]))
         return roots
 
     def _move_world(name: str, dx: float, dy: float) -> None:

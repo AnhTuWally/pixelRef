@@ -118,6 +118,12 @@ class Session:
                                     "needs beside it (a model's .mtl/.bin/textures, a sequence's frames)")
         self.extensions.declare("scene.after_new", owner="kernel",
                                 doc="Callables (session) run after a new, empty scene is created")
+        from .copy_rules import POINT as COPY_RULES
+
+        self.extensions.declare(COPY_RULES, owner="kernel",
+                                doc="Objects with companions(session, names, ids) and/or prepare(session, node, "
+                                    "attrs, ids): what Duplicate and Copy/Paste bring along and how copied "
+                                    "references are adjusted (see core/copy_rules.py)")
 
         from .docs import DocIndex
         from .kernel_commands import register_kernel_commands

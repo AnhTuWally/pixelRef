@@ -534,6 +534,15 @@ and hollow dots for free ones.
 - `Ctrl+L` links the selected elements in the order you selected them, and
   `Ctrl+Shift+L` selects everything linked to the selection.
 - Links follow their elements as they move.
+- **Duplicate and copy/paste keep the connections.** Duplicating or copying
+  elements that are linked to each other copies their links too, joining the
+  copies the same way (A → B becomes A copy → B copy), even if the links
+  weren't selected.
+  - A link you copy along with only one of its elements keeps its other end on
+    the original element. Use this to fan several copies into one hub.
+  - A link copied on its own becomes a free link next to the original.
+  - When you paste into another board, an end whose element isn't there stays
+    where it was, as a free end.
 - **Waypoints:** drag a selected link's line (or the small circle halfway
   along a segment) to add a waypoint that pins the path there. Drag a waypoint
   to move it (`Shift` lines it up with its neighbours), double-click it to

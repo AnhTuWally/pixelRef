@@ -528,3 +528,170 @@ def test_linked_to_menu_and_links_section():
         assert h.section("attributes").isVisible()
     finally:
         h.close()
+
+
+# ---- Duplicate and Copy/Paste keep the topology ---------------------------------------------------
+
+
+def _new_links(h, before):
+    return [n for n in h.nodes_of("link") if n not in before]
+
+
+def _near(a, b, tol=3.0):
+    return abs(a.x() - b.x()) <= tol and abs(a.y() - b.y()) <= tol
+
+
+def test_duplicating_both_ends_and_the_link_joins_the_copies():
+    h = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B")
+        h.select(["A", "B", link])
+        h.trigger("clipboard.duplicate")
+        new = _new_links(h, [link])
+        assert len(new) == 1, new
+        assert h.run("links.ends", new[0]) == ["A_1", "B_1"]
+        assert h.run("links.ends", link) == ["A", "B"], "the original is untouched"
+        assert sorted(h.sel()) == sorted(["A_1", "B_1", new[0]])
+    finally:
+        h.close()
+
+
+def test_duplicating_both_ends_brings_the_link_along():
+    h = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B")
+        h.select(["A", "B"])
+        h.trigger("clipboard.duplicate")
+        new = _new_links(h, [link])
+        assert len(new) == 1 and h.run("links.ends", new[0]) == ["A_1", "B_1"]
+        assert new[0] in h.sel(), "the link that came along is selected with the copies"
+        # A link to an element outside the copy doesn't come along by itself.
+        h.add_image("C", 1000, 0)
+        other = h.run("links.connect", "A", "C")
+        before = h.nodes_of("link")
+        h.select(["A"])
+        h.trigger("clipboard.duplicate")
+        assert _new_links(h, before) == [] and h.run("links.ends", other) == ["A", "C"]
+    finally:
+        h.close()
+
+
+def test_duplicating_one_end_with_the_link_keeps_the_other_end_on_the_original():
+    h = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B")
+        h.select(["A", link])
+        h.trigger("clipboard.duplicate")
+        new = _new_links(h, [link])
+        assert len(new) == 1 and h.run("links.ends", new[0]) == ["A_1", "B"]
+    finally:
+        h.close()
+
+
+def test_duplicating_a_link_alone_makes_a_free_link_beside_it():
+    h = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B", routing="straight")
+        h.refresh()
+        start, end = _ends(h, link)
+        h.select([link])
+        h.trigger("clipboard.duplicate")
+        h.refresh()
+        new = _new_links(h, [link])
+        assert len(new) == 1 and h.run("links.ends", new[0]) == [None, None]
+        copy_start, copy_end = _ends(h, new[0])
+        offset = QPointF(24, 24)
+        assert _near(copy_start, start + offset) and _near(copy_end, end + offset), (start, end, copy_start, copy_end)
+        assert h.run("links.ends", link) == ["A", "B"]
+    finally:
+        h.close()
+
+
+def test_duplicating_a_group_keeps_links_inside_and_into_it():
+    h = make()
+    try:
+        _two(h)
+        inner = h.run("links.connect", "A", "B")
+        h.add_image("C", 1000, 0)
+        outer = h.run("links.connect", "C", "A")
+        group = h.run("grouping.group", ["A", "B"])
+        group = group if isinstance(group, str) else h.sel()[0]
+        before = h.nodes_of("link")
+        h.select([group])
+        h.trigger("clipboard.duplicate")
+        new = _new_links(h, before)
+        assert [h.run("links.ends", n) for n in new] == [["A_1", "B_1"]], "A→B comes along; C→A doesn't"
+        assert h.run("links.ends", inner) == ["A", "B"] and h.run("links.ends", outer) == ["C", "A"]
+    finally:
+        h.close()
+
+
+def test_duplicate_undo_and_redo_keep_the_copied_topology():
+    h = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B")
+        h.select(["A", "B"])
+        h.trigger("clipboard.duplicate")
+        h.undo()
+        assert h.nodes_of("link") == [link] and not h.has("A_1")
+        h.redo()
+        new = _new_links(h, [link])
+        assert len(new) == 1 and h.run("links.ends", new[0]) == ["A_1", "B_1"]
+    finally:
+        h.close()
+
+
+def test_copy_paste_follows_the_same_rules():
+    h = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B")
+        h.select(["A", "B"])
+        h.trigger("clipboard.copy")
+        h.app.menu_scene_pos = QPointF(1500, 1500)
+        h.trigger("clipboard.paste")
+        new = _new_links(h, [link])
+        assert len(new) == 1, new
+        ends = h.run("links.ends", new[0])
+        assert ends[0] not in ("A", "B") and ends[1] not in ("A", "B") and None not in ends, ends
+        assert h.run("links.ends", link) == ["A", "B"]
+        # A and its link, without B: the pasted link keeps its far end on B.
+        before = h.nodes_of("link")
+        h.select(["A", link])
+        h.trigger("clipboard.copy")
+        h.trigger("clipboard.paste")
+        new = _new_links(h, before)
+        assert len(new) == 1 and h.run("links.ends", new[0])[1] == "B"
+        h.app.menu_scene_pos = None
+    finally:
+        h.close()
+
+
+def test_paste_into_another_board_keeps_a_far_end_in_place():
+    h = make()
+    h2 = make()
+    try:
+        _two(h)
+        link = h.run("links.connect", "A", "B", routing="straight")
+        h.refresh()
+        h.select(["A", link])
+        h.trigger("clipboard.copy")
+        h2.app.menu_scene_pos = QPointF(0, 0)
+        h2.trigger("clipboard.paste")
+        h2.app.menu_scene_pos = None
+        h2.refresh()
+        links = h2.nodes_of("link")
+        assert len(links) == 1, "the link isn't dropped for having lost B"
+        ends = h2.run("links.ends", links[0])
+        assert ends[0] is not None and ends[1] is None, ends
+        start, end = _ends(h, link)
+        copy_start, copy_end = _ends(h2, links[0])
+        assert _near(copy_end - copy_start, end - start), "the free end is where B's end was, relative to A"
+    finally:
+        h2.close()
+        h.close()

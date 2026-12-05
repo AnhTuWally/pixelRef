@@ -20,8 +20,16 @@ PASTE_OFFSET = 24.0
 
 
 def serialize_subtrees(session: Any, names: list[str], scene_space: bool) -> dict[str, Any]:
-    """Nodes (with descendants) as a paste payload; roots in world space if ``scene_space``."""
+    """Nodes (with descendants) as a paste payload; roots in world space if ``scene_space``.
+
+    What goes along and how references are kept follows ``core/copy_rules``, as for Duplicate: the
+    links between copied elements are included (in front), and each node carries its id so the
+    paste can point references between copied nodes at the copies."""
+    from pixelref.core import copy_rules
+
     scene = session.scene
+    names = copy_rules.companions(session, list(names)) + list(names)  # front-most first
+    copied_ids = {scene.nodes[n].id for n in copy_rules.subtree(scene, names)}
     order = {node.name: index for index, node in enumerate(scene.iter_nodes())}
     nodes: list[dict[str, Any]] = []
     assets: dict[str, dict[str, str]] = {}
@@ -32,6 +40,7 @@ def serialize_subtrees(session: Any, names: list[str], scene_space: bool) -> dic
         for name in subtree:
             node = scene.get_node(name)
             attrs = fast_copy(node.attrs)
+            copy_rules.prepare(session, node, attrs, copied_ids)
             if node.node_type == "image" and attrs.get("path"):
                 attrs["path"] = session.resolve_path(str(attrs["path"])).as_posix()
             if node.node_type == "image" and attrs.get("asset") and scene_space:
@@ -39,7 +48,7 @@ def serialize_subtrees(session: Any, names: list[str], scene_space: bool) -> dic
                 if asset is not None:
                     assets[attrs["asset"]] = {"name": asset.name, "mime": asset.mime,
                                               "data": base64.b64encode(asset.data).decode("ascii")}
-            entry = {"name": name, "type": node.node_type, "parent": node.parent, "attrs": attrs}
+            entry = {"name": name, "id": node.id, "type": node.node_type, "parent": node.parent, "attrs": attrs}
             dynamic = session.scene.dynamic_attrs(node)
             if dynamic:
                 entry["dynamic"] = {k: v.to_dict() for k, v in dynamic.items()}
@@ -52,10 +61,16 @@ def serialize_subtrees(session: Any, names: list[str], scene_space: bool) -> dic
 
 
 def instantiate(session: Any, payload: dict[str, Any]) -> list[str]:
-    """Create nodes from a paste payload; returns the new root names."""
+    """Create nodes from a paste payload; returns the new root names. References between pasted
+    nodes point at the new copies; ones to nodes that weren't copied stay on them when they're in
+    this board (core/copy_rules.remap)."""
+    import uuid
+
+    from pixelref.core import copy_rules
     from pixelref.core.attributes import Attr
 
     scene = session.scene
+    id_map = {str(entry["id"]): str(uuid.uuid4()) for entry in payload.get("nodes", []) if entry.get("id")}
     name_map: dict[str, str] = {}
     taken: set[str] = set()
     roots: list[str] = []
@@ -78,7 +93,9 @@ def instantiate(session: Any, payload: dict[str, Any]) -> list[str]:
         if entry["type"] == "image" and attrs.get("asset"):
             attrs["asset"] = asset_map.get(attrs["asset"], attrs["asset"])
         dynamic = {k: Attr.from_dict(k, v) for k, v in (entry.get("dynamic") or {}).items()}
-        scene.create_node(entry["type"], new_name, parent=parent, attrs=attrs, strict=False, dynamic=dynamic)
+        copy_rules.remap(scene, entry["type"], attrs, dynamic, id_map)
+        scene.create_node(entry["type"], new_name, parent=parent, attrs=attrs, strict=False, dynamic=dynamic,
+                          node_id=id_map.get(str(entry.get("id") or "")))
         if entry.get("parent") not in name_map:
             roots.append(new_name)
             scene.move_z(new_name, "front")  # in front of the new siblings

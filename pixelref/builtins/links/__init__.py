@@ -14,6 +14,11 @@ The path can be pinned with **waypoints** (link space), routed straight,
 curved or as elbows, and styled: colour, thickness, dash, a cap at each end,
 a label. A link whose attached element is deleted is removed in the same
 undo step.
+
+Duplicate and Copy/Paste keep the topology (``CopyRules``, through the kernel's
+``scene.copy_rules``): links between copied elements come along and join the
+copies, an end whose element wasn't copied stays on the original, and a link
+copied without any of its elements becomes a free link.
 """
 
 from __future__ import annotations
@@ -102,10 +107,100 @@ def _is_point(value: Any) -> bool:
             and all(isinstance(v, (int, float)) for v in value))
 
 
+def _element_rect(session: Any, ref: Any) -> list[float] | None:
+    name = session.scene.name_of_id(str(ref or "")) if ref else None
+    return session.world_bounds(name) if name else None
+
+
+def _end_world(session: Any, node: Any, end: str, toward: tuple[float, float] | None) -> tuple[float, float] | None:
+    """Where ``end`` of ``node`` is on the canvas (world space): a free end's point, or where an
+    attached end meets its element by its anchor (headless estimate from the element's bounds;
+    ``auto`` faces ``toward``)."""
+    attrs = node.attrs
+    if not attrs.get(end):
+        point = attrs.get(f"{end}_point") or [0.0, 0.0]
+        return xform.world_matrix(session.scene, node.name).map(float(point[0]), float(point[1]))
+    rect = _element_rect(session, attrs.get(end))
+    if rect is None:
+        return None
+    x, y, w, h = (float(v) for v in rect)
+    cx, cy = x + w / 2.0, y + h / 2.0
+    anchor = attrs.get(f"{end}_anchor", "auto")
+    if anchor == "fixed":
+        spot = attrs.get(f"{end}_spot") or [0.5, 0.5]
+        return x + float(spot[0]) * w, y + float(spot[1]) * h
+    sides = {"center": (cx, cy), "top": (cx, y), "bottom": (cx, y + h), "left": (x, cy), "right": (x + w, cy)}
+    if anchor in sides:
+        return sides[anchor]
+    if toward is None:
+        return cx, cy
+    dx, dy = toward[0] - cx, toward[1] - cy
+    if not dx and not dy:
+        return cx, cy
+    scale = min(w / 2.0 / abs(dx) if dx else float("inf"), h / 2.0 / abs(dy) if dy else float("inf"))
+    length = (dx * dx + dy * dy) ** 0.5
+    gap = float(attrs.get("gap", 6.0) or 0.0)
+    return cx + dx * scale + dx / length * gap, cy + dy * scale + dy / length * gap
+
+
+def _ends_world(session: Any, node: Any) -> dict[str, tuple[float, float] | None]:
+    """Both ends in world space; an ``auto`` end faces the nearest waypoint, or the other end."""
+    world = xform.world_matrix(session.scene, node.name)
+    waypoints = [world.map(float(p[0]), float(p[1])) for p in node.attrs.get("waypoints") or []]
+
+    def centre(end: str) -> tuple[float, float] | None:
+        rect = _element_rect(session, node.attrs.get(end))
+        if rect is not None:
+            return rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
+        return _end_world(session, node, end, None)
+
+    return {
+        "source": _end_world(session, node, "source", waypoints[0] if waypoints else centre("target")),
+        "target": _end_world(session, node, "target", waypoints[-1] if waypoints else centre("source")),
+    }
+
+
+class CopyRules:
+    """Links in Duplicate and Copy/Paste (the ``scene.copy_rules`` contribution):
+
+    * a link between two copied elements goes along, selected or not (A, B → A2→B2);
+    * a copied link whose elements were copied too follows them; an end whose element wasn't
+      copied stays on the original (A + link → A2→B);
+    * a link copied without any of its elements comes loose: its ends become free points where
+      they were, and move with the copy.
+
+    Every attached end that points outside the copy also gets its current position as its free
+    point, so a paste into another board (where the element doesn't exist) leaves it in place."""
+
+    def companions(self, session: Any, names: set[str], ids: set[str]) -> list[str]:
+        return [node.name for node in session.scene.iter_nodes()
+                if node.node_type == LINK and node.name not in names
+                and node.attrs.get("source") in ids and node.attrs.get("target") in ids]
+
+    def prepare(self, session: Any, node: Any, attrs: dict[str, Any], ids: set[str]) -> None:
+        if node.node_type != LINK:
+            return
+        attached = [end for end in ENDS if attrs.get(end)]
+        outside = [end for end in attached if attrs[end] not in ids]
+        if not outside:
+            return
+        positions = _ends_world(session, node)
+        inverse = xform.world_matrix(session.scene, node.name).inverted()
+        loose = len(outside) == len(attached)  # none of its elements was copied
+        for end in outside:
+            world = positions.get(end)
+            if world is not None and inverse is not None:
+                local = inverse.map(world[0], world[1])
+                attrs[f"{end}_point"] = [round(local[0], 3), round(local[1], 3)]
+            if loose:
+                attrs[end] = ""
+
+
 def activate(ctx: Any) -> None:
     ctx.register_node_type(LINK_TYPE)
     session = ctx.session
     scene = session.scene
+    ctx.contribute("scene.copy_rules", CopyRules())
 
     def node_id(ref: str) -> str:
         name = scene.resolve(ref)
