@@ -102,7 +102,7 @@ class SessionsCard(QFrame):
         self.not_now = not_now
         self.setObjectName("liveBoardsCard")
         self.setStyleSheet(
-            "QFrame#liveBoardsCard{background:rgba(32,34,38,235);border:1px solid #4a4f57;border-radius:8px;}"
+            "QFrame#liveBoardsCard{background:rgb(32,34,38);border:1px solid #4a4f57;border-radius:8px;}"
             "QFrame#liveBoardsCard QLabel{color:#e6e6e6;background:transparent;}"
             "QLabel#liveTitle{font-weight:bold;}"
             "QLabel#liveDim{color:#9aa0a6;}"
@@ -131,33 +131,37 @@ class SessionsCard(QFrame):
             self.hide()
             return
         self.dismissed = None
+        # Rebuild hidden: children added to a visible widget are shown later than its size is
+        # measured, which squashed the card to an empty strip.
+        self.hide()
         self._rebuild()
-        self.adjustSize()
-        self.place()
         self.show()
+        self.layout_.activate()
+        self.place()
         self.raise_()
+        QTimer.singleShot(0, self.place)  # once Qt has laid the new rows out
 
     def dismiss(self) -> None:
         self.dismissed = self.signature()
         self.hide()
 
-    def _clear(self) -> None:
-        while self.layout_.count():
-            item = self.layout_.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-            elif item.layout() is not None:
-                self._drop_layout(item.layout())
-
-    def _drop_layout(self, layout: Any) -> None:
-        while layout.count():
-            item = layout.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
-
     def _rebuild(self) -> None:
-        self._clear()
+        """Build the rows on a new inner panel; the old one goes at once (rows only scheduled
+        for deletion would still be drawn under the new ones)."""
+        old = self.layout_.takeAt(0) if self.layout_.count() else None
+        if old is not None and old.widget() is not None:
+            old.widget().hide()
+            old.widget().deleteLater()
+        panel = QWidget(self)
+        panel.setObjectName("liveBoardsRows")
+        panel.setStyleSheet("QWidget#liveBoardsRows{background:transparent;}")
+        rows = QVBoxLayout(panel)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(6)
+        self.layout_.addWidget(panel)
+        self._fill(rows)
+
+    def _fill(self, layout: Any) -> None:
         header = QHBoxLayout()
         title = QLabel("● Live on this board" if self.here else "● Live boards nearby")
         title.setObjectName("liveTitle")
@@ -168,17 +172,17 @@ class SessionsCard(QFrame):
         close.setToolTip("Hide until something changes")
         close.clicked.connect(self.dismiss)
         header.addWidget(close)
-        self.layout_.addLayout(header)
+        layout.addLayout(header)
         if self.here:
             people = self.here["people"]
             names = "  ·  ".join(("★ " if i == 0 else "") + name for i, name in enumerate(people[:6]))
             if len(people) > 6:
                 names += f"  ·  +{len(people) - 6}"
-            self.layout_.addWidget(QLabel(names))
+            layout.addWidget(QLabel(names))
             note = QLabel("Your copy is read-only until you join." + ("  (Password needed)"
                                                                        if self.here["password"] else ""))
             note.setObjectName("liveDim")
-            self.layout_.addWidget(note)
+            layout.addWidget(note)
             row = QHBoxLayout()
             join = QPushButton("Join")
             join.setDefault(True)
@@ -188,12 +192,12 @@ class SessionsCard(QFrame):
             row.addStretch(1)
             row.addWidget(later)
             row.addWidget(join)
-            self.layout_.addLayout(row)
+            layout.addLayout(row)
         if self.nearby:
             if self.here:
                 more = QLabel("Live boards nearby")
                 more.setObjectName("liveTitle")
-                self.layout_.addWidget(more)
+                layout.addWidget(more)
             for entry in self.nearby[:8]:
                 row = QHBoxLayout()
                 label = QLabel(f"{entry['board'].stem}  <span style='color:#9aa0a6'>"
@@ -206,7 +210,7 @@ class SessionsCard(QFrame):
                 join = QPushButton("Join")
                 join.clicked.connect(lambda _=False, e=entry: self.join_other(e))
                 row.addWidget(join)
-                self.layout_.addLayout(row)
+                layout.addLayout(row)
 
     def _not_now(self) -> None:
         self.not_now()
@@ -216,7 +220,9 @@ class SessionsCard(QFrame):
     # ---- Placement: bottom right of the window's board area ---------------------------------------
 
     def place(self) -> None:
-        self.adjustSize()
+        if not self.isVisible():
+            return
+        self.layout_.activate()
         width = max(self.sizeHint().width(), 280)
         height = self.sizeHint().height()
         area = self.host.rect()

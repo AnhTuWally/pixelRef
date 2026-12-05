@@ -174,3 +174,26 @@ def test_alone_on_your_own_board_you_still_see_live_boards_nearby_in_the_card_an
     finally:
         close_all(h.session, a)
         h.close()
+
+
+def test_the_card_is_as_tall_as_its_rows_after_being_rebuilt_on_screen():
+    from pathlib import Path
+
+    from harness import APP, make
+
+    from pixelref.builtins.collab.sessions import SessionsCard
+
+    h = make()
+    try:
+        card = SessionsCard(h.window, lambda e: None, lambda e: None, lambda: None)
+        entry = {"board": Path("/x/a.pxref"), "manager": "Mai", "people": ["Mai", "Tom"], "password": False}
+        card.show_boards(None, [entry])
+        card.show_boards(entry, [dict(entry, board=Path("/x/b.pxref"))])  # rebuilt while showing
+        APP.processEvents()
+        assert card.height() >= card.sizeHint().height() > 100, (card.height(), card.sizeHint())
+        assert len(_join_buttons(card)) == 2
+        for button in _join_buttons(card):
+            assert card.rect().contains(button.geometry().center() + button.parentWidget().pos()
+                                        if button.parentWidget() is not card else button.geometry().center())
+    finally:
+        h.close()
