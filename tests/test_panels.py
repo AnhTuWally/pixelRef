@@ -961,60 +961,90 @@ def test_canvas_context_menu_is_organised_by_what_was_clicked():
                 if out and out[-1] != "|":
                     out.append("|")
             elif action.isVisible() and action.text():
-                out.append(action.text().replace("&", ""))
+                out.append(action.text().replace("&&", "\0").replace("&", "").replace("\0", "&"))
         return out
+
+    def top_items(menu):
+        return [x for x in layout(menu) if x != "|"]
 
     h = make()
     try:
+        # On a fresh board with <2 items, Arrange, Show All, and Unlock All stay hidden.
+        empty_menu = h.app.menus.build("canvas")
+        empty_fresh = layout(empty_menu)
+        assert len(top_items(empty_menu)) <= 16
+        assert "Arrange" not in empty_fresh
+        assert "Show All" not in empty_fresh and "Unlock All" not in empty_fresh
+        assert "Effects" not in empty_fresh, "global Effects toggle lives in View when nothing is selected"
+
         img = h.add_image("Img", 0, 0, w=40, h=40)
         img2 = h.add_image("Img2", 60, 0, w=40, h=40)
-        empty = layout(h.app.menus.build("canvas"))
-        assert empty.index("Paste") < empty.index("Select All") < empty.index("Undo Create image")
+        empty_menu = h.app.menus.build("canvas")
+        empty = layout(empty_menu)
+        assert len(top_items(empty_menu)) <= 16
+        assert empty[:4] == ["Paste", "|", "Add", "|"], "Paste then Add sub-menu at the top"
+        assert empty.index("Add") < empty.index("Select All") < empty.index("Undo Create image")
         assert empty.index("Undo Create image") < empty.index("Tools") < empty.index("File")
         assert "Copy" not in empty and "Transform" not in empty
         assert empty[-1] == "Help", "help, updates and About share one sub-menu at the bottom"
-        assert "Text" not in empty and "Click Action" not in empty, "one-entry sub-menus don't clutter an empty canvas"
-        assert empty.index("Backdrop") < empty.index("Select All"), "creating things comes before selecting"
-        assert empty[:2] == ["Paste", "|"], "Paste is the first row, in its own block"
-        assert empty.index("Backdrop") < empty.index("Add Page from View") < empty.index("Select All")
-        # Everything about the whole board is one block: select, find, frame, show and unlock all.
+        assert "Text" not in empty and "Click Action" not in empty, "no one-entry sub-menus on an empty canvas"
+        # Everything about the whole board is one block: select, find, frame.
         start = empty.index("Select All")
-        assert empty[start:start + 5] == ["Select All", "Find…", "Frame All", "Show All", "Unlock All"]
-        # The canvas-wide sub-menus sit together, then File, View and Window, without separators.
+        assert empty[start:start + 3] == ["Select All", "Find…", "Frame All"]
+        # Canvas-wide sub-menus sit together, then File, View, Window, Scripts.
         start = empty.index("Tools")
-        assert empty[start:start + 3] == ["Tools", "Arrange", "Effects"]
+        assert empty[start:start + 2] == ["Tools", "Arrange"]
         start = empty.index("File")
-        assert empty[start:start + 3] == ["File", "View", "Window"]
+        assert empty[start:start + 4] == ["File", "View", "Window", "Scripts"]
+        empty_sub = {a.text(): a.menu() for a in empty_menu.actions() if a.menu() is not None}
+        add_items = layout(empty_sub["Add"])
+        assert add_items.index("Insert Images…") < add_items.index("Add Text") < add_items.index("Backdrop")
+        assert "3D Primitive" in add_items and "Add Code Block" in add_items
 
         h.select([img])
-        one = layout(h.app.menus.build("canvas"))
+        one_menu = h.app.menus.build("canvas")
+        one = layout(one_menu)
+        assert len(top_items(one_menu)) <= 22
+        # Visible section header widget with no double separator underneath.
+        headers = [a for a in one_menu.actions() if a.property("is_section_header")]
+        assert len(headers) == 1 and headers[0].property("header_text") == "Img · image"
         # What only an image can do comes right after the clipboard, then its state, then its shape.
         assert one.index("Copy") < one.index("Image") < one.index("Edit Attributes…") < one.index("Transform")
-        assert one.index("Transform") < one.index("Order") < one.index("Group") < one.index("Select")
-        assert one.index("Select") < one.index("Frame Selection") < one.index("Undo Create image")
+        assert one.index("Edit Attributes…") < one.index("More") < one.index("Transform")
+        assert one.index("Transform") < one.index("Order") < one.index("Organize") < one.index("Select")
         start = one.index("Transform")
-        assert one[start:start + 3] == ["Transform", "Effects", "Order"], "shape and layout are one block"
-        start = one.index("Select")
-        assert one[start:start + 3] == ["Select", "Frame Selection", "Isolate Selection"]
-        assert "Arrange" not in one, "arranging needs more than one item"
-        assert "Tools" not in one and "Select All" not in one
+        assert one[start:start + 6] == ["Transform", "Effects", "Order", "Organize", "Select", "|"]
+        assert "Arrange" not in one and "Ungroup" not in one
+        assert "Frame Notes" not in one, "hidden when no animation is present"
+        assert "Attributes" not in one and "Name Label" not in one and "Backdrop" not in one
+        assert "Tools" not in one and "Select All" not in one and "Undo Create image" not in one
         assert "Same Type" not in one and "Invert Selection" not in one and "Settle Backdrops" not in one
         assert "|" not in one[:1] and all(a != b or a != "|" for a, b in zip(one, one[1:]))
-        built = h.app.menus.build("canvas")
-        sub = {a.text(): a.menu() for a in built.actions() if a.menu() is not None}
+
+        sub = {a.text(): a.menu() for a in one_menu.actions() if a.menu() is not None}
         select = layout(sub["Select"])
-        assert select[:4] == ["Invert Selection", "Select All of Same Type", "Select Linked Elements", "Find…"]
+        assert select[:6] == ["Frame Selection", "Isolate Selection", "|",
+                              "Invert Selection", "Select All of Same Type", "Select Linked Elements"]
         assert select[-3:] == ["Hide All of Same Type", "Lock All of Same Type", "Isolate Type"]
-        assert layout(sub["Backdrop"]) == ["Backdrop", "Act as Backdrop", "Settle Backdrops"]
+        organize = layout(sub["Organize"])
+        assert organize[:6] == ["Group", "|", "Backdrop", "Act as Backdrop", "Settle Backdrops", "|"]
+        more = layout(sub["More"])
+        assert "Copy Attributes" in more and "Show Name Label" in more and "Click Action" in more
         assert layout(sub["Image"])[:2] == ["Crop", "Reset Crop"], "editing the picture comes first"
-        attributes = next(a for a in built.actions() if a.text() == "Edit Attributes…")
+        file_items = layout(sub["File"])
+        assert {"Import", "Export", "Files & Paths", "Preferences"} <= set(file_items)
+        view_items = layout(sub["View"])
+        assert {"Zoom", "Overlays", "Background", "Show Effects"} <= set(view_items)
+        win_items = layout(sub["Window"])
+        assert "Transparency" in win_items and "Script Editor" not in win_items
+        attributes = next(a for a in one_menu.actions() if a.text() == "Edit Attributes…")
         assert attributes.shortcut().toString() == "Alt+A", "the pop-up's own key shows in the menu"
 
         h.select([img, img2])
         two = h.app.menus.build("canvas")
         assert "Arrange" in layout(two)
         start = layout(two).index("Transform")
-        assert layout(two)[start:start + 4] == ["Transform", "Effects", "Arrange", "Order"]
+        assert layout(two)[start:start + 6] == ["Transform", "Effects", "Arrange", "Order", "Organize", "Select"]
         arrange = next(a.menu() for a in two.actions() if a.text() == "Arrange")
         assert "Align Left" in layout(arrange)
         distribute = next(a for a in arrange.actions() if a.text() == "Distribute Horizontally")
@@ -1028,7 +1058,8 @@ def test_canvas_menu_commands_and_submenus_have_icons():
     Switches may go without (their check mark shows), and so do lists of values."""
     from pixelref.ui import icons
 
-    value_lists = ("Open Recent", "Paper", "Opacity", "New Workspace", "Apply Template", "Delete Template")
+    value_lists = ("Open Recent", "Paper", "Opacity", "Transparency", "New Workspace",
+                   "Apply Template", "Delete Template")
 
     def missing(menu, path, registry):
         out = []

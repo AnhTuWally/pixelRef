@@ -487,12 +487,14 @@ def activate_ui(ui: Any) -> None:
             if action is not None:
                 menu.addAction(action)
 
+    ui.context_key("macros.has_scripts", lambda: bool(scripts) or recording())
+    show_scripts = "selection.count == 0 || macros.has_scripts"
     ui.place_submenu("canvas", "Scripts", "menus", 3, icon="console")
-    ui.menu("canvas", builder=scripts_menu, path="Scripts", group="scripts.list", order=0)
-    ui.menu("canvas", "macros.record", path="Scripts", group="scripts.record", order=0)
+    ui.menu("canvas", builder=scripts_menu, path="Scripts", group="scripts.list", order=0, when=show_scripts)
+    ui.menu("canvas", "macros.record", path="Scripts", group="scripts.record", order=0, when=show_scripts)
     for order, key in enumerate(("macros.pause", "macros.remove_last", "macros.discard"), start=1):
         ui.menu("canvas", key, path="Scripts", group="scripts.record", order=order, when=recording)
     for order, key in enumerate(("macros.reload", "macros.open_folder")):  # Keyboard Shortcuts… is in Help
-        ui.menu("canvas", key, path="Scripts", group="scripts.manage", order=order)
+        ui.menu("canvas", key, path="Scripts", group="scripts.manage", order=order, when=show_scripts)
 
     rescan()

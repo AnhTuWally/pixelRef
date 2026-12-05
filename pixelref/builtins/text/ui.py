@@ -582,7 +582,7 @@ def activate_text_ui(ui: Any) -> None:
     ui.action("text.add", "text.add", "Add Text", icon="text", keywords="note label type write annotation",
               category="Create")
     ui.bind("T", "text.add")
-    ui.menu("canvas", "text.add", group="create", order=20, when="selection.count == 0")
+    ui.menu("canvas", "text.add", path="Add", group="add.core", order=1, when="selection.count == 0")
 
     def choose_default_width() -> None:
         current = ui.app.run_command("text.default_width") or 0.0

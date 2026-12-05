@@ -717,23 +717,31 @@ GROUP_ORDER = {
     "header": 0, "clipboard": 10, "create": 12, "item": 15, "state": 20, "transform": 30, "drawing": 32,
     "arrange": 40, "group": 42, "select": 45, "reveal": 47, "focus": 50, "export": 52, "history": 55,
     "tools": 58, "menus": 65, "view": 70, "file": 75, "window": 80, "app": 90,
+    # Add sub-menu (empty canvas): core items, media/3D, layout containers, code & buttons.
+    "add.core": 12.1, "add.media": 12.2, "add.layout": 12.3, "add.code": 12.4,
+    # More sub-menu (on selection): attributes, name labels, click action, export.
+    "more.attrs": 21.1, "more.label": 21.2, "more.interact": 21.3, "more.export": 21.4,
     # Click Action sub-menu: what the click does, what to build from the selection, the log.
-    "interact": 21.1, "make": 21.2, "interact.log": 21.3,
-    # Select sub-menu: picking items, following links, then everything of the same type.
-    "select.pick": 45.1, "select.linked": 45.2, "select.type": 45.3,
+    "interact": 21.5, "make": 21.6, "interact.log": 21.7,
+    # Organize sub-menu: grouping/linking, backdrops, wrapping containers/branches.
+    "organize.group": 42.1, "organize.backdrop": 42.2, "organize.wrap": 42.3,
+    # Select sub-menu: focus on selection, picking items, following links, then same type.
+    "select.focus": 45.0, "select.pick": 45.1, "select.linked": 45.2, "select.type": 45.3,
     # Image sub-menu: editing the picture first, then EXR, sequences and where the file lives.
     "image": 67.1, "exr": 67.2, "sequence": 67.3, "storage": 67.4,
     # Scripts and Effects sub-menus: the list or the stack first, the housekeeping last.
     "scripts.list": 66.1, "scripts.record": 66.2, "scripts.manage": 66.3,
     "effects.add": 66.4, "effects.stack": 66.5, "effects.show": 66.6, "effects.cache": 66.7,
     # View: getting around, zoom, flip, how things look, what is drawn on top, how the canvas behaves.
-    "view.frame": 71, "view.zoom": 72, "view.flip": 73, "view.display": 74, "view.overlays": 74.3,
-    "view.behaviour": 74.6, "view.background": 75,
-    # File: the document (new, open, save), closing, where it lives, in, out, then the settings
-    # (the Preferences sub-menu: switches first, then its own sub-menus).
-    "file.close": 75.2, "file.location": 75.5, "file.import": 76, "file.export": 77, "file.storage": 78,
-    "file.session": 78.5, "file.input": 78.55, "file.open_pref": 78.6, "file.watch": 78.7, "file.prefs": 79,
-    "window.panels": 81, "w_modes": 82, "window.extras": 83,
+    "view.frame": 71, "view.zoom": 72, "view.history": 72.5, "view.flip": 73, "view.display": 74,
+    "view.overlays": 74.3, "view.behaviour": 74.6, "view.background": 75,
+    # File: the document (new, open, save), Import/Export/Files & Paths, then Preferences.
+    "file": 75.0, "file.save": 75.1, "file.io": 75.2, "file.close": 75.3, "file.location": 75.5,
+    "file.import": 76.0, "file.embed": 76.5, "file.export.img": 77.0, "file.export.doc": 77.2,
+    "file.export.pkg": 77.4, "file.export": 77.5, "file.storage": 78, "file.session": 78.5,
+    "file.input": 78.55, "file.open_pref": 78.6, "file.watch": 78.7, "file.prefs": 79,
+    "window": 80, "window.panels": 81, "w_modes": 82, "w_trans.toggles": 82.1, "w_trans.opacity": 82.2,
+    "window.extras": 83,
     # Help: learn first, then safety, updates and About.
     "help.learn": 91, "help.about": 92,
 }
@@ -805,7 +813,7 @@ class MenuRegistry:
             if not self.app.actions.specs[key].category == "hidden"
         ])
         if header:
-            menu.addSection(header)
+            menu.add_section_header(header)
         # Conditions are evaluated once per open, not again for every sub-menu level.
         items = [item for item in self.items if item.menu == menu_id and self._visible(item)]
         self._fill(menu, menu_id, (), items)
@@ -842,7 +850,9 @@ class MenuRegistry:
             if last_group is not None and group != last_group and added:
                 actions = menu.actions()
                 # A title (section) already draws its own rule: no separator right under it.
-                if not (actions and actions[-1].isSeparator() and actions[-1].text()):
+                last = actions[-1] if actions else None
+                if not (last is not None and (last.property("is_section_header")
+                                              or (last.isSeparator() and last.text()))):
                     separator = menu.addSeparator()
             if isinstance(entry, str):
                 sub = menu.addMenu(entry)

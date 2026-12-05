@@ -1859,8 +1859,9 @@ def activate_templates_ui(ui: Any) -> None:
               keywords="template library save layout contact sheet")
     ui.action("templates.new", "templates.new_from_template", "New from Template…", icon="files", category="File",
               keywords="template library new board contact sheet start")
-    ui.menu("canvas", "templates.new", path="File", group="file.new", order=2)
-    ui.menu("canvas", "templates.save", path="File", group="file.export", order=5, when="templates.area_selected")
+    ui.menu("canvas", "templates.new", path="File", group="file", order=0.5)
+    ui.menu("canvas", "templates.save", path="File/Export", group="file.export.doc", order=2,
+            when="templates.area_selected")
     ui.menu("canvas", "templates.make", path="Render Area", group="template", order=0, when="render_area.selected")
     ui.menu("canvas", "templates.fill", path="Render Area", group="template", order=1, when="templates.has_fields")
     ui.menu("canvas", "templates.save", path="Render Area", group="template", order=2, when="render_area.selected")
@@ -1898,7 +1899,7 @@ def activate_templates_ui(ui: Any) -> None:
     ui.action("templates.show_fields", "templates.toggle_show_fields", "Show Template Fields", category="View",
               keywords="template fields slots placeholders outline tags markers",
               checked=lambda: ui.settings.value(SHOW_FIELDS_KEY, True, type=bool), icon="checklist")
-    ui.menu("canvas", "templates.show_fields", path="View", group="view.overlays", order=5)
+    ui.menu("canvas", "templates.show_fields", path="View/Overlays", group="view.overlays", order=5)
 
     # ---- Attribute Editor: a field's settings ------------------------------------------------------------
 
@@ -2061,7 +2062,8 @@ def activate_templates_ui(ui: Any) -> None:
               keywords="template batch many sheets spreadsheet csv folder export all contact sheets")
     ui.menu("canvas", "templates.batch", path="Render Area", group="template", order=1.5,
             when="templates.has_fields")
-    ui.menu("canvas", "templates.batch", path="File", group="file.export", order=6, when="templates.has_fields")
+    ui.menu("canvas", "templates.batch", path="File/Export", group="file.export.doc", order=3,
+            when="templates.has_fields")
     class AreaTemplateSection(w.InspectorSection):
         """On a render area: is it a template, its fields, and the ways in."""
 

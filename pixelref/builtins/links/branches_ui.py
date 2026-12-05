@@ -112,5 +112,5 @@ def activate_branches_ui(ui: Any) -> None:
     a("links.expand_fully", "links.expand_fully", "Fully Expand Branch",
       keywords="unfold expand all subtree mind map show", category="Edit", icon="link")
     for order, key in enumerate(("links.toggle_branch", "links.collapse_children", "links.expand_fully")):
-        ui.menu("canvas", key, path="Branch", group="branch", order=order, when="links.branch_selected")
-    ui.place_submenu("canvas", "Branch", "group", 23, icon="link")
+        ui.menu("canvas", key, path="Organize/Branch", group="branch", order=order, when="links.branch_selected")
+    ui.place_submenu("canvas", "Organize/Branch", "organize.wrap", 3, icon="link")

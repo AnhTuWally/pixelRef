@@ -60,14 +60,16 @@ def activate_ui(ui: Any) -> None:
     ui.bind("Ctrl+T", "window_modes.on_top")
     ui.bind("F11", "window_modes.frameless")
     ui.bind("Ctrl+G", "window_modes.ghost")
-    for order, key in enumerate(("window_modes.on_top", "window_modes.frameless", "window_modes.ghost")):
+    for order, key in enumerate(("window_modes.on_top", "window_modes.frameless")):
         ui.menu("canvas", key, path="Window", group="w_modes", order=order)
+    ui.place_submenu("canvas", "Window/Transparency", "w_modes", 10, icon="opacity")
+    ui.menu("canvas", "window_modes.ghost", path="Window/Transparency", group="w_trans.toggles", order=0)
 
     def opacity_menu(menu: Any) -> None:
         for value in (1.0, 0.75, 0.5, 0.25):
             menu.addAction(f"{value * 100:.0f}%", lambda v=value: app.run_command("window_modes.set_opacity", v))
 
-    ui.menu("canvas", builder=opacity_menu, text="Opacity", icon="opacity", path="Window", group="w_modes", order=10)
+    ui.menu("canvas", builder=opacity_menu, path="Window/Transparency", group="w_trans.opacity", order=0)
 
     class WindowDrag(InputHandler):
         """Alt+drag moves the window (when the active tool doesn't use Alt)."""
@@ -216,5 +218,6 @@ def activate_ui(ui: Any) -> None:
       "Click-Through Turns Off When Activated", keywords="mouse transparent pass through automatic",
       category="Window", checked=auto_off)
     ui.bind("Ctrl+Shift+T", "window_modes.click_through")
-    ui.menu("canvas", "window_modes.click_through", path="Window", group="w_modes", order=3)
-    ui.menu("canvas", "window_modes.click_through_auto_off", path="Window", group="w_modes", order=4)
+    ui.menu("canvas", "window_modes.click_through", path="Window/Transparency", group="w_trans.toggles", order=1)
+    ui.menu("canvas", "window_modes.click_through_auto_off", path="Window/Transparency", group="w_trans.toggles",
+            order=2)

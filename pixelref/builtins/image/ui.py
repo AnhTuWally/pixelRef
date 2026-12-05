@@ -715,8 +715,8 @@ def activate_image_ui(ui: Any) -> None:
     def selection_has_image() -> bool:
         return any(canvas.nodes.get(n, {}).get("type") == "image" for n in session.selection.names)
 
-    ui.menu("canvas", "image.insert", group="create", order=10, when="selection.count == 0")
-    ui.menu("canvas", "image.insert", path="File", group="file.import", order=0)
+    ui.menu("canvas", "image.insert", path="Add", group="add.core", order=0, when="selection.count == 0")
+    ui.menu("canvas", "image.insert", path="File/Import", group="file.import", order=0)
     ui.menu("canvas", "image.grayscale", path="Image", group="image", order=20, when=selection_has_image)
     ui.place_submenu("canvas", "Image", "item", 0, icon="image")
     ui.contribute("palette.buttons", PaletteButton("image.insert", "Image", "image", order=10))

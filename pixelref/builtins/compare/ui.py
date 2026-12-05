@@ -790,7 +790,7 @@ def activate_compare_ui(ui: Any) -> None:
 
     # Context Menus
     ui.menu("canvas", "compare.compare_selected", path="Image", group="item", order=60, when="selection.count > 1")
-    ui.menu("canvas", "compare.create", group="create", order=25, when="selection.count == 0")
+    ui.menu("canvas", "compare.create", path="Add", group="add.layout", order=3, when="selection.count == 0")
 
     # Tool palette button
     ui.contribute("palette.buttons", PaletteButton("compare.compare_selected", "Compare", "split_right", order=35.0))

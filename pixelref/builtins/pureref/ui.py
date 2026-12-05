@@ -106,7 +106,7 @@ def activate_pureref_ui(ui: Any) -> None:
     ui.command("import_dialog", import_dialog, undoable=False)
     ui.action("pureref.import", "pureref.import_dialog", "Import PureRef Board…", icon="image",
               keywords="pur pureref add insert merge board convert read-only one way", category="File")
-    ui.menu("canvas", "pureref.import", path="File", group="file.import", order=5)
+    ui.menu("canvas", "pureref.import", path="File/Import", group="file.import", order=5)
 
     # ---- Dropped .pur files ----------------------------------------------------------------------
 

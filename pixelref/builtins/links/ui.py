@@ -1451,7 +1451,8 @@ def activate_links_ui(ui: Any) -> None:
       icon="reverse")
     ui.bind("Ctrl+L", "links.connect_selection")
     ui.bind("Ctrl+Shift+L", "links.select_connected")
-    ui.menu("canvas", "links.connect_selection", group="group", order=30, when="selection.count > 1")
+    ui.menu("canvas", "links.connect_selection", path="Organize", group="organize.group", order=1,
+            when="selection.count > 1")
     ui.menu("canvas", "links.select_connected", path="Select", group="select.pick", order=2,
             when="selection.count > 0")
     ui.menu("canvas", "links.clear_waypoints", group="item", order=40, when="links.selected")

@@ -221,8 +221,10 @@ def activate_ui(ui: Any) -> None:
           enabled=lambda: len(ui.session.selection.names) >= 3)  # shown from 2 items, greyed until 3
     # Laying out works on the selection or (with nothing selected) everything; matching sizes
     # and aligning need two or more selected items. With one item selected the sub-menu hides.
+    can_arrange = lambda: (len(ui.session.selection.names) >= 2  # noqa: E731
+                           or (not ui.session.selection.names and len(ui.session.scene.nodes) >= 2))
     order = 0
-    for group, keys, when in (("a1", ("optimal", "horizontal", "vertical", "grid"), "selection.count != 1"),
+    for group, keys, when in (("a1", ("optimal", "horizontal", "vertical", "grid"), can_arrange),
                               ("a2", ("normalize_height", "normalize_width", "normalize_size",
                                       "match_height", "match_width", "match_size"),
                                "selection.count >= 2"),

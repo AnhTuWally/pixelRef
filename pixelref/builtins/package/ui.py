@@ -263,9 +263,9 @@ def activate_package_ui(ui: Any) -> None:
               icon="link_file")
     ui.action("package.roots", "package.roots_dialog", "Path Roots…",
               keywords="named roots environment variable ${} portable paths", category="File", icon="settings")
-    ui.menu("canvas", "package.save", path="File", group="file.export", order=5)
-    ui.menu("canvas", "package.verify", path="File", group="file.export", order=6, when=has_package)
-    ui.menu("canvas", "package.find_missing", path="File", group="file.location", order=4)
+    ui.menu("canvas", "package.save", path="File/Export", group="file.export.pkg", order=0)
+    ui.menu("canvas", "package.verify", path="File/Export", group="file.export.pkg", order=1, when=has_package)
+    ui.menu("canvas", "package.find_missing", path="File/Files && Paths", group="file.location", order=4)
     ui.menu("canvas", "package.roots", path="File/Preferences", group="file.storage", order=9)
 
     def hint_missing(_event: Any) -> None:

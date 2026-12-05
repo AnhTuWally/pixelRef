@@ -123,6 +123,6 @@ def activate_storage_ui(ui: Any) -> None:
                                  "image_storage.link_dialog")):
         ui.menu("canvas", key, path="Image", group="storage", order=order, when=has_image)
     ui.menu("canvas", "image_storage.embed_new", path="File/Preferences", group="file.storage", order=0)
-    ui.menu("canvas", "image_storage.embed_all", path="File", group="file.import", order=10)  # a command, not a setting
+    ui.menu("canvas", "image_storage.embed_all", path="File/Import", group="file.embed", order=0)  # a command, not a setting
     ui.place_submenu("canvas", "File/Preferences", "file.prefs", 0, icon="settings")
     ui.contribute("inspector.rows", InspectorRows("image", 50, lambda parent, _i: StorageRows(ui, parent)))

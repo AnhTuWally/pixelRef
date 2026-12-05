@@ -408,7 +408,6 @@ def activate_effects_ui(ui: Any) -> None:
 
     has_selection = "selection.count > 0"
     ui.place_submenu("canvas", "Effects", "transform", 2, icon="effects")
-    ui.place_submenu("canvas", "Effects", "tools", 2, when="selection.count == 0")
     ui.place_submenu("canvas", "Effects/Add", "effects.add", 0, icon="plus")
     menu_disposables: list[Any] = []
     type_icons = {"grayscale": "grayscale", "invert": "invert", "blur": "blur", "posterize": "palette",
@@ -444,11 +443,13 @@ def activate_effects_ui(ui: Any) -> None:
         ui.menu("canvas", key, path="Effects", group="effects.stack", order=order, when=has_selection)
     ui.action("effects.show", "effects.show", "Show Effects", keywords="effect mute bypass before after compare",
               category="Effects", checked=lambda: engine.show_effects, icon="eye")
-    ui.menu("canvas", "effects.show", path="Effects", group="effects.show", order=0)
+    ui.menu("canvas", "effects.show", path="Effects", group="effects.show", order=0, when=has_selection)
+    ui.menu("canvas", "effects.show", path="View", group="view.display", order=12)
     ui.action("effects.save_in_scene", "effects.save_in_scene", "Keep Processed Effects in Scene File",
               keywords="effect cache save embed", category="Effects", checked=lambda: engine.save_in_scene,
               icon="save")
     ui.action("effects.clear_cache", "effects.clear_cache", "Forget Processed Effects",
               keywords="effect cache clear smaller file", category="Effects", icon="close")
-    ui.menu("canvas", "effects.save_in_scene", path="Effects", group="effects.cache", order=0)
-    ui.menu("canvas", "effects.clear_cache", path="Effects", group="effects.cache", order=1)
+    ui.menu("canvas", "effects.save_in_scene", path="Effects", group="effects.cache", order=0, when=has_selection)
+    ui.menu("canvas", "effects.save_in_scene", path="File/Preferences", group="file.storage", order=7)
+    ui.menu("canvas", "effects.clear_cache", path="Effects", group="effects.cache", order=1, when=has_selection)

@@ -153,5 +153,6 @@ def activate_movie_ui(ui: Any) -> None:
     # No dedicated shortcut (Insert Images already owns Ctrl+I): use the File menu, command
     # palette or drag-and-drop.
 
-    ui.menu("canvas", "movie.insert", path="File", group="file.import", order=1)
+    ui.menu("canvas", "movie.insert", path="Add", group="add.media", order=0, when="selection.count == 0")
+    ui.menu("canvas", "movie.insert", path="File/Import", group="file.import", order=1)
     ui.contribute("palette.buttons", PaletteButton("movie.insert", "Movie", "movie", order=11))

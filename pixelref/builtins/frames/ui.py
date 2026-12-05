@@ -267,6 +267,18 @@ class FramesService:
         found = [(n, i) for n, i in self.hosts(paused_only) if n != name and i.sceneBoundingRect().contains(x, y)]
         return max(found, key=lambda pair: pair[1].zValue(), default=None)
 
+    def has_host(self, name: str) -> bool:
+        """Whether ``name`` is inside, over, or selected alongside an animated item."""
+        if not any(frame_aware(item) for item in self.canvas.items.values()):
+            return False
+        node = self.scene.get_node(name)
+        if node.parent and frame_aware(self.canvas.items.get(node.parent)):
+            return True
+        if self.host_under(name) is not None:
+            return True
+        return any(selected != name and frame_aware(self.canvas.items.get(selected))
+                   for selected in self.session.selection.names)
+
     def host_for(self, name: str) -> tuple[str, Any]:
         """Where ``name`` is pinned: its animated parent, else the animation beneath it or selected."""
         node = self.scene.get_node(name)
@@ -524,7 +536,8 @@ def activate_frames_ui(ui: Any) -> None:
 
     ui.context_key("frames.pinnable", lambda: selected(
         lambda n: session.types.is_canvas(scene.get_node(n).node_type)
-        and not frame_aware(service.canvas.items.get(n))))
+        and not frame_aware(service.canvas.items.get(n))
+        and service.has_host(n)))
     ui.context_key("frames.pinned", lambda: selected(lambda n: bool(service.frame_of(n))))
 
     def copy_dialog() -> None:

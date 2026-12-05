@@ -586,9 +586,11 @@ class App:
         ]
         m = self.menus.add
         self._disposables += [
-            m("canvas", "undo", group="history", order=0),
-            m("canvas", "redo", group="history", order=1),
+            m("canvas", "undo", group="history", order=0, when="selection.count == 0"),
+            m("canvas", "redo", group="history", order=1, when="selection.count == 0"),
             m("canvas", builder=self._selection_header, group="header", when="selection.count > 0"),
+            self.menus.place_submenu("canvas", "Add", "create", 0, icon="plus"),
+            self.menus.place_submenu("canvas", "More", "state", 10, icon="more"),
             m("canvas", builder=self.panels.fill_menu, path="Window/Panels", group="window.panels", order=0),
             self.menus.place_submenu("canvas", "Window/Panels", "window.panels", 0, icon="dock_left"),
             m("canvas", "wm.new_view", path="Window", group="window", order=0),
@@ -600,7 +602,12 @@ class App:
             m("canvas", builder=self._tools_menu, path="Tools", group="tools", when="selection.count == 0"),
             self.menus.place_submenu("canvas", "Tools", "tools", 0, icon="tools"),
             self.menus.place_submenu("canvas", "File", "menus", 0, icon="folder"),
+            self.menus.place_submenu("canvas", "File/Import", "file.io", 0, icon="download"),
+            self.menus.place_submenu("canvas", "File/Export", "file.io", 1, icon="export"),
+            self.menus.place_submenu("canvas", "File/Files && Paths", "file.io", 2, icon="folder"),
             self.menus.place_submenu("canvas", "View", "menus", 1, icon="eye"),
+            self.menus.place_submenu("canvas", "View/Zoom", "view.frame", 10, icon="zoom_in"),
+            self.menus.place_submenu("canvas", "View/Overlays", "view.display", 30, icon="map"),
             self.menus.place_submenu("canvas", "Window", "menus", 2, icon="window"),
         ]
         ctx = self.session.context
@@ -621,9 +628,15 @@ class App:
         names = self.session.selection.names
         if len(names) == 1:
             node = self.canvas.nodes.get(names[0], {})
-            menu.addSection(f"{names[0]}  [{node.get('type', '')}]")
+            text = f"{names[0]} · {node.get('type', '')}"
         elif names:
-            menu.addSection(f"{len(names)} items")
+            text = f"{len(names)} items"
+        else:
+            return
+        if hasattr(menu, "add_section_header"):
+            menu.add_section_header(text)
+        else:
+            menu.addSection(text)
 
     def _workspace_menu(self, menu: Any) -> None:
         self.wm.fill_workspaces_menu(menu)

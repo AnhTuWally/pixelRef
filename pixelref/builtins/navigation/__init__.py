@@ -332,13 +332,15 @@ def activate_ui(ui: Any) -> None:
                         ("1", "navigation.zoom_actual"), ("Ctrl+=", "navigation.zoom_in"),
                         ("Ctrl++", "navigation.zoom_in"), ("Ctrl+-", "navigation.zoom_out")):
         ui.bind(key, action)
-    for group, keys in (("view.frame", ("navigation.frame_all", "navigation.frame_selected")),
-                        ("view.zoom", ("navigation.zoom_in", "navigation.zoom_out", "navigation.zoom_actual")),
-                        ("view.flip", ("navigation.flip_h", "navigation.flip_v")),
-                        ("view.behaviour", ("navigation.progressive_zoom",))):
+    for group, path, keys in (("view.frame", "View", ("navigation.frame_all", "navigation.frame_selected")),
+                              ("view.zoom", "View/Zoom", ("navigation.zoom_in", "navigation.zoom_out",
+                                                          "navigation.zoom_actual")),
+                              ("view.flip", "View", ("navigation.flip_h", "navigation.flip_v")),
+                              ("view.behaviour", "View", ("navigation.progressive_zoom",))):
         for order, key in enumerate(keys):
-            ui.menu("canvas", key, path="View", group=group, order=order + (2 if group == "view.behaviour" else 0))
-    ui.menu("canvas", "navigation.frame_selected", group="select", order=40, when="selection.count > 0")
+            ui.menu("canvas", key, path=path, group=group, order=order + (2 if group == "view.behaviour" else 0))
+    ui.menu("canvas", "navigation.frame_selected", path="Select", group="select.focus", order=0,
+            when="selection.count > 0")
     ui.menu("canvas", "navigation.frame_all", group="select", order=20, when="selection.count == 0")
 
     blocks: list[ZoomBlock] = []

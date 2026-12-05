@@ -299,7 +299,8 @@ def activate_sequence_ui(ui: Any) -> None:
     def has_sequence() -> bool:
         return bool(selected_sequences())
 
-    ui.menu("canvas", "sequence.insert", path="File", group="file.import", order=2)
+    ui.menu("canvas", "sequence.insert", path="Add", group="add.media", order=1, when="selection.count == 0")
+    ui.menu("canvas", "sequence.insert", path="File/Import", group="file.import", order=2)
     ui.menu("canvas", "sequence.detect", path="File/Preferences", group="file.storage", order=5)
     for order, key in enumerate(("sequence.rescan", "sequence.open_folder")):
         ui.menu("canvas", key, path="Image", group="sequence", order=order, when=has_sequence)

@@ -1099,14 +1099,15 @@ def activate_model3d_ui(ui: Any) -> None:
     ui.context_key("model3d.selected", lambda: bool(service.selected_models()))
     ui.context_key("model3d.editing", lambda: service.editing_item() is not None)
     ui.escape_handler(service.cancel_editing, order=0)
-    ui.menu("canvas", "model3d.insert", path="File", group="file.import", order=3)
+    ui.menu("canvas", "model3d.insert", path="Add", group="add.media", order=3, when="selection.count == 0")
+    ui.menu("canvas", "model3d.insert", path="File/Import", group="file.import", order=4)
     ui.menu("canvas", "model3d.embed_new", path="File/Preferences", group="file.storage", order=1)
-    ui.menu("canvas", "model3d.embed_all", path="File", group="file.import", order=11)
+    ui.menu("canvas", "model3d.embed_all", path="File/Import", group="file.embed", order=1)
 
     for order, prim in enumerate(PRIMITIVES):
-        ui.menu("canvas", f"model3d.prim_{prim}", path="3D Primitive", group="create.prim", order=order,
+        ui.menu("canvas", f"model3d.prim_{prim}", path="Add/3D Primitive", group="create.prim", order=order,
                 when="selection.count == 0")
-    ui.place_submenu("canvas", "3D Primitive", "create", 23, icon="cube", when="selection.count == 0")
+    ui.place_submenu("canvas", "Add/3D Primitive", "add.media", 4, icon="cube", when="selection.count == 0")
 
     ui.menu("canvas", "model3d.orbit", path="3D Object", group="m3d.mode", order=0, when="model3d.selected")
     ui.menu("canvas", "model3d.texture", path="3D Object", group="m3d.mode", order=1, when="model3d.selected")
@@ -1114,9 +1115,11 @@ def activate_model3d_ui(ui: Any) -> None:
     ui.menu("canvas", "model3d.projection", path="3D Object", group="m3d.mode", order=3, when="model3d.selected")
     ui.menu("canvas", "model3d.set_texture_dialog", path="3D Object", group="m3d.texture", order=0, when="model3d.selected")
     ui.menu("canvas", "model3d.clear_texture_selected", path="3D Object", group="m3d.texture", order=1, when="model3d.selected")
+    ui.place_submenu("canvas", "3D Object/Camera View", "m3d.views", 0, icon="camera", when="model3d.selected")
     for order, preset_key in enumerate(("front", "right", "left", "top", "bottom", "three_quarter", "reset")):
         ui.menu("canvas", f"model3d.view_{preset_key}", path="3D Object/Camera View", group="m3d.views", order=order,
                 when="model3d.selected")
+    ui.place_submenu("canvas", "3D Object/Shading", "m3d.shading", 0, icon="sun", when="model3d.selected")
     for order, shade_key in enumerate(SHADING_MODES):
         ui.menu("canvas", f"model3d.shade_{shade_key}", path="3D Object/Shading", group="m3d.shading", order=order,
                 when="model3d.selected")

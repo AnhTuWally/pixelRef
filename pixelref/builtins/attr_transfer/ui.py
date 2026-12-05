@@ -322,11 +322,10 @@ def activate_attr_transfer_ui(ui: Any) -> None:
     def can_paste() -> bool:
         return len(session.selection) > 0 and service.clipboard is not None
 
-    ui.menu("canvas", "attr_transfer.copy", path="Attributes", group="attributes", order=0,
+    ui.menu("canvas", "attr_transfer.copy", path="More", group="more.attrs", order=0,
             when="selection.count > 0")
-    ui.menu("canvas", "attr_transfer.paste_dialog", path="Attributes", group="attributes", order=1, when=can_paste)
-    ui.menu("canvas", "attr_transfer.paste_style", path="Attributes", group="attributes", order=2, when=can_paste)
-    ui.place_submenu("canvas", "Attributes", "state", 5, when="selection.count > 0", icon="style")
+    ui.menu("canvas", "attr_transfer.paste_dialog", path="More", group="more.attrs", order=1, when=can_paste)
+    ui.menu("canvas", "attr_transfer.paste_style", path="More", group="more.attrs", order=2, when=can_paste)
 
     def shared_applies(info: SelectionInfo) -> bool:
         if info.single or not all(scene.has(n) for n in info.names):

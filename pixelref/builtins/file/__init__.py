@@ -1581,12 +1581,12 @@ def activate_ui(ui: Any) -> None:
     ui.menu("canvas", "file.new", path="File", group="file", order=0)
     ui.menu("canvas", "file.open", path="File", group="file", order=1)
     ui.menu("canvas", builder=recent_menu, text="Open Recent", icon="history", path="File", group="file", order=2)
-    ui.menu("canvas", "file.save", path="File", group="file", order=3)
-    ui.menu("canvas", "file.save_as", path="File", group="file", order=4)
-    ui.menu("canvas", "file.reload", path="File", group="file", order=5)
-    ui.menu("canvas", "file.close", path="File", group="file.close", order=0)
-    ui.menu("canvas", "file.close_others", path="File", group="file.close", order=1)
-    ui.menu("canvas", "file.close_all", path="File", group="file.close", order=2)
+    ui.menu("canvas", "file.save", path="File", group="file.save", order=0)
+    ui.menu("canvas", "file.save_as", path="File", group="file.save", order=1)
+    ui.menu("canvas", "file.reload", path="File", group="file.save", order=2)
+    ui.menu("canvas", "file.close", path="File", group="file.save", order=3)
+    ui.menu("canvas", "file.close_others", path="File/Files && Paths", group="file.close", order=1)
+    ui.menu("canvas", "file.close_all", path="File/Files && Paths", group="file.close", order=2)
     for order, mode_id in enumerate(WATCH_MODES):
         ui.menu("canvas", f"file.watch_{mode_id}", path="File/Preferences/When the File Changes", group="file.watch",
                 order=order)
@@ -1610,9 +1610,9 @@ def activate_ui(ui: Any) -> None:
       checked=lambda: recovery.resume_enabled, icon="history")
     ui.menu("canvas", "file.session_resume", path="File/Preferences", group="file.storage", order=8)
 
-    ui.menu("canvas", "file.copy_path", path="File", group="file.location", order=0)
-    ui.menu("canvas", "file.copy_folder", path="File", group="file.location", order=1)
-    ui.menu("canvas", "file.open_folder", path="File", group="file.location", order=2)
+    ui.menu("canvas", "file.copy_path", path="File/Files && Paths", group="file.location", order=0)
+    ui.menu("canvas", "file.copy_folder", path="File/Files && Paths", group="file.location", order=1)
+    ui.menu("canvas", "file.open_folder", path="File/Files && Paths", group="file.location", order=2)
 
     # ---- Dropped scene files -------------------------------------------------------------------
 
@@ -1668,7 +1668,7 @@ def activate_ui(ui: Any) -> None:
     ui.command("pick_save_dir", pick_save_dir, undoable=False, echo=False)
     a("file.save_dir", "file.pick_save_dir", "Save Location…", keywords="folder location directory where scenes save",
       category="File", icon="download")
-    ui.menu("canvas", "file.save_dir", path="File", group="file.location", order=3)
+    ui.menu("canvas", "file.save_dir", path="File/Files && Paths", group="file.location", order=3)
 
     from .ui import FilesPanel
 

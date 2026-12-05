@@ -440,7 +440,7 @@ def activate_pose_history_ui(ui: Any) -> None:
               keywords="time machine ghost trail onion skin previous position transform restore undo",
               category="View", checked=lambda: state["shown"])
     ui.bind("Alt+Z", "pose_history.toggle")
-    ui.menu("canvas", "pose_history.toggle", path="View", group="view.overlays", order=2)
+    ui.menu("canvas", "pose_history.toggle", path="View/Overlays", group="view.overlays", order=3)
     ui.input_handler(Clicks(), 630)  # above render-area buttons (625), the gizmo (600) and the tools (500)
     ui.overlay(paint, order=45)  # under the gizmo (50)
     ui.escape_handler(escape, order=10)

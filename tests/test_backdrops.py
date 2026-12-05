@@ -478,11 +478,11 @@ def test_the_backdrop_menu_offers_collapse_only_for_a_selected_backdrop():
         rect = h.run("rect.create", 600, 0, 50, 50, "R")
         h.refresh()
         entries = [e for e in h.app.menus.items if e.menu == "canvas" and e.action == "backdrops.collapse"]
-        assert entries and entries[0].path == ("Backdrop",)
+        assert {e.path for e in entries} == {(), ("Organize",)}
         h.select([rect])
-        assert not h.app.session.context.evaluate(entries[0].when)
+        assert all(not h.app.session.context.evaluate(e.when) for e in entries)
         h.select([back])
-        assert h.app.session.context.evaluate(entries[0].when)
+        assert all(h.app.session.context.evaluate(e.when) for e in entries)
     finally:
         h.close()
 

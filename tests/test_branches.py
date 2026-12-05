@@ -181,7 +181,7 @@ def test_branch_menu_and_find_reveals_a_folded_element():
         h.run("links.connect", a, b)
         h.refresh()
         entries = [e for e in h.app.menus.items if e.menu == "canvas" and e.action == "links.toggle_branch"]
-        assert entries and entries[0].path == ("Branch",)
+        assert entries and entries[0].path == ("Organize", "Branch")
         context = h.app.session.context
         h.select([lone])
         assert not context.evaluate(entries[0].when)

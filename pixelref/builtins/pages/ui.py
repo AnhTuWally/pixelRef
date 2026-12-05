@@ -848,9 +848,9 @@ def activate_pages_ui(ui: Any) -> None:
     ui.bind("PgDown", "pages.next", scope="canvas")
     ui.bind("PgUp", "pages.previous", scope="canvas")
 
-    ui.menu("canvas", "pages.export_pdf", path="File", group="file.export", order=3)
-    ui.menu("canvas", "pages.add_from_view", group="create", order=36, when="selection.count == 0")  # after Backdrop
-    ui.menu("canvas", "pages.add_around_selection", group="group", order=40,  # with Group, Backdrop and Link
+    ui.menu("canvas", "pages.export_pdf", path="File/Export", group="file.export.doc", order=0)
+    ui.menu("canvas", "pages.add_from_view", path="Add", group="add.layout", order=1, when="selection.count == 0")
+    ui.menu("canvas", "pages.add_around_selection", path="Organize", group="organize.wrap", order=1,
             when=lambda: bool(session.selection.names) and not selected_pages())
     for order, key in enumerate(("pages.fly_to", "pages.rename", "pages.rotate", "pages.move_earlier",
                                  "pages.move_later", "pages.toggle_export")):

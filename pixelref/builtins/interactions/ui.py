@@ -933,24 +933,24 @@ def activate_interactions_ui(ui: Any) -> None:
                 "interactions.connect": f"interactions.one > 0 && {not_demo}",
                 "interactions.make_set": f"interactions.actions > 1 && {not_demo}"}.get(
             key, f"interactions.actions > 0 && {not_demo}")
-        ui.menu("canvas", key, path="Click Action", group="interact", order=order, when=when)
+        ui.menu("canvas", key, path="More/Click Action", group="interact", order=order, when=when)
     for order, (key, when) in enumerate((("interactions.tabs", f"selection.count > 1 && {not_demo}"),
                                          ("interactions.reveal", f"selection.count > 0 && {not_demo}"),
                                          ("interactions.before_after", f"selection.count > 1 && {not_demo}"))):
-        ui.menu("canvas", key, path="Click Action", group="make", order=order, when=when)
+        ui.menu("canvas", key, path="More/Click Action", group="make", order=order, when=when)
     a("interactions.log", "interactions.show_log", "Click Action Log…",
       keywords="button click failed error skipped problems history log", category="Interactions", icon="inspector")
     # A log of past clicks is app-wide, not about the selection: it lives with the other tools in
     # Window, and (where people look for it) as the last entry of the Click Action sub-menu.
     ui.menu("canvas", "interactions.log", path="Window", group="window.extras", order=10)
-    ui.menu("canvas", "interactions.log", path="Click Action", group="interact.log", order=0,
+    ui.menu("canvas", "interactions.log", path="More/Click Action", group="interact.log", order=0,
             when=f"selection.count > 0 && {not_demo}")
-    ui.place_submenu("canvas", "Click Action", "state", 8, icon="play")
+    ui.place_submenu("canvas", "More/Click Action", "more.interact", 0, icon="play")
 
     a("interactions.place_button", "interactions.place_button", "Insert Button",
       keywords="button interactive click create new", category="Interactions", icon="play")
-    ui.menu("canvas", "interactions.place_button", group="create", order=40,
-            when=f"selection.count == 0 && {not_demo}")  # with a selection, Click Action > Make … Button
+    ui.menu("canvas", "interactions.place_button", path="Add", group="add.code", order=2,
+            when=f"selection.count == 0 && {not_demo}")  # with a selection, More > Click Action > Make … Button
     a("interactions.done", "interactions.finish_ui", "Finish Demonstrating", keywords="done save click action",
       category="Interactions", icon="record")
     a("interactions.cancel", "interactions.finish", "Cancel Demonstrating", kwargs={"cancel": True},

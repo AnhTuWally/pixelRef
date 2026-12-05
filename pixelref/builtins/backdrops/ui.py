@@ -605,7 +605,8 @@ def activate_backdrops_ui(ui: Any) -> None:
 
     ui.action("backdrops.toggle", "backdrops.toggle", "Act as Backdrop", keywords="frame host stack tray contain",
               category="Create", dynamic_text=toggle_text, icon="layer")
-    ui.menu("canvas", "backdrops.toggle", path="Backdrop", group="backdrop", order=1, when="selection.count > 0")
+    ui.menu("canvas", "backdrops.toggle", path="Organize", group="organize.backdrop", order=1,
+            when="selection.count > 0")
 
     def after_toggle_mode() -> None:
         mode = ui.app.run_command("backdrops.toggle_mode")
@@ -634,10 +635,13 @@ def activate_backdrops_ui(ui: Any) -> None:
     ui.action("backdrops.collapse", "backdrops.collapse", "Collapse Backdrop",
               keywords="pill fold minimise minimize hide contents expand unfold", category="Create",
               dynamic_text=collapse_text, icon="backdrop", enabled=lambda: bool(selected_backdrops()))
-    ui.menu("canvas", "backdrops.collapse", path="Backdrop", group="backdrop", order=3, when="backdrops.selected")
+    ui.menu("canvas", "backdrops.collapse", group="item", order=5.5, when="backdrops.selected")
+    ui.menu("canvas", "backdrops.collapse", path="Organize", group="organize.backdrop", order=3,
+            when="backdrops.selected")
     ui.action("backdrops.settle", "backdrops.settle", "Settle Backdrops",
               keywords="join leave adopt release refresh membership", category="Create", icon="refresh")
-    ui.menu("canvas", "backdrops.settle", path="Backdrop", group="backdrop", order=2, when="selection.count > 0")
+    ui.menu("canvas", "backdrops.settle", path="Organize", group="organize.backdrop", order=2,
+            when="selection.count > 0")
 
     # ---- Attribute Editor: the "Act as backdrop" switch -----------------------------------------
 
@@ -685,8 +689,7 @@ def activate_backdrops_ui(ui: Any) -> None:
         applies=lambda info: bool(info.nodes) and all(engine.policy(n.get("type", "")) is not None
                                                       for n in info.nodes),
         build=lambda parent, _inspector: BackdropSection(parent)))
-    ui.menu("canvas", "backdrops.make", group="create", order=35, when="selection.count == 0")  # a new one
-    # With a selection: one Backdrop sub-menu (wrap these, make them act as one, settle).
-    ui.menu("canvas", "backdrops.make", path="Backdrop", group="backdrop", order=0, when="selection.count > 0")
-    ui.place_submenu("canvas", "Backdrop", "group", 22, icon="backdrop")
+    ui.menu("canvas", "backdrops.make", path="Add", group="add.core", order=2, when="selection.count == 0")
+    ui.menu("canvas", "backdrops.make", path="Organize", group="organize.backdrop", order=0,
+            when="selection.count > 0")
     ui.contribute("palette.buttons", PaletteButton("backdrops.make", "Backdrop", "backdrop", order=31))

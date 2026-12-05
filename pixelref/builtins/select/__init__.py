@@ -407,7 +407,7 @@ def activate_ui(ui: Any) -> None:
     ui.menu("canvas", "select.all", group="select", order=0, when="selection.count == 0")
     # With a selection, everything about selecting more (or other) things is one sub-menu.
     ui.menu("canvas", "select.invert", path="Select", group="select.pick", order=0, when="selection.count > 0")
-    ui.place_submenu("canvas", "Select", "select", 0, icon="select_all")
+    ui.place_submenu("canvas", "Select", "transform", 30, icon="select_all")
 
     def set_drag_threshold(pixels: int) -> int:
         """How far (screen pixels) a press on an item or handle must travel before it moves anything;

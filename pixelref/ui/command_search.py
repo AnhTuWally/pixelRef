@@ -147,15 +147,26 @@ class CommandSearchMenu(QMenu):
         if first_enabled is not None:
             self.setActiveAction(first_enabled)
 
+    def add_section_header(self, text: str) -> QWidgetAction:
+        """Visible section header for normal menus (Qt hides QMenu.addSection text under stylesheets)."""
+        header = self._make_header_action(text)
+        header.setProperty("is_section_header", True)
+        self.addAction(header)
+        return header
+
     def _make_header(self, text: str) -> QWidgetAction:
-        """Group title in the results (menu sections lose their text under stylesheets)."""
+        """Group title in search results (removed and deleted on the next search)."""
+        header = self._make_header_action(text)
+        self._headers.append(header)
+        return header
+
+    def _make_header_action(self, text: str) -> QWidgetAction:
         label = QLabel(text.upper(), self)
         label.setObjectName("menuSection")
         header = QWidgetAction(self)
         header.setDefaultWidget(label)
         header.setEnabled(False)
         header.setProperty("header_text", text)
-        self._headers.append(header)
         return header
 
     def results(self) -> list[QAction]:

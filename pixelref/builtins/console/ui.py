@@ -384,7 +384,8 @@ def activate_console_ui(ui: Any) -> None:
     ui.action("console.toggle", "console.toggle", "Script Editor", icon="console",
               keywords="python console script terminal command line", category="Window")
     ui.bind("Ctrl+`", "console.toggle")
-    ui.menu("canvas", "console.toggle", path="Window", group="window.extras", order=0)
+    ui.menu("canvas", "console.toggle", path="Scripts", group="scripts.manage", order=-1,
+            when="selection.count == 0 || macros.has_scripts")
 
     def user_setup() -> None:
         if not getattr(ui.app, "load_user_files", True):

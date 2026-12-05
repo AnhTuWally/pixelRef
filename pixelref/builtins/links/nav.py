@@ -634,9 +634,9 @@ def activate_nav_ui(ui: Any, feedback: Any) -> LinkNav:
       icon="link")
     ui.bind("Alt+Left", "links.back", scope="canvas")
     ui.bind("Alt+Right", "links.forward", scope="canvas")
-    for order, key in enumerate(("links.back", "links.forward"), start=10):  # getting around: after Frame All
-        ui.menu("canvas", key, path="View", group="view.frame", order=order)
-    ui.menu("canvas", "links.hover_highlight", path="View", group="view.overlays", order=10)
+    for order, key in enumerate(("links.back", "links.forward"), start=0):
+        ui.menu("canvas", key, path="View/Zoom", group="view.history", order=order)
+    ui.menu("canvas", "links.hover_highlight", path="View/Overlays", group="view.overlays", order=10)
 
     def connected_count() -> int:
         names = session.selection.names

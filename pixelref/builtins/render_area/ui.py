@@ -700,9 +700,9 @@ def activate_render_area_ui(ui: Any) -> None:
               icon="rotate_cw", category="Arrange", keywords="render area orientation landscape portrait rotate")
     ui.action("render_area.rename", "render_area.rename_selected", "Rename Render Area…", icon="text",
               category="Edit", keywords="render area title name")
-    ui.menu("canvas", "render_area.export", path="File", group="file.export", order=4)
-    ui.menu("canvas", "render_area.make", group="create", order=37, when="selection.count == 0")
-    ui.menu("canvas", "render_area.make", group="group", order=41,
+    ui.menu("canvas", "render_area.export", path="File/Export", group="file.export.doc", order=1)
+    ui.menu("canvas", "render_area.make", path="Add", group="add.layout", order=2, when="selection.count == 0")
+    ui.menu("canvas", "render_area.make", path="Organize", group="organize.wrap", order=2,
             when=lambda: bool(session.selection.names) and not selected_areas())
     # Selected areas: the most used entries at the top level of the right-click menu as well.
     for order, key in ((5.6, "render_area.export"), (5.7, "render_area.preview")):  # just above the sub-menu

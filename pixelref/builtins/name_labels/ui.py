@@ -236,8 +236,7 @@ def activate_name_labels_ui(ui: Any) -> None:
         ("reset", "Reset Label", "reset", "name_labels.labels > 0"),
     )):
         ui.action(f"name_labels.{key}", f"name_labels.{key}", text, keywords=keywords, category="Annotate", icon=glyph)
-        ui.menu("canvas", f"name_labels.{key}", path="Name Label", group="name_labels", order=order, when=when)
-    ui.place_submenu("canvas", "Name Label", "state", 6, icon="label")
+        ui.menu("canvas", f"name_labels.{key}", path="More", group="more.label", order=order, when=when)
     ui.action("name_labels.toggle", "name_labels.toggle", "Show / Hide Name Labels", keywords=keywords,
               category="Annotate", icon="text")
     ui.bind("Shift+N", "name_labels.toggle", when="selection.count > 0")

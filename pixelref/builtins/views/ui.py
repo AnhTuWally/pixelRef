@@ -365,7 +365,7 @@ def activate_views_ui(ui: Any) -> None:
     # Show View Markers is the first entry of the View Markers sub-menu below, so it isn't listed twice.
     for order, key in enumerate(("views.value_check", "views.isolate")):
         ui.menu("canvas", key, path="View", group="view.display", order=order)
-    ui.menu("canvas", "views.isolate", group="select", order=41, when="selection.count > 0")
+    ui.menu("canvas", "views.isolate", path="Select", group="select.focus", order=1, when="selection.count > 0")
 
     def fill_marker_menu(menu: QMenu, view: Any) -> None:
         """Every marker (its colour, Ctrl+N key, the view's current one checked), then what

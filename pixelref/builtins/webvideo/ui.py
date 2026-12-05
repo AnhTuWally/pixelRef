@@ -375,7 +375,8 @@ def activate_webvideo_ui(ui: Any) -> None:
         ui.action(f"webvideo.{key}", f"webvideo.{key}", text, keywords=keywords, category="Online Video")
 
     has_video = lambda: selected_video() is not None  # noqa: E731
-    ui.menu("canvas", "webvideo.add", path="File", group="file.import", order=2)
+    ui.menu("canvas", "webvideo.add", path="Add", group="add.media", order=2, when="selection.count == 0")
+    ui.menu("canvas", "webvideo.add", path="File/Import", group="file.import", order=3)
     ui.menu("canvas", "webvideo.play", group="item", order=20, when=has_video)
     ui.menu("canvas", "webvideo.open_in_browser", group="item", order=21, when=has_video)
     ui.menu("canvas", "webvideo.copy_link", group="item", order=22, when=has_video)

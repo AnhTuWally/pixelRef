@@ -495,8 +495,8 @@ def activate_files_panel_ui(ui: Any) -> None:
         a(f"file.jump_{n}", "file.jump", f"Open File {n}", args=(n,),
           keywords=f"jump open file {n} switch", category="File")
 
-    ui.menu("canvas", "file.open_in_new_window", path="File", group="file.location", order=4)
-    ui.menu("canvas", "file.cycle", path="File", group="file.close", order=-1)  # with the other open-files commands
+    ui.menu("canvas", "file.open_in_new_window", path="File/Files && Paths", group="file.close", order=3)
+    ui.menu("canvas", "file.cycle", path="File/Files && Paths", group="file.close", order=0)
     ui.menu("canvas", "file.pref_current", path="File/Preferences/File Opening", group="file.open_pref", order=0)
     ui.menu("canvas", "file.pref_new", path="File/Preferences/File Opening", group="file.open_pref", order=1)
     ui.place_submenu("canvas", "File/Preferences/File Opening", "file.watch", 0, icon="folder")

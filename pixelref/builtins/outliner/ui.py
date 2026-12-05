@@ -684,9 +684,13 @@ def activate_outliner_ui(ui: Any) -> None:
     for order, key in enumerate(("outliner.hide_same_type", "outliner.lock_same_type",
                                  "outliner.isolate_same_type")):
         ui.menu("canvas", key, path="Select", group="select.type", order=order, when="selection.count > 0")
-    # On an empty canvas, with Select All, Find and Frame All: everything about the whole board.
-    ui.menu("canvas", "outliner.show_all", group="select", order=30, when="selection.count == 0")
-    ui.menu("canvas", "outliner.unlock_all", group="select", order=31, when="selection.count == 0")
+    # On an empty canvas, show Show All / Unlock All only when something is actually hidden or locked.
+    has_hidden = lambda: any(not n.attrs.get("visible", 1) for n in ui.session.scene.iter_nodes())  # noqa: E731
+    has_locked = lambda: any(bool(n.attrs.get("locked", 0)) for n in ui.session.scene.iter_nodes())  # noqa: E731
+    ui.menu("canvas", "outliner.show_all", group="select", order=30,
+            when=lambda: not ui.session.selection.names and has_hidden())
+    ui.menu("canvas", "outliner.unlock_all", group="select", order=31,
+            when=lambda: not ui.session.selection.names and has_locked())
 
     def unlock_menu(menu: Any) -> None:
         """Puts "Unlock ‹name›" at the top of the menu when what was right-clicked is locked."""
