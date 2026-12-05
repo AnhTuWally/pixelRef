@@ -157,6 +157,10 @@ class WebVideoPlayer(QObject):
             from .timeline import TimelineBar
 
             self.timeline = TimelineBar(self, view.viewport())
+            if getattr(web, "testAttribute", None) and web.testAttribute(Qt.WA_NativeWindow):
+                # A native player covers every plain sibling: the timeline (over the player's top
+                # edge when there is no room above it) has to be one too, to show over it.
+                self.timeline.setAttribute(Qt.WA_NativeWindow, True)
         web.load_video(item.provider, item.video_id, item.start)
         item.set_playing(True)
         if not self.follow():
@@ -632,6 +636,13 @@ def make_web_view(parent: QWidget) -> Any:
             # The default profile keeps nothing on disk in Qt 6 (off the record): no cookies or
             # history are left behind by watching a video.
             super().__init__(parent_widget)
+            # Its own native window. Over the canvas's OpenGL viewport (a QOpenGLWidget) Qt composites
+            # the window's GPU widgets only when the canvas itself repaints, so a web view drawn the
+            # usual way showed the video black or frozen while it went on playing (and grabbed it
+            # black). A native window is composited by the OS, frame by frame. Its ancestors become
+            # native too: kept out of them (WA_DontCreateNativeAncestors), the canvas stops showing
+            # its own changes while the player is up.
+            self.setAttribute(Qt.WA_NativeWindow, True)
             settings = self.settings()
             settings.setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
             settings.setAttribute(QWebEngineSettings.FullScreenSupportEnabled, False)
