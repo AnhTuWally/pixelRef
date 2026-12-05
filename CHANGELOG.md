@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.5.7] - 2026-12-05
+
 ### Added
 
 - **Line tool (Shift+L)**: drag to draw a plain straight line. Lines are their own kind of
