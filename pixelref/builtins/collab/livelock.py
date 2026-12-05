@@ -68,10 +68,13 @@ def _set_hidden(path: Path, hidden: bool) -> None:
         pass
 
 
-def claim(board: str | Path, info: dict[str, Any], expected_count: int | None) -> dict[str, Any] | None:
+def claim(board: str | Path, info: dict[str, Any], expected_count: int | None,
+          at_least: int = 0) -> dict[str, Any] | None:
     """Become the board's manager. ``expected_count`` is the ``manager_count`` you saw (None:
-    there was no fresh lock). Writes ``manager_count + 1`` and reads the lock back to confirm
-    nobody else claimed it at the same moment. Returns the lock written, or None if lost."""
+    there was no fresh lock). Writes ``manager_count + 1`` (counting from at least ``at_least``,
+    the highest count you have seen, so a lock removed by a departing manager still moves
+    forward) and reads the lock back to confirm nobody else claimed it at the same moment.
+    Returns the lock written, or None if lost."""
     path = lock_path(board)
     current = read(board)
     current_count = int(current.get("manager_count", 0)) if current else 0
@@ -80,7 +83,7 @@ def claim(board: str | Path, info: dict[str, Any], expected_count: int | None) -
     if expected_count is None and is_fresh(current):
         return None
     claim_id = secrets.token_hex(8)
-    data = dict(info, manager_count=current_count + 1, claim=claim_id, heartbeat=time.time())
+    data = dict(info, manager_count=max(current_count, at_least) + 1, claim=claim_id, heartbeat=time.time())
     _write(path, data)
     time.sleep(0.05)  # let a racing claim land, then see whose stuck
     back = read(board)

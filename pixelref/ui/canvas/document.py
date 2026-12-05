@@ -96,6 +96,8 @@ class CanvasDocument:
         self._pending_refresh = False
         self._force_full = False
         self._interaction = False
+        self.interaction_listeners: list[Any] = []  # fn("begin" | "end" | "cancel")
+        self._vetoed = False
         self._coalesce_label: str | None = None
         self._coalesce_command: str | None = None
         self._coalesce_timer = QTimer()
@@ -805,16 +807,33 @@ class CanvasDocument:
         if not self._interaction:
             self.session.undo.begin("Edit")
             self._interaction = True
+            self._vetoed = False
+            self._tell_interaction("begin")
+
+    def veto_interaction(self) -> None:
+        """The edit in progress may not happen (someone else holds the item on a shared board):
+        when it ends it is cancelled instead, and the items go back where they were."""
+        if self._interaction:
+            self._vetoed = True
+
+    @property
+    def vetoed(self) -> bool:
+        return self._interaction and self._vetoed
 
     def end_interaction(self, label: str = "Edit") -> None:
         if not self._interaction:
             self.commit_dirty()
+            return
+        if self._vetoed:
+            self.cancel_interaction()
+            self.refresh(force=True)  # Qt moved the items itself: put them back where the model has them
             return
         try:
             self._commit_interaction(label)
         finally:
             self._interaction = False
             self.session.undo.end(label)
+            self._tell_interaction("end")
         self.refresh()
 
     def cancel_interaction(self) -> None:
@@ -824,7 +843,13 @@ class CanvasDocument:
         self._interaction = False
         self._dirty.clear()
         self.session.undo.cancel()
+        self._tell_interaction("cancel")
         self.refresh()
+
+    def _tell_interaction(self, event: str) -> None:
+        """Let listeners (a shared board's soft locks) know a drag began, ended or was cancelled."""
+        for listener in list(self.interaction_listeners):
+            listener(event)
 
     @property
     def interacting(self) -> bool:

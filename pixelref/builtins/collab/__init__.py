@@ -5,13 +5,21 @@ Everyone edits the board directly; one person, the manager, has the app that wri
 board from a shared folder finds its manager, and ``sharecode.py`` for joining without the file.
 
 Commands (``collab.*``): ``share`` (start sharing the open board), ``join_code`` (join with a
-share code), ``share_code`` (show the code), ``leave``, ``status``.
+share code), ``share_code`` (show the code), ``leave``, ``status``, ``make_manager``,
+``become_manager``.
+
+Opening a board (``opened``): a fresh live lock beside it means someone manages it now, so the
+UI asks Join / Read-only copy; no lock (or a stale one) and "Share boards I open" on means this
+app becomes its manager. A read-only copy can't be saved over the shared file while the lock is
+fresh.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+from pixelref.core.errors import SceneError
 from pixelref.plugin_api import CommandError
 
 from . import livelock, sharecode
@@ -84,6 +92,7 @@ class CollabService:
         if not livelock.is_fresh(lock):
             return False
         live = self.board()
+        live.manager_count = int(lock.get("manager_count", 0))
         live.join(list(lock.get("addresses") or []), int(lock["port"]), str(lock["fingerprint"]),
                   str(lock["token"]), via_code=False, password=password, done=done, board_path=path)
         return True
@@ -92,11 +101,92 @@ class CollabService:
         if self.live is not None and self.live.active:
             self.live.leave("left")
 
+    # ---- Opening a board from a (shared) folder ----------------------------------------------------
+
+    def share_opened(self) -> bool:
+        return bool(self._settings().value("share_opened", True, type=bool))
+
+    def lock_for(self, path: Any) -> dict[str, Any] | None:
+        """The fresh live lock of a board someone else manages, if any."""
+        if path is None:
+            return None
+        lock = livelock.read(path)
+        if not livelock.is_fresh(lock):
+            return None
+        if self.live is not None and self.live.is_manager and self.live.lock is not None \
+                and lock.get("claim") == self.live.lock.get("claim"):
+            return None
+        return lock
+
+    def opened(self, path: Any) -> str:
+        """After a board was opened: "join" (someone manages it: ask), "managing" (we started
+        sharing it) or "" (nothing to do)."""
+        if path is None or (self.live is not None and self.live.active):
+            return ""
+        if self.lock_for(path) is not None:
+            return "join"
+        if not self.share_opened() or not livelock.can_write(Path(path).parent):
+            return ""
+        try:
+            self.share()
+        except CommandError:
+            return ""
+        return "managing"
+
+    def read_only_copy(self, path: Any) -> None:
+        """Keep the opened board as a private copy: saving over the shared file is refused while
+        someone manages it (Save As writes elsewhere)."""
+        target = Path(path).resolve()
+        subscriptions: list[Any] = []
+
+        def guard(save_to: Path) -> Path | None:
+            if Path(save_to).resolve() == target and self.lock_for(target) is not None:
+                raise SceneError("Someone is managing this board right now: use Save As for your copy")
+            return None
+
+        def forget(_event: Any = None) -> None:
+            if self.session.save_guard is guard:
+                self.session.save_guard = None
+            for subscription in subscriptions:
+                subscription.dispose()
+            subscriptions.clear()
+
+        self.session.save_guard = guard
+        subscriptions.append(self.session.events.on("scene.opened", forget))
+        subscriptions.append(self.session.events.on(
+            "document.replaced", lambda e: forget() if e.payload.get("reason") == "new" else None))
+
+    # ---- The manager role --------------------------------------------------------------------------
+
+    def make_manager(self, person: str) -> str:
+        """Hand the manager role to someone on the board (by name, account or id)."""
+        live = self.board()
+        if not live.is_manager:
+            raise CommandError("Only the manager can hand the role over")
+        wanted = person.lower()
+        for peer_id, peer in live.peers.items():
+            names = (peer_id.lower(), str(peer["display"]).lower(), str(peer["identity"].get("user", "")).lower())
+            if wanted in names:
+                try:
+                    live.make_manager(peer_id)
+                except RuntimeError as exc:
+                    raise CommandError(str(exc)) from exc
+                return str(peer["display"])
+        raise CommandError(f"Nobody called {person!r} is on this board")
+
+    def become_manager(self) -> bool:
+        """Take over a board whose manager left (the first one to click wins)."""
+        live = self.board()
+        if not live.can_take_over():
+            raise CommandError("You can't manage this board (it isn't waiting for a manager, you joined "
+                               "with a code, or you can't write to its folder)")
+        return live.become_manager()
+
     def status(self) -> dict[str, Any]:
         live = self.live
         if live is None or not live.active:
             return {"shared": False}
-        return {"shared": True, "role": live.role, "me": live.peer_id,
+        return {"shared": True, "role": live.role, "me": live.peer_id, "waiting_for_manager": live.orphaned,
                 "people": [{"id": pid, "name": p["display"], "account": p["identity"].get("user"),
                             "manager": p["manager"]} for pid, p in live.peers.items()]}
 
@@ -109,6 +199,8 @@ def activate(ctx: Any) -> None:
     ctx.command("join_code", service.join_code, undoable=False)
     ctx.command("leave", service.leave, undoable=False)
     ctx.command("status", service.status, undoable=False, echo=False)
+    ctx.command("make_manager", service.make_manager, undoable=False)
+    ctx.command("become_manager", service.become_manager, undoable=False)
     ctx.track(service.leave)
 
 
