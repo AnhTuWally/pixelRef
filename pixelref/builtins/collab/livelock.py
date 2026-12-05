@@ -129,3 +129,35 @@ def can_write(folder: str | Path) -> bool:
         return True
     except OSError:
         return False
+
+
+def update(board: str | Path, mine: dict[str, Any], **fields: Any) -> bool:
+    """Change fields of our own lock (who is on the board, for people about to join). False when
+    the lock is no longer ours."""
+    current = read(board)
+    if not current or current.get("claim") != mine.get("claim"):
+        return False
+    current.update(fields)
+    try:
+        _write(lock_path(board), current)
+    except OSError:
+        return False
+    mine.update(fields)
+    return True
+
+
+def live_in(folder: str | Path, now: float | None = None) -> list[tuple[Path, dict[str, Any]]]:
+    """Boards in a folder someone is working on right now: (board path, lock), freshest first.
+    Only boards whose file is still there count."""
+    found: list[tuple[Path, dict[str, Any]]] = []
+    try:
+        locks = list(Path(folder).glob("~*.live"))
+    except OSError:
+        return found
+    for path in locks:
+        board = path.with_name(path.name[1:-len(".live")])
+        data = read(board)
+        if is_fresh(data, now) and board.exists():
+            found.append((board, data))
+    found.sort(key=lambda entry: -float(entry[1].get("heartbeat", 0)))
+    return found

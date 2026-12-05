@@ -31,6 +31,10 @@ class CollabService:
         self.session = ctx.session
         self.live: Any = None
         self.listeners: list[Any] = []
+        # set by the UI: the live-boards scanner and card (None headless)
+        self.scanner: Any = None
+        self.card: Any = None
+        self.refresh_card: Any = lambda: None
 
     def _settings(self) -> Any:
         return self.ctx.settings
@@ -122,19 +126,20 @@ class CollabService:
             return None
         return lock
 
-    def opened(self, path: Any) -> str:
-        """After a board was opened: "join" (someone manages it: ask), "managing" (we started
-        sharing it) or "" (nothing to do)."""
+    def opened(self, path: Any, share: bool = True) -> str:
+        """After a board was opened: "join" (someone manages it: offer to join), "managing" (we
+        started sharing it) or "" (nothing to do). ``share=False`` never starts sharing."""
         if path is None or (self.live is not None and self.live.active):
             return ""
         if self.lock_for(path) is not None:
             return "join"
-        if not self.share_opened() or not livelock.can_write(Path(path).parent):
+        if not share or not self.share_opened() or not livelock.can_write(Path(path).parent):
             return ""
         try:
             self.share()
         except CommandError:
-            return ""
+            # Someone opened it at the same moment and claimed it first: join them instead.
+            return "join" if self.lock_for(path) is not None else ""
         return "managing"
 
     def read_only_copy(self, path: Any) -> None:

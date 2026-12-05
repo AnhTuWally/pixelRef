@@ -1352,8 +1352,11 @@ See [collab.md](collab.md) for how it works.
 - **Start:** open a board from a shared folder. It is shared automatically
   and you are its manager. Or use *File → Collaborate → Share This Board…*,
   which can also set a password and shows a share code.
-- **Join:** open the same board from the shared folder and choose **Join**
-  (or *Read-only copy*), or use *File → Collaborate → Join with Code…* and
+- **Join:** open the same board from the shared folder. A card in the
+  bottom right shows who is on it: click **Join**, or **Not now** to keep a
+  read-only copy. The same card lists live boards in the folders of your
+  recent files, each with **Join**, which opens and joins it in one click.
+  For someone who can't open the file, use *File → Collaborate → Join with Code…* and
   paste the code.
 - **Editing:** everyone's edits appear for everyone as they happen.
   - Dragging an item holds it: others see your name on it, and their drags

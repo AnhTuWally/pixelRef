@@ -492,6 +492,15 @@ class LiveBoard(QObject):
 
     # ---- The manager role ---------------------------------------------------------------------------
 
+    def _publish_people(self) -> None:
+        """Manager: write who is on the board into the live lock, so people opening the board (or
+        seeing it in their list of live boards) know who they would join."""
+        if not self.is_manager or self.lock is None or self.board_path is None:
+            return
+        people = [p["display"] for p in self.peers.values() if p.get("manager")]
+        people += [p["display"] for p in self.peers.values() if not p.get("manager")]
+        livelock.update(self.board_path, self.lock, people=people)
+
     def _beat(self) -> None:
         if self.is_manager and self.lock is not None and self.board_path is not None:
             if not livelock.heartbeat(self.board_path, self.lock):
@@ -686,6 +695,7 @@ class LiveBoard(QObject):
         self.peers = {self.peer_id: self._peer_entry(self.identity, self.display, self.color, manager=True,
                                                      can_manage=True, via_code=False)}
         self._begin("manager")
+        self._publish_people()
         self.changed.emit()
         return {"port": self.port, "fingerprint": self.credentials.fingerprint, "token": self.token}
 
@@ -821,6 +831,7 @@ class LiveBoard(QObject):
         self._broadcast({"t": "peers", "peers": self.peers}, exclude=peer_id)
         self.changed.emit()
         self.notice(f"{self.peers[peer_id]['display']} joined")
+        self._publish_people()
 
     def _member_left(self, channel: Channel, reason: str) -> None:
         peer_id = channel.info.get("peer")
@@ -835,6 +846,7 @@ class LiveBoard(QObject):
             self.changed.emit()
             if peer:
                 self.notice(f"{peer['display']} left")
+            self._publish_people()
 
     def _broadcast(self, message: dict[str, Any], blob: bytes = b"", exclude: str | None = None) -> None:
         for peer_id, channel in list(self.channels.items()):

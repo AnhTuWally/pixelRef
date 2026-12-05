@@ -17,14 +17,23 @@ There is no list of boards on the network. You join in one of two ways:
 - **Open the board from the shared folder.** While a board is shared, a small
   file `~<name>.pxref.live` sits next to it (hidden on Windows, like Office's
   `~$doc.docx`). It holds the manager's network addresses, port and
-  certificate fingerprint, and a session token. When you open the board,
-  pixelRef reads this file and offers **Join** or a **Read-only copy**. The
-  token lets you in, so anyone who can read the shared folder can join.
+  certificate fingerprint, a session token and the names of the people on
+  the board. When you open the board, a card in the bottom right of the
+  window names them and offers **Join**. Until you join, your copy is
+  read-only (**Not now** keeps it that way). The token lets you in, so anyone
+  who can read the shared folder can join.
   - With no live file, or a stale one (no heartbeat for 30 seconds), opening
     the board makes your copy its manager. You can turn this off with
     *Collaboration Settings → Share boards I open*.
   - A read-only copy can't be saved over the shared file while someone
     manages it. *Save As* writes a copy of your own.
+- **From the live-boards card.** Every 15 seconds pixelRef looks for live
+  files in the folders of your recent files. Live boards it finds are listed
+  in the same bottom-right card, with their manager and how many people are
+  on them. **Join** opens that board and joins it. × hides the card until the
+  list changes, and *Collaboration Settings → List live boards from my recent
+  folders* turns the list off. Only these small live files are read, in the
+  background.
 - **A share code**, such as `PXR-AEBA-GBAQ-…`, for people who can't reach the
   file. It packs the address, port, a secret and part of the certificate
   fingerprint, plus a check letter that catches typos. *New code* makes the

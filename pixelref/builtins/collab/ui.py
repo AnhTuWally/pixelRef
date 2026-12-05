@@ -4,6 +4,7 @@ on drags, the people block in the status bar and the messages people see."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
@@ -38,6 +39,7 @@ def activate_collab_ui(ui: Any) -> None:
         board.ended.connect(lambda reason: (ui.toast(f"Left the shared board: {reason}") if reason != "left"
                                             else None, app.actions.refresh_states()))
         board.changed.connect(app.actions.refresh_states)
+        board.changed.connect(lambda: service.refresh_card())
         board.save_now = lambda: app.run_command("file.save")
 
     service.listeners.append(wire)
@@ -108,45 +110,50 @@ def activate_collab_ui(ui: Any) -> None:
     ui.track(lambda: ui.canvas.interaction_listeners.remove(on_interaction)
              if on_interaction in ui.canvas.interaction_listeners else None)
 
-    # ---- Opening a board someone manages --------------------------------------------------------------
+    # ---- Opening a board someone manages, and the live-boards card ------------------------------------
+
+    from .sessions import Scanner, SessionsCard
+
+    state: dict[str, Any] = {"pending_join": None, "nearby": [], "card": None}
+
+    def same_file(a: Any, b: Any) -> bool:
+        try:
+            return Path(a).resolve() == Path(b).resolve()
+        except OSError:
+            return False
 
     def on_opened(event: Any) -> None:
-        if os.environ.get("PIXELREF_DISABLE_AUTO_SHARE"):
-            return
         path = event.payload.get("path")
-        if not path:
-            return
-        QTimer.singleShot(0, lambda: after_open(path))  # after the file plugin's own scene.opened work
+        if path:
+            QTimer.singleShot(0, lambda: after_open(path))  # after the file plugin's own scene.opened work
 
     def after_open(path: str) -> None:
-        outcome = service.opened(path)
+        if state["pending_join"] is not None and same_file(path, state["pending_join"]):
+            state["pending_join"] = None  # opened from the card's list: join straight away
+            if service.lock_for(path) is not None:
+                service.read_only_copy(path)
+                join_board(path)
+                return
+        outcome = service.opened(path, share=not os.environ.get("PIXELREF_DISABLE_AUTO_SHARE"))
         if outcome == "managing":
             ui.status("Sharing this board: others who open it join you, and your app saves it")
         elif outcome == "join":
-            ask_join(path)
+            service.read_only_copy(path)  # until you join
+            ui.status("Someone is working on this board: Join in the bottom right")
+        refresh_card()
 
-    def ask_join(path: str) -> None:
-        lock = service.lock_for(path) or {}
-        who = lock.get("display") or (lock.get("manager") or {}).get("user") or "Someone"
-        box = QMessageBox(parent())
-        box.setWindowTitle("Shared board")
-        box.setText(f"<b>{who}</b> is working on this board.")
-        box.setInformativeText("Join to edit it together (their app saves it), or open a read-only copy "
-                               "of the file as it was last saved.")
-        join_button = box.addButton("Join", QMessageBox.AcceptRole)
-        box.addButton("Read-only copy", QMessageBox.RejectRole)
-        box.setDefaultButton(join_button)
-        box.exec()
-        if box.clickedButton() is not join_button:
-            service.read_only_copy(path)
-            ui.status("Read-only copy: use Save As to keep your changes")
+    def join_board(path: Any) -> None:
+        lock = service.lock_for(path)
+        if lock is None:
+            ui.toast("Nobody is working on that board any more")
+            refresh_card()
             return
+        who = lock.get("display") or (lock.get("manager") or {}).get("user") or "Someone"
         password = ""
         if lock.get("password"):
             password, ok = QInputDialog.getText(parent(), "Shared board", f"Password for {who}'s board:",
                                                 QLineEdit.Password)
             if not ok:
-                service.read_only_copy(path)
                 return
         ui.status(f"Joining {who}…")
 
@@ -154,14 +161,85 @@ def activate_collab_ui(ui: Any) -> None:
             if ok:
                 ui.toast(f"Joined {who}'s board")
             else:
-                service.read_only_copy(path)
-                QMessageBox.warning(parent(), "Couldn't join",
-                                    f"Couldn't reach {who}'s app ({reason}).\n\nYou have a read-only copy; "
-                                    "use Save As to keep your changes.")
+                ui.toast(f"Couldn't reach {who}'s app ({reason}). Your copy stays read-only: "
+                         "Save As keeps your changes.", duration_ms=8000)
+            refresh_card()
 
-        service.join_lock(path, password=password, done=done)
+        service.join_lock(str(path), password=password, done=done)
+
+    def join_other(entry: dict[str, Any]) -> None:
+        """Join a board from the nearby list: open it, then join."""
+        files = session.services.get("files")
+        if files is None:
+            return
+        if not files.may_discard():
+            return
+        state["pending_join"] = entry["board"]
+        if not files.open_path(str(entry["board"]), confirm=False):
+            state["pending_join"] = None
+
+    def folders() -> list[Path]:
+        """Where to look for live boards: the folders of your recent files and the open board's."""
+        found: list[Path] = []
+        files = session.services.get("files")
+        paths = list(files.recent_files()) if files is not None else []
+        if session.scene_path is not None:
+            paths.insert(0, str(session.scene_path))
+        for entry in paths:
+            folder = Path(entry).parent
+            if folder not in found:
+                found.append(folder)
+        return found[:20]
+
+    def card() -> Any:
+        if state["card"] is None:
+            window = parent()
+            if window is None:
+                return None
+            host = getattr(window, "area", None) or window
+            state["card"] = SessionsCard(host, lambda entry: join_board(entry["board"]), join_other,
+                                         lambda: ui.status("Read-only copy: Save As keeps your changes"))
+        return state["card"]
+
+    def show_nearby() -> bool:
+        return bool(settings.value("show_nearby", True, type=bool))
+
+    def refresh_card() -> None:
+        widget = card()
+        if widget is None:
+            return
+        live_board = service.live
+        if live_board is not None and live_board.active:
+            widget.hide()  # on a shared board: the status bar shows the people
+            return
+        here = None
+        current = session.scene_path
+        if current is not None:
+            lock = service.lock_for(current)
+            if lock is not None:
+                manager = str(lock.get("display") or (lock.get("manager") or {}).get("user") or "Someone")
+                here = {"board": Path(current), "manager": manager,
+                        "people": [str(p) for p in lock.get("people") or [manager]],
+                        "password": bool(lock.get("password"))}
+        nearby = [e for e in state["nearby"] if current is None or not same_file(e["board"], current)] \
+            if show_nearby() else []
+        widget.show_boards(here, nearby)
+
+    def scanned(entries: list) -> None:
+        state["nearby"] = entries
+        refresh_card()
+
+    scanner = Scanner(folders)
+    scanner.found.connect(scanned)
+    ui.track(scanner.stop)
+    if not os.environ.get("PIXELREF_DISABLE_AUTO_SHARE"):
+        QTimer.singleShot(1500, scanner.start)  # once the window is up
+    service.scanner = scanner
+    service.refresh_card = refresh_card
+    service.card = card
 
     ui.on("scene.opened", on_opened)
+    ui.on("document.replaced", lambda e: refresh_card() if e.payload.get("reason") in ("new", "collab") else None)
 
     # ---- Dialogs ----------------------------------------------------------------------------------------
 
@@ -287,6 +365,9 @@ def activate_collab_ui(ui: Any) -> None:
         share_opened = QCheckBox("Share boards I open (others who open them join me)")
         share_opened.setChecked(service.share_opened())
         form.addRow(share_opened)
+        nearby = QCheckBox("List live boards from my recent folders (bottom right)")
+        nearby.setChecked(show_nearby())
+        form.addRow(nearby)
         strict = QCheckBox("Strict: only domain-verified accounts join; only the manager saves, "
                            "restores or deletes snapshots")
         strict.setChecked(bool(settings.value("strict", False, type=bool)))
@@ -306,11 +387,13 @@ def activate_collab_ui(ui: Any) -> None:
         settings.setValue("color", color["value"])
         settings.setValue("port", port.value())
         settings.setValue("share_opened", share_opened.isChecked())
+        settings.setValue("show_nearby", nearby.isChecked())
         settings.setValue("strict", strict.isChecked())
         settings.setValue("allow", allow.text().strip())
         board = live()
         board.display = name.text().strip() or identity.user
         board.color = color["value"]
+        refresh_card()
 
     def shared() -> bool:
         return service.live is not None and service.live.active
