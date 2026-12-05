@@ -339,9 +339,11 @@ def activate_pose_history_ui(ui: Any) -> None:
                     return None
                 state["press"] = (e.view, index)
                 return HANDLED
+            if state["press"] is None:
+                return None  # not our press: double-clicks and stray releases go on to the tools
             if e.kind == "release":
                 press, state["press"] = state["press"], None
-                if press is not None and press[0] is e.view and hit(e.view, e.pos) == press[1]:
+                if press[0] is e.view and hit(e.view, e.pos) == press[1]:
                     restore(press[1])
                 return HANDLED
             return HANDLED  # moves while pressed on a ghost

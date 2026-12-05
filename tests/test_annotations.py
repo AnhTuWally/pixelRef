@@ -54,6 +54,20 @@ def test_typing_in_note_does_not_trigger_shortcuts():
         h.close()
 
 
+def test_double_click_on_a_note_starts_editing():
+    h = make()
+    try:
+        note = _make_note(h)
+        item = h.item(note)
+        assert not item.editing
+        at = h.view.mapFromScene(item.sceneBoundingRect().center())
+        for kind in ("press", "release", "double", "release"):  # the order Qt sends a double-click in
+            h.mouse(kind, at)
+        assert item.editing, "a double-click on a note no longer starts editing it"
+    finally:
+        h.close()
+
+
 def test_text_paste_and_drop_ingest():
     from harness import make_png
     from PySide6.QtCore import QUrl
