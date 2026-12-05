@@ -613,7 +613,9 @@ class LiveBoard(QObject):
         self._join_board = self.board_path
         self._joined = self._rejoined
         self._connecting = True
-        self._try_hosts(list(lock.get("addresses") or []), int(lock["port"]), str(lock["fingerprint"]))
+        self._reasons = []
+        self._try_hosts(self._reachable(list(lock.get("addresses") or []), lock), int(lock["port"]),
+                        str(lock["fingerprint"]))
 
     def _rejoined(self, ok: bool, reason: str) -> None:
         if not ok:
@@ -674,6 +676,8 @@ class LiveBoard(QObject):
         self.credentials = make_credentials()
         self.listener = Listener(self.credentials, self)
         self.listener.joined.connect(self._on_join)
+        self.listener.failed.connect(
+            lambda why: self.notice(f"Someone tried to join but the secure connection failed: {why}"))
         self.port = self.listener.listen(port)
         self.token = secrets.token_hex(16)
         self.code_secret = sharecode.new_secret()
@@ -889,18 +893,29 @@ class LiveBoard(QObject):
         """Connect to the manager's app; ``done(ok, reason)`` is called once it is settled."""
         if self.active:
             raise RuntimeError("Already on a shared board")
-        hosts = [host] if isinstance(host, str) else list(host)
+        hosts = self._reachable([host] if isinstance(host, str) else list(host))
         self.via_code = via_code
         self.password = password
         self._joined = done
         self._join_key = auth.join_key(secret, password)
         self._join_board = Path(board_path) if board_path else None
         self._connecting = True
+        self._reasons = []
         self._try_hosts(hosts, int(port), fingerprint)
+
+    def _reachable(self, hosts: list[str], lock: dict[str, Any] | None = None) -> list[str]:
+        """The manager's addresses worth trying from here. Loopback reaches only this computer, so
+        it is tried only when the manager's app runs here (or nothing else is known)."""
+        here = lock is None or str((lock.get("manager") or {}).get("machine", "")).lower() in ("", self.identity.machine.lower())
+        outside = [h for h in hosts if not h.startswith("127.")]
+        loopback = [h for h in hosts if h.startswith("127.")]
+        return outside + loopback if here or not outside else outside
 
     def _try_hosts(self, hosts: list[str], port: int, fingerprint: str) -> None:
         if not hosts:
-            self._join_failed(self._last_reason if hasattr(self, "_last_reason") else "could not reach the manager")
+            reasons = getattr(self, "_reasons", [])
+            self._reasons = []
+            self._join_failed("; ".join(reasons) if reasons else "could not reach the manager")
             return
         host, rest = hosts[0], hosts[1:]
         self._connect_host = host
@@ -914,6 +929,7 @@ class LiveBoard(QObject):
             if self._connecting:  # never got in: try the next address
                 self.link = None
                 self._last_reason = reason
+                self._reasons = getattr(self, "_reasons", []) + [f"{host}: {reason}"]
                 self._try_hosts(rest, port, fingerprint)
             else:
                 self._manager_gone(reason)

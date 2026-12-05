@@ -101,8 +101,9 @@ class CollabService:
             return False
         live = self.board()
         live.manager_count = int(lock.get("manager_count", 0))
-        live.join(list(lock.get("addresses") or []), int(lock["port"]), str(lock["fingerprint"]),
-                  str(lock["token"]), via_code=False, password=password, done=done, board_path=path)
+        addresses = live._reachable(list(lock.get("addresses") or []), lock)  # noqa: SLF001
+        live.join(addresses, int(lock["port"]), str(lock["fingerprint"]), str(lock["token"]), via_code=False,
+                  password=password, done=done, board_path=path)
         return True
 
     def leave(self) -> None:

@@ -137,18 +137,27 @@ class Listener(QObject):
     """The manager's server: hands out a ``Channel`` per joiner after the TLS handshake."""
 
     joined = Signal(object)
+    failed = Signal(str)  # a joiner's secure connection failed (why)
 
     def __init__(self, credentials: Credentials, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.server = QSslServer(self)
         config = QSslConfiguration.defaultConfiguration()
         config.setLocalCertificate(QSslCertificate(credentials.certificate_pem))
-        config.setPrivateKey(QSslKey(credentials.key_pem, QSsl.KeyAlgorithm.Ec))
+        key = QSslKey(credentials.key_pem, QSsl.KeyAlgorithm.Rsa)
+        if key.isNull():
+            raise OSError("Can't share the board: this computer's TLS library can't load the key")
+        config.setPrivateKey(key)
         config.setPeerVerifyMode(QSslSocket.PeerVerifyMode.VerifyNone)
         config.setProtocol(QSsl.SslProtocol.TlsV1_2OrLater)
         self.server.setSslConfiguration(config)
         self.server.setHandshakeTimeout(CONNECT_TIMEOUT_MS)
         self.server.pendingConnectionAvailable.connect(self._accept)
+        # Joiners whose secure connection fails never become a Channel: say why on this side.
+        self.server.sslErrors.connect(lambda _s, errors: self.failed.emit(
+            "; ".join(e.errorString() for e in errors)))
+        self.server.peerVerifyError.connect(lambda _s, error: self.failed.emit(error.errorString()))
+        self.server.errorOccurred.connect(lambda socket, _e: self.failed.emit(socket.errorString()))
 
     def listen(self, port: int = 0) -> int:
         """Start listening on every interface; returns the port (another one if ``port`` is busy)."""

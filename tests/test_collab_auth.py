@@ -125,3 +125,18 @@ def test_strict_mode_refuses_unverified_accounts_and_honours_the_list():
                 raise AssertionError(f"{command} worked for a member in strict mode")
     finally:
         close_all(c, b, a)
+
+
+def test_loopback_is_only_tried_when_the_manager_runs_on_this_computer():
+    s = headless()
+    try:
+        live = board(s, "tom")
+        live.identity = live.identity.__class__(user="tom", machine="toms-pc")
+        addresses = ["192.168.13.206", "127.0.0.1"]
+        elsewhere = {"manager": {"user": "dan", "machine": "dans-pc"}}
+        here = {"manager": {"user": "tom", "machine": "TOMS-PC"}}
+        assert live._reachable(addresses, elsewhere) == ["192.168.13.206"]  # noqa: SLF001
+        assert live._reachable(addresses, here) == addresses  # noqa: SLF001
+        assert live._reachable(["127.0.0.1"], elsewhere) == ["127.0.0.1"]  # noqa: SLF001  (nothing else)
+    finally:
+        close_all(s)
