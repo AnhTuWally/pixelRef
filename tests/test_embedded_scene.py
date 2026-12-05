@@ -447,7 +447,10 @@ def test_malicious_payloads_are_bounded_and_sanitised():
         link = [n for n in created if h.type_of(n) == "link"][0]
         assert h.attr(link, "source") == "", "dangling reference cleared"
         assert h.scene.get_plugin_data("canvas_background") == bg_before, "scene-level data is never imported"
-        assert not h.scene.sections
+        # The payload's own file sections never come in. (The board's edit trail records the drop
+        # itself: that section is the board's own, written here.)
+        assert not set(h.scene.sections) - {"edit_trail"}, h.scene.sections
+        assert "workspaces" not in h.scene.sections
     finally:
         h.close()
 

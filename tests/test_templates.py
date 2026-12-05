@@ -196,7 +196,7 @@ def test_inputs_files_round_trip_with_paths_relative_to_the_file():
         h.run("templates.save_inputs", str(saved))
         back = json.loads(saved.read_text(encoding="utf-8"))
         assert back["defaults"] == {"fit": "cover"} and back["Title"] == "Tall Thing"
-        assert back["Hero"]["anchor"] == "top" and back["Hero"]["image"].endswith("renders/tall.png")
+        assert back["Hero"]["anchor"] == "top" and Path(back["Hero"]["image"]).as_posix().endswith("renders/tall.png")
         h.run("templates.reset")
         h.run("templates.fill_file", str(saved))
         assert h.attr(hero, "crop") == [0.0, 0.0, 100.0, 100.0], "saved inputs fill the same sheet again"
@@ -460,7 +460,7 @@ def test_sheets_from_spreadsheets_json_and_folders():
     assert [s["file"] for s in sheets] == ["pistol", "rifle"], "folders without images are skipped"
     rifle = sheets[1]
     assert rifle["Hero"].endswith("Hero_v003.png") and rifle["Hero Detail"].endswith("hero detail.png")
-    assert [p.rsplit("/", 1)[-1] for p in rifle["Views"]] == ["a_000.png", "a_090.png"], "the rest go to the grid"
+    assert [Path(p).name for p in rifle["Views"]] == ["a_000.png", "a_090.png"], "the rest go to the grid"
     assert rifle["Title"] == "Hero Rifle"
 
     names = file_names([{"Title": "A"}, {"Title": "A"}, {"file": "x/y"}, {}], "{{Title}} {{#}}", FIELDS, "Sheet")
@@ -487,7 +487,7 @@ def test_batch_export_renders_every_sheet_and_leaves_the_board_alone():
         except Exception as exc:  # noqa: BLE001
             assert "Sheet 3" in str(exc)
         written = h.run("templates.export_batch", sheets, str(out), ".png", "{{Title}}")
-        assert [p.rsplit("/", 1)[-1] for p in written] == ["Red.png", "second.png"]
+        assert [Path(p).name for p in written] == ["Red.png", "second.png"]
         image = QImage(written[1])
         assert image.size().width() == 800 and image.pixelColor(200, 200).blue() > 200
         assert QImage(written[0]).pixelColor(200, 200).red() > 200
@@ -531,7 +531,7 @@ def test_batch_export_bakes_sheets_into_plain_boards():
         sheets = [{"Hero": red, "Title": "Red"}, {"Hero": blue, "Title": "Blue", "file": "second"}]
         out = TMP / "bake_out"
         written = h.run("templates.export_batch", sheets, str(out), ".pxref", "{{Title}}")
-        assert [p.rsplit("/", 1)[-1] for p in written] == ["Red.pxref", "second.pxref"]
+        assert [Path(p).name for p in written] == ["Red.pxref", "second.pxref"]
         for path, colour, title in zip(written, ("red", "blue"), ("Red", "Blue")):
             board = load_board(h, path)
             assert [board.nodes[r].node_type for r in board.roots] == ["render_area"], "just the render area"
@@ -911,7 +911,7 @@ def test_template_columns_in_spreadsheets_and_the_batch_table():
         assert dialog.sheets() == [{"Title": "A", "sheet_v.Title": "A (vertical)", "defaults": {"fit": "cover"}}], \
             "nothing is lost on the way through the table"
         written = dialog.export_all(str(TMP / "batch_two_layouts"))
-        assert sorted(p.rsplit("/", 1)[-1] for p in written) == ["Sheet 01 - sheet_h.png", "Sheet 01 - sheet_v.png"]
+        assert sorted(Path(p).name for p in written) == ["Sheet 01 - sheet_h.png", "Sheet 01 - sheet_v.png"]
         assert h.attr(t["sheet_v"][2], "text") == "Hero Rifle", "the board is left as it was"
         dialog.close()
     finally:
@@ -924,7 +924,7 @@ def test_template_columns_in_spreadsheets_and_the_batch_table():
 def test_the_render_command_fills_and_renders_the_example_board():
     import subprocess
 
-    from PIL import Image
+    from PySide6.QtGui import QImage
 
     repo = Path(__file__).resolve().parents[1]
     example = repo / "examples" / "templates"
@@ -940,7 +940,8 @@ def test_the_render_command_fills_and_renders_the_example_board():
     names = sorted(p.name for p in out.iterdir())
     assert names == ["morpheus - contact_sheet_h.png", "morpheus - contact_sheet_v.png",
                      "trinity - contact_sheet_h.png", "trinity - contact_sheet_v.png"], names
-    assert Image.open(out / "trinity - contact_sheet_h.png").size == (800, 600)
+    image = QImage(str(out / "trinity - contact_sheet_h.png"))
+    assert (image.width(), image.height()) == (800, 600), (image.width(), image.height())
 
     one = render("--inputs", "examples/templates/trinity.json", "--template", "contact_sheet_v", "--out", str(out / "one"))
     assert one.returncode == 0, one.stderr
