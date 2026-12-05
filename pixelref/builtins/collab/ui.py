@@ -403,3 +403,7 @@ def activate_collab_ui(ui: Any) -> None:
             ui.toast(str(exc))
 
     ui.bar_block(make_block, order=85)
+
+    from .presence import Presence
+
+    Presence(ui, service)

@@ -1,0 +1,7 @@
+id = "ghost_ink"
+name = "Ghost ink"
+version = "1.0.0"
+api = 1
+requires = ["pen"]
+optional = ["collab", "subcanvas"]
+description = "Ghost pen (Alt+G): draw a quick suggestion that fades away after a few seconds. On a shared board everyone sees it in your colour. Never stored: it doesn't touch the board, undo, snapshots or the edit trail. Right-click a stroke before it fades to keep it as a real pen stroke."
