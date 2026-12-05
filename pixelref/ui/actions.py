@@ -736,7 +736,8 @@ GROUP_ORDER = {
     "view.frame": 71, "view.zoom": 72, "view.history": 72.5, "view.flip": 73, "view.display": 74,
     "view.overlays": 74.3, "view.behaviour": 74.6, "view.background": 75,
     # File: the document (new, open, save), Import/Export/Files & Paths, then Preferences.
-    "file": 75.0, "file.save": 75.1, "file.io": 75.2, "file.close": 75.3, "file.location": 75.5,
+    "file": 75.0, "file.save": 75.1, "file.io": 75.2, "file.close": 75.3, "file.snapshots": 75.35,
+    "file.collab": 75.4, "file.location": 75.5,
     "file.import": 76.0, "file.embed": 76.5, "file.export.img": 77.0, "file.export.doc": 77.2,
     "file.export.pkg": 77.4, "file.export": 77.5, "file.storage": 78, "file.session": 78.5,
     "file.input": 78.55, "file.open_pref": 78.6, "file.watch": 78.7, "file.prefs": 79,

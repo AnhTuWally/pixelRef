@@ -87,6 +87,9 @@ class Session:
         self.revision = 0
         self.saved_revision = 0
         self.headless = True
+        # Called with the target path before a save writes anything; returning a Path means it
+        # was handled elsewhere (a shared board saved by its manager's app), None means go on.
+        self.save_guard: Callable[[Path], Path | None] | None = None
         self._geometry_providers: list[GeometryProvider] = []
         if user_plugin_dir is None and os.environ.get("PIXELREF_USER_PLUGINS"):
             user_plugin_dir = Path(os.environ["PIXELREF_USER_PLUGINS"])
@@ -247,6 +250,10 @@ class Session:
             raise SceneError("No file name: pass a path to save the scene")
         if target.suffix.lower() not in SCENE_EXTS:
             target = target.with_suffix(SCENE_EXT)
+        if self.save_guard is not None:
+            handled = self.save_guard(target)
+            if handled is not None:  # e.g. a shared board: the manager's app writes the file
+                return handled
         with perf.span("file.links"):
             # Linked paths re-expressed for the new location, fingerprints refreshed ("links").
             self.links.prepare_save(target)

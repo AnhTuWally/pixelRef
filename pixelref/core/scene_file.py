@@ -166,7 +166,7 @@ class SceneParser:
             if key != THUMBNAIL_KEY:
                 payload[key] = value
         assets = []
-        for asset_id in scene.referenced_assets():
+        for asset_id in scene.saved_assets():
             asset = scene.get_asset(asset_id)
             if asset is not None:
                 assets.append((asset_id, asset.name, asset.mime, asset.size, asset.data))

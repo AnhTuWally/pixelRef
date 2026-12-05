@@ -1,0 +1,6 @@
+id = "edit_trail"
+name = "Edit trail"
+version = "1.0.0"
+api = 1
+optional = ["snapshots"]
+description = "Every item remembers who edited it (the OS account), when and what kind of edit it was: a paper trail with no values, saved in the board and shown in the Inspector."

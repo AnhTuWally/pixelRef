@@ -1,0 +1,5 @@
+id = "snapshots"
+name = "Snapshots"
+version = "1.0.0"
+api = 1
+description = "Snapshots of the board taken on purpose (File > Take Snapshot): safe points to come back to, stored inside the .pxref with who took them and when. Restore one as a single undoable step; delete old ones to save space."

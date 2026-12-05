@@ -83,6 +83,8 @@ class SceneGraph:
         # Other top-level sections of the file (e.g. an opted-in window layout),
         # kept so they are written back.
         self.sections: dict[str, Any] = {}
+        # Callables returning more asset ids to save than the nodes use (see saved_assets).
+        self.asset_keepers: list[Any] = []
         # Schema versions of node types as read from the file; kept for types no
         # plugin provides right now, so saving doesn't lose them.
         self.type_versions: dict[str, int] = {}
@@ -196,6 +198,16 @@ class SceneGraph:
                 spec = self.attr_spec(node, key)
                 if spec is not None and spec.type == "asset":
                     seen.setdefault(value, None)
+        return list(seen)
+
+    def saved_assets(self) -> list[str]:
+        """Asset ids a save writes: those nodes use, then those an ``asset_keepers`` callable
+        still needs (snapshots of the board keep images since deleted from it)."""
+        seen = dict.fromkeys(self.referenced_assets())
+        for keeper in list(self.asset_keepers):
+            for asset_id in keeper():
+                if asset_id in self.assets:
+                    seen.setdefault(asset_id, None)
         return list(seen)
 
     # ---- Lookups ---------------------------------------------------------------------

@@ -44,6 +44,7 @@ if os.name == "posix" and not os.environ.get("PIXELREF_TEST_REAL_HOME"):
 # Tests never touch the user's real Python package folder (core.packages).
 os.environ["PIXELREF_PACKAGES_DIR"] = str(TMP / "python")
 os.environ["PIXELREF_DISABLE_UPDATE_CHECK"] = "1"  # no automatic network check in tests
+os.environ["PIXELREF_DISABLE_AUTO_SHARE"] = "1"  # opening a board in tests never starts sharing it
 QStandardPaths.setTestModeEnabled(True)  # recovery files etc. go to a test location
 QSettings.setDefaultFormat(QSettings.IniFormat)
 QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(TMP / "settings"))

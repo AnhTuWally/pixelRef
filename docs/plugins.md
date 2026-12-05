@@ -642,11 +642,29 @@ transforms), `ingest`, `gizmo`, `inspector`, `outliner`, `tool_palette`,
 `drawing_session`, `notes`, `text`, `recovery`, `files`, `image_storage`,
 `canvas_background`, `console`, `playback`, `playback.controls`, `links`,
 `minimaps`, `contact_sheets`, `start_panel`, `effects`, `effects_engine`,
-`exr`, `color` (the ocio plugin: `display()` is the OCIO display EXRs are
+`exr`, `snapshots` (take, list, restore; `state(id)` gives a snapshot as a scene),
+`edit_trail` (`entries(node)`: who edited an item, when and how), `collab` (the shared
+board: `collab.live` is the `LiveBoard` while one is open, with `peers`, `holds` and
+`relay(channel, data)` / the `relayed` signal for passing data such as cursors to everyone; see
+[collab.md](collab.md)), `ghost_ink`, `color` (the ocio plugin: `display()` is the OCIO display EXRs are
 shown through, or None for the built-in sRGB view; `display().apply(rgba,
 input_space)` runs linear float pixels through it) and
 `find` (the search index: `ctx.service("find").search("#hero type:image")` returns
 `Match` objects best first; it works headless).
+
+**Changes as data.** `pixelref.core.ops` describes edits by node id:
+`ops.Tracker(scene).changes()` returns what changed since the last call as a batch
+(create, delete, attrs with old and new values, rename, reparent, order) that
+`ops.apply_ops` applies elsewhere and `ops.invert` takes back; `ops.state_hash` fingerprints a
+board. Snapshots, the edit trail and shared boards are built on it.
+
+**Hooks for taking over saving, undo and drags** (used by shared boards; one owner at a time):
+`session.save_guard = fn(path) -> Path | None` runs before a save writes anything (a Path
+means it was handled elsewhere); `session.undo.override` is an object with `undo()`, `redo()`,
+`can_undo()`, `can_redo()`, `undo_label()` and `redo_label()` that replaces the snapshot
+undo; `canvas.interaction_listeners` get `"begin"`, `"end"` and `"cancel"` for each drag, and
+`canvas.veto_interaction()` turns the drag in progress into a cancel when it ends;
+`scene.asset_keepers` lists `fn() -> asset ids` saved even when no node uses them.
 
 **Tags, notes and metadata are shared.** Don't add your own "label",
 "description" or "keywords" attribute: every node already has `tags` (edit them
