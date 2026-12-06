@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Episode 02: Moving, Resizing, Rotating &amp; Cropping Without Mistakes — pixelRef</title>
+  <meta
+    name="description"
+    content="Episode 02 of pixelRef for Artists: right-click to search commands, move and nudge images, resize and rotate, flip horizontally, crop non-destructively, duplicate, lock, and undo safely."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Episode navigation">
+      <h4>On This Page</h4>
+      <ul>
+        <li><a href="#video">Video Walkthrough</a></li>
+        <li><a href="#overview">Episode Description</a></li>
+        <li><a href="#step-1">1. Right-Click &amp; Type Search</a></li>
+        <li><a href="#step-2">2. Moving &amp; Nudging Pictures</a></li>
+        <li><a href="#step-3">3. Resizing, Rotating &amp; Flipping</a></li>
+        <li><a href="#step-4">4. Non-Destructive Cropping</a></li>
+        <li><a href="#step-5">5. Duplicates, Locking &amp; Undo</a></li>
+        <li><a href="#shortcuts">Shortcuts From Today</a></li>
+        <li><a href="#practice">Your Turn to Play!</a></li>
+      </ul>
+
+      <hr class="sidebar-divider" />
+      <h4>Series Episodes</h4>
+      <ul>
+        <li><a href="ep01-first-board.html">Ep 01: Your First Board</a></li>
+        <li><a class="active" href="ep02-move-resize-crop.html">Ep 02: Move, Resize &amp; Crop</a></li>
+        <li><a href="ep03-never-get-lost.html">Ep 03: Search &amp; Panels</a></li>
+        <li><a href="./">← All Tutorials</a></li>
+        <li>
+          <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">
+            YouTube Playlist ↗
+          </a>
+        </li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <div class="section-eyebrow">Track 1 · Absolute Basics · Episode 02</div>
+      <h1>Moving, Resizing, Rotating &amp; Cropping Without Mistakes</h1>
+
+      <div class="tutorial-meta">
+        <span class="meta-pill">⏱ 03:34</span>
+        <span class="meta-pill">Zero tech skills needed</span>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep02_start.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Practice Board (ep02_start.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep02_end.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Finished Example (ep02_end.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://www.youtube.com/watch?v=Z27JUfwy8T8&amp;list=PLesaqCvo8Efs"
+          target="_blank"
+          rel="noopener"
+        >
+          ▶ Watch on YouTube ↗
+        </a>
+      </div>
+
+      <section id="video">
+        <div class="video-card">
+          <div class="video-embed">
+            <iframe
+              id="episode-video"
+              data-video-id="Z27JUfwy8T8"
+              data-playlist-id="PLesaqCvo8Efs"
+              src="https://www.youtube-nocookie.com/embed/Z27JUfwy8T8?list=PLesaqCvo8Efs&amp;rel=0"
+              title="Move, Resize, Rotate &amp; Crop Images Without Mistakes | pixelRef Ep 02"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          </div>
+          <div class="video-chapters-label">Chapters (click to jump)</div>
+          <div class="video-chapters">
+            <button class="chapter-btn active" type="button" data-start="0">
+              <span class="chapter-time">00:00</span> Welcome Back to Your Board
+            </button>
+            <button class="chapter-btn" type="button" data-start="15">
+              <span class="chapter-time">00:15</span> Right-Click &amp; Type to Find Anything
+            </button>
+            <button class="chapter-btn" type="button" data-start="38">
+              <span class="chapter-time">00:38</span> Moving &amp; Nudging Pictures
+            </button>
+            <button class="chapter-btn" type="button" data-start="67">
+              <span class="chapter-time">01:07</span> Resizing, Rotating &amp; Flipping
+            </button>
+            <button class="chapter-btn" type="button" data-start="116">
+              <span class="chapter-time">01:56</span> Non-Destructive Cropping &amp; Resets
+            </button>
+            <button class="chapter-btn" type="button" data-start="149">
+              <span class="chapter-time">02:29</span> Duplicates, Locking &amp; Zero-Fear Undo
+            </button>
+            <button class="chapter-btn" type="button" data-start="193">
+              <span class="chapter-time">03:13</span> Your Turn to Play!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="overview">
+        <h2>Episode Description</h2>
+        <div class="episode-desc-box">
+          <p>
+            Make your reference pictures sit just the way you want — without worrying about messing anything up!
+            In Episode 2 of <strong>pixelRef for Artists</strong>, learn how to move, nudge, resize, rotate,
+            mirror/flip, crop non-destructively, duplicate, lock your favourites in place, and undo any step.
+          </p>
+          <p>
+            Every crop and transform stays completely reversible, so your board is always safe to experiment on.
+          </p>
+          <div class="episode-desc-links">
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/releases"
+              target="_blank"
+              rel="noopener"
+            >
+              Download pixelRef (free) ↗
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep02_start.pxref"
+              target="_blank"
+              rel="noopener"
+            >
+              Download ep02_start.pxref
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/blob/main/docs/tutorials/episodes/ep02-move-resize-crop/tutorial.md"
+              target="_blank"
+              rel="noopener"
+            >
+              Markdown Source ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="step-1">
+        <h2>1. Right-Click &amp; Type to Find Any Feature</h2>
+        <p>You don't need to memorise a single shortcut to get started:</p>
+        <ul>
+          <li>
+            <strong>Right-click</strong> anywhere on the canvas (or on a picture) to open the context menu.
+          </li>
+          <li>
+            <strong>Just start typing</strong> what you want — like <code>crop</code>, <code>flip</code>,
+            <code>lock</code>, or <code>reset</code> — and <strong>pixelRef</strong> filters straight to that
+            command with its shortcut shown right beside it.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/01_context_search.gif"
+            alt="Right-clicking and typing crop to search commands"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Right-clicking and typing <code>crop</code> to search commands.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-2">
+        <h2>2. Moving &amp; Nudging Pictures</h2>
+        <p>Open the practice board (<code>ep02_start.pxref</code>) to follow along:</p>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/02_practice_board.webp"
+            alt="Episode 02 practice board"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Episode 02 practice board (click any image or GIF to zoom).</figcaption>
+        </figure>
+        <ul>
+          <li><strong>Move one picture:</strong> Click and drag it anywhere on the canvas.</li>
+          <li>
+            <strong>Move several at once:</strong> Drag a selection box across empty space over multiple
+            pictures, then drag the whole group together.
+          </li>
+          <li>
+            <strong>Tiny adjustments:</strong> Tap the <kbd>Arrow</kbd> keys to nudge pixel-by-pixel, or hold
+            <kbd>Shift+Arrow</kbd> for bigger steps.
+          </li>
+        </ul>
+      </section>
+
+      <section id="step-3">
+        <h2>3. Resizing, Rotating &amp; Flipping</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>How to Do It</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Resize smoothly</strong></td>
+              <td>Drag any <strong>corner handle</strong> (keeps proportions automatically!)</td>
+            </tr>
+            <tr>
+              <td><strong>Rotate freely</strong></td>
+              <td>Hover just outside a corner handle and drag</td>
+            </tr>
+            <tr>
+              <td><strong>90° quick turn</strong></td>
+              <td>Press <kbd>Ctrl+R</kbd> (clockwise) or <kbd>Ctrl+Shift+R</kbd> (counter-clockwise)</td>
+            </tr>
+            <tr>
+              <td><strong>Mirror / Flip</strong></td>
+              <td>Press <kbd>Shift+H</kbd> (horizontal) or <kbd>Shift+V</kbd> (vertical)</td>
+            </tr>
+          </tbody>
+        </table>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/02_resize_teacup.gif"
+            alt="Resizing the teacup card cleanly from the corner"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Resizing the teacup card cleanly from the corner.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/03_rotate_straight.gif"
+            alt="Straightening the crooked leopard photo and spinning 90 degrees"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Straightening the crooked leopard photo and spinning 90 degrees.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/04_flip_mirror.gif"
+            alt="Flipping the fennec fox horizontally with Shift+H"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Flipping the fennec fox horizontally with <kbd>Shift+H</kbd>.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-4">
+        <h2>4. Non-Destructive Cropping &amp; Easy Resets</h2>
+        <p>Want to focus on just one part of a busy photo (like the tiger's face)?</p>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/05_crop_face.gif"
+            alt="Cropping cleanly around the tiger's face"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Cropping cleanly around the tiger's face.</figcaption>
+        </figure>
+        <ul>
+          <li>Press <kbd>C</kbd> on a selected picture to crop — hidden edges are never deleted!</li>
+          <li>Press <kbd>Shift+C</kbd> anytime to bring the full uncropped image back.</li>
+          <li>Press <kbd>Ctrl+Shift+0</kbd> to reset a picture's size and rotation back to default.</li>
+        </ul>
+      </section>
+
+      <section id="step-5">
+        <h2>5. Duplicates, Locking &amp; Zero-Fear Undo</h2>
+        <ul>
+          <li>
+            <strong>Duplicate (<kbd>Ctrl+D</kbd>):</strong> Make a quick spare copy to try a different crop or
+            flip, and press <kbd>Del</kbd> / <kbd>Backspace</kbd> to remove extras.
+          </li>
+          <li>
+            <strong>Lock (<kbd>L</kbd>):</strong> Lock finished pictures in place so you can't accidentally
+            nudge them (<kbd>Alt+L</kbd> unlocks everything).
+          </li>
+          <li>
+            <strong>Undo / Redo (<kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd>):</strong> Every single move, crop,
+            or delete is safe to undo!
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/06_duplicate_delete.gif"
+            alt="Duplicating and deleting a card safely"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Duplicating and deleting a card safely.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep02/07_lock_safe.gif"
+            alt="Locking finished pictures in place with L"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Locking finished pictures in place with <kbd>L</kbd>.</figcaption>
+        </figure>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Shortcuts From This Episode</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Right-Click + Type</strong></td>
+              <td>Search for any command (like <code>crop</code> or <code>flip</code>) without memorising shortcuts</td>
+            </tr>
+            <tr>
+              <td><strong>Left-Drag</strong></td>
+              <td>Move a picture, or drag across empty canvas to move a group</td>
+            </tr>
+            <tr>
+              <td><kbd>Arrow</kbd> / <kbd>Shift+Arrow</kbd></td>
+              <td>Gentle nudge / bigger hop</td>
+            </tr>
+            <tr>
+              <td><strong>Corner Handles</strong></td>
+              <td>Resize proportionally (drag just outside a corner to rotate)</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+R</kbd> / <kbd>Ctrl+Shift+R</kbd></td>
+              <td>Rotate 90° clockwise / counter-clockwise</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift+H</kbd> / <kbd>Shift+V</kbd></td>
+              <td>Flip horizontally (mirror) / vertically</td>
+            </tr>
+            <tr>
+              <td><kbd>C</kbd> / <kbd>Shift+C</kbd></td>
+              <td>Crop non-destructively / restore the full original photo</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Shift+0</kbd></td>
+              <td>Reset size and rotation back to normal</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+D</kbd> / <kbd>Del</kbd> (or <kbd>Backspace</kbd>)</td>
+              <td>Duplicate / delete a picture</td>
+            </tr>
+            <tr>
+              <td><kbd>L</kbd> / <kbd>Alt+L</kbd></td>
+              <td>Lock selected picture(s) in place / unlock all</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Shift+Z</kbd></td>
+              <td>Undo / redo</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="practice" class="practice-callout">
+        <h2>Your Turn to Play! (1-Minute Practice)</h2>
+        <ol>
+          <li>
+            Open
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep02_start.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep02_start.pxref</code></a>.
+          </li>
+          <li>Straighten the tilted leopard photo and resize the teacup card.</li>
+          <li>Mirror the fennec fox with <kbd>Shift+H</kbd>.</li>
+          <li>Crop the tiger down to its face with <kbd>C</kbd>, then lock it with <kbd>L</kbd>.</li>
+        </ol>
+      </section>
+
+      <nav class="episode-pager" aria-label="Episode pagination">
+        <a class="pager-card" href="ep01-first-board.html">
+          <span class="pager-label">← Previous · Episode 01</span>
+          <span class="pager-title">Welcome to pixelRef: Opening, Adding Pictures &amp; Moving Around</span>
+        </a>
+        <a class="pager-card pager-next" href="ep03-never-get-lost.html">
+          <span class="pager-label">Up Next · Episode 03 →</span>
+          <span class="pager-title">Never Get Lost: Right-Click Search, Clean Canvas &amp; Multiple Boards</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Tutorials</a>
+        <a href="../docs/">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

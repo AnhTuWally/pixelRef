@@ -70,4 +70,38 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     });
   }
+
+  // Tutorial episode YouTube chapter jumping
+  const episodeVideo = document.getElementById("episode-video");
+  const chapterButtons = document.querySelectorAll(".chapter-btn[data-start]");
+  if (episodeVideo && chapterButtons.length > 0) {
+    chapterButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const start = btn.getAttribute("data-start") || "0";
+        const videoId = episodeVideo.dataset.videoId;
+        const playlistId = episodeVideo.dataset.playlistId;
+        if (!videoId) return;
+
+        const params = new URLSearchParams({
+          start,
+          autoplay: "1",
+          rel: "0",
+        });
+        if (playlistId) {
+          params.set("list", playlistId);
+        }
+        episodeVideo.src = `https://www.youtube-nocookie.com/embed/${videoId}?${params.toString()}`;
+
+        chapterButtons.forEach((b) => b.classList.toggle("active", b === btn));
+
+        const videoCard = episodeVideo.closest(".video-card");
+        if (videoCard) {
+          const rect = videoCard.getBoundingClientRect();
+          if (rect.top < 72 || rect.top > window.innerHeight * 0.65) {
+            videoCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          }
+        }
+      });
+    });
+  }
 });

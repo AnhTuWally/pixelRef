@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Episode 03: Never Get Lost — Right-Click Search, Clean Canvas &amp; Multiple Boards — pixelRef</title>
+  <meta
+    name="description"
+    content="Episode 03 of pixelRef for Artists: smart right-click type-to-search, Ctrl+K command lookup, F1 shortcut cheat sheet, Tab clean canvas mode, panel peeks, and colour-coded multi-board switching."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Episode navigation">
+      <h4>On This Page</h4>
+      <ul>
+        <li><a href="#video">Video Walkthrough</a></li>
+        <li><a href="#overview">Episode Description</a></li>
+        <li><a href="#step-1">1. Smart Right-Click Search</a></li>
+        <li><a href="#step-2">2. Shortcut Cheat Sheet &amp; Help</a></li>
+        <li><a href="#step-3">3. Clean Canvas &amp; Panel Peeks</a></li>
+        <li><a href="#step-4">4. Multiple Colour-Coded Boards</a></li>
+        <li><a href="#shortcuts">Shortcuts From Today</a></li>
+        <li><a href="#practice">Your Turn to Play!</a></li>
+      </ul>
+
+      <hr class="sidebar-divider" />
+      <h4>Series Episodes</h4>
+      <ul>
+        <li><a href="ep01-first-board.html">Ep 01: Your First Board</a></li>
+        <li><a href="ep02-move-resize-crop.html">Ep 02: Move, Resize &amp; Crop</a></li>
+        <li><a class="active" href="ep03-never-get-lost.html">Ep 03: Search &amp; Panels</a></li>
+        <li><a href="./">← All Tutorials</a></li>
+        <li>
+          <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">
+            YouTube Playlist ↗
+          </a>
+        </li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <div class="section-eyebrow">Track 1 · Absolute Basics · Episode 03</div>
+      <h1>Never Get Lost: Right-Click Search, Clean Canvas &amp; Multiple Boards</h1>
+
+      <div class="tutorial-meta">
+        <span class="meta-pill">⏱ 03:29</span>
+        <span class="meta-pill">Zero tech skills needed</span>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_start.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Creatures (ep03_start.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_mood_board.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Mood Board
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_wild_cats.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Wild Cats
+        </a>
+        <a
+          class="meta-pill"
+          href="https://www.youtube.com/watch?v=j154BIvUEVQ&amp;list=PLesaqCvo8Efs"
+          target="_blank"
+          rel="noopener"
+        >
+          ▶ Watch on YouTube ↗
+        </a>
+      </div>
+
+      <section id="video">
+        <div class="video-card">
+          <div class="video-embed">
+            <iframe
+              id="episode-video"
+              data-video-id="j154BIvUEVQ"
+              data-playlist-id="PLesaqCvo8Efs"
+              src="https://www.youtube-nocookie.com/embed/j154BIvUEVQ?list=PLesaqCvo8Efs&amp;rel=0"
+              title="Right-Click Search, Clean Canvas &amp; Multiple Boards | pixelRef Ep 03"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          </div>
+          <div class="video-chapters-label">Chapters (click to jump)</div>
+          <div class="video-chapters">
+            <button class="chapter-btn active" type="button" data-start="0">
+              <span class="chapter-time">00:00</span> Welcome Back!
+            </button>
+            <button class="chapter-btn" type="button" data-start="15">
+              <span class="chapter-time">00:15</span> Smart Right-Click &amp; Type-to-Search
+            </button>
+            <button class="chapter-btn" type="button" data-start="74">
+              <span class="chapter-time">01:14</span> Shortcuts Cheat Sheet &amp; Built-In Help
+            </button>
+            <button class="chapter-btn" type="button" data-start="94">
+              <span class="chapter-time">01:34</span> Clean Canvas Mode &amp; Quick Panel Peeks
+            </button>
+            <button class="chapter-btn" type="button" data-start="132">
+              <span class="chapter-time">02:12</span> Juggling &amp; Colour-Coding Multiple Boards
+            </button>
+            <button class="chapter-btn" type="button" data-start="193">
+              <span class="chapter-time">03:13</span> Your Turn to Play!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="overview">
+        <h2>Episode Description</h2>
+        <div class="episode-desc-box">
+          <p>
+            Never feel lost in pixelRef — even if you can't remember a single shortcut! In Episode 3 of
+            <strong>pixelRef for Artists</strong>, learn how to find any command just by right-clicking and
+            typing, pull up the searchable shortcut cheat sheet, paint in distraction-free clean canvas mode,
+            and juggle multiple colour-coded boards in one window.
+          </p>
+          <p>
+            Between smart right-click search, one-tap clean canvas mode, and effortless multi-board switching,
+            everything stays one click away!
+          </p>
+          <div class="episode-desc-links">
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/releases"
+              target="_blank"
+              rel="noopener"
+            >
+              Download pixelRef (free) ↗
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_start.pxref"
+              target="_blank"
+              rel="noopener"
+            >
+              ep03_start.pxref
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_mood_board.pxref"
+              target="_blank"
+              rel="noopener"
+            >
+              ep03_mood_board.pxref
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_wild_cats.pxref"
+              target="_blank"
+              rel="noopener"
+            >
+              ep03_wild_cats.pxref
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/blob/main/docs/tutorials/episodes/ep03-never-get-lost/tutorial.md"
+              target="_blank"
+              rel="noopener"
+            >
+              Markdown Source ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="step-1">
+        <h2>1. Smart Right-Click Menu &amp; Type-to-Search</h2>
+        <ul>
+          <li>
+            <strong>Context-aware right-click:</strong> Right-click empty canvas for board tools, or right-click
+            a picture for picture tools like Crop, Flip, and Lock.
+          </li>
+          <li>
+            <strong>Just start typing:</strong> With the menu open, type what you're thinking of — like
+            <code>mirror</code>, <code>crop</code>, or <code>grid</code> — and <strong>pixelRef</strong> jumps
+            straight to that command and displays its shortcut right beside it.
+          </li>
+          <li>
+            <strong>Keyboard search (<kbd>Ctrl+K</kbd>):</strong> Pop open that exact same searchable menu right
+            at your cursor anytime without reaching for a menu button.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/01_smart_menu.gif"
+            alt="Context-aware right-click menu on canvas and picture"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Context-aware right-click menu on canvas and picture (click any image or GIF to zoom).</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/02_type_mirror.gif"
+            alt="Right-clicking a picture and typing mirror to flip horizontally"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Right-clicking a picture and typing <code>mirror</code> to flip horizontally.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-2">
+        <h2>2. Shortcut Cheat Sheet &amp; Built-In Help</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Shortcut</th>
+              <th>What It Opens</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Searchable command menu</strong></td>
+              <td><kbd>Ctrl+K</kbd></td>
+              <td>Instant menu search at your cursor</td>
+            </tr>
+            <tr>
+              <td><strong>Keyboard Shortcuts dialog</strong></td>
+              <td><kbd>F1</kbd> or <kbd>?</kbd></td>
+              <td>Full searchable shortcut &amp; mouse cheat sheet</td>
+            </tr>
+            <tr>
+              <td><strong>Built-In Help panel</strong></td>
+              <td><kbd>Shift+F1</kbd></td>
+              <td>Searchable reference guide in your sidebar</td>
+            </tr>
+          </tbody>
+        </table>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/03_shortcuts_sheet.gif"
+            alt="Searching Keyboard Shortcuts with F1"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Searching Keyboard Shortcuts with <kbd>F1</kbd>.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-3">
+        <h2>3. Clean Canvas Mode &amp; Quick Panel Peeks</h2>
+        <p>Give your artwork maximum breathing room without losing access to your tools:</p>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Clean Canvas (Hide/Show Panels)</strong></td>
+              <td><kbd>Tab</kbd></td>
+              <td>Tucks away or restores every side panel at once</td>
+            </tr>
+            <tr>
+              <td><strong>Borderless / Fullscreen Focus</strong></td>
+              <td><kbd>F11</kbd></td>
+              <td>Hides the top window frame for edge-to-edge art</td>
+            </tr>
+            <tr>
+              <td><strong>Peek Outliner</strong></td>
+              <td><kbd>Alt+O</kbd></td>
+              <td>Pops open Outliner briefly over clean canvas</td>
+            </tr>
+            <tr>
+              <td><strong>Peek Open Files</strong></td>
+              <td><kbd>Alt+F</kbd></td>
+              <td>Pops open your Files switcher briefly</td>
+            </tr>
+          </tbody>
+        </table>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/04_clean_canvas.gif"
+            alt="Hiding panels with Tab and toggling borderless view with F11"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Hiding panels with <kbd>Tab</kbd> and toggling borderless view with <kbd>F11</kbd>.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/05_popup_peek.gif"
+            alt="Peeking at Outliner and Files while staying in Clean Canvas mode"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Peeking at Outliner and Files while staying in Clean Canvas mode.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-4">
+        <h2>4. Juggling &amp; Colour-Coding Multiple Boards</h2>
+        <p>
+          Open all three Episode 03 boards in one <strong>pixelRef</strong> window and watch the
+          <strong>Files</strong> panel keep everything neatly stacked with thumbnails:
+        </p>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/06_switch_boards.gif"
+            alt="Switching between open boards cleanly"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Switching between open boards cleanly.</figcaption>
+        </figure>
+        <ul>
+          <li>
+            <strong>Cycle boards:</strong> Press <kbd>Ctrl+Shift+Tab</kbd> to step through open boards without
+            saving prompts.
+          </li>
+          <li>
+            <strong>Jump straight to a board:</strong> Press <kbd>Ctrl+Shift+1</kbd> through
+            <kbd>Ctrl+Shift+9</kbd>.
+          </li>
+          <li>
+            <strong>Colour strips:</strong> Right-click any board row in the <strong>Files</strong> panel to give
+            it a colour tag (Blue, Orange, Green, etc.) so your eyes find the right sheet instantly.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep03/06_colour_coded_files.webp"
+            alt="Colour-coded open boards in the Files panel"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Colour-coded open boards in the Files panel.</figcaption>
+        </figure>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Shortcuts From This Episode</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Right-Click + Type</strong></td>
+              <td>Smart context menu &amp; instant search (try typing <code>mirror</code> on a picture!)</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+K</kbd></td>
+              <td>Pop open the searchable command menu right at your cursor</td>
+            </tr>
+            <tr>
+              <td><kbd>F1</kbd> (or <kbd>?</kbd>)</td>
+              <td>Open the searchable Keyboard Shortcuts cheat sheet</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift+F1</kbd></td>
+              <td>Open the built-in Help guide in the sidebar</td>
+            </tr>
+            <tr>
+              <td><kbd>Tab</kbd></td>
+              <td>Toggle clean canvas mode (hide or show sidebars)</td>
+            </tr>
+            <tr>
+              <td><kbd>F11</kbd></td>
+              <td>Toggle frameless edge-to-edge art mode</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+O</kbd> / <kbd>Alt+F</kbd></td>
+              <td>Quickly peek at the Outliner or open Files over clean canvas</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Shift+Tab</kbd></td>
+              <td>Cycle to your next open board</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Shift+1</kbd> / <kbd>2</kbd> / <kbd>3</kbd></td>
+              <td>Jump straight to open board 1, 2, or 3</td>
+            </tr>
+            <tr>
+              <td><strong>Right-Click a board in Files → Set Colour</strong></td>
+              <td>Colour-code your open boards</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="practice" class="practice-callout">
+        <h2>Your Turn to Play! (1-Minute Practice)</h2>
+        <ol>
+          <li>
+            Open
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_start.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep03_start.pxref</code></a>,
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_mood_board.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep03_mood_board.pxref</code></a>, and
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep03_wild_cats.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep03_wild_cats.pxref</code></a>.
+          </li>
+          <li>Right-click the fennec fox, type <code>mirror</code>, and flip it in one click.</li>
+          <li>
+            Tap <kbd>Tab</kbd> for clean canvas, press <kbd>Alt+O</kbd> to peek at the Outliner, then
+            <kbd>Tab</kbd> back.
+          </li>
+          <li>
+            Colour-code your three open boards in <strong>Files</strong>, and jump between them with
+            <kbd>Ctrl+Shift+Tab</kbd>!
+          </li>
+        </ol>
+      </section>
+
+      <nav class="episode-pager" aria-label="Episode pagination">
+        <a class="pager-card" href="ep02-move-resize-crop.html">
+          <span class="pager-label">← Previous · Episode 02</span>
+          <span class="pager-title">Moving, Resizing, Rotating &amp; Cropping Without Mistakes</span>
+        </a>
+        <a class="pager-card pager-next" href="./">
+          <span class="pager-label">Series Hub →</span>
+          <span class="pager-title">Back to All Tutorials</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Tutorials</a>
+        <a href="../docs/">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

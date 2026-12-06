@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Episode 01: Welcome to pixelRef — Opening, Adding Pictures &amp; Moving Around</title>
+  <meta
+    name="description"
+    content="Episode 01 of pixelRef for Artists: open pixelRef, drop or paste reference pictures, zoom and glide smoothly, rescue yourself with Shift+F, use the minimap, and save one .pxref board."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Episode navigation">
+      <h4>On This Page</h4>
+      <ul>
+        <li><a href="#video">Video Walkthrough</a></li>
+        <li><a href="#overview">Episode Description</a></li>
+        <li><a href="#step-1">1. Meeting Your Blank Board</a></li>
+        <li><a href="#step-2">2. Adding Your First Pictures</a></li>
+        <li><a href="#step-3">3. Zooming &amp; Gliding Around</a></li>
+        <li><a href="#step-4">4. Rescuing Yourself</a></li>
+        <li><a href="#step-5">5. Your Trusty Little Minimap</a></li>
+        <li><a href="#step-6">6. Saving Your Cosy Board</a></li>
+        <li><a href="#shortcuts">Shortcuts From Today</a></li>
+        <li><a href="#practice">Your Turn to Play!</a></li>
+      </ul>
+
+      <hr class="sidebar-divider" />
+      <h4>Series Episodes</h4>
+      <ul>
+        <li><a class="active" href="ep01-first-board.html">Ep 01: Your First Board</a></li>
+        <li><a href="ep02-move-resize-crop.html">Ep 02: Move, Resize &amp; Crop</a></li>
+        <li><a href="ep03-never-get-lost.html">Ep 03: Search &amp; Panels</a></li>
+        <li><a href="./">← All Tutorials</a></li>
+        <li>
+          <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">
+            YouTube Playlist ↗
+          </a>
+        </li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <div class="section-eyebrow">Track 1 · Absolute Basics · Episode 01</div>
+      <h1>Welcome to pixelRef: Opening, Adding Pictures &amp; Moving Around</h1>
+
+      <div class="tutorial-meta">
+        <span class="meta-pill">⏱ 03:10</span>
+        <span class="meta-pill">Zero tech skills needed</span>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep01_start.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Practice Board (ep01_start.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep01_end.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Finished Example (ep01_end.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://www.youtube.com/watch?v=pvpTg556rB0&amp;list=PLesaqCvo8Efs"
+          target="_blank"
+          rel="noopener"
+        >
+          ▶ Watch on YouTube ↗
+        </a>
+      </div>
+
+      <section id="video">
+        <div class="video-card">
+          <div class="video-embed">
+            <iframe
+              id="episode-video"
+              data-video-id="pvpTg556rB0"
+              data-playlist-id="PLesaqCvo8Efs"
+              src="https://www.youtube-nocookie.com/embed/pvpTg556rB0?list=PLesaqCvo8Efs&amp;rel=0"
+              title="Meet pixelRef: Free Reference Board for Artists | Ep 01"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          </div>
+          <div class="video-chapters-label">Chapters (click to jump)</div>
+          <div class="video-chapters">
+            <button class="chapter-btn active" type="button" data-start="0">
+              <span class="chapter-time">00:00</span> Welcome to Your Cosy Art Space
+            </button>
+            <button class="chapter-btn" type="button" data-start="19">
+              <span class="chapter-time">00:19</span> Meeting the Blank Board
+            </button>
+            <button class="chapter-btn" type="button" data-start="46">
+              <span class="chapter-time">00:46</span> Adding Your First Pictures
+            </button>
+            <button class="chapter-btn" type="button" data-start="81">
+              <span class="chapter-time">01:21</span> Zooming &amp; Gliding Around
+            </button>
+            <button class="chapter-btn" type="button" data-start="110">
+              <span class="chapter-time">01:50</span> Help! I Lost My Pictures!
+            </button>
+            <button class="chapter-btn" type="button" data-start="139">
+              <span class="chapter-time">02:19</span> Your Trusty Little Minimap
+            </button>
+            <button class="chapter-btn" type="button" data-start="152">
+              <span class="chapter-time">02:32</span> Saving Everything Safely
+            </button>
+            <button class="chapter-btn" type="button" data-start="166">
+              <span class="chapter-time">02:46</span> Your Turn to Play!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="overview">
+        <h2>Episode Description</h2>
+        <div class="episode-desc-box">
+          <p>
+            Say goodbye to twenty messy browser tabs! In Episode 1 of <strong>pixelRef for Artists</strong>,
+            learn how to open pixelRef, drop or paste your favourite reference pictures onto one endless board,
+            zoom and glide around smoothly, rescue yourself if you ever get lost, and save everything into one
+            neat <code>.pxref</code> file (plus PureRef <code>.pur</code> support!).
+          </p>
+          <p>
+            No scary menus, no tech talk — just a cosy canvas for your art references!
+          </p>
+          <div class="episode-desc-links">
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/releases"
+              target="_blank"
+              rel="noopener"
+            >
+              Download pixelRef (free) ↗
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep01_start.pxref"
+              target="_blank"
+              rel="noopener"
+            >
+              Download ep01_start.pxref
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/blob/main/docs/tutorials/episodes/ep01-first-board/tutorial.md"
+              target="_blank"
+              rel="noopener"
+            >
+              Markdown Source ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="step-1">
+        <h2>1. Meeting Your Blank Board</h2>
+        <p>
+          When you first open <strong>pixelRef</strong>, you'll see a friendly <strong>Start panel</strong>
+          floating in the middle of an empty board.
+        </p>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/01_start_panel.webp"
+            alt="The friendly Start panel on an empty pixelRef board"
+            data-zoomable
+          />
+          <figcaption>The friendly Start panel on an empty pixelRef board (click any screenshot or GIF to zoom).</figcaption>
+        </figure>
+        <ul>
+          <li>It only appears when a board is empty, so it stays politely out of your way once you start adding pictures.</li>
+          <li>Boards you saved earlier show up here with little preview thumbnails so you can jump straight back in.</li>
+          <li>
+            <strong>Want a super clean screen?</strong> Tap <kbd>Tab</kbd> anytime to tuck the side panels away,
+            and tap <kbd>Tab</kbd> again to bring them back:
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/01_toggle_panels.gif"
+            alt="Tapping Tab to hide and reveal the side panels"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Tapping <kbd>Tab</kbd> to hide and reveal the side panels.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-2">
+        <h2>2. Adding Your First Pictures</h2>
+        <p>
+          Open the practice board (<code>ep01_start.pxref</code>) or start fresh on your own. Think of a board
+          like an art desk that stretches forever in every direction:
+        </p>
+        <ul>
+          <li>
+            <strong>Drag and drop</strong> image files (or even a whole folder!) straight from your computer onto
+            the canvas.
+          </li>
+          <li>
+            <strong>Copy and paste (<kbd>Ctrl+V</kbd>):</strong> right-click <em>Copy Image</em> on any picture
+            in your web browser, click pixelRef, and press <kbd>Ctrl+V</kbd>.
+          </li>
+          <li>
+            <strong>Coming from PureRef?</strong> Open any <code>.pur</code> board directly with
+            <em>File → Open</em> (or drop it right onto your canvas!).
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/02_add_pictures.gif"
+            alt="Adding new pictures onto the practice board"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Adding new pictures onto the practice board.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-3">
+        <h2>3. Zooming &amp; Gliding Around</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Action</th>
+              <th>How to Do It</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Zoom in &amp; out</strong></td>
+              <td>Roll your <strong>Scroll Wheel</strong> (it zooms straight toward your cursor!)</td>
+            </tr>
+            <tr>
+              <td><strong>Glide (pan) around</strong></td>
+              <td>Hold <kbd>Space</kbd> + Left-Drag, or hold the <strong>Middle Mouse Button</strong> and drag</td>
+            </tr>
+            <tr>
+              <td><strong>Zoom to 100%</strong></td>
+              <td>Click the <code>%</code> button on the bottom-right zoom bar (or press <kbd>Ctrl+0</kbd>)</td>
+            </tr>
+          </tbody>
+        </table>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/03_zoom_in.gif"
+            alt="Zooming smoothly into the fennec fox study"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Zooming smoothly into the fennec fox study.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/04_pan_glide.gif"
+            alt="Gliding smoothly across the board to the teacup and dancing cat"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Gliding smoothly across the board to the teacup and dancing cat.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-4">
+        <h2>4. "Help! I Scrolled Into Outer Space!"</h2>
+        <p>
+          Every artist accidentally pans off into empty space at least once. Don't panic — you're always one
+          key away from home:
+        </p>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/05_rescue_shift_f.gif"
+            alt="Rescuing yourself from empty space with Shift+F"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Rescuing yourself from empty space with <kbd>Shift+F</kbd>.</figcaption>
+        </figure>
+        <ul>
+          <li>
+            Press <kbd>Shift+F</kbd> to swoop straight back and <strong>fit every picture</strong> on your board
+            into view.
+          </li>
+          <li>
+            Click one picture and press <kbd>F</kbd> (or simply <strong>double-click</strong> it!) to zoom right
+            up to that picture.
+          </li>
+        </ul>
+      </section>
+
+      <section id="step-5">
+        <h2>5. Your Trusty Little Minimap</h2>
+        <p>Look in the corner of your canvas for the <strong>Minimap</strong>:</p>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep01/06_minimap_hop.gif"
+            alt="Clicking and dragging inside the minimap to hop around the board"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Clicking and dragging inside the minimap to hop around the board.</figcaption>
+        </figure>
+        <ul>
+          <li>The glowing box shows what your screen is looking at right now.</li>
+          <li>Click or drag anywhere inside the minimap to hop straight to another corner of a big board.</li>
+        </ul>
+      </section>
+
+      <section id="step-6">
+        <h2>6. Saving Your Cosy Board</h2>
+        <p>Press <kbd>Ctrl+S</kbd> to save your board.</p>
+        <ul>
+          <li>
+            Everything you pasted or dropped is tucked safely inside <strong>one <code>.pxref</code> file</strong>
+            — so even if you clean up or move your Downloads folder later, your board still opens with all your
+            pictures intact!
+          </li>
+          <li>By default, new boards save into your <code>Documents/pixelRef</code> folder.</li>
+        </ul>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Shortcuts From This Episode</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>Tab</kbd></td>
+              <td>Hide or show the side panels</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+V</kbd></td>
+              <td>Paste a picture from your clipboard (or drag &amp; drop files / PureRef <code>.pur</code> boards)</td>
+            </tr>
+            <tr>
+              <td><strong>Scroll Wheel</strong></td>
+              <td>Zoom smoothly toward your cursor</td>
+            </tr>
+            <tr>
+              <td><kbd>Space</kbd> + Drag (or Middle-Drag)</td>
+              <td>Glide around the canvas</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift+F</kbd></td>
+              <td>Rescue yourself and frame every picture on the board</td>
+            </tr>
+            <tr>
+              <td><kbd>F</kbd> (or Double-Click)</td>
+              <td>Zoom straight to one picture</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+S</kbd></td>
+              <td>Save your board with all images embedded in one <code>.pxref</code> file</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="practice" class="practice-callout">
+        <h2>Your Turn to Play! (1-Minute Practice)</h2>
+        <ol>
+          <li>
+            Open
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep01_start.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep01_start.pxref</code></a>
+            in pixelRef.
+          </li>
+          <li>
+            Drop in <strong>two pictures</strong> from your computer (or paste one from your browser with
+            <kbd>Ctrl+V</kbd>).
+          </li>
+          <li>
+            Scroll way out into empty space until everything disappears — then rescue yourself with
+            <kbd>Shift+F</kbd>.
+          </li>
+          <li>
+            Double-click the sleepy frog card to zoom in close, then save with <kbd>Ctrl+S</kbd>.
+          </li>
+        </ol>
+      </section>
+
+      <nav class="episode-pager" aria-label="Episode pagination">
+        <a class="pager-card" href="./">
+          <span class="pager-label">← Series Hub</span>
+          <span class="pager-title">All Episodes &amp; Tracks</span>
+        </a>
+        <a class="pager-card pager-next" href="ep02-move-resize-crop.html">
+          <span class="pager-label">Up Next · Episode 02 →</span>
+          <span class="pager-title">Moving, Resizing, Rotating &amp; Cropping Without Mistakes</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Tutorials</a>
+        <a href="../docs/">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>
