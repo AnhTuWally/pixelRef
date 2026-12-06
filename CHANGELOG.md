@@ -4,6 +4,17 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.5.8] - 2026-12-06
+
+### Fixed
+
+- **[** and **]** (Send to Back / Bring to Front) and **{** and **}** (Send Backward /
+  Bring Forward) restack the selection again. Each press matched two shortcuts (the
+  EXR exposure keys on the canvas, or two spellings like `}` and `Shift+]`), and Qt
+  ran neither. With an EXR selected, **[** and **]** still change its exposure.
+- Shortcuts written two ways for one key press (`?` and `Shift+/`) count as the same
+  key: binding one takes it over from the other, and conflicts between them are shown.
+
 ## [1.5.7] - 2026-12-05
 
 ### Added
