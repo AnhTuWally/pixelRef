@@ -47,6 +47,9 @@ All notable changes to pixelRef are documented here.
   (Pose history's ghost clicks were swallowing double-clicks).
 - Online videos (YouTube, Vimeo) no longer freeze or stay black while they play on a
   GPU-drawn canvas, and **Grab** captures the picture instead of a black frame.
+- The canvas no longer turns black after **F11** (frameless), **Ctrl+T** (always on top),
+  click-through, or opening the Script Editor (**Ctrl+`**) and other layout changes on a
+  GPU-drawn canvas. Before, it only came back once the window was resized.
 
 ## [1.5.6] - 2026-12-04
 
