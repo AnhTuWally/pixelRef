@@ -1,0 +1,165 @@
+series:
+  title: "pixelRef for Artists"
+  subtitle: "A cosy, zero-tech reference board walkthrough"
+  locale: "en-AU"
+  version: "1.5.7"
+
+video:
+  width: 1920
+  height: 1080
+  fps: 30
+  crf: 18
+
+tts:
+  engine: "gemini-tts"
+  model: "gemini-3.8-flash-tts"
+  voice: "voice_oeiuak50xmbi"
+  style: "warm, confident, and cheerfully enthusiastic with a relaxed natural pace"
+  instruct: "A warm, confident 25-year-old Australian woman with a natural modern Australian accent and clear, friendly medium-warm tone. She has calm, relaxed poise paired with an upbeat, genuinely happy spark—like a skilled indie illustrator cheerfully sharing her favourite workflow with a friend over coffee."
+  rate: "+0%"
+  pitch: "+0Hz"
+
+music:
+  enabled: true
+  track: "auto"
+  volume: 0.08
+
+theme:
+  cream: "#FFF8F0"
+  cream_alt: "#FFEFE2"
+  charcoal: "#2D2638"
+  charcoal_soft: "#5C526B"
+  peach: "#FFB4A2"
+  butter: "#FFE08A"
+  mint: "#A8E6CF"
+  lavender: "#CDB4DB"
+  berry: "#FF8FAB"
+  sky: "#A0D2DB"
+
+tracks:
+  - id: 1
+    title: "Track 1: Absolute Basics"
+    subtitle: "Your very first cosy reference board (zero tech skills needed)"
+  - id: 2
+    title: "Track 2: Mark Up & Organise"
+    subtitle: "Notes, arrows, perspective guides, and visual mind-maps"
+  - id: 3
+    title: "Track 3: Visual Superpowers"
+    subtitle: "Colour palettes, Ghost Mode tracing, GIFs, YouTube & 3D"
+  - id: 4
+    title: "Track 4: Share & Grow"
+    subtitle: "Exports, interactive boards, templates & zero-code macros"
+
+episodes:
+  - id: "ep01"
+    slug: "ep01-first-board"
+    track: 1
+    number: 1
+    status: "ready"
+    title: "Welcome to pixelRef: Opening, Adding Pictures & Moving Around"
+    short_title: "Your First Reference Board"
+    duration_est: "~4 min"
+  - id: "ep02"
+    slug: "ep02-move-resize-crop"
+    track: 1
+    number: 2
+    status: "ready"
+    title: "Moving, Resizing, Rotating & Cropping Without Mistakes"
+    short_title: "Move, Resize & Crop"
+    duration_est: "~6 min"
+  - id: "ep03"
+    slug: "ep03-never-get-lost"
+    track: 1
+    number: 3
+    status: "ready"
+    title: "Never Get Lost: Right-Click Search, Clean Canvas & Multiple Boards"
+    short_title: "Right-Click Search & Panels"
+    duration_est: "~5 min"
+  - id: "ep04"
+    slug: "ep04-tidy-moodboard"
+    track: 1
+    number: 4
+    status: "planned"
+    title: "Tidying a Messy Moodboard in Seconds"
+    short_title: "Tidy in Seconds"
+    duration_est: "~6 min"
+  - id: "ep05"
+    slug: "ep05-notes-doodles-blur"
+    track: 2
+    number: 5
+    status: "planned"
+    title: "Notes, Arrows, Freehand Sketching & Hiding Details"
+    short_title: "Notes, Doodles & Blur"
+    duration_est: "~7 min"
+  - id: "ep06"
+    slug: "ep06-perspective-measure"
+    track: 2
+    number: 6
+    status: "planned"
+    title: "Perspective Lines & Measuring Proportions"
+    short_title: "Perspective & Measure"
+    duration_est: "~6 min"
+  - id: "ep07"
+    slug: "ep07-big-projects"
+    track: 2
+    number: 7
+    status: "planned"
+    title: "Keeping Big Art Projects Organised"
+    short_title: "Backdrops, Sub-Canvases & Find"
+    duration_est: "~7 min"
+  - id: "ep08"
+    slug: "ep08-links-mindmaps"
+    track: 2
+    number: 8
+    status: "planned"
+    title: "Connecting Ideas & Visual Mind-Maps"
+    short_title: "Links & Mind-Maps"
+    duration_est: "~6 min"
+  - id: "ep09"
+    slug: "ep09-colour-values-effects"
+    track: 3
+    number: 9
+    status: "planned"
+    title: "Colour Palettes, Value Checks & Non-Destructive Effects"
+    short_title: "Palettes, Values & Effects"
+    duration_est: "~7 min"
+  - id: "ep10"
+    slug: "ep10-ghost-mode-compare"
+    track: 3
+    number: 10
+    status: "planned"
+    title: "Painting Side-by-Side: Always-on-Top, Ghost Mode & A/B Compare"
+    short_title: "Ghost Mode & Compare"
+    duration_est: "~6 min"
+  - id: "ep11"
+    slug: "ep11-gifs-video-3d"
+    track: 3
+    number: 11
+    status: "planned"
+    title: "Animated GIFs, Videos, YouTube Study & 3D Reference Models"
+    short_title: "GIFs, YouTube & 3D Models"
+    duration_est: "~8 min"
+  - id: "ep12"
+    slug: "ep12-export-pdf-snapshots"
+    track: 4
+    number: 12
+    status: "planned"
+    title: "Exporting Pictures, Editable PNGs, PDFs & Safe Snapshots"
+    short_title: "Export, PDFs & Snapshots"
+    duration_est: "~7 min"
+  - id: "ep13"
+    slug: "ep13-interactive-templates-collab"
+    track: 4
+    number: 13
+    status: "planned"
+    title: "Interactive Boards, Reusable Sheet Templates & Live Reviews"
+    short_title: "Interactive, Templates & Live"
+    duration_est: "~8 min"
+  - id: "ep14"
+    slug: "ep14-make-it-yours"
+    track: 4
+    number: 14
+    status: "planned"
+    title: "Making pixelRef Yours (Zero-Code Macros, EXR/OCIO & Next Steps)"
+    short_title: "Macros & Making It Yours"
+    duration_est: "~7 min"

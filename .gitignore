@@ -10,6 +10,7 @@ htmlcov/
 
 # Virtual environments
 .venv/
+.venv-tts/
 venv/
 
 # Standalone build output (packaging/build_exe.py)
@@ -27,3 +28,8 @@ Thumbs.db
 desktop.ini
 .DS_Store
 .code-workspace
+
+# Local environment / secrets
+.env
+.env.*
+!.env.example

@@ -1,0 +1,422 @@
+id: "ep03"
+track: 1
+number: 3
+title: "Never Get Lost: Right-Click Search, Clean Canvas & Multiple Boards"
+short_title: "Right-Click Search & Panels"
+subtitle: "Find any feature by typing, declutter with Tab, and juggle boards cleanly"
+board: "ep03_start.pxref"
+summary: >
+  Never feel lost inside pixelRef! Learn context-aware right-click search,
+  Ctrl+K quick command lookup, the F1 shortcut cheat sheet, Tab clean canvas
+  mode, one-key panel popups (Alt+O / Alt+F), and colour-coded multi-board switching.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - PureRef alternative
+  - clean canvas mode
+  - reference board workflow
+  - digital art beginner
+
+chapters:
+  - id: intro
+    title: "Welcome Back!"
+  - id: right_click_search
+    title: "Smart Right-Click & Type-to-Search"
+  - id: help_shortcuts
+    title: "Shortcuts Cheat Sheet & Built-In Help"
+  - id: clean_canvas
+    title: "Clean Canvas Mode & Quick Panel Peeks"
+  - id: multiple_boards
+    title: "Juggling & Colour-Coding Multiple Boards"
+  - id: your_turn
+    title: "Your Turn to Play!"
+
+beats:
+  - id: b01_welcome
+    chapter: intro
+    narration: >
+      Welcome back! Today we're making sure you never feel lost in pixelRef —
+      even if you can't remember a single shortcut. We're diving into
+      right-click search, clean canvas mode, and juggling multiple boards in
+      one cosy window.
+    pause_after: 1.1
+    actions:
+      - type: title_card
+        badge: "EPISODE 03  ·  THE BASICS"
+        heading: "Never Get Lost!"
+        subheading: "Right-click search, clean canvas mode & multiple boards"
+
+  - id: b02_right_click_context
+    chapter: right_click_search
+    narration: >
+      Let's open our Episode 3 creatures board! Remember that sneaky
+      right-click trick we teased last time? Here's the cool part — the menu
+      is smart. Right-click empty canvas and you get board options like adding
+      things or changing your view — click a picture and right-click it, and
+      now you get picture options like cropping, flipping, and locking.
+    keycap: "Right-Click"
+    keycap_start: 11.75
+    pause_before: 0.65
+    screenshot: "01_smart_menu"
+    gif: "01_smart_menu"
+    gif_start: 11.65
+    gif_duration: 11.5
+    pause_after: 1.2
+    actions:
+      - type: open_board
+        board: "ep03_start.pxref"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 11.25
+        drift: true
+      - type: context_menu_search
+        to: [780, 420]
+        clear_selection: true
+        move_duration: 0.5
+        open_hold: 4.5
+        query: ""
+        type_duration: 0.2
+        result_hold: 0.2
+      - type: context_menu_search
+        node: "photo_fennec"
+        select_node: "photo_fennec"
+        move_duration: 0.6
+        open_hold: 4.8
+        query: ""
+        type_duration: 0.2
+        result_hold: 0.6
+      - type: select
+        clear: true
+      - type: wait
+        duration: 1.0
+        drift: true
+
+  - id: b03_type_to_search
+    chapter: right_click_search
+    narration: >
+      Even better — you don't even have to hunt through submenus! Right-click a
+      picture and just start typing what you're thinking of — say, "mirror".
+      pixelRef immediately finds Flip Horizontal, shows its Shift+H shortcut
+      right next to it, and one click or Enter flips our fennec fox straight
+      away.
+    keycap: "Right-Click"
+    keycap_start: 3.6
+    screenshot: "02_type_mirror"
+    hero_screenshot: true
+    gif: "02_type_mirror"
+    gif_start: 3.5
+    gif_duration: 11.8
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 3.1
+        drift: true
+      - type: context_menu_search
+        node: "photo_fennec"
+        select_node: "photo_fennec"
+        move_duration: 0.55
+        open_hold: 2.3
+        query: "mirror"
+        type_duration: 1.6
+        result_hold: 6.4
+        execute_action: "transform.flip_h"
+      - type: set_keycap
+        text: "Shift + H"
+        pulse: true
+      - type: wait
+        duration: 2.6
+        drift: true
+      - type: command
+        name: "transform.flip_h"
+      - type: select
+        clear: true
+
+  - id: b04_ctrl_k_search
+    chapter: right_click_search
+    narration: >
+      Oh, and if your hands are already on the keyboard, press Ctrl+K anytime to
+      pop open that exact same searchable menu right at your cursor. Type
+      "grid", or "lock", or whatever's on your mind — it's like having a helpful
+      little studio assistant on standby.
+    keycap: "Ctrl + K"
+    keycap_start: 2.7
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 2.3
+        drift: true
+      - type: context_menu_search
+        to: [760, 420]
+        clear_selection: true
+        keycap: "Ctrl + K"
+        click_ripple: false
+        move_duration: 0.4
+        open_hold: 4.8
+        query: "grid"
+        type_duration: 1.3
+        result_hold: 4.8
+      - type: wait
+        duration: 2.0
+        drift: true
+
+  - id: b05_help_shortcuts
+    chapter: help_shortcuts
+    narration: >
+      Want to browse every shortcut in one cosy spot? Press F1 — or just tap
+      question mark — to open the searchable Keyboard Shortcuts cheat sheet.
+      You can filter it anytime, like typing "crop" — and Shift+F1 opens the
+      built-in Help guide right inside the sidebar whenever you want a quick
+      refresher.
+    keycap: "F1"
+    keycap_start: 3.3
+    screenshot: "03_shortcuts_sheet"
+    gif: "03_shortcuts_sheet"
+    gif_start: 3.2
+    gif_duration: 11.4
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 3.3
+        drift: true
+      - type: show_shortcuts_dialog
+        keycap: "F1"
+        open_hold: 9.2
+        query: "crop"
+        type_duration: 1.4
+        result_hold: 0.7
+      - type: command
+        name: "panels.toggle.docs"
+        keycap: "Shift + F1"
+      - type: highlight_widget
+        target: "docs"
+        label: "Built-In Help"
+      - type: wait
+        duration: 3.6
+        drift: true
+      - type: highlight_widget
+        clear: true
+      - type: command
+        name: "panels.toggle.docs"
+
+  - id: b06_clean_canvas
+    chapter: clean_canvas
+    narration: >
+      Remember tapping Tab back in Episode 1 to tuck away your side panels?
+      Here's how to take clean canvas even further. Tap Tab to clear the
+      sidebars — then press Ctrl+' to toggle the background grid off and on,
+      and F11 if you want pure edge-to-edge art with no window border at all.
+    keycap: "Tab"
+    keycap_start: 5.5
+    screenshot: "04_clean_canvas"
+    gif: "04_clean_canvas"
+    gif_start: 5.2
+    gif_duration: 11.2
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 5.5
+        drift: true
+      - type: toggle_panel
+      - type: set_keycap
+        text: "Tab"
+        pulse: true
+      - type: wait
+        duration: 3.1
+        drift: true
+      - type: command
+        name: "canvas_background.grid"
+        keycap: "Ctrl + '"
+      - type: wait
+        duration: 2.3
+      - type: command
+        name: "canvas_background.grid"
+      - type: wait
+        duration: 2.3
+      - type: command
+        name: "window_modes.frameless"
+        keycap: "F11"
+      - type: wait
+        duration: 4.5
+      - type: command
+        name: "window_modes.frameless"
+
+  - id: b07_popup_panels
+    chapter: clean_canvas
+    narration: >
+      Wait — what if you're enjoying clean canvas mode, and you just want to peek
+      at one panel for two seconds? No need to bring everything back! Press
+      Alt+O to pop open your Outliner list right over the canvas — or Alt+F to
+      peek at your open Files. When you're ready, tap Tab and your full studio
+      sidebars slide right back.
+    keycap: "Alt + O"
+    keycap_start: 6.6
+    gif: "05_popup_peek"
+    gif_start: 6.4
+    gif_duration: 9.8
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 6.6
+        drift: true
+      - type: popup_panel
+        panel: "outliner"
+        keycap: "Alt + O"
+        duration: 4.2
+      - type: wait
+        duration: 0.4
+      - type: popup_panel
+        panel: "files"
+        keycap: "Alt + F"
+        duration: 3.4
+      - type: wait
+        duration: 0.9
+      - type: toggle_panel
+      - type: set_keycap
+        text: "Tab"
+        pulse: true
+      - type: wait
+        duration: 3.0
+        drift: true
+
+  - id: b08_multiple_boards
+    chapter: multiple_boards
+    narration: >
+      Working on a big illustration with separate boards for characters,
+      colours, and lighting? You can open multiple boards right inside the same
+      pixelRef window! Look over at the Files panel on the right — every open
+      board sits neatly stacked there with its own little thumbnail preview.
+    keycap: "Click"
+    keycap_start: 10.4
+    screenshot: "05_files_panel"
+    pause_after: 1.2
+    actions:
+      - type: open_board
+        board: "ep03_mood_board.pxref"
+      - type: open_board
+        board: "ep03_wild_cats.pxref"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 10.4
+        drift: true
+      - type: highlight_widget
+        target: "files"
+        label: "Open Boards"
+      - type: wait
+        duration: 7.0
+        drift: true
+      - type: highlight_widget
+        clear: true
+
+  - id: b09_switch_boards
+    chapter: multiple_boards
+    narration: >
+      Jumping between boards feels effortless. Click any board in the Files
+      panel, press Ctrl+Shift+Tab to flip smoothly to your next open board —
+      or press Ctrl+Shift+1, Ctrl+Shift+2, and Ctrl+Shift+3 to jump straight to
+      whichever one you need — without ever losing unsaved tweaks!
+    keycap: "Click"
+    keycap_start: 2.8
+    gif: "06_switch_boards"
+    gif_start: 2.6
+    gif_duration: 12.2
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 2.3
+        drift: true
+      - type: click_file_row
+        board: "ep03_mood_board.pxref"
+        move_duration: 0.55
+        keycap: "Click"
+      - type: wait
+        duration: 2.3
+      - type: command
+        name: "file.cycle"
+        keycap: "Ctrl + Shift + Tab"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 3.8
+      - type: command
+        name: "file.jump_1"
+        keycap: "Ctrl + Shift + 1"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 1.9
+      - type: command
+        name: "file.jump_2"
+        keycap: "Ctrl + Shift + 2"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 2.0
+      - type: command
+        name: "file.jump_3"
+        keycap: "Ctrl + Shift + 3"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 6.0
+        drift: true
+
+  - id: b10_colour_tags
+    chapter: multiple_boards
+    narration: >
+      One last cosy little trick — you can colour-code your open boards in the
+      Files panel! Just right-click any board there and pick Set Colour. Give
+      your creatures board a blue strip, your mood board a warm orange strip,
+      and your big cats a green strip — so even with five boards open, you
+      spot the exact one you want at a glance.
+    keycap: "Right-Click"
+    keycap_start: 5.4
+    screenshot: "06_colour_coded_files"
+    pause_after: 1.3
+    actions:
+      - type: wait
+        duration: 5.0
+        drift: true
+      - type: file_row_set_color
+        board: "ep03_start.pxref"
+        color: "blue"
+        move_duration: 0.45
+        menu_hold: 2.2
+        submenu_hold: 1.75
+        keycap: "Right-Click"
+      - type: file_row_set_color
+        board: "ep03_mood_board.pxref"
+        color: "orange"
+        move_duration: 0.35
+        menu_hold: 0.65
+        submenu_hold: 0.8
+      - type: file_row_set_color
+        board: "ep03_wild_cats.pxref"
+        color: "green"
+        move_duration: 0.35
+        menu_hold: 0.55
+        submenu_hold: 0.6
+      - type: highlight_widget
+        target: "files"
+        label: "Colour Strips"
+        move_cursor: false
+      - type: wait
+        duration: 5.5
+        drift: true
+      - type: highlight_widget
+        clear: true
+
+  - id: b11_outro
+    chapter: your_turn
+    narration: >
+      And that's Episode 3 wrapped! Grab the three practice boards below, try
+      typing "mirror" in the right-click menu, and flip between boards with
+      Ctrl+Shift+Tab. Next time, we'll tidy a messy moodboard in seconds. See
+      you soon!
+    pause_after: 1.6
+    actions:
+      - type: outro_card
+        heading: "You Know Everything You Need!"
+        try_it: "Try it: Right-click & type 'mirror', press Tab, then Ctrl+Shift+Tab across boards."
+        next_ep: "Up Next in Ep 04: Tidying a Messy Moodboard in Seconds!"

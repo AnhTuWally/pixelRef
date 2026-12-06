@@ -1,0 +1,408 @@
+id: "ep01"
+track: 1
+number: 1
+title: "Welcome to pixelRef: Opening, Adding Pictures & Moving Around"
+short_title: "Your First Board!"
+subtitle: "Zero stress, zero tech talk — just your cosy art space"
+board: "ep01_start.pxref"
+end_board: "ep01_end.pxref"
+summary: >
+  Say goodbye to twenty messy browser tabs! Learn how to open pixelRef,
+  drop or paste your favourite reference pictures onto one endless board,
+  zoom and glide around smoothly, rescue yourself if you ever get lost,
+  and save everything into one neat file.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - reference board
+  - digital art beginner
+  - moodboard
+  - PureRef alternative
+
+chapters:
+  - id: intro
+    title: "Welcome to Your Cosy Art Space"
+  - id: blank_board
+    title: "Meeting the Blank Board"
+  - id: add_pictures
+    title: "Adding Your First Pictures"
+  - id: zoom_glide
+    title: "Zooming & Gliding Around"
+  - id: rescue_lost
+    title: "Help! I Lost My Pictures!"
+  - id: minimap
+    title: "Your Trusty Little Minimap"
+  - id: save_board
+    title: "Saving Everything Safely"
+  - id: your_turn
+    title: "Your Turn to Play!"
+
+beats:
+  - id: b01_welcome
+    chapter: intro
+    narration: >
+      Hey there... welcome in! Ever had, um, twenty reference photos scattered
+      across tiny browser tabs while you're just trying to draw? Welcome to
+      pixelRef... a cosy, endless moodboard made just for your art. No scary
+      menus, no tech talk... promise!
+    pause_after: 1.1
+    actions:
+      - type: title_card
+        badge: "EPISODE 01  ·  THE BASICS"
+        heading: "Your First Reference Board!"
+        subheading: "Opening, adding pictures & gliding around without getting lost"
+
+  - id: b02_start_panel
+    chapter: blank_board
+    narration: >
+      When you first open pixelRef, you'll see this friendly little welcome card
+      floating right in the middle. It only pops up when your board is empty...
+      so it stays nice and quiet once you start adding pictures.
+    pause_before: 0.65
+    screenshot: "01_start_panel"
+    pause_after: 1.2
+    actions:
+      - type: new_empty_board
+      - type: wait
+        duration: 0.65
+      - type: highlight_widget
+        target: "start_panel"
+        label: "Friendly Start Card"
+      - type: move_cursor
+        to: [880, 512]
+        duration: 1.1
+      - type: move_cursor
+        to: [975, 512]
+        duration: 1.0
+      - type: wait
+        duration: 2.4
+        drift: true
+
+  - id: b03_side_tabs
+    chapter: blank_board
+    narration: >
+      Over on the right edge are tiny tabs for your tools and side panels. Want a
+      bit more breathing room while you sketch? Just tap the Tab key to tuck the
+      side panels neatly away... and tap Tab again whenever you want them back.
+    keycap: "Tab"
+    keycap_start: 7.0
+    gif: "01_toggle_panels"
+    gif_start: 6.6
+    gif_duration: 6.2
+    pause_after: 1.2
+    actions:
+      - type: highlight_widget
+        target: "panel_tabs"
+        label: "Side Panel Tabs"
+        duration: 0.8
+      - type: wait
+        duration: 7.0
+        drift: true
+      - type: toggle_panel
+        clear_highlight: true
+      - type: wait
+        duration: 3.4
+        drift: true
+      - type: toggle_panel
+      - type: wait
+        duration: 3.1
+        drift: true
+
+  - id: b04_open_starter
+    chapter: add_pictures
+    narration: >
+      Let's open up our cosy Episode 1 practice board. Think of a board like a
+      giant studio desk that stretches forever in every direction... ready to
+      hold all your favourite sketches, colour swatches, and cute animal photos.
+    screenshot: "02_practice_board"
+    hero_screenshot: true
+    pause_after: 1.2
+    actions:
+      - type: open_board
+        board: "ep01_start.pxref"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 8.8
+        drift: true
+      - type: move_cursor
+        node: "study_starry_frog"
+        duration: 1.4
+      - type: wait
+        duration: 1.4
+      - type: move_cursor
+        node: "study_cosy_teacup"
+        duration: 1.4
+      - type: wait
+        duration: 0.6
+      - type: move_cursor
+        node: "photo_fennec"
+        duration: 1.4
+      - type: wait
+        duration: 2.0
+        drift: true
+
+  - id: b05_drop_and_paste
+    chapter: add_pictures
+    narration: >
+      Adding new pictures is super easy. Just drag any image straight from a
+      folder right onto the board... or copy a picture from your web browser and
+      press Ctrl+V to pop it straight in. Oh, and if you already have PureRef
+      boards... pixelRef opens those too.
+    keycap: "Ctrl + V"
+    keycap_start: 9.2
+    screenshot: "03_added_pictures"
+    gif: "02_add_pictures"
+    gif_start: 2.2
+    gif_duration: 9.8
+    pause_after: 1.3
+    actions:
+      - type: wait
+        duration: 2.3
+        drift: true
+      - type: import_image
+        asset: "poodle"
+        translate: [1120, 185]
+        width: 440
+        rotate: 2.0
+        drag_drop: true
+        drag_from: [-80, 300]
+        drag_duration: 2.7
+        label: "poodle.jpg"
+      - type: wait
+        duration: 3.8
+        drift: true
+      - type: import_image
+        asset: "study_pastel_clouds"
+        translate: [1110, 625]
+        width: 470
+        rotate: -1.5
+      - type: wait
+        duration: 1.5
+      - type: smooth_frame
+        all: true
+        duration: 1.2
+
+  - id: b06_zoom_in
+    chapter: zoom_glide
+    narration: >
+      Now let's take a closer look at our little fennec fox friend. Scroll your
+      mouse wheel forward to zoom right in... and scroll back to pull out
+      again. Nice thing is, pixelRef zooms gently toward wherever your cursor
+      is pointing.
+    keycap: "Scroll Wheel"
+    keycap_start: 4.0
+    screenshot: "04_zoom_in"
+    gif: "03_zoom_in"
+    gif_start: 3.8
+    gif_duration: 6.4
+    gif_fps: 10
+    gif_width: 800
+    pause_after: 1.2
+    actions:
+      - type: select
+        clear: true
+      - type: wait
+        duration: 2.8
+        drift: true
+      - type: move_cursor
+        node: "photo_fennec"
+        duration: 1.1
+      - type: smooth_zoom
+        node: "photo_fennec"
+        to_zoom: 1.65
+        duration: 2.9
+      - type: wait
+        duration: 0.5
+      - type: smooth_zoom
+        node: "photo_fennec"
+        to_zoom: 1.05
+        duration: 2.3
+      - type: move_cursor
+        node: "study_cosy_teacup"
+        duration: 1.1
+      - type: smooth_zoom
+        node: "study_cosy_teacup"
+        to_zoom: 1.45
+        duration: 2.6
+      - type: wait
+        duration: 1.5
+
+  - id: b07_pan_around
+    chapter: zoom_glide
+    narration: >
+      To glide smoothly over to our cosy teacup card, hold the Space bar and
+      drag with your mouse — or just hold the middle mouse button and drag.
+      It feels just like sliding a piece of paper across your desk.
+    keycap: "Space + Drag"
+    keycap_start: 2.8
+    gif: "04_pan_glide"
+    gif_start: 2.6
+    gif_duration: 7.2
+    gif_fps: 10
+    gif_width: 800
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 1.8
+        drift: true
+      - type: move_cursor
+        to: [1280, 520]
+        duration: 1.2
+      - type: smooth_pan
+        delta: [520, 10]
+        duration: 2.8
+      - type: move_cursor
+        to: [960, 810]
+        duration: 1.0
+      - type: smooth_pan
+        delta: [-20, 400]
+        duration: 2.8
+      - type: wait
+        duration: 4.5
+        drift: true
+
+  - id: b08_outer_space
+    chapter: rescue_lost
+    narration: >
+      Oh wait, oops — yep, every artist does this at least once. You zoom way
+      too far out, or slide right off into empty outer space, and suddenly — um
+      — where did everything go? Don't panic! Just press Shift+F, and pixelRef
+      swoops straight back to frame everything on your board.
+    keycap: "Shift + F"
+    keycap_start: 13.0
+    screenshot: "05_frame_all"
+    gif: "05_rescue_shift_f"
+    gif_start: 10.2
+    gif_duration: 6.8
+    pause_after: 1.4
+    actions:
+      - type: wait
+        duration: 3.8
+        drift: true
+      - type: smooth_zoom
+        factor: 0.35
+        duration: 2.2
+      - type: smooth_pan
+        delta: [2600, -1400]
+        duration: 2.8
+      - type: cursor_wiggle
+        duration: 4.2
+        amplitude: 56
+      - type: set_keycap
+        text: "Shift + F"
+        pulse: true
+      - type: wait
+        duration: 0.6
+      - type: smooth_frame
+        all: true
+        duration: 2.0
+      - type: highlight_widget
+        target: "zoom_bar"
+        label: "Zoom Bar & Fit"
+        duration: 0.7
+      - type: wait
+        duration: 2.5
+        drift: true
+
+  - id: b09_focus_one
+    chapter: rescue_lost
+    narration: >
+      Want to inspect just one picture up close? Click it and press the F
+      key... or just double-click the picture to zoom straight in on that one.
+    keycap: "F / Double-Click"
+    keycap_start: 2.6
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 2.1
+        drift: true
+      - type: click
+        node: "study_starry_frog"
+        duration: 0.7
+      - type: wait
+        duration: 0.5
+      - type: smooth_frame
+        nodes: ["study_starry_frog"]
+        duration: 1.3
+      - type: wait
+        duration: 3.3
+        drift: true
+      - type: smooth_frame
+        all: true
+        duration: 1.0
+
+  - id: b10_minimap
+    chapter: minimap
+    narration: >
+      See this little map tucked in the corner? That's your minimap. The glowing
+      box shows what your screen is looking at right now... and you can click or
+      drag anywhere inside the map to hop across a huge board.
+    screenshot: "06_minimap"
+    gif: "06_minimap_hop"
+    gif_start: 6.4
+    gif_duration: 6.0
+    pause_after: 1.2
+    actions:
+      - type: select
+        clear: true
+      - type: highlight_widget
+        target: "minimap"
+        label: "Click or drag to hop around!"
+        duration: 0.8
+      - type: wait
+        duration: 6.0
+        drift: true
+      - type: minimap_drag
+        waypoints:
+          - [0.24, 0.34]
+          - [0.76, 0.34]
+          - [0.76, 0.72]
+          - [0.50, 0.52]
+        duration: 4.6
+      - type: wait
+        duration: 1.2
+      - type: highlight_widget
+        clear: true
+
+  - id: b11_save_board
+    chapter: save_board
+    narration: >
+      Before we wrap up, press Ctrl+S to save your board. All of your pictures
+      stay tucked safely inside one single .pxref file... so none of your
+      pictures go missing if you move your folders around later.
+    keycap: "Ctrl + S"
+    keycap_start: 1.0
+    pause_after: 1.3
+    actions:
+      - type: select
+        clear: true
+      - type: smooth_frame
+        all: true
+        duration: 1.0
+      - type: set_keycap
+        text: "Ctrl + S"
+        pulse: true
+      - type: status_toast
+        text: "Saved ep01_start.pxref  ·  6 embedded images"
+      - type: move_cursor
+        to: [960, 520]
+        duration: 1.0
+      - type: wait
+        duration: 10.5
+        drift: true
+
+  - id: b12_outro
+    chapter: your_turn
+    narration: >
+      And that's your very first board done and dusted! Grab the Episode 1
+      practice board in the description, drop in a couple of your own doodles,
+      and have a play with zooming and rescuing yourself with Shift+F. Next
+      time, we'll move, resize, rotate, and crop pictures — plus lock them in
+      place so nothing gets bumped by mistake. See you then!
+    pause_after: 1.6
+    actions:
+      - type: outro_card
+        heading: "You Made Your First Board!"
+        try_it: "Try it: Open ep01_start.pxref, drop in 2 pictures, and test Shift+F."
+        next_ep: "Up Next in Ep 02: Moving, Resizing & Cropping Without Mistakes!"

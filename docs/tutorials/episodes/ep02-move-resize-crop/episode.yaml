@@ -1,0 +1,555 @@
+id: "ep02"
+track: 1
+number: 2
+title: "Moving, Resizing, Rotating & Cropping Without Mistakes"
+short_title: "Move, Resize & Crop"
+subtitle: "Zero stress, zero ruined files — everything stays undoable"
+board: "ep02_start.pxref"
+end_board: "ep02_end.pxref"
+summary: >
+  Make your reference pictures sit just the way you want! Learn how to move,
+  nudge, resize, rotate, flip, crop non-destructively, duplicate, lock your
+  favourites in place, and undo any mistake in pixelRef.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - crop reference images
+  - moodboard tips
+  - digital art beginner
+  - PureRef alternative
+
+chapters:
+  - id: intro
+    title: "Welcome Back to Your Board"
+  - id: context_search
+    title: "Right-Click & Type to Find Anything"
+  - id: move_nudge
+    title: "Moving & Nudging Pictures"
+  - id: resize_rotate_flip
+    title: "Resizing, Rotating & Flipping"
+  - id: crop_reset
+    title: "Non-Destructive Cropping & Resets"
+  - id: lock_undo
+    title: "Duplicates, Locking & Zero-Fear Undo"
+  - id: your_turn
+    title: "Your Turn to Play!"
+
+beats:
+  - id: b01_welcome
+    chapter: intro
+    narration: >
+      Hey there, welcome back! Now that you know how to drop pictures onto a
+      board, let's make them sit just the way you want. Today we're moving,
+      resizing, rotating, and cropping pictures — without worrying about
+      messing anything up.
+    pause_after: 1.1
+    actions:
+      - type: title_card
+        badge: "EPISODE 02  ·  THE BASICS"
+        heading: "Move, Resize & Crop!"
+        subheading: "Arranging, flipping, cropping & locking pictures without mistakes"
+
+  - id: b01b_context_menu
+    chapter: context_search
+    narration: >
+      Let's open our Episode 2 practice board! Oh, and before we touch a single
+      shortcut — here's a quick sneak peek. Right-click anywhere on your board
+      and just start typing whatever you're looking for, like crop or flip, and
+      pixelRef finds it straight away. We'll go into that in depth in the next
+      episode... so you never have to memorise everything.
+    keycap: "Right-Click"
+    keycap_start: 7.5
+    pause_before: 0.65
+    screenshot: "01_context_search"
+    gif: "01_context_search"
+    gif_start: 7.2
+    gif_duration: 9.5
+    pause_after: 1.2
+    actions:
+      - type: open_board
+        board: "ep02_start.pxref"
+      - type: frame
+        all: true
+      - type: wait
+        duration: 7.2
+        drift: true
+      - type: context_menu_search
+        node: "photo_tiger"
+        select_node: "photo_tiger"
+        move_duration: 0.55
+        open_hold: 1.5
+        query: "crop"
+        type_duration: 1.6
+        result_hold: 5.5
+      - type: select
+        clear: true
+      - type: wait
+        duration: 2.0
+        drift: true
+
+  - id: b02_select_move
+    chapter: move_nudge
+    narration: >
+      Now, to move any picture, just click it and drag it wherever it feels
+      comfy — easy! Want to move a bunch of pictures together? Drag a selection
+      box across empty canvas over the ones you want, and glide the whole
+      group at once.
+    keycap: "Left-Drag"
+    keycap_start: 2.2
+    screenshot: "02_practice_board"
+    hero_screenshot: true
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 1.8
+        drift: true
+      - type: smooth_move
+        node: "photo_tiger"
+        delta: [45, -20]
+        duration: 2.4
+      - type: wait
+        duration: 3.15
+        drift: true
+      - type: marquee_select
+        nodes: ["photo_fennec", "study_starry_frog"]
+        pad: 28
+        move_duration: 0.45
+        duration: 2.8
+      - type: wait
+        duration: 0.65
+      - type: smooth_move
+        nodes: ["photo_fennec", "study_starry_frog"]
+        delta: [25, -18]
+        duration: 2.1
+      - type: wait
+        duration: 1.9
+        drift: true
+
+  - id: b03_nudge_arrows
+    chapter: move_nudge
+    narration: >
+      And if you just want to scoot a picture a tiny hair to the left or
+      right, tap your Arrow keys for gentle little nudges. Hold Shift with an
+      Arrow key whenever you want a slightly bigger hop.
+    keycap: "Right"
+    keycap_start: 4.5
+    pause_after: 1.2
+    actions:
+      - type: select
+        nodes: ["photo_tiger"]
+      - type: move_cursor
+        node: "photo_tiger"
+        duration: 0.8
+      - type: wait
+        duration: 3.7
+        drift: true
+      - type: set_keycap
+        text: "Right"
+        pulse: true
+      - type: command
+        name: "transform.nudge"
+        args: [10.0, 0.0]
+      - type: wait
+        duration: 0.55
+      - type: command
+        name: "transform.nudge"
+        args: [10.0, 0.0]
+        pulse_keycap: true
+      - type: wait
+        duration: 0.55
+      - type: command
+        name: "transform.nudge"
+        args: [10.0, 0.0]
+        pulse_keycap: true
+      - type: wait
+        duration: 0.55
+      - type: command
+        name: "transform.nudge"
+        args: [10.0, 0.0]
+        pulse_keycap: true
+      - type: wait
+        duration: 2.05
+      - type: set_keycap
+        text: "Shift + Left"
+        pulse: true
+      - type: command
+        name: "transform.nudge"
+        args: [-35.0, 0.0]
+      - type: wait
+        duration: 0.85
+      - type: command
+        name: "transform.nudge"
+        args: [-35.0, 0.0]
+        pulse_keycap: true
+      - type: wait
+        duration: 0.85
+      - type: command
+        name: "transform.nudge"
+        args: [-35.0, 0.0]
+        pulse_keycap: true
+      - type: wait
+        duration: 2.5
+        drift: true
+
+  - id: b04_resize
+    chapter: resize_rotate_flip
+    narration: >
+      See our cosy teacup card over on the right? It's looking a bit tiny.
+      Grab any corner handle and drag outward to resize it cleanly — pixelRef
+      keeps your picture's shape nicely in proportion so nothing ever gets
+      squished or stretched by accident.
+    keycap: "Left-Drag"
+    keycap_start: 5.0
+    gif: "02_resize_teacup"
+    gif_start: 4.5
+    gif_duration: 5.5
+    pause_after: 1.2
+    actions:
+      - type: select
+        nodes: ["study_cosy_teacup"]
+      - type: highlight_node
+        node: "study_cosy_teacup"
+        label: "Corner Handles"
+      - type: wait
+        duration: 4.8
+        drift: true
+      - type: smooth_scale
+        node: "study_cosy_teacup"
+        factor: 1.38
+        duration: 3.1
+      - type: wait
+        duration: 3.2
+        drift: true
+      - type: highlight_node
+        clear: true
+
+  - id: b05_rotate
+    chapter: resize_rotate_flip
+    narration: >
+      Now, um, look at our cute little leopard — it's tilted a little bit crooked.
+      Hover just outside any corner handle and drag to tilt it straight, or
+      press Ctrl+R for a crisp ninety-degree turn, and Ctrl+Shift+R to spin
+      it right back.
+    keycap: "Left-Drag"
+    keycap_start: 6.5
+    screenshot: "03_straighten_rotate"
+    gif: "03_rotate_straight"
+    gif_start: 5.8
+    gif_duration: 10.6
+    pause_after: 1.2
+    actions:
+      - type: select
+        nodes: ["photo_leopard"]
+      - type: move_cursor
+        node: "photo_leopard"
+        duration: 0.8
+      - type: wait
+        duration: 6.2
+        drift: true
+      - type: smooth_rotate
+        node: "photo_leopard"
+        to_angle: 0.0
+        duration: 2.7
+      - type: wait
+        duration: 1.2
+        drift: true
+      - type: set_keycap
+        text: "Ctrl + R"
+        pulse: true
+      - type: smooth_rotate
+        node: "photo_leopard"
+        delta: 90.0
+        duration: 0.5
+        move_cursor: false
+      - type: wait
+        duration: 3.1
+        drift: true
+      - type: set_keycap
+        text: "Ctrl + Shift + R"
+        pulse: true
+      - type: smooth_rotate
+        node: "photo_leopard"
+        delta: -90.0
+        duration: 0.5
+        move_cursor: false
+      - type: wait
+        duration: 2.0
+        drift: true
+
+  - id: b06_flip
+    chapter: resize_rotate_flip
+    narration: >
+      Ever find the perfect pose reference, except it's facing the wrong way
+      for your drawing? Click the picture and press Shift+H to mirror it
+      sideways, or Shift+V to flip it upside down. Super handy for checking
+      symmetry too.
+    keycap: "Shift + H"
+    keycap_start: 5.8
+    gif: "04_flip_mirror"
+    gif_start: 4.0
+    gif_duration: 7.8
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 3.9
+        drift: true
+      - type: click
+        node: "photo_fennec"
+        duration: 0.6
+      - type: wait
+        duration: 0.9
+      - type: flip_feedback
+        node: "photo_fennec"
+        axis: "h"
+        keycap: "Shift + H"
+        duration: 1.0
+      - type: wait
+        duration: 1.9
+        drift: true
+      - type: flip_feedback
+        node: "photo_fennec"
+        axis: "v"
+        keycap: "Shift + V"
+        duration: 1.0
+      - type: wait
+        duration: 1.8
+      - type: flip_feedback
+        node: "photo_fennec"
+        axis: "v"
+        keycap: "Shift + V"
+        duration: 0.8
+      - type: wait
+        duration: 2.0
+        drift: true
+
+  - id: b07_crop
+    chapter: crop_reset
+    narration: >
+      What if a photo has lots of extra background you don't really need —
+      like all that grass around our tiger? Select the picture and press C to
+      start cropping, then trim right down to the tiger's face. And don't
+      stress — pixelRef never deletes the hidden edges!
+    keycap: "C"
+    keycap_start: 7.3
+    screenshot: "04_crop_tiger"
+    gif: "05_crop_face"
+    gif_start: 7.0
+    gif_duration: 6.4
+    pause_after: 1.3
+    actions:
+      - type: select
+        nodes: ["photo_tiger"]
+      - type: smooth_frame
+        nodes: ["photo_tiger"]
+        duration: 1.2
+      - type: wait
+        duration: 3.9
+        drift: true
+      - type: click
+        node: "photo_tiger"
+        duration: 0.6
+      - type: wait
+        duration: 1.2
+        drift: true
+      - type: set_keycap
+        text: "C"
+        pulse: true
+      - type: smooth_crop
+        node: "photo_tiger"
+        rect: [180, 100, 320, 320]
+        open_hold: 1.1
+        duration: 2.6
+        commit_hold: 0.7
+      - type: wait
+        duration: 4.5
+        drift: true
+
+  - id: b08_reset_crop_transform
+    chapter: crop_reset
+    narration: >
+      Changed your mind later? Just click the picture and press Shift+C —
+      boom, the whole original photo pops straight back. Oh, and if you ever
+      want to reset a picture's size and tilt back to normal, press
+      Ctrl+Shift+0.
+    keycap: "Shift + C"
+    keycap_start: 3.8
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 1.5
+        drift: true
+      - type: click
+        node: "photo_tiger"
+        duration: 0.7
+      - type: wait
+        duration: 1.2
+      - type: command
+        name: "crop.reset"
+        keycap: "Shift + C"
+      - type: wait
+        duration: 3.6
+        drift: true
+      - type: smooth_frame
+        all: true
+        duration: 0.8
+      - type: smooth_rotate
+        node: "photo_leopard"
+        to_angle: 22.0
+        duration: 0.9
+        move_cursor: false
+      - type: smooth_scale
+        node: "photo_leopard"
+        factor: 0.72
+        duration: 0.9
+      - type: wait
+        duration: 2.2
+      - type: command
+        name: "transform.reset"
+        keycap: "Ctrl + Shift + 0"
+      - type: wait
+        duration: 2.5
+        drift: true
+
+  - id: b09_duplicate_delete
+    chapter: lock_undo
+    narration: >
+      Want a spare copy of a picture to test a different crop or flip?
+      Select it and press Ctrl+D to duplicate it right on the board. And if
+      you don't need the extra copy after all, press Delete or Backspace to
+      tidy it away.
+    keycap: "Ctrl + D"
+    keycap_start: 5.3
+    gif: "06_duplicate_delete"
+    gif_start: 4.5
+    gif_duration: 8.2
+    pause_after: 1.2
+    actions:
+      - type: wait
+        duration: 3.5
+        drift: true
+      - type: click
+        node: "study_starry_frog"
+        duration: 0.6
+      - type: wait
+        duration: 0.8
+      - type: command
+        name: "clipboard.duplicate"
+        keycap: "Ctrl + D"
+      - type: wait
+        duration: 6.2
+        drift: true
+      - type: command
+        name: "clipboard.delete"
+        keycap: "Del"
+      - type: wait
+        duration: 2.5
+        drift: true
+
+  - id: b10_lock
+    chapter: lock_undo
+    narration: >
+      Once you've got a favourite picture sitting in the perfect spot, press L
+      to lock it in place. Now you won't accidentally nudge or resize it
+      while you're working nearby. Want to unlock everything later? Just press
+      Alt+L.
+    keycap: "L"
+    keycap_start: 4.1
+    screenshot: "05_locked_items"
+    gif: "07_lock_safe"
+    gif_start: 3.6
+    gif_duration: 10.6
+    pause_after: 1.3
+    actions:
+      - type: smooth_move
+        node: "study_starry_frog"
+        delta: [36, -16]
+        duration: 1.8
+      - type: wait
+        duration: 1.85
+      - type: select
+        nodes: ["study_starry_frog"]
+      - type: command
+        name: "outliner.lock"
+        keycap: "L"
+      - type: select
+        clear: true
+      - type: status_toast
+        text: "Locked picture · Press Alt+L to unlock"
+      - type: wait
+        duration: 1.6
+      - type: drag_locked_attempt
+        node: "study_starry_frog"
+        delta: [80, -30]
+        duration: 2.6
+        label: "Locked!"
+      - type: wait
+        duration: 3.75
+      - type: command
+        name: "outliner.unlock_all"
+        keycap: "Alt + L"
+      - type: status_toast
+        text: "Unlocked all pictures"
+      - type: smooth_move
+        node: "study_starry_frog"
+        delta: [-36, 16]
+        duration: 1.2
+      - type: wait
+        duration: 0.9
+        drift: true
+
+  - id: b11_undo_redo
+    chapter: lock_undo
+    narration: >
+      Oh wait, oops — bumped something by mistake? No stress at all. Press
+      Ctrl+Z to undo any step, and Ctrl+Shift+Z if you want to redo it.
+      Literally everything you do on your board is completely safe to try.
+    keycap: "Ctrl + Z"
+    keycap_start: 5.0
+    screenshot: "06_final_tidy_board"
+    pause_after: 1.3
+    actions:
+      - type: wait
+        duration: 0.5
+      - type: smooth_move
+        node: "photo_leopard"
+        delta: [120, -60]
+        duration: 1.4
+      - type: wait
+        duration: 2.65
+        drift: true
+      - type: command
+        name: "undo"
+        keycap: "Ctrl + Z"
+      - type: wait
+        duration: 3.1
+      - type: command
+        name: "redo"
+        keycap: "Ctrl + Shift + Z"
+      - type: wait
+        duration: 2.4
+      - type: command
+        name: "undo"
+        keycap: "Ctrl + Z"
+      - type: select
+        clear: true
+      - type: smooth_frame
+        all: true
+        duration: 1.1
+      - type: wait
+        duration: 3.2
+        drift: true
+
+  - id: b12_outro
+    chapter: your_turn
+    narration: >
+      And that's Episode 2 wrapped up! Grab the Episode 2 practice board in
+      the description, straighten up that tilted leopard, crop right in on the
+      tiger's face, and lock your favourites with L. Next time, we'll explore
+      never getting lost with right-click search, clean canvas mode, and
+      multiple boards. See you soon!
+    pause_after: 1.6
+    actions:
+      - type: outro_card
+        heading: "Tidy Without Mistakes!"
+        try_it: "Try it: Straighten the leopard, crop the tiger face (C), and lock with L."
+        next_ep: "Up Next in Ep 03: Right-Click Search, Clean Canvas & Multiple Boards!"
