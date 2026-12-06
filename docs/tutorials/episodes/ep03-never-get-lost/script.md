@@ -49,9 +49,9 @@ Want to browse every shortcut in one cosy spot? Press F1 — or just tap questio
 ---
 
 ## b06_clean_canvas
-> [On screen: Pressing Tab to hide side panels, toggling background grid with Ctrl+', then testing F11 borderless view]
+> [On screen: Pressing Tab to hide side panels, then testing F11 borderless view]
 
-Remember tapping Tab back in Episode 1 to tuck away your side panels? Here's how to take clean canvas even further. Tap Tab to clear the sidebars... then press Ctrl+' to toggle the background grid off and on, and F11 if you want pure edge-to-edge art with no window border at all.
+Remember tapping Tab back in Episode 1 to tuck away your side panels? Here's how to take clean canvas even further. Tap Tab to clear the sidebars... and press F11 whenever you want pure edge-to-edge art with no window border at all.
 
 ---
 

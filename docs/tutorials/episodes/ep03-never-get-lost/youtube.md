@@ -1,6 +1,6 @@
 # YouTube Publishing Package — Never Get Lost: Right-Click Search, Clean Canvas & Multiple Boards
 
-**Length:** 03:34  
+**Length:** 03:29  
 **Video File:** `D:/tu_tools/pixelRef/build/tutorials/ep03/ep03_final.mp4`  
 **Captions:** `D:/tu_tools/pixelRef/build/tutorials/ep03/ep03.srt`  
 **Thumbnail:** `D:/tu_tools/pixelRef/build/tutorials/ep03/ep03_thumbnail.png`  
@@ -29,8 +29,8 @@ In this cosy, zero-jargon walkthrough, we take our first steps in **pixelRef** �
 00:15 Smart Right-Click & Type-to-Search
 01:14 Shortcuts Cheat Sheet & Built-In Help
 01:34 Clean Canvas Mode & Quick Panel Peeks
-02:17 Juggling & Colour-Coding Multiple Boards
-03:19 Your Turn to Play!
+02:12 Juggling & Colour-Coding Multiple Boards
+03:13 Your Turn to Play!
 
 ### Helpful Shortcuts From Today
 - `Ctrl + V` — Paste a picture straight from your clipboard

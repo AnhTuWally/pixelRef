@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QLabel, QMenu, QMessag
 
 from ...core.errors import CommandError
 from ...core.extensions import Disposable
+from ..canvas.gpu import refresh_after_native_change
 from ..icons import icon
 from .layout import CONTAINER_TYPES, LayoutDocument, normalized_sizes
 from .widgets import (
@@ -492,12 +493,32 @@ class WindowManager:
         self.app.on_layout_applied()
         self.schedule_save()
 
+    def _parking(self, frame: QWidget) -> QWidget | None:
+        """A hidden holder in the window ``frame`` is in now (None when it isn't in one)."""
+        window = frame.window()
+        if window is frame or window not in (*self.windows.values(), *self.floating_windows.values()):
+            return None
+        holder = getattr(window, "_wm_parking", None)
+        if holder is None:
+            holder = QWidget(window)
+            holder.hide()
+            window._wm_parking = holder
+        return holder
+
+    def _unpark(self, window: QWidget) -> None:
+        holder = getattr(window, "_wm_parking", None)
+        if holder is not None:
+            for child in holder.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+                child.setParent(None)
+
     def _apply(self) -> None:
         doc = self.doc
-        # 1. Take every tile out of the old containers, then drop the containers.
+        # 1. Take every tile out of the old containers, then drop the containers. A frame is parked
+        # in its own window, not unparented: an OpenGL canvas that leaves its top-level window
+        # (with shared contexts, which WebEngine needs) shows black there until it is resized.
         for frame in self.frames.values():
             frame.hide()
-            frame.setParent(None)
+            frame.setParent(self._parking(frame))
         for window in self.windows.values():
             window.set_content(None)
         for container in self._containers:
@@ -527,8 +548,10 @@ class WindowManager:
                 for tile, floating in list(self.floating_windows.items()):
                     if floating.parentWidget() is window:
                         del self.floating_windows[tile]
+                        self._unpark(floating)
                         floating.hide()
                         floating.deleteLater()
+                self._unpark(window)  # its parked frames live on (shown elsewhere or later)
                 if self.app.panels.window is window:
                     self.app.panels.detach_window()
                 window.closing_allowed = True
@@ -626,6 +649,7 @@ class WindowManager:
             window.setWindowFlag(Qt.WindowStaysOnTopHint, on_top)
             window.resizer.set_active(frameless)
             window.show()
+            refresh_after_native_change(window)  # else the canvas shows black until resized
         window.bar.setVisible(not (style and style.get("bar") is False))
         if doc.attr(output, "primary"):
             self.app.panels.set_window_allows(not (style and style.get("panels") is False))

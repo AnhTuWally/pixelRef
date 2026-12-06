@@ -38,12 +38,11 @@ Give your artwork maximum breathing room without losing access to your tools:
 | Action | Shortcut | What It Does |
 | --- | --- | --- |
 | **Clean Canvas (Hide/Show Panels)** | **`Tab`** | Tucks away or restores every side panel at once |
-| **Toggle Grid Pattern** | **`Ctrl + '`** | Hides or reveals the background grid lines |
 | **Borderless / Fullscreen Focus** | **`F11`** | Hides the top window frame for edge-to-edge art |
 | **Peek Outliner** | **`Alt + O`** | Pops open Outliner briefly over clean canvas |
 | **Peek Open Files** | **`Alt + F`** | Pops open your Files switcher briefly |
 
-![Hiding panels with Tab and toggling background grid](../../images/ep03/04_clean_canvas.gif)
+![Hiding panels with Tab and toggling borderless view with F11](../../images/ep03/04_clean_canvas.gif)
 
 ![Peeking at Outliner and Files while staying in Clean Canvas mode](../../images/ep03/05_popup_peek.gif)
 

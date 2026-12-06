@@ -103,6 +103,7 @@ def activate_ui(ui: Any) -> None:
 
     from pixelref.plugin_api import CommandError
     from pixelref.plugin_api.ui import app_icon
+    from pixelref.ui.canvas.gpu import refresh_after_native_change
 
     # output -> {"armed": left the window once, "pinned": we turned always-on-top on}
     through: dict[str, dict[str, bool]] = {}
@@ -173,6 +174,7 @@ def activate_ui(ui: Any) -> None:
             window.removeEventFilter(watcher)
         window.setWindowFlag(Qt.WindowTransparentForInput, enabled)
         window.show()
+        refresh_after_native_change(window)
         if not enabled and state["pinned"] and wm.doc.has(target):
             app.run_command("wm.output_style", on_top=False, output=target)
         update_tray()

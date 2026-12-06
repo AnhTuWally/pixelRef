@@ -69,6 +69,49 @@ def gl_available() -> bool:
     return _available
 
 
+def refresh_after_native_change(window: QWidget) -> None:
+    """Redraw the OpenGL canvas viewports in ``window`` after its native window was recreated.
+
+    Changing a top-level's window flags (frameless, always on top, click-through) destroys and
+    recreates its native window; with shared OpenGL contexts (AA_ShareOpenGLContexts) a
+    QOpenGLWidget inside then shows black until the *window* is really resized. Repainting, a
+    synthetic resize event, hiding/showing or replacing the viewport don't help, so the window is
+    grown by a pixel and put back. A maximized or fullscreen window is nudged at its normal
+    geometry (its restore size is kept) and then given its state back."""
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget
+
+    full = Qt.WindowMaximized | Qt.WindowFullScreen
+    saved: dict = {}
+
+    def alive() -> bool:
+        try:
+            return window.isVisible() and bool(window.findChildren(QOpenGLWidget))
+        except RuntimeError:  # the window was deleted meanwhile
+            return False
+
+    def grow() -> None:
+        if not alive():
+            return
+        state = window.windowState()
+        geometry = window.normalGeometry() if state & full else window.geometry()
+        if not geometry.isValid():
+            return
+        saved.update(state=state, geometry=geometry)
+        window.setGeometry(geometry.adjusted(0, 0, 1, 0))
+        QTimer.singleShot(30, restore)
+
+    def restore() -> None:
+        try:
+            window.setGeometry(saved["geometry"])
+            if saved["state"] & full:
+                window.setWindowState(saved["state"])
+        except RuntimeError:
+            pass
+
+    QTimer.singleShot(0, grow)
+
+
 def make_viewport() -> QWidget | None:
     """An OpenGL viewport for a canvas view, or None (keep the default one)."""
     if not gl_available():

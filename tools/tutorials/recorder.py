@@ -1003,7 +1003,8 @@ class TutorialRecorder:
                         menu.addAction("Reveal in Explorer")
                         menu.addAction("Copy Path")
                         menu.addSeparator()
-                        colours = menu.addMenu("Set Colour")
+                        set_col_act = menu.addAction("Set Colour\t›")
+                        colours = QMenu(self.h.window)
                         colours.setStyleSheet(self.h.app.stylesheet)
                         target_act = None
                         for cname, swatch in PALETTE.items():
@@ -1038,10 +1039,10 @@ class TutorialRecorder:
                         if n_m1 > 0:
                             write_step_frames(n_m1, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
 
-                        set_col_rect = menu.actionGeometry(colours.menuAction())
+                        set_col_rect = menu.actionGeometry(set_col_act)
                         sc_win = self.h.window.mapFromGlobal(menu.mapToGlobal(set_col_rect.center()))
                         move_cursor_smooth((float(sc_win.x()), float(sc_win.y())), 0.25)
-                        menu.setActiveAction(colours.menuAction())
+                        menu.setActiveAction(set_col_act)
                         self.APP.processEvents()
 
                         n_m2 = min(max(4, int(round(menu_hold * 0.55 * self.fps))), max(0, total_frames - frames_written))

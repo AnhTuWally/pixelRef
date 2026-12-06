@@ -204,35 +204,26 @@ beats:
     narration: >
       Remember tapping Tab back in Episode 1 to tuck away your side panels?
       Here's how to take clean canvas even further. Tap Tab to clear the
-      sidebars — then press Ctrl+' to toggle the background grid off and on,
-      and F11 if you want pure edge-to-edge art with no window border at all.
+      sidebars — and press F11 whenever you want pure edge-to-edge art with no
+      window border at all.
     keycap: "Tab"
-    keycap_start: 5.5
+    keycap_start: 7.9
     screenshot: "04_clean_canvas"
     gif: "04_clean_canvas"
-    gif_start: 5.2
-    gif_duration: 11.2
+    gif_start: 7.6
+    gif_duration: 7.6
     pause_after: 1.2
     actions:
       - type: wait
-        duration: 5.5
+        duration: 7.9
         drift: true
       - type: toggle_panel
       - type: set_keycap
         text: "Tab"
         pulse: true
       - type: wait
-        duration: 3.1
+        duration: 2.7
         drift: true
-      - type: command
-        name: "canvas_background.grid"
-        keycap: "Ctrl + '"
-      - type: wait
-        duration: 2.3
-      - type: command
-        name: "canvas_background.grid"
-      - type: wait
-        duration: 2.3
       - type: command
         name: "window_modes.frameless"
         keycap: "F11"
