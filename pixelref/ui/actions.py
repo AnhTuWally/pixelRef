@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import sys
 from dataclasses import dataclass, field
@@ -202,6 +203,29 @@ def normalize_sequence(sequence: str) -> str:
     return QKeySequence(sequence).toString(QKeySequence.SequenceFormat.PortableText)
 
 
+# A shifted symbol and Shift + the key it is on are one press: Shift+] arrives as "}" and, on X11
+# and Windows, matches both a "}" and a "Shift+]" shortcut (Qt then calls the press ambiguous).
+# US layout pairs: elsewhere some symbols sit on other keys, which only makes a twin unreachable.
+_SHIFTED = {ord(base): ord(shifted) for base, shifted in zip("`1234567890-=[]\\;',./", '~!@#$%^&*()_+{}|:"<>?')}
+_SHIFTED_SYMBOLS = frozenset(_SHIFTED.values())
+
+
+@functools.lru_cache(maxsize=1024)
+def press_key(sequence: str) -> str:
+    """One spelling for every way of writing the same key press: "Shift+]", "Shift+}" and "}"
+    are all "}"; "Ctrl+Shift+1" is "Ctrl+!". Ctrl+= and Ctrl++ stay apart (two presses)."""
+    keys = QKeySequence(sequence)
+    combinations = []
+    for index in range(keys.count()):
+        combination = keys[index]
+        key, modifiers = combination.key().value, combination.keyboardModifiers()
+        if modifiers & Qt.ShiftModifier and (key in _SHIFTED or key in _SHIFTED_SYMBOLS):
+            key = _SHIFTED.get(key, key)
+            modifiers &= ~Qt.ShiftModifier
+        combinations.append(QKeyCombination(modifiers, Qt.Key(key)))
+    return QKeySequence(*combinations).toString(QKeySequence.SequenceFormat.PortableText)
+
+
 @dataclass
 class Binding:
     sequence: str
@@ -212,6 +236,11 @@ class Binding:
     plugin: str | None = None
     user: bool = False
     serial: int = 0
+    press: str = ""  # press_key(sequence): what bindings are matched by
+
+    def __post_init__(self) -> None:
+        if not self.press:
+            self.press = press_key(self.sequence)
 
 
 _SHORTCUT_OVERRIDE, _KEY_PRESS = QEvent.ShortcutOverride, QEvent.KeyPress  # (enum lookups are slow per event)
@@ -294,9 +323,9 @@ class Keymap:
     def unbind(self, sequence: str, mode: str | None = None, target: str | None = None) -> Disposable:
         """Take a key away (user keymap ``[[unbind]]``): from ``target`` only when given, else
         from everything. Built-in bindings stay hidden until the returned Disposable runs."""
-        sequence = normalize_sequence(sequence)
-        entry = (sequence, mode, target)
-        affected = [b for b in self.bindings if b.sequence == sequence and b.mode == mode
+        press = press_key(normalize_sequence(sequence))
+        entry = (press, mode, target)
+        affected = [b for b in self.bindings if b.press == press and b.mode == mode
                     and (target is None or b.target == target)]
         for binding in affected:
             if binding.user:
@@ -318,8 +347,8 @@ class Keymap:
         """False for a built-in binding the user removed."""
         if binding.user or not self.removed:
             return True
-        return not any(sequence == binding.sequence and mode == binding.mode and target in (None, binding.target)
-                       for sequence, mode, target in self.removed)
+        return not any(press == binding.press and mode == binding.mode and target in (None, binding.target)
+                       for press, mode, target in self.removed)
 
     def live_bindings(self) -> list[Binding]:
         return [b for b in self.bindings if self.is_live(b)]
@@ -359,22 +388,24 @@ class Keymap:
         return [QKeySequence(s) for s in seen]
 
     def bindings_for_sequence(self, sequence: str, scope: str | None = None, mode: str | None = None) -> list[Binding]:
-        sequence = normalize_sequence(sequence)
-        found = [b for b in self.bindings if b.sequence == sequence and b.mode == mode
+        press = press_key(normalize_sequence(sequence))
+        found = [b for b in self.bindings if b.press == press and b.mode == mode
                  and (scope is None or b.scope == scope) and self.is_live(b)]
         # User bindings first, then the most recently registered.
         found.sort(key=lambda b: (not b.user, -b.serial))
         return found
 
     def conflicts(self) -> list[tuple[str, list[str]]]:
-        """Keys bound to several targets without conditions telling them apart."""
+        """Keys bound to several targets without conditions telling them apart (two spellings
+        of one press, like "?" and "Shift+/", count as the same key)."""
         groups: dict[tuple[str, str, str | None], list[Binding]] = {}
         for binding in self.live_bindings():
-            groups.setdefault((binding.sequence, binding.scope, binding.mode), []).append(binding)
+            groups.setdefault((binding.press, binding.scope, binding.mode), []).append(binding)
         out = []
-        for (sequence, _scope, mode), items in groups.items():
+        for (_press, _scope, mode), items in groups.items():
             unconditional = [b for b in items if not b.when]
             if len({b.target for b in unconditional}) > 1:
+                sequence = " / ".join(dict.fromkeys(b.sequence for b in items))
                 label = f"{mode}: {sequence}" if mode else sequence
                 out.append((label, sorted({b.target for b in unconditional})))
         return out
@@ -431,6 +462,11 @@ class Keymap:
             shortcut.setContext(context)
             shortcut.setAutoRepeat(True)
             shortcut.activated.connect(lambda s=sequence, sc=scope: self.dispatch(s, sc))
+            # Qt runs nothing when one key press matches several QShortcuts: the same key in the
+            # canvas and the window scope ("[" for EXR exposure and for Send to Back), or two
+            # spellings of one press ("}" and "Shift+]" both match Shift+] on X11). Resolve it here:
+            # Qt picks which of them gets the signal, but every spelling finds the same bindings.
+            shortcut.activatedAmbiguously.connect(lambda s=sequence: self.dispatch_ambiguous(s))
             made.append(shortcut)
         self._shortcuts[id(widget)] = made
 
@@ -445,13 +481,31 @@ class Keymap:
         return self.app.session.context.evaluate(when)
 
     def dispatch(self, sequence: str, scope: str = "window") -> bool:
+        """Run what ``sequence`` is bound to in ``scope``; a canvas key whose bindings all
+        fail their conditions falls through to the window's binding of the same key."""
         if self.mode is not None:
             return False
-        for binding in self.bindings_for_sequence(sequence, scope):
-            if self.condition_holds(binding.when):
-                self.app.trigger(binding.target)
-                return True
+        for each_scope in (scope, "window") if scope != "window" else (scope,):
+            for binding in self.bindings_for_sequence(sequence, each_scope):
+                if self.condition_holds(binding.when):
+                    self.app.trigger(binding.target)
+                    return True
         return False
+
+    def dispatch_ambiguous(self, sequence: str) -> bool:
+        """A key press that several shortcuts matched: the canvas scope first when focus is in
+        a canvas view, then the window."""
+        focus = QApplication.focusWidget()
+        in_canvas = False
+        for widget, scope in list(self._installed):
+            if scope == "canvas" and focus is not None:
+                try:
+                    in_canvas = widget is focus or widget.isAncestorOf(focus)
+                except RuntimeError:  # widget already deleted
+                    continue
+                if in_canvas:
+                    break
+        return self.dispatch(sequence, "canvas" if in_canvas else "window")
 
     # ---- Modes (leader key) -------------------------------------------------------------
 

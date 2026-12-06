@@ -26,8 +26,8 @@ def activate(ctx: Any) -> None:
 def activate_ui(ui: Any) -> None:
     for key, text, keys, keywords, glyph in (
         ("front", "Bring to Front", ("]",), "top raise order z", "to_front"),
-        ("forward", "Bring Forward", ("}", "Shift+]"), "raise order z", "forward"),
-        ("backward", "Send Backward", ("{", "Shift+["), "lower order z", "backward"),
+        ("forward", "Bring Forward", ("}",), "raise order z", "forward"),
+        ("backward", "Send Backward", ("{",), "lower order z", "backward"),
         ("back", "Send to Back", ("[",), "bottom lower order z", "to_back"),
     ):
         ui.action(f"order.{key}", "order.selection", text, args=(key,), keywords=keywords, category="Arrange",

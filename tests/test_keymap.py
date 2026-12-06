@@ -26,6 +26,80 @@ def test_f_frames_the_selection_and_shift_f_frames_everything():
         h.close()
 
 
+def test_bracket_keys_restack_even_where_the_canvas_binds_them_too():
+    # "[" and "]" are bound twice: Send to Back / Bring to Front (window) and EXR exposure
+    # (canvas, only with an EXR selected). Qt calls that ambiguous and runs neither.
+    from PySide6.QtCore import Qt
+
+    h = make()
+    try:
+        scene, selection = h.app.session.scene, h.app.session.selection
+        for name in ("A", "B", "C"):
+            h.add_image(name, 0, 0, w=40, h=40)
+        selection.set(["B"])
+        h.key(Qt.Key_BracketRight)
+        assert list(scene.children_of(None)) == ["A", "C", "B"]
+        h.key(Qt.Key_BracketLeft)
+        assert list(scene.children_of(None)) == ["B", "A", "C"]
+        # Shift+] arrives as "}", "Shift+}" or "Shift+]" depending on the platform: all restack.
+        for spelling, expected in (("}", ["A", "B", "C"]), ("Shift+[", ["B", "A", "C"]),
+                                   ("Shift+}", ["A", "B", "C"]), ("{", ["B", "A", "C"])):
+            assert h.app.keymap.dispatch_ambiguous(spelling)
+            assert list(scene.children_of(None)) == expected, spelling
+    finally:
+        h.close()
+
+
+def test_press_key_spells_one_press_one_way():
+    from pixelref.ui.actions import press_key
+
+    assert press_key("Shift+]") == press_key("Shift+}") == press_key("}") == "}"
+    assert press_key("Shift+/") == "?" and press_key("Shift+\\") == "|" and press_key("Shift+;") == ":"
+    assert press_key("Ctrl+Shift+1") == "Ctrl+!"
+    assert press_key("Ctrl+=") == "Ctrl+=" and press_key("Ctrl+Shift+=") == "Ctrl++"  # two presses
+    assert press_key("Shift+H") == "Shift+H" and press_key("Shift+Up") == "Shift+Up"
+    assert press_key("Ctrl+W, Shift+]") == "Ctrl+W, }"
+
+
+def test_built_in_keys_have_one_spelling_and_no_hidden_clashes():
+    h = make()
+    try:
+        keymap = h.app.keymap
+        live = [b for b in keymap.live_bindings() if not b.user]
+        spellings: dict = {}
+        for binding in live:
+            spellings.setdefault((binding.press, binding.scope, binding.mode), set()).add(binding.sequence)
+        # Two spellings of one press ("}" and "Shift+]") make Qt call every press ambiguous.
+        assert {key: s for key, s in spellings.items() if len(s) > 1} == {}
+        # A key in both scopes must be conditional on the canvas, or the window's binding of it
+        # can never run while a view has focus.
+        window_keys = {(b.press, b.mode) for b in live if b.scope == "window"}
+        shadowing = [(b.sequence, b.target) for b in live
+                     if b.scope == "canvas" and not b.when and (b.press, b.mode) in window_keys]
+        assert shadowing == []
+        assert not keymap.conflicts()
+    finally:
+        h.close()
+
+
+def test_two_spellings_of_one_press_are_one_key_for_conflicts_modes_and_unbind():
+    h = make()
+    try:
+        keymap = h.app.keymap
+        keymap.bind("Shift+/", "navigation.frame_all")  # "?" is help.shortcuts: the same press
+        assert set(keymap.targets_of("?")) == {"help.shortcuts", "navigation.frame_all"}
+        assert dict(keymap.conflicts())["? / Shift+/"] == ["help.shortcuts", "navigation.frame_all"]
+        keymap.bind("Shift+]", "navigation.frame_selected", mode="test")
+        assert [b.target for b in keymap.bindings_for_sequence("Shift+}", None, "test")] == [
+            "navigation.frame_selected"]
+        undo = keymap.unbind("}", mode="test")
+        assert keymap.bindings_for_sequence("Shift+]", None, "test") == []
+        undo.dispose()
+        assert keymap.bindings_for_sequence("Shift+]", None, "test")
+    finally:
+        h.close()
+
+
 def test_keymap_file_binds_unbinds_macros_modes_and_reloads():
     h = make()
     try:
