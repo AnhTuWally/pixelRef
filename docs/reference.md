@@ -395,14 +395,15 @@ adjusted by its handles without leaving the tool.
   grid. The *Arrange* menu also normalizes height, width or size and aligns
   edges and centres. With fewer than two items selected, arranging works on
   everything.
-- **Swap places:** drag an item over another and a small ⇄ socket shows at
-  that item's centre. Rest the pointer in the socket: a ring fills, the other
-  item glows and shows where it will go, and letting go swaps the two (each
-  centre goes where the other's was; sizes, rotation and stacking stay).
-  Dropping anywhere else on the item just stacks it there, and leaving the
-  socket before letting go cancels the swap. One undo puts both back. With two items
-  selected, *Arrange ▸ Swap Positions* does the same. Turn the gesture off
-  with *View ▸ Hold to Swap While Dragging*.
+- **Swap mode** (`Alt+S`, *Arrange ▸ Swap Mode*; `Esc` or `Alt+S` to leave):
+  drag an item over another and a small ⇄ socket shows at that item's centre.
+  Rest the pointer in the socket: a ring fills, the other item glows and shows
+  where it will go, and letting go swaps the two (each centre goes where the
+  other's was; sizes, rotation and stacking stay). Dropping anywhere else on
+  the item just stacks it there, and leaving the socket before letting go
+  cancels the swap. One undo puts both back. Outside swap mode drags never
+  swap. With two items selected, *Arrange ▸ Swap Positions* swaps them
+  straight away.
 - Commands: `arrange(mode="optimal"|"horizontal"|"vertical"|"grid", nodes,
   gap)`, `align(edge)`, `normalize(mode)`, `swap(nodes)`.
 
@@ -494,7 +495,7 @@ shows the actual bindings.
 | Navigate | wheel zoom · middle/right-drag or `Space`+drag pan · `F` frame selection · `Shift+F` / `Home` frame all · `Ctrl+0` 100% · tap `Space` maximise view · `Ctrl+1`–`9` view markers |
 | Tools | `V` select · `T` text · `R` rect · `O` ellipse · `A` arrow · `P` pen · `Shift+P` edit drawing · `E` eraser · `I` colour picker · `Ctrl+Alt+I` pick from screen · `W` link · `N` step · `B` blur · `X` pixelate · `C` crop |
 | Transform | arrows nudge (`Shift` ×10) · `Alt+'` snap to grid (`Ctrl` while dragging flips it) · `Ctrl+Wheel` scale · `Shift+H` / `Shift+V` flip · `Ctrl+R` / `Ctrl+Shift+R` rotate 90° · `Ctrl+Shift+0` reset · `Shift+C` reset crop |
-| Arrange | `Ctrl+P` pack · `Ctrl+Alt+H` / `V` / `G` row / column / grid · `Ctrl+Left` / `Right` / `Up` / `Down` align left / right / top / bottom · `]` `}` `{` `[` stacking |
+| Arrange | `Ctrl+P` pack · `Ctrl+Alt+H` / `V` / `G` row / column / grid · `Ctrl+Left` / `Right` / `Up` / `Down` align left / right / top / bottom · `Alt+S` swap mode · `]` `}` `{` `[` stacking |
 | Organise | `G` group · `Ctrl+Shift+G` ungroup or separate a drawing · `Ctrl+Shift+N` new group · `Ctrl+J` combine strokes · `F2` rename · `Alt+H` show all |
 | Links | `Ctrl+L` link the selection · `Ctrl+Shift+L` select linked |
 | Look | `Shift+G` grayscale effect · `Alt+V` value check · `Alt+I` image info · `Shift+I` isolate in view · `Ctrl+'` background pattern · `[` / `]` EXR exposure down / up |

@@ -1,6 +1,7 @@
-"""Hold to swap: drag one item into another's swap socket and hold to trade their places.
+"""Swap mode: drag one item into another's swap socket and hold to trade their places.
 
-While a single item is dragged with the Select tool over another item, a small round ⇄
+Swapping happens only in *swap mode* (Alt+S, Arrange ▸ Swap Mode; Esc or Alt+S again to leave),
+so ordinary drags never swap anything. In swap mode, while a single item is dragged with the Select tool over another item, a small round ⇄
 *socket* shows at that item's centre. Resting the pointer inside the socket fills a ring around
 it; once it is full the other item is *armed*: it pulses, the socket becomes a solid ⇄ badge
 and a dashed ghost shows where it will go. Letting go then swaps the two (``arrange.swap``:
@@ -10,8 +11,8 @@ Only the socket swaps: dropping anywhere else on the item is an ordinary move (p
 on top of each other stay stacked), and leaving the socket before letting go disarms it.
 
 Qt sends no mouse moves while the pointer is still, so a timer ticks through the drag. The
-pointer is followed through the dragged item itself (where it was grabbed, plus how far it has
-moved), which also works for drags made by tests. The swap runs inside the move's undo step:
+pointer is the one the view last saw move (an event filter on its viewport): the dragged item
+can lag it or jump (snapping, an axis lock). The swap runs inside the move's undo step:
 one Ctrl+Z puts both items back.
 """
 
@@ -21,7 +22,7 @@ import math
 import time
 from typing import Any, Callable
 
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPointF, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 
 DWELL_MS = 450  # how long to rest in the socket before the swap arms
@@ -36,26 +37,52 @@ TICK_MS = 16
 ACCENT = QColor(255, 186, 72)  # warm amber: unlike the green "join/into" drops it stands aside for
 
 
+class PointerWatch(QObject):
+    """Remembers where the pointer last moved over one view's viewport (viewport pixels)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pos: QPointF | None = None
+
+    def eventFilter(self, _watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() == QEvent.MouseMove:
+            self.pos = QPointF(event.position())
+        return False
+
+
 class SwapGesture:
     def __init__(self, ui: Any, now: Callable[[], float] = time.monotonic) -> None:
         self.ui = ui
         self._now = now
+        self.active = False  # swap mode: only then do drags swap
+        self.listeners: list[Callable[[], None]] = []  # told when swap mode turns on or off
         self.timer = QTimer()
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self.tick)
         self._slide: QVariantAnimation | None = None
+        self._watch = PointerWatch()
+        self._watched: Any = None  # the viewport the watch is installed on
         self.reset()
 
-    # ---- Settings ---------------------------------------------------------------------------
+    # ---- Swap mode --------------------------------------------------------------------------
 
-    @property
-    def enabled(self) -> bool:
-        return bool(self.ui.settings.value("enabled", True, type=bool))
-
-    def set_enabled(self, on: bool) -> None:
-        self.ui.settings.setValue("enabled", bool(on))
+    def set_active(self, on: bool) -> None:
+        on = bool(on)
+        if on == self.active:
+            return
+        self.active = on
         if not on:
             self._disarm()
+        for listener in list(self.listeners):
+            listener()
+        self._repaint_all()
+
+    def _repaint_all(self) -> None:
+        for view in list(getattr(self.ui.app, "views", {}).values()):
+            try:
+                view.viewport().update()
+            except (RuntimeError, AttributeError):
+                pass
 
     @property
     def dwell_s(self) -> float:
@@ -68,6 +95,7 @@ class SwapGesture:
     # ---- State ------------------------------------------------------------------------------
 
     def reset(self) -> None:
+        self._unwatch()
         self.dragged: str | None = None
         self.view: Any = None
         self.press: QPointF | None = None  # where the dragged item was grabbed (scene)
@@ -104,7 +132,7 @@ class SwapGesture:
         if event == "begin":
             self.finish_slide()
             self.reset()
-            if self.enabled:
+            if self.active:
                 self.timer.start()
             return
         self.timer.stop()
@@ -125,7 +153,7 @@ class SwapGesture:
 
     def tick(self) -> None:
         """Follow the drag: find the item under the pointer, time the hold, arm the swap."""
-        op = self._move_op() if self.enabled else None
+        op = self._move_op() if self.active else None
         if op is None:
             if self.target is not None:
                 self._disarm()
@@ -146,6 +174,7 @@ class SwapGesture:
             self.dragged, self.view, self.press = name, op["view"], QPointF(op["press"])
             self.start_centre = (rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
             self.start_rect = QRectF(*rect)  # not the item's: Qt may have moved it already
+            self._watch_view(self.view)
         item = canvas.item(self.dragged)
         if item is None:
             self._disarm()
@@ -154,7 +183,8 @@ class SwapGesture:
             moved = item.scene_content_rect().center() - self.start_rect.center()
         except RuntimeError:  # replaced by a refresh
             return
-        self.pointer = self.press + moved
+        seen = self._watch.pos
+        self.pointer = self.view.to_scene(seen) if seen is not None else self.press + moved
         target = self.target_at(self.pointer)
         now = self._now()
         if target != self.target:
@@ -197,6 +227,25 @@ class SwapGesture:
             return None
         radius = min(SOCKET_RADIUS, 0.3 * min(box.width(), box.height()))
         return centre, max(SOCKET_MIN_RADIUS, radius)
+
+    def _watch_view(self, view: Any) -> None:
+        self._unwatch()
+        try:
+            viewport = view.viewport()
+            viewport.installEventFilter(self._watch)
+        except RuntimeError:
+            return
+        self._watched = viewport
+
+    def _unwatch(self) -> None:
+        watched, self._watched = getattr(self, "_watched", None), None
+        if watched is not None:
+            try:
+                watched.removeEventFilter(self._watch)
+            except RuntimeError:
+                pass
+        if hasattr(self, "_watch"):
+            self._watch.pos = None
 
     def _eligible(self, name: str) -> bool:
         api = self.ui.service("transform")
@@ -330,9 +379,10 @@ class SwapGesture:
     # ---- Overlay ----------------------------------------------------------------------------
 
     def paint(self, view: Any, painter: QPainter) -> None:
-        if view is not self.view or self.target is None or self.pointer is None:
+        if not self.active or not view.display.show_overlays:
             return
-        if not view.display.show_overlays:
+        self._paint_banner(view, painter)
+        if view is not self.view or self.target is None or self.pointer is None:
             return
         socket = self.socket()
         if socket is None:
@@ -407,6 +457,28 @@ class SwapGesture:
         painter.drawEllipse(centre, radius, radius)
         self._glyph(painter, centre, QColor(16, 20, 26), int(radius * 0.8))
 
+    def _paint_banner(self, view: Any, painter: QPainter) -> None:
+        """Swap mode is on: say so, and how to use it, at the top of the view."""
+        tool = self.ui.app.tools.active
+        below_tool = bool(tool is not None and tool.banner(view))  # the tool's own banner is there
+        text = "⇄  Swap mode · drag an item into another's socket and hold · Esc to leave"
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        font = QFont(painter.font())
+        font.setPixelSize(12)
+        font.setBold(True)
+        painter.setFont(font)
+        width = painter.fontMetrics().horizontalAdvance(text) + 28
+        height = painter.fontMetrics().height() + 12
+        top = 10.0 + (height + 8 if below_tool else 0.0)
+        box = QRectF((view.viewport().width() - width) / 2.0, top, width, height)
+        painter.setPen(QPen(ACCENT, 1.2))
+        painter.setBrush(QColor(28, 24, 16, 235))
+        painter.drawRoundedRect(box, 6, 6)
+        painter.setPen(ACCENT)
+        painter.drawText(box, Qt.AlignCenter, text)
+        painter.restore()
+
     @staticmethod
     def _arrow(painter: QPainter, start: QPointF, end: QPointF) -> None:
         dx, dy = end.x() - start.x(), end.y() - start.y()
@@ -466,18 +538,29 @@ def activate_ui(ui: Any) -> None:
     ui.track(gesture.finish_slide)
     ui.overlay(gesture.paint, order=43)
 
-    def toggle() -> bool:
-        """Turn hold-to-swap on or off: drag an item into another's ⇄ socket and hold to swap their places."""
-        gesture.set_enabled(not gesture.enabled)
-        ui.status(f"Hold to swap {'on' if gesture.enabled else 'off'}: "
-                  "drag an item over another and rest in the ⇄ socket at its centre")
-        ui.app.actions.refresh_states()
-        return gesture.enabled
+    def escape() -> bool:
+        """Esc leaves swap mode (a drag in progress is cancelled first, by the tool)."""
+        if not gesture.active or canvas.interacting:
+            return False
+        set_mode(False)
+        return True
 
-    ui.command("toggle", toggle, undoable=False, echo=False)
-    ui.action("swap.toggle", "swap.toggle", "Hold to Swap While Dragging", category="Arrange", icon="swap",
-              keywords="swap exchange trade places drag drop hold gesture",
-              tip="Drag an item over another and rest in the ⇄ socket at its centre: a ring fills, and "
-                  "letting go swaps their places",
-              checked=lambda: gesture.enabled)
-    ui.menu("canvas", "swap.toggle", path="View", group="view.behaviour", order=1)
+    ui.escape_handler(escape, order=-10)
+
+    def set_mode(on: bool | None = None) -> bool:
+        """Turn swap mode on or off (default: flip it). In swap mode, drag an item into another's
+        ⇄ socket and hold to swap their places; outside it, drags never swap."""
+        gesture.set_active(not gesture.active if on is None else bool(on))
+        ui.status("Swap mode: drag an item into another's ⇄ socket and hold · Esc to leave"
+                  if gesture.active else "Left swap mode")
+        ui.app.actions.refresh_states()
+        return gesture.active
+
+    ui.command("mode", set_mode, undoable=False, echo=False)
+    ui.action("swap.mode", "swap.mode", "Swap Mode", category="Arrange", icon="swap",
+              keywords="swap exchange trade places drag drop hold gesture mode",
+              tip="Drag an item into another's ⇄ socket and hold to swap their places (Esc to leave)",
+              checked=lambda: gesture.active)
+    ui.bind("Alt+S", "swap.mode")
+    ui.menu("canvas", "swap.mode", path="Arrange", group="a5", order=100)
+    ui.track(lambda: gesture.set_active(False))

@@ -1,4 +1,4 @@
-"""Swap: the arrange.swap command, and dragging an item onto another and holding still to swap them."""
+"""Swap: the arrange.swap command, and swap mode (drag an item into another's socket and hold)."""
 
 from __future__ import annotations
 
@@ -26,8 +26,12 @@ class Clock:
         return self.t
 
 
-def _gesture(h):
+def _gesture(h, mode=True):
+    """The gesture on a test clock, ticked by hand; in swap mode unless ``mode=False``."""
     gesture = h.service("swap.gesture")
+    if mode:
+        h.trigger("swap.mode")
+        assert gesture.active
     clock = Clock()
     gesture._now = clock
     gesture.timer.stop()  # the test ticks it, on its own clock
@@ -196,21 +200,57 @@ def test_dragging_several_items_never_arms():
         h.close()
 
 
-def test_turned_off_it_never_arms():
+def test_outside_swap_mode_drags_never_swap():
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h, mode=False)
+        assert not gesture.active
+        b = _centre(h, "B")
+        socket = _socket(h)
+        h.select(["A"])
+        _hold_over(h, gesture, clock, (100, 50), socket, hold_s=2.0)
+        assert gesture.target is None and not gesture.armed, "no socket, no ring"
+        h.mouse("release", h.vp(*socket))
+        h.refresh()
+        assert _close(_centre(h, "B"), b) and _close(_centre(h, "A"), socket), "a plain move"
+    finally:
+        h.close()
+
+
+def test_swap_mode_toggles_and_esc_leaves_it():
+    h = make()
+    try:
+        gesture = h.service("swap.gesture")
+        action = h.app.actions.get("swap.mode")
+        h.trigger("swap.mode")
+        assert gesture.active and action.isChecked()
+        h.grab()  # the banner paints
+        h.trigger("swap.mode")
+        assert not gesture.active and not action.isChecked()
+        h.trigger("swap.mode")
+        h.key(Qt.Key_Escape)
+        assert not gesture.active, "Esc leaves swap mode"
+    finally:
+        h.close()
+
+
+def test_the_pointer_is_followed_even_when_the_item_lags_it():
+    """Snapping or an axis lock can keep the item from following the pointer exactly:
+    the socket goes by the pointer itself."""
     h = make()
     try:
         _two(h)
         gesture, clock = _gesture(h)
-        h.trigger("swap.toggle")
-        try:
-            assert not gesture.enabled
-            h.select(["A"])
-            _hold_over(h, gesture, clock, (100, 50), _socket(h))
-            assert not gesture.armed
-            h.mouse("release", h.vp(*_socket(h)))
-        finally:
-            h.trigger("swap.toggle")
-        assert gesture.enabled
+        socket = _socket(h)
+        h.select(["A"])
+        h.drag(h.vp(100, 50), h.vp(300, 300), release=False)  # A ends up off B
+        gesture.tick()
+        assert gesture.target is None
+        gesture._watch.pos = QPointF(h.vp(*socket))  # the pointer is on B's socket; A lags behind
+        gesture.tick()
+        assert gesture.target == "B" and gesture.entered_at is not None
+        h.mouse("release", h.vp(300, 300))
     finally:
         h.close()
 

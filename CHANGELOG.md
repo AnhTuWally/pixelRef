@@ -6,10 +6,11 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
-- **Hold to swap.** Drag an item over another and rest the pointer in the ⇄ socket
-  that shows at its centre: a ring fills, the other item lights up, and letting go
-  makes the two slide into each other's places. Dropping anywhere else on the item
-  just stacks it there. One undo puts both back. Turn it off with *View ▸ Hold to Swap While Dragging*.
+- **Swap mode** (`Alt+S`, *Arrange ▸ Swap Mode*; `Esc` to leave). Drag an item over
+  another and rest the pointer in the ⇄ socket that shows at its centre: a ring fills,
+  the other item lights up, and letting go makes the two slide into each other's
+  places. Dropping anywhere else on the item just stacks it there, and outside swap
+  mode drags never swap. One undo puts both back.
 - **Swap Positions** (*Arrange* menu, with two items selected) and the
   `arrange.swap` command do the same without the drag.
 

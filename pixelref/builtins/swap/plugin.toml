@@ -1,6 +1,6 @@
 id = "swap"
-name = "Hold to swap"
+name = "Swap mode"
 version = "1.0.0"
 api = 1
 requires = ["arrange", "transform"]
-description = "Drag an item over another and rest in the ⇄ socket at its centre: a ring fills, and letting go swaps their places."
+description = "Swap mode (Alt+S): drag an item into the ⇄ socket at the centre of another and hold to swap their places."
