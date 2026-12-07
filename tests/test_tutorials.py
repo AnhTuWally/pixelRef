@@ -78,10 +78,12 @@ def test_tts_pronunciation_and_dry_run_captions() -> None:
 
 
 def test_ep01_boards_build_and_open_cleanly() -> None:
-    built = build_episode_boards("ep01")
+    out_dir = tmp_dir()
+    built = build_episode_boards("ep01", out_dir=out_dir)  # never into the committed docs/tutorials/boards
     assert len(built) == 2
     start_board, end_board = built
     assert start_board.exists() and end_board.exists()
+    assert start_board.parent == out_dir and end_board.parent == out_dir
 
     h = Harness()
     try:

@@ -93,11 +93,11 @@ def _add_note(
     return node
 
 
-def _build_ep01(h: Any, assets: dict[str, Path]) -> tuple[Path, Path]:
+def _build_ep01(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path, Path]:
     """Build ep01_start.pxref and ep01_end.pxref."""
-    BOARDS_DIR.mkdir(parents=True, exist_ok=True)
-    start_path = BOARDS_DIR / "ep01_start.pxref"
-    end_path = BOARDS_DIR / "ep01_end.pxref"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    start_path = out_dir / "ep01_start.pxref"
+    end_path = out_dir / "ep01_end.pxref"
 
     # --- Start board: cosy 4-item welcome spread ---
     h.run("file.new")
@@ -165,11 +165,11 @@ def _build_ep01(h: Any, assets: dict[str, Path]) -> tuple[Path, Path]:
     return start_path, end_path
 
 
-def _build_ep02(h: Any, assets: dict[str, Path]) -> tuple[Path, Path]:
+def _build_ep02(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path, Path]:
     """Build ep02_start.pxref and ep02_end.pxref for Episode 2 (move, resize, rotate, crop, lock)."""
-    BOARDS_DIR.mkdir(parents=True, exist_ok=True)
-    start_path = BOARDS_DIR / "ep02_start.pxref"
-    end_path = BOARDS_DIR / "ep02_end.pxref"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    start_path = out_dir / "ep02_start.pxref"
+    end_path = out_dir / "ep02_end.pxref"
 
     # --- Start board: 5 study images with a few playful quirks to tidy up ---
     h.run("file.new")
@@ -245,12 +245,12 @@ def _build_ep02(h: Any, assets: dict[str, Path]) -> tuple[Path, Path]:
     return start_path, end_path
 
 
-def _build_ep03(h: Any, assets: dict[str, Path]) -> tuple[Path, Path, Path]:
+def _build_ep03(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path, Path, Path]:
     """Build 3 distinct practice boards for Episode 3 (right-click search, panels, switching)."""
-    BOARDS_DIR.mkdir(parents=True, exist_ok=True)
-    creatures_path = BOARDS_DIR / "ep03_start.pxref"
-    mood_path = BOARDS_DIR / "ep03_mood_board.pxref"
-    wild_path = BOARDS_DIR / "ep03_wild_cats.pxref"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    creatures_path = out_dir / "ep03_start.pxref"
+    mood_path = out_dir / "ep03_mood_board.pxref"
+    wild_path = out_dir / "ep03_wild_cats.pxref"
 
     # --- Board 1: Cute Creatures & Pets ---
     h.run("file.new")
@@ -409,8 +409,10 @@ BUILDERS = {
 }
 
 
-def build_episode_boards(ep_id: str | None = None, force_assets: bool = False) -> list[Path]:
-    """Build companion .pxref boards for one episode or all implemented episodes."""
+def build_episode_boards(ep_id: str | None = None, force_assets: bool = False,
+                         out_dir: Path | None = None) -> list[Path]:
+    """Build companion .pxref boards for one episode or all implemented episodes, into ``out_dir``
+    (default: the committed docs/tutorials/boards; tests pass a temporary folder)."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     if sys.platform == "win32":
         os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
@@ -432,7 +434,7 @@ def build_episode_boards(ep_id: str | None = None, force_assets: bool = False) -
     outputs: list[Path] = []
     try:
         for tid in targets:
-            outputs.extend(BUILDERS[tid](h, assets))
+            outputs.extend(BUILDERS[tid](h, assets, out_dir or BOARDS_DIR))
     finally:
         h.close()
     return outputs
