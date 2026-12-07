@@ -1,0 +1,7 @@
+id = "magnet"
+name = "Magnet"
+version = "1.0.0"
+api = 1
+requires = ["transform"]
+optional = ["snap"]
+description = "Dragged items snap edge to edge with nearby items, at the gaps you choose (Ctrl while dragging moves freely)."

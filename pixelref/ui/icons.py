@@ -443,6 +443,12 @@ def _draw(name: str, painter: QPainter, color: QColor) -> None:
         painter.drawPath(body)
         for x in (4.5, 11.5):
             painter.drawLine(QPointF(x, 11.2), QPointF(x, 13.8))
+    elif name == "magnet":  # two blocks pulled together: a gap with arrows pointing into it
+        painter.drawRoundedRect(QRectF(1.5, 4, 4.5, 8), 1.2, 1.2)
+        painter.drawRoundedRect(QRectF(10, 4, 4.5, 8), 1.2, 1.2)
+        painter.setPen(QPen(color, 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        _line(painter, (7.0, 6.5), (8.0, 8.0), (7.0, 9.5))
+        _line(painter, (9.0, 6.5), (8.0, 8.0), (9.0, 9.5))
     elif name == "search":  # a magnifying glass
         painter.drawEllipse(QPointF(6.8, 6.8), 4.3, 4.3)
         painter.setPen(QPen(color, 2.2, Qt.SolidLine, Qt.RoundCap))

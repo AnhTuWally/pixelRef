@@ -57,6 +57,20 @@ searches every command.
   grid lines. Snapping follows the lines you see: the *Grid size*, or the
   coarser lines drawn when you zoom far out. Hold `Ctrl` while dragging to
   flip snapping for that drag.
+- **Magnet:** `Alt+;`, *View → Magnet*, or the *Magnet* row in the Canvas
+  settings makes dragged items snap to the items near them:
+  - **beside** another item, at one of your gaps (*0, 10, 20* px by default;
+    type your own in the row), or **lined up** with its edges or centre;
+  - as you come near, faint bands outside the other item's edge show the gaps.
+    The item leans in, then clicks into place: the gap that holds it lights
+    up with its size;
+  - it stays put until you pull it clearly away, and pushing on hops to the
+    next gap, one click at a time;
+  - hold `Ctrl` to move freely (with the magnet or the grid on, `Ctrl` turns
+    both off), and let go to catch again;
+  - *Strength* (gentle, normal, strong) sets how far the pull reaches;
+    *View → Reduce Magnet Motion* snaps at once with no spring.
+  Where both are on, the magnet beats the grid on the axis it holds.
 - **Undo / redo** covers every change to the document. Camera moves (pan, zoom,
   framing) are not undoable.
 
