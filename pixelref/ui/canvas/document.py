@@ -97,6 +97,9 @@ class CanvasDocument:
         self._force_full = False
         self._interaction = False
         self.interaction_listeners: list[Any] = []  # fn("begin" | "end" | "cancel")
+        # Who will act on the drop when the drag in progress ends (e.g. "swap"): the other
+        # drop-onto behaviours (into a card, onto a backdrop) stand aside. None between drags.
+        self.drop_claim: str | None = None
         self._vetoed = False
         self._coalesce_label: str | None = None
         self._coalesce_command: str | None = None
@@ -182,7 +185,9 @@ class CanvasDocument:
     def add_interaction_handler(self, handler: Callable[[str, list[str]], None]) -> Disposable:
         """``handler(label, names)``: a canvas edit (drag, nudge, resize) was committed to the
         document, inside its still-open undo step. ``names`` are the nodes it changed (e.g. backdrops
-        settle what a move dropped on them, so the move and the membership change undo together)."""
+        settle what a move dropped on them, so the move and the membership change undo together).
+        A handler that acts on where a move was dropped should stand aside when ``drop_claim`` is
+        set by someone else."""
         self._interaction_handlers.append(handler)
         return Disposable(lambda: handler in self._interaction_handlers and self._interaction_handlers.remove(handler))
 
@@ -808,6 +813,7 @@ class CanvasDocument:
             self.session.undo.begin("Edit")
             self._interaction = True
             self._vetoed = False
+            self.drop_claim = None
             self._tell_interaction("begin")
 
     def veto_interaction(self) -> None:
@@ -832,6 +838,7 @@ class CanvasDocument:
             self._commit_interaction(label)
         finally:
             self._interaction = False
+            self.drop_claim = None
             self.session.undo.end(label)
             self._tell_interaction("end")
         self.refresh()
@@ -841,6 +848,7 @@ class CanvasDocument:
         if not self._interaction:
             return
         self._interaction = False
+        self.drop_claim = None
         self._dirty.clear()
         self.session.undo.cancel()
         self._tell_interaction("cancel")

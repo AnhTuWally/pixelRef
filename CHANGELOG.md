@@ -4,6 +4,15 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Hold to swap.** Drag an item onto another and hold still: a ring fills around
+  the pointer, the other item lights up, and letting go makes the two slide into
+  each other's places. Move on before the ring fills for an ordinary move. One undo
+  puts both back. Turn it off with *View ▸ Hold to Swap While Dragging*.
+- **Swap Positions** (*Arrange* menu, with two items selected) and the
+  `arrange.swap` command do the same without the drag.
+
 ## [1.5.9] - 2026-12-07
 
 ### Changed

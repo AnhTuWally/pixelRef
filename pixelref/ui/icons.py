@@ -606,6 +606,19 @@ def _draw_command(name: str, painter: QPainter, color: QColor) -> bool:
         for bar in bars:
             painter.drawRoundedRect(bar, 0.6, 0.6)
         painter.restore()
+    elif name == "swap":  # two cards trading places: an arrow over the top, one back underneath
+        painter.drawRoundedRect(QRectF(1.5, 5.5, 4.5, 5), 0.8, 0.8)
+        painter.setBrush(color)
+        painter.drawRoundedRect(QRectF(10, 5.5, 4.5, 5), 0.8, 0.8)
+        painter.setBrush(Qt.NoBrush)
+        top = QPainterPath(QPointF(3.8, 4))
+        top.quadTo(QPointF(8, -0.5), QPointF(12, 3.2))
+        bottom = QPainterPath(QPointF(12.2, 12))
+        bottom.quadTo(QPointF(8, 16.5), QPointF(4, 12.8))
+        painter.drawPath(top)
+        painter.drawPath(bottom)
+        painter.drawPolyline(QPolygonF([QPointF(10.2, 1.6), QPointF(12.3, 3.4), QPointF(10.2, 4.6)]))
+        painter.drawPolyline(QPolygonF([QPointF(5.8, 14.4), QPointF(3.7, 12.6), QPointF(5.8, 11.4)]))
     elif name in ("distribute_h", "distribute_v"):  # a bar centred between two edges
         painter.save()
         if name == "distribute_v":

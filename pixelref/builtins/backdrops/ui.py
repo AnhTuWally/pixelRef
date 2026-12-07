@@ -352,7 +352,8 @@ class DragPreview:
     def active(self) -> bool:
         tool = self.ui.app.tools.active
         op = getattr(tool, "op", None)
-        return bool(op) and op.get("kind") == "move" and self.ui.canvas.interacting
+        canvas = self.ui.canvas
+        return bool(op) and op.get("kind") == "move" and canvas.interacting and not canvas.drop_claim
 
     def compute(self, view: Any) -> list[tuple[str, str | None, str | None]]:
         now = time.monotonic()
@@ -566,6 +567,8 @@ def activate_backdrops_ui(ui: Any) -> None:
     def settle_after_edit(_label: str, names: list[str]) -> None:
         if QApplication.keyboardModifiers() & Qt.AltModifier:
             return  # Alt: move without joining or leaving
+        if canvas.drop_claim:
+            return  # something else (a swap) takes this drop, and settles what it moves
         view = ui.app.active_view()
         margin = SNAP_MARGIN_PX / max(view.zoom_level(), 1e-6) if view is not None else 0.0
         try:

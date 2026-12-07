@@ -165,12 +165,35 @@ def activate(ctx: Any) -> None:
                 api.apply_world(name, xform.Matrix.translation(dx, dy))
         return [n for n, _r in pairs]
 
+    def swap(nodes: Any = None, origin: Any = None) -> list[str]:
+        """Swap the places of two items: each centre goes where the other's was, and each keeps its
+        own size, rotation and flip. ``origin`` (x, y) is where the first item's centre was before
+        it was dragged away (the hold-to-swap gesture): the second item goes there instead."""
+        api = transform_api()
+        if nodes is not None:
+            names = [scene.resolve(n) for n in ([nodes] if isinstance(nodes, str) else nodes)]
+            names = [n for n in dict.fromkeys(names) if n in api.targets(names, minimum=1)]
+        else:
+            names = api.targets(None, minimum=2)
+        pairs = [(n, session.world_bounds(n)) for n in names]
+        pairs = [(n, r) for n, r in pairs if r is not None]
+        if len(pairs) != 2:
+            raise CommandError("Select exactly 2 items to swap")
+        (first, a), (second, b) = pairs
+        a_centre = (a[0] + a[2] / 2.0, a[1] + a[3] / 2.0)
+        b_centre = (b[0] + b[2] / 2.0, b[1] + b[3] / 2.0)
+        goal_b = (float(origin[0]), float(origin[1])) if origin is not None else a_centre
+        api.apply_world(first, xform.Matrix.translation(b_centre[0] - a_centre[0], b_centre[1] - a_centre[1]))
+        api.apply_world(second, xform.Matrix.translation(goal_b[0] - b_centre[0], goal_b[1] - b_centre[1]))
+        return [first, second]
+
     ctx.command("arrange", arrange, alias="arrange", label=lambda mode="optimal", *a, **k: f"Arrange {mode}")
     ctx.command("normalize", normalize, alias="normalize", label=lambda mode="size", *a, **k: f"Normalize {mode}")
     ctx.command("match", match, alias="match_size", label=lambda mode="size", *a, **k: f"Match {mode}")
     ctx.command("align", align, alias="align",label=lambda edge="left", *a, **k: f"Align {edge}")
     ctx.command("distribute", distribute, alias="distribute",
                 label=lambda mode="horizontal", *a, **k: f"Distribute {mode}")
+    ctx.command("swap", swap, alias="swap", label=lambda *a, **k: "Swap positions")
 
 
 def activate_ui(ui: Any) -> None:
@@ -219,6 +242,10 @@ def activate_ui(ui: Any) -> None:
           icon=f"distribute_{key[0]}",
           keywords="distribute spacing equal gaps evenly space " + key, category="Arrange",
           enabled=lambda: len(ui.session.selection.names) >= 3)  # shown from 2 items, greyed until 3
+    a("arrange.swap", "arrange.swap", "Swap Positions", icon="swap", category="Arrange",
+      keywords="swap exchange trade switch places positions",
+      tip="Swap the places of the two selected items (or drag one onto the other and hold still)",
+      enabled=lambda: len(ui.session.selection.names) == 2)
     # Laying out works on the selection or (with nothing selected) everything; matching sizes
     # and aligning need two or more selected items. With one item selected the sub-menu hides.
     can_arrange = lambda: (len(ui.session.selection.names) >= 2  # noqa: E731
@@ -230,7 +257,8 @@ def activate_ui(ui: Any) -> None:
                                "selection.count >= 2"),
                               ("a3", ("align_left", "align_hcenter", "align_right", "align_top", "align_vcenter",
                                       "align_bottom"), "selection.count >= 2"),
-                              ("a4", ("distribute_horizontal", "distribute_vertical"), "selection.count >= 2")):
+                              ("a4", ("distribute_horizontal", "distribute_vertical"), "selection.count >= 2"),
+                              ("a5", ("swap",), "selection.count == 2")):
         for key in keys:
             ui.menu("canvas", f"arrange.{key}", path="Arrange", group=group, order=order, when=when)
             order += 1

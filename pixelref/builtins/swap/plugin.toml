@@ -1,0 +1,6 @@
+id = "swap"
+name = "Hold to swap"
+version = "1.0.0"
+api = 1
+requires = ["arrange", "transform"]
+description = "Drag an item onto another and hold still: a ring fills, and letting go swaps their places."

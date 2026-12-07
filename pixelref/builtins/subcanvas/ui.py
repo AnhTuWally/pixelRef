@@ -656,7 +656,8 @@ class DropOnCard:
     def dragging(self) -> bool:
         tool = self.ui.app.tools.active
         op = getattr(tool, "op", None)
-        return bool(op) and op.get("kind") == "move" and self.ui.canvas.interacting
+        canvas = self.ui.canvas
+        return bool(op) and op.get("kind") == "move" and canvas.interacting and not canvas.drop_claim
 
     def target(self, names: list[str], view: Any = None) -> str | None:
         """The card the dragged ``names`` are over: their middle is on it, or they cover its middle."""
@@ -710,8 +711,8 @@ class DropOnCard:
         """canvas interaction handler: a move ended over a card (Alt: just move)."""
         from PySide6.QtWidgets import QApplication
 
-        if label != "Move" or QApplication.keyboardModifiers() & Qt.AltModifier:
-            return
+        if label != "Move" or QApplication.keyboardModifiers() & Qt.AltModifier or self.ui.canvas.drop_claim:
+            return  # Alt: just move; claimed: something else (a swap) takes this drop
         session = self.ui.session
         moved = [n for n in session.selection.names if session.scene.has(n)]
         card = self.target(moved)

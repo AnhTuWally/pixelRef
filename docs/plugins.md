@@ -666,6 +666,11 @@ undo; `canvas.interaction_listeners` get `"begin"`, `"end"` and `"cancel"` for e
 `canvas.veto_interaction()` turns the drag in progress into a cancel when it ends;
 `scene.asset_keepers` lists `fn() -> asset ids` saved even when no node uses them.
 
+**Claiming a drop.** Several plugins act on where a move is dropped (into a sub-canvas card,
+onto a backdrop, hold-to-swap). The one that will take the drop sets `canvas.drop_claim` to
+its id while the drag is in progress; the others hide their drop previews and skip their
+`add_interaction_handler` handler while it is set. It is cleared when each drag begins and ends.
+
 **Tags, notes and metadata are shared.** Don't add your own "label",
 "description" or "keywords" attribute: every node already has `tags` (edit them
 with the `add_tags` / `remove_tags` / `set_tags` commands, which never replace a

@@ -1,0 +1,220 @@
+"""Swap: the arrange.swap command, and dragging an item onto another and holding still to swap them."""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import QPointF, Qt
+
+from harness import APP, approx, make
+from pixelref.plugin_api import CommandError
+
+
+def _centre(h, name):
+    x, y, w, hh = h.session.world_bounds(name)
+    return (x + w / 2.0, y + hh / 2.0)
+
+
+def _close(a, b, tol=0.5):
+    return approx(a[0], b[0], tol) and approx(a[1], b[1], tol)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.t = 1000.0
+
+    def __call__(self) -> float:
+        return self.t
+
+
+def _gesture(h):
+    gesture = h.service("swap.gesture")
+    clock = Clock()
+    gesture._now = clock
+    gesture.timer.stop()  # the test ticks it, on its own clock
+    gesture.timer.start = lambda *a: None
+    return gesture, clock
+
+
+def _two(h):
+    h.add_image("A", 0, 0, w=200, h=100)
+    h.add_image("B", 400, 0, w=300, h=150, scale=[1.0, 1.0], rotate=15.0)
+    h.refresh()
+
+
+def _hold_over(h, gesture, clock, start, end, hold_s=0.6):
+    """Drag from start to end (scene points), then hold still there."""
+    h.drag(h.vp(*start), h.vp(*end), release=False)
+    gesture.tick()
+    clock.t += hold_s
+    gesture.tick()
+
+
+def test_swap_command_trades_centres_and_keeps_each_items_shape():
+    h = make()
+    try:
+        _two(h)
+        a, b = _centre(h, "A"), _centre(h, "B")
+        scale_b, rotate_b = h.attr("B", "scale"), h.attr("B", "rotate")
+        h.select(["A", "B"])
+        assert h.app.actions.get("arrange.swap").isEnabled()
+        assert sorted(h.run("arrange.swap")) == ["A", "B"]
+        assert _close(_centre(h, "A"), b) and _close(_centre(h, "B"), a)
+        assert h.attr("B", "scale") == scale_b and h.attr("B", "rotate") == rotate_b
+        h.undo()
+        assert _close(_centre(h, "A"), a) and _close(_centre(h, "B"), b), "one undo step puts both back"
+        h.add_image("C", 0, 400)
+        with pytest.raises(CommandError):
+            h.run("arrange.swap", ["A", "B", "C"])
+        with pytest.raises(CommandError):
+            h.run("arrange.swap", ["A"])
+    finally:
+        h.close()
+
+
+def test_hold_still_over_an_item_arms_and_release_swaps():
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h)
+        a, b = _centre(h, "A"), _centre(h, "B")
+        h.select(["A"])
+        h.drag(h.vp(100, 50), h.vp(520, 60), release=False)
+        gesture.tick()
+        assert gesture.target == "B" and not gesture.armed
+        assert 0.0 <= gesture.progress() < 1.0
+        clock.t += 0.2
+        gesture.tick()
+        assert 0.3 < gesture.progress() < 1.0, gesture.progress()
+        h.grab()  # the ring paints
+        clock.t += 0.4
+        gesture.tick()
+        assert gesture.armed and h.app.canvas.drop_claim == "swap"
+        h.grab()  # the armed badge, glow and arrow paint
+        h.mouse("release", h.vp(520, 60))
+        h.refresh()
+        assert _close(_centre(h, "A"), b), (_centre(h, "A"), b)
+        assert _close(_centre(h, "B"), a), "B goes where A was before the drag, not where it was dropped"
+        assert h.app.canvas.drop_claim is None and not gesture.armed
+        gesture.finish_slide()
+        assert _close(h.item("B").scene_content_rect().center().toTuple(), a, 1.0), "the slide ends at home"
+        h.undo()
+        assert _close(_centre(h, "A"), a) and _close(_centre(h, "B"), b), "move and swap undo together"
+    finally:
+        h.close()
+
+
+def test_a_quick_drag_over_an_item_just_moves():
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h)
+        b = _centre(h, "B")
+        h.select(["A"])
+        h.drag(h.vp(100, 50), h.vp(520, 60), release=False)
+        gesture.tick()
+        clock.t += 0.1
+        gesture.tick()
+        h.mouse("release", h.vp(520, 60))
+        h.refresh()
+        assert _close(_centre(h, "B"), b), "B stays put"
+        assert _close(_centre(h, "A"), (520, 60))
+    finally:
+        h.close()
+
+
+def test_moving_on_resets_the_hold_and_moving_off_disarms():
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h)
+        b = _centre(h, "B")
+        h.select(["A"])
+        h.drag(h.vp(100, 50), h.vp(520, 60), release=False)
+        gesture.tick()
+        clock.t += 0.3
+        h.mouse("move", h.vp(560, 80), buttons=Qt.LeftButton)  # still over B, but moving
+        gesture.tick()
+        clock.t += 0.3
+        gesture.tick()
+        assert not gesture.armed, "the hold starts again when the pointer moves on"
+        clock.t += 0.3
+        gesture.tick()
+        assert gesture.armed
+        h.mouse("move", h.vp(300, 400), buttons=Qt.LeftButton)  # off B
+        gesture.tick()
+        assert not gesture.armed and gesture.target is None and h.app.canvas.drop_claim is None
+        h.mouse("release", h.vp(300, 400))
+        h.refresh()
+        assert _close(_centre(h, "B"), b)
+    finally:
+        h.close()
+
+
+def test_dragging_several_items_never_arms():
+    h = make()
+    try:
+        _two(h)
+        h.add_image("C", 0, 300)
+        gesture, clock = _gesture(h)
+        h.select(["A", "C"])
+        _hold_over(h, gesture, clock, (100, 50), (520, 60))
+        assert not gesture.armed and gesture.target is None
+        h.mouse("release", h.vp(520, 60))
+    finally:
+        h.close()
+
+
+def test_turned_off_it_never_arms():
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h)
+        h.trigger("swap.toggle")
+        try:
+            assert not gesture.enabled
+            h.select(["A"])
+            _hold_over(h, gesture, clock, (100, 50), (520, 60))
+            assert not gesture.armed
+            h.mouse("release", h.vp(520, 60))
+        finally:
+            h.trigger("swap.toggle")
+        assert gesture.enabled
+    finally:
+        h.close()
+
+
+def test_an_armed_swap_beats_dropping_into_a_card():
+    h = make()
+    try:
+        h.add_image("A", 0, 0)
+        h.add_image("B", 300, 0)
+        h.select(["A", "B"])
+        card = h.run("subcanvas.collapse")
+        h.add_image("D", 600, 400)
+        h.refresh()
+        gesture, clock = _gesture(h)
+        card_centre, d = _centre(h, card), _centre(h, "D")
+        h.select(["D"])
+        _hold_over(h, gesture, clock, d, card_centre)
+        assert gesture.target == card and gesture.armed
+        h.mouse("release", h.vp(*card_centre))
+        h.refresh()
+        assert h.scene.get_node("D").parent is None, "swapped, not dropped inside"
+        assert _close(_centre(h, "D"), card_centre) and _close(_centre(h, card), d)
+    finally:
+        h.close()
+
+
+def test_slide_is_visual_only():
+    h = make()
+    try:
+        _two(h)
+        gesture, _clock = _gesture(h)
+        before = h.attr("A", "translate")
+        gesture.slide([("A", QPointF(80.0, -40.0))])
+        APP.processEvents()
+        gesture.finish_slide()
+        h.app.canvas.commit_dirty()
+        assert h.attr("A", "translate") == before, "the slide never writes to the document"
+    finally:
+        h.close()

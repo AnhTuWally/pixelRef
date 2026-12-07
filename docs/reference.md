@@ -395,8 +395,15 @@ adjusted by its handles without leaving the tool.
   grid. The *Arrange* menu also normalizes height, width or size and aligns
   edges and centres. With fewer than two items selected, arranging works on
   everything.
+- **Swap places:** drag an item onto another and hold still. A ring fills
+  around the pointer; when it's full the other item glows and shows where it
+  will go, and letting go swaps the two (each centre goes where the other's
+  was; sizes, rotation and stacking stay). Move on before the ring fills, or
+  off the item, for an ordinary move. One undo puts both back. With two items
+  selected, *Arrange ▸ Swap Positions* does the same. Turn the gesture off
+  with *View ▸ Hold to Swap While Dragging*.
 - Commands: `arrange(mode="optimal"|"horizontal"|"vertical"|"grid", nodes,
-  gap)`, `align(edge)`, `normalize(mode)`.
+  gap)`, `align(edge)`, `normalize(mode)`, `swap(nodes)`.
 
 ### Files, export and recovery (`file`, `export`)
 
