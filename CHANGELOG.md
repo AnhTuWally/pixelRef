@@ -10,7 +10,10 @@ All notable changes to pixelRef are documented here.
   another and rest the pointer in the ⇄ socket that shows at its centre: a ring fills,
   the other item lights up, and letting go makes the two slide into each other's
   places. Dropping anywhere else on the item just stacks it there, and outside swap
-  mode drags never swap. One undo puts both back.
+  mode drags never swap. One undo puts both back. Groups swap as a unit.
+- **Groups look like groups.** A picked group shows a lavender "Group · N items" tag
+  and a dashed outline round each member, so it no longer looks like a single
+  picture. Hovering a group shows the tag; inside a group, an "Inside …" tag marks it.
 - **Swap Positions** (*Arrange* menu, with two items selected) and the
   `arrange.swap` command do the same without the drag.
 

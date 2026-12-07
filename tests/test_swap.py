@@ -313,3 +313,119 @@ def test_after_release_both_items_end_up_swapped_on_screen():
         assert _close(shown_b, a, 1.0), ("B is drawn where A was", shown_b, a)
     finally:
         h.close()
+
+
+def _grouped(h):
+    """G: a group of A1 and A2 (side by side); B: a picture of its own."""
+    h.add_image("A1", 0, 0, w=120, h=100)
+    h.add_image("A2", 130, 0, w=120, h=100)
+    h.add_image("B", 500, 0, w=300, h=150)
+    group = h.run("grouping.group", ["A1", "A2"])
+    h.refresh()
+    return group
+
+
+def test_swap_command_swaps_a_group_as_a_unit():
+    h = make()
+    try:
+        group = _grouped(h)
+        g, b = _centre(h, group), _centre(h, "B")
+        a1 = _centre(h, "A1")
+        h.run("arrange.swap", [group, "B"])
+        assert _close(_centre(h, group), b) and _close(_centre(h, "B"), g)
+        moved = (_centre(h, "A1")[0] - a1[0], _centre(h, "A1")[1] - a1[1])
+        assert _close(moved, (b[0] - g[0], b[1] - g[1])), "the members move with their group"
+        assert h.scene.get_node("A1").parent == group, "still grouped"
+    finally:
+        h.close()
+
+
+def test_dragging_a_group_into_a_pictures_socket_swaps_them():
+    h = make()
+    try:
+        group = _grouped(h)
+        gesture, clock = _gesture(h)
+        g, b = _centre(h, group), _centre(h, "B")
+        h.select([group])
+        a1 = h.item("A1").scene_content_rect().center().toTuple()  # press on a member: the group moves
+        socket = _socket(h)
+        h.drag(h.vp(*a1), h.vp(*socket), release=False)
+        gesture.tick()
+        assert gesture.dragged == group and gesture.target == "B"
+        clock.t += 0.6
+        gesture.tick()
+        assert gesture.armed
+        h.mouse("release", h.vp(*socket))
+        h.refresh()
+        assert _close(_centre(h, group), b) and _close(_centre(h, "B"), g)
+        h.undo()
+        assert _close(_centre(h, group), g) and _close(_centre(h, "B"), b)
+    finally:
+        h.close()
+
+
+def test_dragging_a_picture_into_a_groups_socket_swaps_with_the_whole_group():
+    h = make()
+    try:
+        group = _grouped(h)
+        gesture, clock = _gesture(h)
+        g, b = _centre(h, group), _centre(h, "B")
+        h.select(["B"])
+        socket = h.item(group).scene_content_rect().center().toTuple()  # between A1 and A2
+        h.drag(h.vp(*_socket(h)), h.vp(*socket), release=False)
+        gesture.tick()
+        assert gesture.target == group, gesture.target
+        clock.t += 0.6
+        gesture.tick()
+        assert gesture.armed
+        h.grab()  # the group's "Swap with" tag paints
+        h.mouse("release", h.vp(*socket))
+        h.refresh()
+        assert _close(_centre(h, "B"), g) and _close(_centre(h, group), b)
+    finally:
+        h.close()
+
+
+def test_an_open_groups_members_swap_on_their_own():
+    h = make()
+    try:
+        group = _grouped(h)
+        gesture, clock = _gesture(h)
+        h.select(["A1"])  # inside the group (it opens)
+        h.refresh()
+        assert h.item(group).editing
+        a1, a2 = _centre(h, "A1"), _centre(h, "A2")
+        _hold_over(h, gesture, clock, a1, h.item("A2").scene_content_rect().center().toTuple())
+        assert gesture.dragged == "A1" and gesture.target == "A2" and gesture.armed
+        h.mouse("release", h.vp(*a2))
+        h.refresh()
+        assert _close(_centre(h, "A1"), a2) and _close(_centre(h, "A2"), a1)
+        assert h.scene.get_node("A1").parent == group
+    finally:
+        h.close()
+
+
+def test_a_picked_group_is_tagged_and_its_members_outlined():
+    h = make()
+    try:
+        group = _grouped(h)
+        h.add_image("C", 0, 300, w=200, h=100)
+        h.refresh()
+        h.select(["C"])
+        single = h.grab()
+        h.select([group])
+        tagged = h.grab()
+        # The tag sits just above the group's top-left corner, in the group lavender.
+        corner = h.vp(0, 0)
+        found = any(_lavender(tagged.pixelColor(corner.x() + dx, corner.y() - dy))
+                    for dx in range(4, 60, 3) for dy in range(8, 22, 2))
+        assert found, "a lavender group tag above the group"
+        c = h.vp(0, 300)
+        assert not any(_lavender(single.pixelColor(c.x() + dx, c.y() - dy))
+                       for dx in range(4, 60, 3) for dy in range(8, 22, 2)), "single pictures get no tag"
+    finally:
+        h.close()
+
+
+def _lavender(color):
+    return abs(color.red() - 178) < 30 and abs(color.green() - 168) < 30 and abs(color.blue() - 240) < 30

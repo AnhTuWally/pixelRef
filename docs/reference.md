@@ -271,7 +271,10 @@ adjusted by its handles without leaving the tool.
 ### Groups, Outliner, Attribute Editor, quick editor (`grouping`, `outliner`, `inspector`, `quick_edit`)
 
 - **Groups** (`G`; `Ctrl+Shift+G` ungroups) act as one item. Double-click
-  a group to work inside it, and press `Esc` to leave. With `pick_members` on,
+  a group to work inside it, and press `Esc` to leave. A picked group shows
+  a lavender **G** tag ("Group · 3 items") with a dashed outline round each
+  member; hovering one shows the tag; inside a group, a dashed frame and an
+  "Inside …" tag mark it. With `pick_members` on,
   a group is a plain folder whose members you click directly
   (`Ctrl+Shift+N` creates an empty one).
 - **Outliner**: drag to reparent or reorder (front-most at the top), `F2`
@@ -402,7 +405,9 @@ adjusted by its handles without leaving the tool.
   other's was; sizes, rotation and stacking stay). Dropping anywhere else on
   the item just stacks it there, and leaving the socket before letting go
   cancels the swap. One undo puts both back. Outside swap mode drags never
-  swap. With two items selected, *Arrange ▸ Swap Positions* swaps them
+  swap. A group swaps as a unit, dragged or as the target (its socket is at
+  the centre of the whole group); inside an open group, its members swap
+  with each other. With two items selected, *Arrange ▸ Swap Positions* swaps them
   straight away.
 - Commands: `arrange(mode="optimal"|"horizontal"|"vertical"|"grid", nodes,
   gap)`, `align(edge)`, `normalize(mode)`, `swap(nodes)`.

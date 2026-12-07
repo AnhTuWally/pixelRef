@@ -165,16 +165,27 @@ def activate(ctx: Any) -> None:
                 api.apply_world(name, xform.Matrix.translation(dx, dy))
         return [n for n, _r in pairs]
 
+    def swappable(names: list[str]) -> list[str]:
+        """Items that can trade places: unlocked, visible canvas items, groups included (a group
+        moves as a unit), in the order given."""
+        out = []
+        for name in scene.top_level(names):
+            node_type = scene.get_node(name).node_type
+            if not session.types.is_canvas(node_type):
+                continue
+            if session.compute(name, "world_locked") or not session.compute(name, "world_visibility"):
+                continue
+            out.append(name)
+        return [n for n in names if n in out]
+
     def swap(nodes: Any = None, origin: Any = None) -> list[str]:
-        """Swap the places of two items: each centre goes where the other's was, and each keeps its
-        own size, rotation and flip. ``origin`` (x, y) is where the first item's centre was before
-        it was dragged away (the hold-to-swap gesture): the second item goes there instead."""
+        """Swap the places of two items or groups: each centre goes where the other's was, and each
+        keeps its own size, rotation and flip. ``origin`` (x, y) is where the first item's centre
+        was before it was dragged away (swap mode): the second item goes there instead."""
         api = transform_api()
-        if nodes is not None:
-            names = [scene.resolve(n) for n in ([nodes] if isinstance(nodes, str) else nodes)]
-            names = [n for n in dict.fromkeys(names) if n in api.targets(names, minimum=1)]
-        else:
-            names = api.targets(None, minimum=2)
+        raw = session.selection.names if nodes is None else [
+            scene.resolve(n) for n in ([nodes] if isinstance(nodes, str) else nodes)]
+        names = swappable(list(dict.fromkeys(raw)))
         pairs = [(n, session.world_bounds(n)) for n in names]
         pairs = [(n, r) for n, r in pairs if r is not None]
         if len(pairs) != 2:

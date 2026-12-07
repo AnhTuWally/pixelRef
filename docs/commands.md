@@ -190,7 +190,7 @@ the rest also work headless (batch mode, scripts).
 | `arrange.distribute(mode: str = 'horizontal', nodes: Any = None)` | `distribute` | yes | Equalize the gaps between 3+ items, horizontally or vertically; the outer edges stay put. |
 | `arrange.match(mode: str = 'size', reference: str \| None = None, nodes: Any = None)` | `match_size` | yes | Make items the height, width or size of one of them (the reference: by default the item |
 | `arrange.normalize(mode: str = 'size', nodes: Any = None)` | `normalize` | yes | Make items the same height, width or size (area), about their centres. |
-| `arrange.swap(nodes: Any = None, origin: Any = None)` | `swap` | yes | Swap the places of two items: each centre goes where the other's was, and each keeps its |
+| `arrange.swap(nodes: Any = None, origin: Any = None)` | `swap` | yes | Swap the places of two items or groups: each centre goes where the other's was, and each |
 
 ## arrow
 

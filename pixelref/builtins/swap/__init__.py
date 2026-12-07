@@ -161,10 +161,13 @@ class SwapGesture:
             return
         canvas, session = self.ui.canvas, self.ui.session
         if self.dragged is None:
-            item = op.get("item")
-            name = getattr(item, "node_name", None)
+            pressed = getattr(op.get("item"), "node_name", None)
             moving = session.scene.top_level(session.selection.names)
-            if name is None or moving != [name] or not self._eligible(name):
+            name = moving[0] if len(moving) == 1 else None
+            # What moves is the selection: the pressed item, or the group it belongs to.
+            if (name is None or pressed is None or not session.scene.has(pressed)
+                    or (pressed != name and name not in session.scene.ancestors(pressed))
+                    or not self._eligible(name)):
                 self.timer.stop()  # several items, or one that can't swap: a plain move
                 return
             rect = session.world_bounds(name)  # the model: still where the drag started
@@ -248,20 +251,40 @@ class SwapGesture:
             self._watch.pos = None
 
     def _eligible(self, name: str) -> bool:
-        api = self.ui.service("transform")
-        try:
-            return api is not None and api.targets([name], minimum=1) == [name]
-        except Exception:  # noqa: BLE001  (CommandError: locked, hidden, a container)
+        """Unlocked, visible canvas content, or a closed group (it moves as one)."""
+        session = self.ui.session
+        node_type = session.scene.get_node(name).node_type
+        if not session.types.is_canvas(node_type):
             return False
+        if session.types.has_capability(node_type, "container") and not self._is_closed_group(name):
+            return False  # a plain container: its members are picked one by one
+        if session.compute(name, "world_locked") or not session.compute(name, "world_visibility"):
+            return False
+        return session.world_bounds(name) is not None
+
+    def _is_closed_group(self, name: str) -> bool:
+        """A group picked as a whole (clicks on its members pick it), not one opened to work inside."""
+        item = self.ui.canvas.item(name)
+        return bool(getattr(item, "captures_children", False)) and not getattr(item, "editing", False)
+
+    def is_group(self, name: str | None) -> bool:
+        if not name:
+            return False
+        session = self.ui.session
+        return session.types.has_capability(session.scene.get_node(name).node_type, "container")
 
     def target_at(self, point: QPointF) -> str | None:
-        """The item to swap with under ``point`` (scene): the front-most one, other than the dragged one."""
+        """The item to swap with under ``point`` (scene): the front-most one, other than the dragged one.
+        A closed group counts across its whole box, gaps between its members included (its socket
+        is at the box's centre, which may fall between them)."""
         view, scene = self.view, self.ui.session.scene
         dragged = self.dragged
-        for qitem in view.scene().items(point, Qt.IntersectsItemShape, Qt.DescendingOrder):
+        for qitem in view.scene().items(point, Qt.IntersectsItemBoundingRect, Qt.DescendingOrder):
             name = getattr(qitem, "node_name", None)
             if name is None or not scene.has(name) or self.ui.canvas.item(name) is not qitem:
                 continue
+            if not self._is_closed_group(name) and not qitem.contains(qitem.mapFromScene(point)):
+                continue  # only its bounding box is there, not the item itself
             name = self._outer(name)
             if name == dragged:
                 continue
@@ -275,12 +298,15 @@ class SwapGesture:
         return None
 
     def _outer(self, name: str) -> str:
-        """Content inside content (a note on an image) swaps as the item it's on."""
+        """What a click there would pick: content inside content (a note on an image) swaps as the
+        item it's on, and a member of a closed group as the group."""
         session = self.ui.session
         for ancestor in session.scene.ancestors(name):
             node_type = session.scene.get_node(ancestor).node_type
-            if not session.types.is_canvas(node_type) or session.types.has_capability(node_type, "container"):
+            if not session.types.is_canvas(node_type):
                 break
+            if session.types.has_capability(node_type, "container") and not self._is_closed_group(ancestor):
+                break  # an open group or a plain container: its members stand on their own
             name = ancestor
         return name
 
@@ -392,6 +418,8 @@ class SwapGesture:
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         try:
+            if self.is_group(self.target):
+                self._paint_group_tag(view, painter)
             if self.armed:
                 self._paint_armed(view, painter, now - self.armed_at, centre, radius)
             else:
@@ -456,6 +484,19 @@ class SwapGesture:
         painter.setBrush(ACCENT)
         painter.drawEllipse(centre, radius, radius)
         self._glyph(painter, centre, QColor(16, 20, 26), int(radius * 0.8))
+
+    def _paint_group_tag(self, view: Any, painter: QPainter) -> None:
+        """Swapping with a group: say so (the group's own tag style), above its top-left corner."""
+        item = self.ui.canvas.item(self.target)
+        if item is None:
+            return
+        box = QPolygonF([view.to_viewport(p) for p in item.scene_polygon()]).boundingRect()
+        try:
+            from pixelref.builtins.grouping.ui import paint_group_tag
+        except ImportError:
+            return
+        count = len(self.ui.session.scene.get_node(self.target).children)
+        paint_group_tag(painter, box.topLeft(), f"Swap with {self.target} · {count} item{'s' if count != 1 else ''}")
 
     def _paint_banner(self, view: Any, painter: QPainter) -> None:
         """Swap mode is on: say so, and how to use it, at the top of the view."""
