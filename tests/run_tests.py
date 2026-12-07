@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 import importlib
 import inspect
 import os
@@ -21,6 +22,9 @@ from pathlib import Path
 from typing import Any
 
 HERE = Path(__file__).resolve().parent
+# A test file whose process runs longer than this (in a parallel run) is stopped: every thread's stack is
+# printed and the file fails, instead of the run waiting forever. The whole suite takes a few minutes.
+FILE_TIMEOUT_S = 600
 sys.path.insert(0, str(HERE))
 
 import harness  # noqa: E402  (configures Qt before the test modules import it)
@@ -74,7 +78,9 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
             skipped += sum(1 for line in lines if line.startswith("SKIP  "))
             total += sum(1 for line in lines if line.startswith(("PASS  ", "FAIL  ")))
             failed.extend(line[6:].rsplit("  (", 1)[0] for line in lines if line.startswith("FAIL  "))
-            if process.returncode not in (0, 1):
+            if any(line.startswith("Timeout (") for line in lines):  # faulthandler stopped it, see above
+                failed.append(f"{stem} (stopped after {FILE_TIMEOUT_S}s; the stacks are printed above)")
+            elif process.returncode not in (0, 1):
                 failed.append(f"{stem} (its process exited with code {process.returncode})")
     print(f"\n{passed}/{total} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
     for label in failed:
@@ -101,6 +107,8 @@ def main(argv: list[str]) -> int:
                                                     for flt in filters)]
     if jobs > 1 and only is None:
         return _parallel(min(jobs, len(files)) or 1, filters, files)
+    if only is not None:  # one file of a parallel run: never hang it (stacks go to its log)
+        faulthandler.dump_traceback_later(FILE_TIMEOUT_S, exit=True)
     start_dir = os.getcwd()
     tests = []
     failed = []

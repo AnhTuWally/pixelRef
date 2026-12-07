@@ -603,5 +603,9 @@ def activate_ui(ui: Any) -> None:
               tip="Drag an item into another's ⇄ socket and hold to swap their places (Esc to leave)",
               checked=lambda: gesture.active)
     ui.bind("Alt+S", "swap.mode")
-    ui.menu("canvas", "swap.mode", path="Arrange", group="a5", order=100)
+    # Shown like the rest of Arrange: with two or more items selected, or with nothing selected on a
+    # board of two or more. With one item selected (or a near-empty board) the Arrange sub-menu hides.
+    ui.menu("canvas", "swap.mode", path="Arrange", group="a5", order=100,
+            when=lambda: (len(ui.session.selection.names) >= 2
+                          or (not ui.session.selection.names and len(ui.session.scene.nodes) >= 2)))
     ui.track(lambda: gesture.set_active(False))
