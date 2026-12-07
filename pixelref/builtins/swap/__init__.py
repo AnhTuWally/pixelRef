@@ -1,10 +1,13 @@
-"""Hold to swap: drag one item onto another and hold still to trade their places.
+"""Hold to swap: drag one item into another's swap socket and hold to trade their places.
 
-While a single item is dragged with the Select tool and the pointer rests on another item, a
-ring fills around the pointer. Once it is full the other item is *armed*: it pulses, a ⇄ badge
-replaces the ring and a dashed ghost shows where it will go. Letting go then swaps the two
-(``arrange.swap``: each centre goes where the other's was) and both slide into place. Moving
-on before the ring is full, or off the item after, makes it an ordinary move again.
+While a single item is dragged with the Select tool over another item, a small round ⇄
+*socket* shows at that item's centre. Resting the pointer inside the socket fills a ring around
+it; once it is full the other item is *armed*: it pulses, the socket becomes a solid ⇄ badge
+and a dashed ghost shows where it will go. Letting go then swaps the two (``arrange.swap``:
+each centre goes where the other's was) and both slide into place.
+
+Only the socket swaps: dropping anywhere else on the item is an ordinary move (pictures stacked
+on top of each other stay stacked), and leaving the socket before letting go disarms it.
 
 Qt sends no mouse moves while the pointer is still, so a timer ticks through the drag. The
 pointer is followed through the dragged item itself (where it was grabbed, plus how far it has
@@ -21,10 +24,11 @@ from typing import Any, Callable
 from PySide6.QtCore import QEasingCurve, QPointF, QRectF, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
 
-DWELL_MS = 450  # how long to hold still before the swap arms
-STILL_PX = 6.0  # how far (screen pixels) the pointer may wander while holding still
-RING_DELAY_MS = 120  # the ring shows only after this, so quick drags across items never flash it
-RING_RADIUS = 17.0
+DWELL_MS = 450  # how long to rest in the socket before the swap arms
+SOCKET_RADIUS = 22.0  # screen pixels; smaller on items too small on screen to hold it
+SOCKET_MIN_RADIUS = 12.0
+SOCKET_LEAVE = 1.35  # once in, the pointer may drift this much further before it counts as out
+SOCKET_FADE_MS = 150  # the socket fades in as the pointer reaches an item
 POP_MS = 220  # the badge's pop when the swap arms
 SLIDE_MS = 280
 TICK_MS = 16
@@ -40,7 +44,6 @@ class SwapGesture:
         self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self.tick)
         self._slide: QVariantAnimation | None = None
-        self._slide_items: list[tuple[str, QPointF]] = []
         self.reset()
 
     # ---- Settings ---------------------------------------------------------------------------
@@ -71,8 +74,8 @@ class SwapGesture:
         self.start_centre: tuple[float, float] | None = None  # its centre before the drag (world)
         self.start_rect: QRectF | None = None  # its outline before the drag (scene)
         self.target: str | None = None
-        self.rest: QPointF | None = None  # where the pointer settled over the target (viewport)
-        self.rest_at = 0.0
+        self.target_since = 0.0  # when the pointer reached the target (the socket fades in)
+        self.entered_at: float | None = None  # when the pointer went into its socket (None: outside)
         self.armed_at: float | None = None
         self.pointer: QPointF | None = None  # the pointer now (scene)
 
@@ -81,17 +84,17 @@ class SwapGesture:
         return self.armed_at is not None and self.target is not None
 
     def progress(self) -> float:
-        if self.target is None:
+        if self.target is None or self.entered_at is None:
             return 0.0
         if self.armed:
             return 1.0
-        return min(1.0, (self._now() - self.rest_at) / self.dwell_s)
+        return min(1.0, (self._now() - self.entered_at) / self.dwell_s)
 
     def _disarm(self) -> None:
         if self.armed and self.ui.canvas.drop_claim == "swap":
             self.ui.canvas.drop_claim = None
         self.target = None
-        self.rest = None
+        self.entered_at = None
         self.armed_at = None
 
     # ---- The drag ---------------------------------------------------------------------------
@@ -153,19 +156,47 @@ class SwapGesture:
             return
         self.pointer = self.press + moved
         target = self.target_at(self.pointer)
-        here = self.view.to_viewport(self.pointer)
         now = self._now()
         if target != self.target:
             self._disarm()
             if target is not None:
-                self.target, self.rest, self.rest_at = target, here, now
-        elif target is not None and not self.armed:
-            if math.hypot(here.x() - self.rest.x(), here.y() - self.rest.y()) > STILL_PX:
-                self.rest, self.rest_at = here, now  # still moving: start the hold again
-            elif now - self.rest_at >= self.dwell_s:
+                self.target, self.target_since = target, now
+        if self.target is None:
+            self._repaint()
+            return
+        socket = self.socket()
+        if socket is None:
+            self._disarm()
+            self._repaint()
+            return
+        centre, radius = socket
+        here = self.view.to_viewport(self.pointer)
+        distance = math.hypot(here.x() - centre.x(), here.y() - centre.y())
+        inside = distance <= radius * (SOCKET_LEAVE if self.entered_at is not None else 1.0)
+        if not inside:
+            if self.armed and canvas.drop_claim == "swap":
+                canvas.drop_claim = None
+            self.entered_at = self.armed_at = None  # out of the socket: a plain drop again
+        else:
+            if self.entered_at is None:
+                self.entered_at = now
+            if not self.armed and now - self.entered_at >= self.dwell_s:
                 self.armed_at = now
                 canvas.drop_claim = "swap"
         self._repaint()
+
+    def socket(self) -> tuple[QPointF, float] | None:
+        """The target's swap socket: its centre and radius, in the view's pixels."""
+        item = self.ui.canvas.item(self.target) if self.target else None
+        if item is None or self.view is None:
+            return None
+        try:
+            box = QPolygonF([self.view.to_viewport(p) for p in item.scene_polygon()]).boundingRect()
+            centre = self.view.to_viewport(item.scene_content_rect().center())
+        except RuntimeError:
+            return None
+        radius = min(SOCKET_RADIUS, 0.3 * min(box.width(), box.height()))
+        return centre, max(SOCKET_MIN_RADIUS, radius)
 
     def _eligible(self, name: str) -> bool:
         api = self.ui.service("transform")
@@ -241,15 +272,14 @@ class SwapGesture:
     # ---- Slide into place (visual only: the document already has them swapped) --------------
 
     def slide(self, slides: list[tuple[str, QPointF]]) -> None:
-        """Draw each item ``offset`` away from where it is, then glide it home."""
+        """Draw each item ``offset`` away from where the document has it, then glide it there.
+
+        Home is read from the document at every step, never from the item: the canvas may not
+        have caught up with the swap yet when the slide starts (its refresh comes a moment later)."""
         self.finish_slide()
-        canvas = self.ui.canvas
-        items = []
-        for name, offset in slides:
-            item = canvas.item(name)
-            if item is not None:
-                items.append((item, QPointF(item.pos()), self._local_offset(item, offset)))
-        if not items:
+        canvas, session = self.ui.canvas, self.ui.session
+        names = [(name, QPointF(offset)) for name, offset in slides if canvas.item(name) is not None]
+        if not names:
             return
         animation = QVariantAnimation()
         animation.setStartValue(0.0)
@@ -261,9 +291,15 @@ class SwapGesture:
             was = canvas.syncing
             canvas.syncing = True  # a visual offset, not an edit: nothing to commit
             try:
-                for item, home, offset in items:
+                for name, offset in names:
+                    item = canvas.item(name)  # the current one: a refresh may have replaced it
+                    rect = session.world_bounds(name) if session.scene.has(name) else None
+                    if item is None or rect is None:
+                        continue
                     try:
-                        item.setPos(home + offset * (1.0 - t))
+                        goal = _centre(rect) + offset * (1.0 - t)
+                        shift = goal - item.scene_content_rect().center()
+                        item.setPos(item.pos() + self._local_offset(item, shift))
                     except RuntimeError:
                         pass
             finally:
@@ -298,35 +334,49 @@ class SwapGesture:
             return
         if not view.display.show_overlays:
             return
+        socket = self.socket()
+        if socket is None:
+            return
+        centre, radius = socket
         now = self._now()
         painter.save()
         painter.setRenderHint(QPainter.Antialiasing)
         try:
             if self.armed:
-                self._paint_armed(view, painter, now - self.armed_at)
+                self._paint_armed(view, painter, now - self.armed_at, centre, radius)
             else:
-                held = now - self.rest_at
-                fade = min(1.0, max(0.0, (held - RING_DELAY_MS / 1000.0) / 0.1))
-                if fade > 0.0:
-                    self._paint_ring(painter, view.to_viewport(self.pointer), self.progress(), fade)
+                fade = min(1.0, (now - self.target_since) / (SOCKET_FADE_MS / 1000.0))
+                self._paint_socket(painter, centre, radius, fade, self.entered_at is not None, self.progress())
         except RuntimeError:  # an item went away mid-paint
             pass
         finally:
             painter.restore()
 
-    def _paint_ring(self, painter: QPainter, centre: QPointF, progress: float, fade: float) -> None:
-        box = QRectF(centre.x() - RING_RADIUS, centre.y() - RING_RADIUS, 2 * RING_RADIUS, 2 * RING_RADIUS)
-        painter.setBrush(QColor(16, 20, 26, int(150 * fade)))
-        painter.setPen(QPen(QColor(255, 255, 255, int(55 * fade)), 4.0))
+    def _paint_socket(self, painter: QPainter, centre: QPointF, radius: float, fade: float, inside: bool,
+                      progress: float) -> None:
+        """An empty socket (dashed rim) to aim for; inside it, it lights up and the ring fills."""
+        if inside:
+            radius *= 1.12
+        box = QRectF(centre.x() - radius, centre.y() - radius, 2 * radius, 2 * radius)
+        painter.setBrush(QColor(16, 20, 26, int((170 if inside else 120) * fade)))
+        if inside:
+            painter.setPen(QPen(QColor(255, 255, 255, int(60 * fade)), 4.0))
+        else:
+            rim = QColor(ACCENT)
+            rim.setAlpha(int(200 * fade))
+            pen = QPen(rim, 2.0, Qt.DashLine, Qt.RoundCap)
+            pen.setDashPattern([2.5, 2.5])
+            painter.setPen(pen)
         painter.drawEllipse(box)
-        arc = QColor(ACCENT)
-        arc.setAlpha(int(255 * fade))
-        painter.setPen(QPen(arc, 4.0, Qt.SolidLine, Qt.RoundCap))
-        painter.setBrush(Qt.NoBrush)
-        painter.drawArc(box, 90 * 16, -int(round(360 * 16 * progress)))  # clockwise from 12 o'clock
-        self._glyph(painter, centre, QColor(255, 255, 255, int(200 * fade)), 13)
+        if inside and progress > 0.0:
+            painter.setPen(QPen(ACCENT, 4.0, Qt.SolidLine, Qt.RoundCap))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawArc(box, 90 * 16, -int(round(360 * 16 * progress)))  # clockwise from 12 o'clock
+        glyph = QColor(ACCENT) if inside else QColor(255, 255, 255)
+        glyph.setAlpha(int((255 if inside else 190) * fade))
+        self._glyph(painter, centre, glyph, int(radius * 0.8))
 
-    def _paint_armed(self, view: Any, painter: QPainter, since: float) -> None:
+    def _paint_armed(self, view: Any, painter: QPainter, since: float, centre: QPointF, radius: float) -> None:
         canvas = self.ui.canvas
         target = canvas.item(self.target)
         dragged = canvas.item(self.dragged)
@@ -347,26 +397,26 @@ class SwapGesture:
         dash.setDashPattern([5, 4])
         painter.setPen(dash)
         painter.drawPolygon(ghost)
-        start = view.to_viewport(target.scene_content_rect().center())
-        end = view.to_viewport(self.start_rect.center())
-        self._arrow(painter, start, end)
-        # The badge, popping in.
+        self._arrow(painter, centre, view.to_viewport(self.start_rect.center()))
+        # The socket, filled: a badge popping in.
         t = min(1.0, since / (POP_MS / 1000.0))
-        scale = 1.0 + 0.45 * math.sin(math.pi * t) * (1.0 - t * 0.4)
-        centre = view.to_viewport(self.pointer)
-        radius = RING_RADIUS * scale
+        scale = 1.12 + 0.4 * math.sin(math.pi * t) * (1.0 - t * 0.4)
+        radius *= scale
         painter.setPen(QPen(QColor(16, 20, 26, 200), 2.0))
         painter.setBrush(ACCENT)
         painter.drawEllipse(centre, radius, radius)
-        self._glyph(painter, centre, QColor(16, 20, 26), int(14 * scale))
+        self._glyph(painter, centre, QColor(16, 20, 26), int(radius * 0.8))
 
     @staticmethod
     def _arrow(painter: QPainter, start: QPointF, end: QPointF) -> None:
         dx, dy = end.x() - start.x(), end.y() - start.y()
         length = math.hypot(dx, dy)
-        if length < 24.0:
+        if length < 60.0:
             return
         # Bow to one side, so it reads as a hop rather than a line through the dragged item.
+        start = QPointF(start.x() + dx / length * 26.0, start.y() + dy / length * 26.0)  # past the badge
+        dx, dy = end.x() - start.x(), end.y() - start.y()
+        length = math.hypot(dx, dy)
         nx, ny = -dy / length, dx / length
         bend = min(80.0, length * 0.25)
         control = QPointF((start.x() + end.x()) / 2 + nx * bend, (start.y() + end.y()) / 2 + ny * bend)
@@ -417,15 +467,17 @@ def activate_ui(ui: Any) -> None:
     ui.overlay(gesture.paint, order=43)
 
     def toggle() -> bool:
-        """Turn hold-to-swap on or off: drag an item onto another and hold still to swap their places."""
+        """Turn hold-to-swap on or off: drag an item into another's ⇄ socket and hold to swap their places."""
         gesture.set_enabled(not gesture.enabled)
-        ui.status(f"Hold to swap {'on' if gesture.enabled else 'off'}: drag an item onto another and hold still")
+        ui.status(f"Hold to swap {'on' if gesture.enabled else 'off'}: "
+                  "drag an item over another and rest in the ⇄ socket at its centre")
         ui.app.actions.refresh_states()
         return gesture.enabled
 
     ui.command("toggle", toggle, undoable=False, echo=False)
     ui.action("swap.toggle", "swap.toggle", "Hold to Swap While Dragging", category="Arrange", icon="swap",
               keywords="swap exchange trade places drag drop hold gesture",
-              tip="Drag an item onto another and hold still: a ring fills, and letting go swaps their places",
+              tip="Drag an item over another and rest in the ⇄ socket at its centre: a ring fills, and "
+                  "letting go swaps their places",
               checked=lambda: gesture.enabled)
     ui.menu("canvas", "swap.toggle", path="View", group="view.behaviour", order=1)

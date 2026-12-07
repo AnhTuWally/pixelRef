@@ -71,26 +71,31 @@ def test_swap_command_trades_centres_and_keeps_each_items_shape():
         h.close()
 
 
-def test_hold_still_over_an_item_arms_and_release_swaps():
+def _socket(h):
+    """B's swap socket: its centre (scene)."""
+    return h.item("B").scene_content_rect().center().toTuple()
+
+
+def test_resting_in_the_socket_arms_and_release_swaps():
     h = make()
     try:
         _two(h)
         gesture, clock = _gesture(h)
         a, b = _centre(h, "A"), _centre(h, "B")
+        socket = _socket(h)
         h.select(["A"])
-        h.drag(h.vp(100, 50), h.vp(520, 60), release=False)
+        h.drag(h.vp(100, 50), h.vp(*socket), release=False)
         gesture.tick()
-        assert gesture.target == "B" and not gesture.armed
-        assert 0.0 <= gesture.progress() < 1.0
+        assert gesture.target == "B" and gesture.entered_at is not None and not gesture.armed
         clock.t += 0.2
         gesture.tick()
         assert 0.3 < gesture.progress() < 1.0, gesture.progress()
-        h.grab()  # the ring paints
-        clock.t += 0.4
+        h.grab()  # the socket and its ring paint
+        clock.t += 0.3
         gesture.tick()
         assert gesture.armed and h.app.canvas.drop_claim == "swap"
         h.grab()  # the armed badge, glow and arrow paint
-        h.mouse("release", h.vp(520, 60))
+        h.mouse("release", h.vp(*socket))
         h.refresh()
         assert _close(_centre(h, "A"), b), (_centre(h, "A"), b)
         assert _close(_centre(h, "B"), a), "B goes where A was before the drag, not where it was dropped"
@@ -103,44 +108,71 @@ def test_hold_still_over_an_item_arms_and_release_swaps():
         h.close()
 
 
-def test_a_quick_drag_over_an_item_just_moves():
+def test_holding_on_the_item_away_from_its_socket_just_stacks():
     h = make()
     try:
         _two(h)
         gesture, clock = _gesture(h)
         b = _centre(h, "B")
         h.select(["A"])
-        h.drag(h.vp(100, 50), h.vp(520, 60), release=False)
-        gesture.tick()
-        clock.t += 0.1
-        gesture.tick()
-        h.mouse("release", h.vp(520, 60))
+        _hold_over(h, gesture, clock, (100, 50), (450, 40), hold_s=2.0)  # on B, near its corner
+        assert gesture.target == "B", "the socket shows"
+        assert gesture.entered_at is None and not gesture.armed, "but only the socket swaps"
+        h.grab()  # the empty socket paints
+        h.mouse("release", h.vp(450, 40))
         h.refresh()
         assert _close(_centre(h, "B"), b), "B stays put"
-        assert _close(_centre(h, "A"), (520, 60))
+        assert _close(_centre(h, "A"), (450, 40)), "A stays where it was dropped, on top of B"
     finally:
         h.close()
 
 
-def test_moving_on_resets_the_hold_and_moving_off_disarms():
+def test_a_quick_pass_through_the_socket_just_moves():
     h = make()
     try:
         _two(h)
         gesture, clock = _gesture(h)
         b = _centre(h, "B")
+        socket = _socket(h)
         h.select(["A"])
-        h.drag(h.vp(100, 50), h.vp(520, 60), release=False)
+        h.drag(h.vp(100, 50), h.vp(*socket), release=False)
         gesture.tick()
-        clock.t += 0.3
-        h.mouse("move", h.vp(560, 80), buttons=Qt.LeftButton)  # still over B, but moving
+        clock.t += 0.1
         gesture.tick()
-        clock.t += 0.3
-        gesture.tick()
-        assert not gesture.armed, "the hold starts again when the pointer moves on"
-        clock.t += 0.3
+        h.mouse("release", h.vp(*socket))
+        h.refresh()
+        assert _close(_centre(h, "B"), b), "B stays put"
+        assert _close(_centre(h, "A"), socket)
+    finally:
+        h.close()
+
+
+def test_leaving_the_socket_disarms():
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h)
+        b = _centre(h, "B")
+        socket = _socket(h)
+        h.select(["A"])
+        _hold_over(h, gesture, clock, (100, 50), socket)
+        assert gesture.armed
+        h.mouse("move", h.vp(socket[0] - 3, socket[1] + 3), buttons=Qt.LeftButton)  # a wobble stays in
         gesture.tick()
         assert gesture.armed
-        h.mouse("move", h.vp(300, 400), buttons=Qt.LeftButton)  # off B
+        h.mouse("move", h.vp(450, 40), buttons=Qt.LeftButton)  # still on B, out of the socket
+        gesture.tick()
+        assert gesture.target == "B" and not gesture.armed and h.app.canvas.drop_claim is None
+        clock.t += 1.0
+        gesture.tick()
+        assert not gesture.armed, "it arms only in the socket"
+        h.mouse("move", h.vp(*socket), buttons=Qt.LeftButton)  # back in: the hold starts again
+        gesture.tick()
+        assert not gesture.armed
+        clock.t += 0.5
+        gesture.tick()
+        assert gesture.armed
+        h.mouse("move", h.vp(300, 400), buttons=Qt.LeftButton)  # off B altogether
         gesture.tick()
         assert not gesture.armed and gesture.target is None and h.app.canvas.drop_claim is None
         h.mouse("release", h.vp(300, 400))
@@ -157,9 +189,9 @@ def test_dragging_several_items_never_arms():
         h.add_image("C", 0, 300)
         gesture, clock = _gesture(h)
         h.select(["A", "C"])
-        _hold_over(h, gesture, clock, (100, 50), (520, 60))
+        _hold_over(h, gesture, clock, (100, 50), _socket(h))
         assert not gesture.armed and gesture.target is None
-        h.mouse("release", h.vp(520, 60))
+        h.mouse("release", h.vp(*_socket(h)))
     finally:
         h.close()
 
@@ -173,9 +205,9 @@ def test_turned_off_it_never_arms():
         try:
             assert not gesture.enabled
             h.select(["A"])
-            _hold_over(h, gesture, clock, (100, 50), (520, 60))
+            _hold_over(h, gesture, clock, (100, 50), _socket(h))
             assert not gesture.armed
-            h.mouse("release", h.vp(520, 60))
+            h.mouse("release", h.vp(*_socket(h)))
         finally:
             h.trigger("swap.toggle")
         assert gesture.enabled
@@ -216,5 +248,28 @@ def test_slide_is_visual_only():
         gesture.finish_slide()
         h.app.canvas.commit_dirty()
         assert h.attr("A", "translate") == before, "the slide never writes to the document"
+    finally:
+        h.close()
+
+
+def test_after_release_both_items_end_up_swapped_on_screen():
+    """No forced refresh: the canvas updates and the slide runs as they do in the app."""
+    from PySide6.QtTest import QTest
+
+    h = make()
+    try:
+        _two(h)
+        gesture, clock = _gesture(h)
+        a, b = _centre(h, "A"), _centre(h, "B")
+        h.select(["A"])
+        _hold_over(h, gesture, clock, (100, 50), _socket(h))
+        assert gesture.armed
+        h.mouse("release", h.vp(*_socket(h)))
+        QTest.qWait(500)  # the slide (and the canvas catching up) runs to its end
+        assert _close(_centre(h, "A"), b) and _close(_centre(h, "B"), a)
+        shown_a = h.item("A").scene_content_rect().center().toTuple()
+        shown_b = h.item("B").scene_content_rect().center().toTuple()
+        assert _close(shown_a, b, 1.0), ("A is drawn where the document has it", shown_a, b)
+        assert _close(shown_b, a, 1.0), ("B is drawn where A was", shown_b, a)
     finally:
         h.close()

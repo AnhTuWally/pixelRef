@@ -3,4 +3,4 @@ name = "Hold to swap"
 version = "1.0.0"
 api = 1
 requires = ["arrange", "transform"]
-description = "Drag an item onto another and hold still: a ring fills, and letting go swaps their places."
+description = "Drag an item over another and rest in the ⇄ socket at its centre: a ring fills, and letting go swaps their places."

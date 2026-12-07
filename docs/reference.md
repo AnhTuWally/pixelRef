@@ -395,11 +395,12 @@ adjusted by its handles without leaving the tool.
   grid. The *Arrange* menu also normalizes height, width or size and aligns
   edges and centres. With fewer than two items selected, arranging works on
   everything.
-- **Swap places:** drag an item onto another and hold still. A ring fills
-  around the pointer; when it's full the other item glows and shows where it
-  will go, and letting go swaps the two (each centre goes where the other's
-  was; sizes, rotation and stacking stay). Move on before the ring fills, or
-  off the item, for an ordinary move. One undo puts both back. With two items
+- **Swap places:** drag an item over another and a small ⇄ socket shows at
+  that item's centre. Rest the pointer in the socket: a ring fills, the other
+  item glows and shows where it will go, and letting go swaps the two (each
+  centre goes where the other's was; sizes, rotation and stacking stay).
+  Dropping anywhere else on the item just stacks it there, and leaving the
+  socket before letting go cancels the swap. One undo puts both back. With two items
   selected, *Arrange ▸ Swap Positions* does the same. Turn the gesture off
   with *View ▸ Hold to Swap While Dragging*.
 - Commands: `arrange(mode="optimal"|"horizontal"|"vertical"|"grid", nodes,

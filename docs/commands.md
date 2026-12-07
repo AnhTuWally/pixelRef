@@ -879,7 +879,7 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
-| `swap.toggle()` |  |  | Turn hold-to-swap on or off: drag an item onto another and hold still to swap their places. |
+| `swap.toggle()` |  |  | Turn hold-to-swap on or off: drag an item into another's ⇄ socket and hold to swap their places. |
 
 ## templates
 
