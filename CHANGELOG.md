@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-07
+
 ### Added
 
 - **Swap mode** (`Alt+S`, *Arrange ▸ Swap Mode*; `Esc` to leave). Drag an item over
@@ -21,6 +23,16 @@ All notable changes to pixelRef are documented here.
   20 px to start), or lined up with their edges and centres. Bands show the gaps as
   you come near; the item leans in, clicks into place with a small bounce, and holds
   until you pull it away. Hold `Ctrl` to move freely.
+
+### Changed
+
+- New boards are saved to `Documents/pixelRef/boards`, and your plugins live in
+  `Documents/pixelRef/plugins`. Plugins in the old app-data folder are moved there on
+  first start and keep their approval. Boards already in `Documents/pixelRef` stay put.
+
+### Fixed
+
+- The link tool reaches the centre of an unfilled rectangle.
 
 ## [1.5.9] - 2026-12-07
 

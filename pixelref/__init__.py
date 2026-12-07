@@ -9,4 +9,4 @@
 * ``pixelref/builtins`` the plugins that provide every feature
 """
 
-__version__ = "1.5.9"
+__version__ = "1.6.0"
