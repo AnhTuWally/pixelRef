@@ -85,7 +85,7 @@ always current:
 Each entry lists how to use the feature, its keys, the commands behind it and
 the plugin that provides it.
 
-### Canvas and navigation (`navigation`, `minimap`, `canvas_background`, `snap`)
+### Canvas and navigation (`navigation`, `minimap`, `canvas_background`, `snap`, `magnet`)
 
 - Zoom with the wheel. Pan with a middle- or right-drag, or `Space`+drag.
 - `F` frames the selection (or everything), `Shift+F` or `Home` frames
@@ -108,6 +108,16 @@ the plugin that provides it.
   Holding `Ctrl` while dragging flips snapping for that drag. Snapping works
   with the pattern hidden too; it's your preference, not saved in the scene.
   *Transform → Snap Selection to Grid* lines each selected item up.
+- **Magnet**: `Alt+;`, *View → Magnet*, or the *Magnet* row in the Canvas panel
+  makes moves snap the selection to the items near it (same parent): beside
+  them at one of the gaps in the row (canvas pixels, default `0, 10, 20`), or
+  lined up with their edges and centres. An edge is caught within a few screen
+  pixels (*Strength*: gentle 4, normal 6, strong 9) and let go at twice that;
+  gaps too close together on screen at the current zoom are skipped. The magnet
+  wins over the grid on the axis it holds. `Ctrl` while dragging moves freely.
+  Catches spring into place; *View → Reduce Magnet Motion* turns that off.
+  A preference, not saved in the scene. Commands: `magnet.toggle`,
+  `magnet.set_gaps`, `magnet.set_strength`, `magnet.set_reduced_motion`.
 - Commands: `navigation.frame`, `frame_all`, `frame_selected`, `zoom`,
   `zoom_by`, `pan`, `set_camera`, `flip`; `minimap.toggle`, `minimap.place`;
   `canvas_background.set(background=[r, g, b], pattern="dots")`;

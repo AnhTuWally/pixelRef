@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import inspect
+import time
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPolygonF, QTransform
 from PySide6.QtWidgets import QApplication, QGraphicsItem, QInputDialog
 
@@ -41,6 +42,8 @@ class SelectTool(Tool):
         self.op: dict[str, Any] | None = None
         self.hover_item: Any = None
         self.zone = DeadZone()  # a press on an item moves nothing until it leaves this
+        self.timer: QTimer | None = None  # animates the magnet's springs while a drag needs it
+        self._last_tick = 0.0
 
     @property
     def busy(self) -> bool:
@@ -55,6 +58,7 @@ class SelectTool(Tool):
 
     def deactivate(self) -> None:
         self.op = None
+        self._stop_timer()
         self.zone.release()
         self.ui.app.set_selection_live(False)
         self.hover_item = None
@@ -91,20 +95,19 @@ class SelectTool(Tool):
                 if self.zone.holds(e.pos):
                     return HANDLED  # a hand's wobble during a click: the item stays put
                 # Out of the zone: Qt moves from the press point, so the item catches up with no lag.
-                snap = self.ui.service("snap")
-                snapping = snap is not None and snap.active(e.ctrl)
+                snapping, magnet = self._snap_modes(e.ctrl)
                 if "own" not in op:  # the start state, kept so we can take the move over from Qt at any point
-                    op["own"] = self._start_snap_move()
+                    op["own"] = self._start_snap_move(e.view)
                     op["taken"] = False
                     # Where the selection was, drawn as a ghost until you let go (a copy: the cache changes).
                     op["ghost"] = QPainterPath(_outline_paths(self.ui, e.view)[0])
                 if op["own"] is None:
                     return DEFAULT
                 if not op["taken"]:
-                    if not (snapping or e.shift):
+                    if not (snapping or magnet or e.shift):
                         return DEFAULT  # a plain move: Qt moves the items
                     op["taken"] = True  # snapping or an axis lock: we move them, for the rest of the drag
-                self._snap_move(op, e.scene_pos - op["press"], snapping, e.shift)
+                self._snap_move(op, e.scene_pos - op["press"], snapping, e.shift, magnet)
                 e.view.viewport().update()
                 return HANDLED
             rect = QRectF(op["origin"], e.pos).normalized()
@@ -117,6 +120,7 @@ class SelectTool(Tool):
                 return None
             self.op = None
             if op["kind"] == "move":
+                self._land(op)
                 canvas.end_interaction("Move")
                 if self.zone.armed:  # never moved: a click, so it selects just the clicked item, as a still click does
                     self.zone.release()
@@ -159,7 +163,19 @@ class SelectTool(Tool):
 
     # ---- Snapped moves (the snap plugin) -------------------------------------------------
 
-    def _start_snap_move(self) -> dict[str, Any] | None:
+    def _snap_modes(self, ctrl: bool) -> tuple[bool, bool]:
+        """Whether this move snaps to the grid, and to nearby items (the magnet).
+
+        Ctrl is the free move: with either on, it turns both off. With both off, it turns the grid on."""
+        snap = self.ui.service("snap")
+        mag = self.ui.service("magnet")
+        grid_on = snap is not None and snap.enabled
+        magnet_on = mag is not None and mag.enabled
+        if grid_on or magnet_on:
+            return grid_on and not ctrl, magnet_on and not ctrl
+        return snap is not None and ctrl, False
+
+    def _start_snap_move(self, view: Any = None) -> dict[str, Any] | None:
         """Move the selection ourselves (not Qt) so the whole selection snaps as one."""
         targets = self.ui.canvas.transform_targets()
         if not targets:
@@ -171,10 +187,36 @@ class SelectTool(Tool):
             parent = item.parentItem()
             parent_inv = parent.sceneTransform().inverted()[0] if parent is not None else QTransform()
             moving.append((item, item.sceneTransform(), parent_inv))
-        return {"targets": moving, "bounds": bounds, "guides": ([], []), "axis": None}
+        magnet = None
+        mag = self.ui.service("magnet")
+        if mag is not None and mag.enabled and view is not None:
+            start = (bounds.left(), bounds.top(), bounds.right(), bounds.bottom())
+            magnet = mag.begin(view, start, self._neighbour_rects(view, targets))
+        return {"targets": moving, "bounds": bounds, "guides": ([], []), "axis": None, "magnet": magnet}
 
-    def _snap_move(self, op: dict[str, Any], delta: QPointF, snapping: bool, lock: bool = False) -> None:
-        """Move the selection by *delta* from where it started: snapped, and with *lock* along one axis."""
+    def _neighbour_rects(self, view: Any, targets: list[Any]) -> list[tuple[float, float, float, float]]:
+        """What the magnet can stick to: the other visible items beside the selection (same parent)."""
+        moving = set(targets)
+        parents = {item.parentItem() for item in targets}
+        selected = self.ui.session.selection.name_set
+        shows = view.display.shows
+        rects = []
+        for item in self.ui.canvas.content_items():
+            try:
+                if (item in moving or item.node_name in selected or item.parentItem() not in parents
+                        or not item.isVisible() or getattr(item, "ghosted", False) or not shows(item.node_name)):
+                    continue
+                r = item.scene_content_rect()
+            except RuntimeError:  # replaced by a refresh
+                continue
+            if r.width() > 0.0 or r.height() > 0.0:
+                rects.append((r.left(), r.top(), r.right(), r.bottom()))
+        return rects
+
+    def _snap_move(self, op: dict[str, Any], delta: QPointF, snapping: bool, lock: bool = False,
+                   magnet: bool = False) -> None:
+        """Move the selection by *delta* from where it started: snapped (to the grid, or by the magnet to
+        nearby items), and with *lock* along one axis."""
         state = op["own"]
         snap = self.ui.service("snap")
         b = state["bounds"]
@@ -184,28 +226,90 @@ class SelectTool(Tool):
             dy = 0.0
         elif axis == "v":
             dx = 0.0
+        view = op["view"]  # snap to the grid lines (and at the distances) this view shows
+        mm = state.get("magnet")
+        mx, my = mm.solve(dx, dy, magnet, axis) if mm is not None else (None, None)
         guides: tuple[list[float], list[float]] = ([], [])
-        if snapping and snap is not None:
-            view = op["view"]  # snap to the grid lines this view draws
-            dx, dy = snap.delta((b.left(), b.top(), b.width(), b.height()), dx, dy, view)
+        if snapping and snap is not None:  # the grid, on any axis the magnet leaves alone
+            gx, gy = snap.delta((b.left(), b.top(), b.width(), b.height()), dx, dy, view)
+            dx = gx if mx is None else mx
+            dy = gy if my is None else my
             if axis == "h":  # snapping must not push the selection off its axis
                 dy = 0.0
             elif axis == "v":
                 dx = 0.0
-            guides = ([x for x in (b.left() + dx, b.right() + dx) if axis != "v" and snap.on_grid(x, view)],
-                      [y for y in (b.top() + dy, b.bottom() + dy) if axis != "h" and snap.on_grid(y, view)])
+            guides = ([x for x in (b.left() + dx, b.right() + dx)
+                       if axis != "v" and mx is None and snap.on_grid(x, view)],
+                      [y for y in (b.top() + dy, b.bottom() + dy)
+                       if axis != "h" and my is None and snap.on_grid(y, view)])
+        else:
+            dx = dx if mx is None else mx
+            dy = dy if my is None else my
         state["guides"] = guides
         state["axis"] = axis
+        if mm is not None:
+            self._place(state, *mm.show(dx, dy, (snapping, magnet)))
+            if mm.animating:
+                self._start_timer()
+        else:
+            self._place(state, dx, dy)
+        x, y = b.left() + dx, b.top() + dy
+        snapped = " · snapped to grid" if snapping and (mx is None or my is None) else ""
+        stuck = mm.status() if mm is not None else ""
+        locked = {"h": " · locked horizontal", "v": " · locked vertical"}.get(axis, "")
+        free = "Ctrl moves freely" if (mm is not None or snapping) else "Ctrl flips snapping"
+        self.ui.status(f"Move to {x:.0f}, {y:.0f}{locked}{snapped}{stuck} · Shift locks an axis · {free}")
+
+    def _place(self, state: dict[str, Any], dx: float, dy: float) -> None:
+        """Show the selection moved by (dx, dy) from where the drag started."""
         shift = QTransform.fromTranslate(dx, dy)
         for item, s0, parent_inv in state["targets"]:
             try:
                 item.set_local_transform(s0 * shift * parent_inv)
             except RuntimeError:  # the item was replaced by a refresh
                 pass
-        x, y = b.left() + dx, b.top() + dy
-        snapped = " · snapped to grid" if snapping else ""
-        locked = {"h": " · locked horizontal", "v": " · locked vertical"}.get(axis, "")
-        self.ui.status(f"Move to {x:.0f}, {y:.0f}{locked}{snapped} · Shift locks an axis · Ctrl flips snapping")
+
+    def _land(self, op: dict[str, Any]) -> None:
+        """The drag ends: a springing selection lands on its target, so that is what is saved."""
+        self._stop_timer()
+        state = op.get("own") if op.get("taken") else None
+        mm = state.get("magnet") if state else None
+        if mm is not None:
+            self._place(state, *mm.finish())
+
+    # ---- The magnet's springs -------------------------------------------------------------------
+
+    def _start_timer(self) -> None:
+        if self.timer is None:
+            self.timer = QTimer()
+            self.timer.setInterval(16)
+            self.timer.timeout.connect(self._tick)
+        if not self.timer.isActive():
+            self._last_tick = time.monotonic()
+            self.timer.start()
+
+    def _stop_timer(self) -> None:
+        if self.timer is not None:
+            self.timer.stop()
+
+    def _tick(self) -> None:
+        """A frame of the magnet's springs: the selection settles where it is going."""
+        op = self.op
+        state = op.get("own") if op is not None and op.get("taken") else None
+        mm = state.get("magnet") if state else None
+        if mm is None:
+            self._stop_timer()
+            return
+        now = time.monotonic()
+        mm.step(now - self._last_tick)
+        self._last_tick = now
+        self._place(state, *mm.shown())
+        try:
+            op["view"].viewport().update()
+        except RuntimeError:
+            pass
+        if not mm.animating:
+            self._stop_timer()
 
     def hover(self, e: PointerEvent) -> None:
         hovered = e.item
@@ -229,6 +333,9 @@ class SelectTool(Tool):
         if op is not None and op["kind"] == "move" and op.get("ghost") is not None:
             self._paint_ghost(view, painter, op["ghost"])
         if op is not None and op.get("taken"):
+            mm = op["own"].get("magnet")
+            if mm is not None:
+                mm.paint(view, painter, *mm.shown())
             self._paint_axis(view, painter, op["own"])
             self._paint_guides(view, painter, op["own"]["guides"])
             return

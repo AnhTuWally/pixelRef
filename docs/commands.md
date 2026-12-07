@@ -565,6 +565,20 @@ the rest also work headless (batch mode, scripts).
 | `macros.run(commands: list[str] \| None = None, python: str \| None = None, script: str \| None = None, label: str = 'Macro')` | `run_macro` | yes | Run a macro as one undo step: action/command names in order, Python code or a script file. |
 | `macros.run_script(path: str)` | `run_user_script` | yes | Run a script file from the scripts folder (or a full path) as one undo step. |
 
+## magnet
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `magnet.enabled()` |  |  | Whether dragged items snap to the items near them. |
+| `magnet.gaps()` |  |  | The gaps items snap at, in canvas pixels. |
+| `magnet.set_enabled(on: bool = True)` |  |  | Turn the magnet on or off: dragged items snap edge to edge with items near them (a preference). |
+| `magnet.set_gaps(gaps: Any)` |  |  | Set the gaps items snap at, in canvas pixels: a list or text like "0, 10, 20". |
+| `magnet.set_reduced_motion(on: bool = True)` |  |  | Snap at once, with no spring or flash. |
+| `magnet.set_strength(strength: str = 'normal')` |  |  | How strongly the magnet pulls: gentle, normal or strong. |
+| `magnet.toggle()` | `toggle_magnet` |  | Turn the magnet on or off. |
+| `magnet.toggle_reduced_motion()` |  |  | Turn the magnet's spring and flash off or back on. |
+| `magnet.toggle_ui()` |  |  | Turn the magnet on or off, and say so. |
+
 ## mcp
 
 | Command | Alias | Undo | Description |
