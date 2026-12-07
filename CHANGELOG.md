@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-07
+
 ### Changed
 
 - When the daily update check finds a new version, a toast says so once, with a
