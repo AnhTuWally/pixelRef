@@ -261,6 +261,18 @@ def test_canvas_panel_row_stays_in_sync():
         h.close()
 
 
+def test_the_magnet_is_on_until_you_turn_it_off():
+    h = make()
+    try:
+        h.session.settings.remove("plugins/magnet/enabled")  # a profile that never chose
+        assert h.service("magnet").enabled
+        h.run("magnet.toggle")
+        assert h.service("magnet").enabled is False  # and the choice sticks
+    finally:
+        magnet_on(h, False)
+        h.close()
+
+
 def test_commands_work_headless():
     from pixelref.core.session import Session
 

@@ -64,7 +64,7 @@ class MagnetApi:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.settings.value("enabled", False, type=bool))
+        return bool(self.settings.value("enabled", True, type=bool))
 
     def set_enabled(self, on: bool) -> None:
         if bool(on) != self.enabled:
@@ -147,7 +147,7 @@ def activate(ctx: Any) -> None:
     ctx.provide_service("magnet", api)
 
     def set_enabled(on: bool = True) -> bool:
-        """Turn the magnet on or off: dragged items snap edge to edge with items near them (a preference)."""
+        """Turn the magnet on or off: dragged items snap edge to edge with items near them (a preference, on at first)."""
         api.set_enabled(on)
         return api.enabled
 

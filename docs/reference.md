@@ -108,7 +108,7 @@ the plugin that provides it.
   Holding `Ctrl` while dragging flips snapping for that drag. Snapping works
   with the pattern hidden too; it's your preference, not saved in the scene.
   *Transform → Snap Selection to Grid* lines each selected item up.
-- **Magnet**: `Alt+;`, *View → Magnet*, or the *Magnet* row in the Canvas panel
+- **Magnet** (on until you turn it off): `Alt+;`, *View → Magnet*, or the *Magnet* row in the Canvas panel
   makes moves snap the selection to the items near it (same parent): beside
   them at one of the gaps in the row (canvas pixels, default `0, 10, 20`), or
   lined up with their edges and centres. An edge is caught within a few screen

@@ -54,6 +54,9 @@ APP.setOrganizationName("pixelRef")
 # Restoring the workspace is on for a profile that never chose; the tests that are not about it run
 # as if the user had turned it off (the ones that are about it set or clear this themselves).
 QSettings().setValue("plugins/file/workspace_restore", "empty")
+# The magnet is on for a profile that never chose; drags in tests that are not about it move freely
+# (the magnet's own tests turn it on, and one checks the default with the setting cleared).
+QSettings().setValue("plugins/magnet/enabled", False)
 # The offscreen platform's clipboard crashes Qt at interpreter exit if it still holds data
 # (a PySide/Qt issue, not pixelRef's: the windows platform is fine), so empty it first.
 atexit.register(lambda: QApplication.clipboard().clear())

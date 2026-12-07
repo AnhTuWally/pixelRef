@@ -16,8 +16,8 @@ All notable changes to pixelRef are documented here.
   picture. Hovering a group shows the tag; inside a group, an "Inside …" tag marks it.
 - **Swap Positions** (*Arrange* menu, with two items selected) and the
   `arrange.swap` command do the same without the drag.
-- **Magnet.** Turn it on with `Alt+;` (or *View ▸ Magnet*, or the Canvas panel) and
-  dragged items snap to the items near them: beside them at your gaps (0, 10 and
+- **Magnet**, on from the start (`Alt+;`, *View ▸ Magnet* or the Canvas panel turns it
+  off): dragged items snap to the items near them: beside them at your gaps (0, 10 and
   20 px to start), or lined up with their edges and centres. Bands show the gaps as
   you come near; the item leans in, clicks into place with a small bounce, and holds
   until you pull it away. Hold `Ctrl` to move freely.

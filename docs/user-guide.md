@@ -57,8 +57,9 @@ searches every command.
   grid lines. Snapping follows the lines you see: the *Grid size*, or the
   coarser lines drawn when you zoom far out. Hold `Ctrl` while dragging to
   flip snapping for that drag.
-- **Magnet:** `Alt+;`, *View → Magnet*, or the *Magnet* row in the Canvas
-  settings makes dragged items snap to the items near them:
+- **Magnet:** on from the start. Dragged items snap to the items near them
+  (`Alt+;`, *View → Magnet*, or the *Magnet* row in the Canvas settings turns
+  it off and on):
   - **beside** another item, at one of your gaps (*0, 10, 20* px by default;
     type your own in the row), or **lined up** with its edges or centre;
   - as you come near, faint bands outside the other item's edge show the gaps.
