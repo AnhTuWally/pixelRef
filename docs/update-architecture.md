@@ -12,13 +12,39 @@ to the UI; the activation helper (M4) exists but is disabled behind a build flag
   names or board content, and a generic `User-Agent`.
 - When a newer eligible release exists the status bar shows **Update available: x.y.z**. Click it
   for the notes, a link to the release page, **Later** and **Skip This Version**.
+- The first automatic check that finds a version also shows a toast for it, with a **Details**
+  button, once per version (`updates/announced_version`). A skipped version is never announced.
+- The found version is saved as `updates/pending_version` (cleared by an "up to date" answer, and
+  when it is skipped or no longer newer than the running copy). The check result itself lives only in
+  memory, so while a version is pending the check a few seconds after launch runs even inside the
+  daily interval; otherwise the status-bar note would vanish after a restart until the next day.
 - **Help → Check for Updates…** checks now, even if automatic checks are off.
   **Update Settings…** (command search) holds the automatic-check switch, the Stable/Beta channel and
   the last successful check.
 - Failures are reported as what they are (offline, rate-limited, unreadable answer). They are
   never shown as "up to date", never interrupt your work and never open a dialog by themselves.
+- `PIXELREF_FAKE_UPDATE=99.0.0` (for trying the experience) makes every check answer that this
+  version is available, without the network. The toast shows on every launch and nothing about the
+  check is saved, so the real schedule is unaffected. A tag with `-` (`99.0.0-beta.1`) is a
+  pre-release and shows only on the Beta channel.
 - `PIXELREF_DISABLE_UPDATE_CHECK=1` disables the automatic check. The app works the same with no
   network, or with the Updates plugin disabled in the Plugins window.
+
+### Cost of the launch re-check
+
+While an update is pending, every launch makes one extra GitHub request. That is accepted for now:
+it stops once the user updates or skips the version, and a failed check is silent. The one setting
+where it matters is many installs behind one public IP (a studio): GitHub allows 60 anonymous
+requests an hour per IP, so busy launches could hit the limit, and checks then fail quietly until it
+resets. If that becomes a problem, two ways to remove or soften it:
+
+- **Show the note from the saved version, fetch on click.** At launch, show
+  **Update available: x.y.z** from `pending_version` with no request; fetch the release only when the
+  user clicks, then open the dialog (or say the release is gone and clear the note). Zero launch
+  requests, and the note also shows offline. Costs a "saved only" state for the note and a wait on click.
+- **Conditional requests.** Send the last answer's `ETag` as `If-None-Match`; GitHub answers
+  `304 Not Modified`, which it says does not count against the rate limit (unverified for
+  anonymous requests). Still one request per launch, but cheaper; little code.
 
 ## Rules
 

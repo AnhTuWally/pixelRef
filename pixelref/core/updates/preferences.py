@@ -8,6 +8,7 @@ import time
 
 from ..settings import Settings
 from .models import Channel
+from .versions import Version, try_parse_version
 
 CHECK_ENABLED = "updates/check_enabled"
 CHECK_INTERVAL = "updates/check_interval"      # hours
@@ -16,6 +17,8 @@ AUTO_DOWNLOAD = "updates/auto_download"
 LAST_SUCCESSFUL_CHECK = "updates/last_successful_check"  # epoch seconds
 LAST_ATTEMPT = "updates/last_attempt"
 DISMISSED_VERSION = "updates/dismissed_version"
+ANNOUNCED_VERSION = "updates/announced_version"  # the last version a toast announced
+PENDING_VERSION = "updates/pending_version"  # newer version the last successful check found
 
 DEFAULT_INTERVAL_HOURS = 24
 MIN_INTERVAL_HOURS = 1
@@ -72,6 +75,32 @@ class UpdatePreferences:
     @dismissed_version.setter
     def dismissed_version(self, value: str) -> None:
         self._s.setValue(DISMISSED_VERSION, value)
+
+    @property
+    def announced_version(self) -> str:
+        return self._s.value(ANNOUNCED_VERSION, "", type=str)
+
+    @announced_version.setter
+    def announced_version(self, value: str) -> None:
+        self._s.setValue(ANNOUNCED_VERSION, value)
+
+    @property
+    def pending_version(self) -> str:
+        return self._s.value(PENDING_VERSION, "", type=str)
+
+    @pending_version.setter
+    def pending_version(self, value: str) -> None:
+        self._s.setValue(PENDING_VERSION, value)
+
+    def update_pending(self, installed: Version) -> bool:
+        """Whether the last successful check found a version newer than ``installed`` that wasn't skipped.
+        A stale entry (the user updated by hand, or skipped it) is cleared."""
+        pending = try_parse_version(self.pending_version)
+        if pending is None or not pending > installed or self.pending_version == self.dismissed_version:
+            if self.pending_version:
+                self.pending_version = ""
+            return False
+        return self.check_enabled
 
     def record_attempt(self, success: bool) -> None:
         """Attempts and successes are cached separately, so a failure never reads as a fresh check."""

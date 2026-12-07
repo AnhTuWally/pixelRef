@@ -7,11 +7,16 @@ folder is writable. The app itself never replaces a file: it stages a verified u
 independent helper, after the normal close flow (unsaved-board prompts) has agreed.
 
 The check runs on a worker thread, at most about once a day, and every failure is shown as what it
-is (offline, rate-limited, unreadable), never as "up to date". Set ``PIXELREF_DISABLE_UPDATE_CHECK=1``
-to turn off the automatic check entirely (the tests do)."""
+is (offline, rate-limited, unreadable), never as "up to date". An automatic check that finds a new
+version announces it once with a toast; after that only the status-bar note shows it. Set
+``PIXELREF_DISABLE_UPDATE_CHECK=1`` to turn off the automatic check entirely (the tests do).
+
+For trying the experience: ``PIXELREF_FAKE_UPDATE=99.0.0`` makes every check answer "99.0.0 is
+available" without touching the network, and keeps the check's bookkeeping out of the saved settings."""
 
 from __future__ import annotations
 
+import json
 import os
 import time
 from datetime import datetime
@@ -28,6 +33,8 @@ from pixelref.plugin_api import APP_VERSION
 STARTUP_DELAY_MS = 8000
 ACK_DELAY_MS = 2000
 POLL_MS = 30 * 60 * 1000
+FAKE_UPDATE_ENV = "PIXELREF_FAKE_UPDATE"
+ANNOUNCE_MS = 10000
 
 MESSAGES = {
     UpdateState.UP_TO_DATE: "pixelRef is up to date.",
@@ -36,6 +43,18 @@ MESSAGES = {
     UpdateState.INVALID_METADATA: "Couldn't check for updates: GitHub's answer wasn't readable.",
     UpdateState.UNSUPPORTED_PLATFORM: "Update checks aren't available for this platform.",
 }
+
+
+def fake_fetch(version: str) -> Callable:
+    """A fetcher that answers like GitHub with one release, ``version``, and never uses the network."""
+    from pixelref.core.updates.models import RELEASES_PAGE, FetchResponse
+
+    tag = version if version.startswith("v") else f"v{version}"
+    notes = (f"Simulated release {tag} (set by {FAKE_UPDATE_ENV}).\n\n"
+             "### Added\n- Something new to try.\n\n### Fixed\n- A bug you never noticed.")
+    body = json.dumps([{"tag_name": tag, "name": tag, "draft": False, "prerelease": "-" in tag, "body": notes,
+                        "html_url": RELEASES_PAGE, "assets": []}]).encode()
+    return lambda url, timeout=0.0: FetchResponse(200, body, {})
 
 
 def activate_ui(ui: Any) -> None:
@@ -88,7 +107,8 @@ def activate_ui(ui: Any) -> None:
             super().__init__()
             self.state = UpdateState.IDLE
             self.result: DiscoveryResult | None = None
-            self.fetch: Callable = default_fetch
+            self.simulated = os.environ.get(FAKE_UPDATE_ENV, "").strip()
+            self.fetch: Callable = fake_fetch(self.simulated) if self.simulated else default_fetch
             self.manual = False
             # Everything below can be replaced by tests.
             self.opener: Callable = default_opener
@@ -126,18 +146,51 @@ def activate_ui(ui: Any) -> None:
             self.result, self.state = result, result.state
             if result.state is not UpdateState.AVAILABLE or self.prep_state != "ready":
                 self.prep_state, self.staged, self.prep_error = "idle", None, ""
-            prefs.record_attempt(not result.is_failure)
+            if not self.simulated:  # a pretend answer must not change when the real check next runs
+                prefs.record_attempt(not result.is_failure)
+                if result.state is UpdateState.AVAILABLE:
+                    prefs.pending_version = str(result.release.version)
+                elif result.state is UpdateState.UP_TO_DATE:
+                    prefs.pending_version = ""
             self.changed.emit()
             if self.manual:
                 if result.state is UpdateState.AVAILABLE:
                     show_available()
                 else:
                     ui.toast(result.message or MESSAGES.get(result.state, ""))
+            else:
+                self.announce()
+
+        def announce(self) -> bool:
+            """After an automatic check: one toast per new version, never for a skipped one. The
+            status-bar note stays either way."""
+            found = self.available
+            version = str(found.release.version) if found is not None else ""
+            if not version:
+                return False
+            if not self.simulated:  # simulated: announce on every launch
+                if version in (prefs.dismissed_version, prefs.announced_version):
+                    return False
+                prefs.announced_version = version
+            ui.toast(f"pixelRef {version} is available.", duration_ms=ANNOUNCE_MS,
+                     actions=[("Details", show_available)])
+            return True
 
         @property
         def available(self) -> DiscoveryResult | None:
             r = self.result
             return r if r is not None and r.state is UpdateState.AVAILABLE else None
+
+        def startup_check(self) -> bool:
+            """The first check after launch. It also runs inside the daily interval when the last check found
+            an update, because that result isn't kept across restarts and the status-bar note would be gone."""
+            if self.simulated:
+                return self.check()
+            if os.environ.get("PIXELREF_DISABLE_UPDATE_CHECK"):
+                return False
+            if prefs.check_due() or prefs.update_pending(Version.parse(APP_VERSION)):
+                return self.check()
+            return False
 
         # ---- installing (only when assist() says so) ----
 
@@ -248,11 +301,13 @@ def activate_ui(ui: Any) -> None:
                     self.warn("pixelRef update", outcome["text"])
 
     service = Service()
+    if service.simulated:
+        print(f"pixelRef: {FAKE_UPDATE_ENV} is set; update checks pretend {service.simulated} is available.")
 
     def open_url(url: str) -> None:
         QDesktopServices.openUrl(QUrl(url))
 
-    # ---- The status-bar note: only when a newer version exists, never animated, never steals focus ----
+    # ---- The status-bar note (left side): only when a newer version exists, never animated, never steals focus
 
     def make_indicator(_app: Any, _output: str) -> Any:
         button = QPushButton("")
@@ -283,7 +338,7 @@ def activate_ui(ui: Any) -> None:
         except (RuntimeError, TypeError):
             pass
 
-    ui.bar_block(make_indicator, order=90)
+    ui.bar_block(make_indicator, order=70)  # just left of the macro record button (80)
 
     # ---- Dialogs ---------------------------------------------------------------------------------
 
@@ -427,13 +482,13 @@ def activate_ui(ui: Any) -> None:
     ui.menu("canvas", "updates.check", path="Help", group="help.about", order=1)
     ui.menu("canvas", "updates.settings", path="Help", group="help.about", order=1.5)
 
-    # ---- Periodic check: a small delay after start, then re-evaluated every half hour ----------------
+    # ---- Periodic check: shortly after start (see startup_check), then re-evaluated every half hour ---
 
     def periodic() -> None:
         if not os.environ.get("PIXELREF_DISABLE_UPDATE_CHECK") and prefs.check_due():
             service.check()
 
-    QTimer.singleShot(STARTUP_DELAY_MS, periodic)
+    QTimer.singleShot(STARTUP_DELAY_MS, service.startup_check)
     timer = QTimer(service)
     timer.timeout.connect(periodic)
     timer.start(POLL_MS)

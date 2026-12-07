@@ -1464,8 +1464,9 @@ Python and your own key modes. See [keymap.md](keymap.md).
 ## Updates
 
 pixelRef can tell you when a newer version exists. About once a day it reads GitHub's public list of
-releases in the background; if there is a newer one, **Update available** appears in the status bar. Click it
-for the release notes and a link to download the new ZIP. That is all it does: it never downloads or installs
+releases in the background; if there is a newer one, a short message says so once, and **Update available**
+appears in the status bar until you update or skip it (after a restart too). Click it for the release notes and a
+link to download the new ZIP. That is all it does: it never downloads or installs
 anything by itself, and your boards and settings are never touched. Nothing is sent about you or your boards.
 
 - **Check for Updates…** (canvas menu) checks right now, even when automatic checks are off.

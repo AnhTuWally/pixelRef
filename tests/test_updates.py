@@ -162,3 +162,116 @@ def test_ui_failed_check_is_not_up_to_date():
         assert h.app.bar_block("updateIndicator").isHidden()
     finally:
         h.close()
+
+
+def test_ui_automatic_check_announces_each_version_once():
+    from harness import Harness
+
+    h = Harness()
+    try:
+        service = h.service("updates")
+        h.app.settings.remove("updates/announced_version")
+        h.app.settings.remove("updates/dismissed_version")
+
+        def automatic(tag):
+            h.view._toast = None
+            service.fetch = fetcher([release(tag, assets=[])])
+            service.check()
+            assert _wait(h, lambda: service.state is UpdateState.AVAILABLE)
+
+        automatic("v99.0.0")
+        toast = h.view._toast
+        assert toast is not None and "99.0.0" in toast["text"] and [a[0] for a in toast["actions"]] == ["Details"]
+        automatic("v99.0.0")                       # same version again (e.g. after a restart): no second toast
+        assert h.view._toast is None
+        h.app.settings.setValue("updates/dismissed_version", "99.1.0")
+        automatic("v99.1.0")                       # skipped version: never announced
+        assert h.view._toast is None
+        automatic("v99.2.0")                       # a newer one is announced
+        assert h.view._toast is not None and "99.2.0" in h.view._toast["text"]
+        assert not h.app.bar_block("updateIndicator").isHidden()
+    finally:
+        for key in ("announced_version", "dismissed_version", "pending_version"):
+            h.app.settings.remove(f"updates/{key}")
+        h.close()
+
+
+def test_pending_update_survives_restart_until_stale():
+    prefs = UpdatePreferences(MemorySettings())
+    installed = parse_version("1.5.8")
+    assert not prefs.update_pending(installed)     # nothing found yet
+    prefs.pending_version = "1.6.0"
+    assert prefs.update_pending(installed)
+    prefs.check_enabled = False
+    assert not prefs.update_pending(installed) and prefs.pending_version == "1.6.0"  # off: no check, kept
+    prefs.check_enabled = True
+    prefs.dismissed_version = "1.6.0"
+    assert not prefs.update_pending(installed) and prefs.pending_version == ""       # skipped: cleared
+    prefs.pending_version = "1.6.0"
+    assert not prefs.update_pending(parse_version("1.6.0")) and prefs.pending_version == ""  # updated by hand
+
+
+def test_ui_startup_rechecks_while_an_update_is_pending(monkeypatch):
+    from harness import Harness
+
+    h = Harness()
+    try:
+        service = h.service("updates")
+        settings = h.app.settings
+        for key in ("pending_version", "dismissed_version", "announced_version"):
+            settings.remove(f"updates/{key}")
+        service.fetch = fetcher([release("v99.0.0", assets=[])])
+        assert service.check()
+        assert _wait(h, lambda: service.state is UpdateState.AVAILABLE)
+        assert settings.value("updates/pending_version", "", type=str) == "99.0.0"
+        assert settings.value("updates/check_enabled", True, type=bool)
+        monkeypatch.delenv("PIXELREF_DISABLE_UPDATE_CHECK")
+        service.state, service.result = UpdateState.IDLE, None          # as after a restart
+        assert service.startup_check()                                 # checked minutes ago, but an update waits
+        assert _wait(h, lambda: service.state is UpdateState.AVAILABLE)
+        assert not h.app.bar_block("updateIndicator").isHidden()
+        service.fetch = fetcher([release("v1.0.0")])
+        service.check()
+        assert _wait(h, lambda: service.state is UpdateState.UP_TO_DATE)
+        assert settings.value("updates/pending_version", "", type=str) == ""
+        service.state, service.result = UpdateState.IDLE, None
+        assert not service.startup_check()                             # nothing pending, not due: no request
+    finally:
+        for key in ("pending_version", "dismissed_version", "announced_version", "last_successful_check",
+                    "last_attempt"):
+            h.app.settings.remove(f"updates/{key}")
+        h.close()
+
+
+def test_ui_fake_update_env_simulates_without_saving(monkeypatch):
+    from harness import Harness
+
+    monkeypatch.setenv("PIXELREF_FAKE_UPDATE", "99.0.0")
+    h = Harness()
+    try:
+        service = h.service("updates")
+        settings = h.app.settings
+        before = {k: settings.value(f"updates/{k}", None) for k in
+                  ("pending_version", "announced_version", "last_successful_check", "last_attempt")}
+        for _ in range(2):                                          # every launch announces it
+            h.view._toast = None
+            service.state, service.result = UpdateState.IDLE, None
+            assert service.startup_check()
+            assert _wait(h, lambda: service.state is UpdateState.AVAILABLE)
+            assert h.view._toast is not None and "99.0.0" in h.view._toast["text"]
+        assert "99.0.0" in h.app.bar_block("updateIndicator").text()
+        assert {k: settings.value(f"updates/{k}", None) for k in before} == before
+    finally:
+        h.close()
+
+
+def test_ui_update_note_sits_just_left_of_the_record_button():
+    from harness import Harness
+
+    h = Harness()
+    try:
+        block = h.app.bar_block("updateIndicator")
+        bar = block.parentWidget().parentWidget()
+        assert bar._block_widgets[0] is block                  # first block: left of the macro record button
+    finally:
+        h.close()

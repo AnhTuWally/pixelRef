@@ -4,6 +4,14 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- When the daily update check finds a new version, a toast says so once, with a
+  **Details** button. Before, the only sign was the note in the status bar. A version
+  you skipped is never announced.
+- The status-bar note about a new version comes back after a restart. pixelRef now
+  checks again at launch while an update is waiting, instead of waiting a day.
+
 ## [1.5.8] - 2026-12-06
 
 ### Fixed
