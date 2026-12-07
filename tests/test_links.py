@@ -264,6 +264,24 @@ def test_ends_attach_to_nested_elements_and_ctrl_picks_the_group():
         h.close()
 
 
+def test_the_centre_of_a_hollow_rectangle_can_be_picked():
+    h = make()
+    try:
+        h.add_image("A", 0, 0)                  # 200 x 100, centre (100, 50)
+        h.create("annotation_rect", "R", translate=[-100.0, -100.0], size=[400.0, 300.0])
+        poly = h.item("R").scene_polygon()
+        cx = sum(p.x() for p in poly) / 4
+        cy = sum(p.y() for p in poly) / 4
+        h.run("set_attrs", "A", {"translate": [cx - 100, cy - 50 + 80]})  # under R, off its centre
+        h.refresh()
+        choice = _choose(h, cx, cy)             # nothing drawn there: only R's centre ring
+        assert choice.name == "R" and choice.anchor == "auto", choice
+        detail = _choose(h, cx, cy + 80)        # inside R but away from its centre: see through to A
+        assert detail.name == "A", detail
+    finally:
+        h.close()
+
+
 def test_edges_give_fixed_spots_alt_and_snap_off_give_free_ends():
     from PySide6.QtCore import Qt
 

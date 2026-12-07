@@ -7,7 +7,8 @@ the scene changes). Waypoints and free ends live in the link's own space.
 Picking an end (Link tool, or dragging a selected link's end):
 
 * at the middle of an element (the ring shown at its centre): attach to the whole
-  element, meeting it on the side facing the path;
+  element, meeting it on the side facing the path (this works for hollow elements
+  too, such as an unfilled rectangle, which elsewhere inside are seen through);
 * near or on its edge: pin to that spot of the edge (``fixed`` anchor);
 * anywhere else inside it: pin to that very spot of its content (``fixed``, a spot
   inside), so a link can point at a detail of an image;
@@ -292,14 +293,19 @@ def choose_end(canvas: Any, view: Any, scene_pos: QPointF, modifiers: Any, snap:
     inside: list[Any] = []
     near: list[tuple[float, Any]] = []
     seen: set[str] = set()
-    for hit in view.items(reach):  # top-most first
+    hits = {id(hit) for hit in view.items(reach)}  # what the pointer touches (an unfilled shape: its outline)
+    # Bounding boxes too, so the centre ring of a hollow element (an unfilled
+    # rectangle: nothing to hit in its middle) can still be reached.
+    for hit in view.items(reach, Qt.IntersectsItemBoundingRect):  # top-most first
         element = _element_of(hit)
         if not _usable(view, element) or getattr(element, "opens_for_selection", False):
             continue
         if element.node_name in seen:
             continue
-        seen.add(element.node_name)
         poly = QPolygonF([view.to_viewport(p) for p in element.scene_polygon()])
+        if id(hit) not in hits and _distance(vp, poly.boundingRect().center()) > CENTER_RADIUS:
+            continue  # only its box is under the pointer, and not at its centre: look through it
+        seen.add(element.node_name)
         if poly.containsPoint(vp, Qt.OddEvenFill):
             inside.append(element)
         else:
