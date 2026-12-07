@@ -196,6 +196,32 @@ def test_ui_automatic_check_announces_each_version_once():
         h.close()
 
 
+class _env:
+    """Set (value) or unset (None) environment variables for a ``with`` block; the old values come back."""
+
+    def __init__(self, **values):
+        self.values, self.saved = values, {}
+
+    def __enter__(self):
+        import os
+
+        for key, value in self.values.items():
+            self.saved[key] = os.environ.get(key)
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def __exit__(self, *exc):
+        import os
+
+        for key, value in self.saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
 def test_pending_update_survives_restart_until_stale():
     prefs = UpdatePreferences(MemorySettings())
     installed = parse_version("1.5.8")
@@ -211,7 +237,7 @@ def test_pending_update_survives_restart_until_stale():
     assert not prefs.update_pending(parse_version("1.6.0")) and prefs.pending_version == ""  # updated by hand
 
 
-def test_ui_startup_rechecks_while_an_update_is_pending(monkeypatch):
+def test_ui_startup_rechecks_while_an_update_is_pending():
     from harness import Harness
 
     h = Harness()
@@ -225,9 +251,9 @@ def test_ui_startup_rechecks_while_an_update_is_pending(monkeypatch):
         assert _wait(h, lambda: service.state is UpdateState.AVAILABLE)
         assert settings.value("updates/pending_version", "", type=str) == "99.0.0"
         assert settings.value("updates/check_enabled", True, type=bool)
-        monkeypatch.delenv("PIXELREF_DISABLE_UPDATE_CHECK")
         service.state, service.result = UpdateState.IDLE, None          # as after a restart
-        assert service.startup_check()                                 # checked minutes ago, but an update waits
+        with _env(PIXELREF_DISABLE_UPDATE_CHECK=None):
+            assert service.startup_check()                             # checked minutes ago, but an update waits
         assert _wait(h, lambda: service.state is UpdateState.AVAILABLE)
         assert not h.app.bar_block("updateIndicator").isHidden()
         service.fetch = fetcher([release("v1.0.0")])
@@ -235,7 +261,8 @@ def test_ui_startup_rechecks_while_an_update_is_pending(monkeypatch):
         assert _wait(h, lambda: service.state is UpdateState.UP_TO_DATE)
         assert settings.value("updates/pending_version", "", type=str) == ""
         service.state, service.result = UpdateState.IDLE, None
-        assert not service.startup_check()                             # nothing pending, not due: no request
+        with _env(PIXELREF_DISABLE_UPDATE_CHECK=None):
+            assert not service.startup_check()                         # nothing pending, not due: no request
     finally:
         for key in ("pending_version", "dismissed_version", "announced_version", "last_successful_check",
                     "last_attempt"):
@@ -243,11 +270,11 @@ def test_ui_startup_rechecks_while_an_update_is_pending(monkeypatch):
         h.close()
 
 
-def test_ui_fake_update_env_simulates_without_saving(monkeypatch):
+def test_ui_fake_update_env_simulates_without_saving():
     from harness import Harness
 
-    monkeypatch.setenv("PIXELREF_FAKE_UPDATE", "99.0.0")
-    h = Harness()
+    with _env(PIXELREF_FAKE_UPDATE="99.0.0"):
+        h = Harness()                                               # the plugin reads it when it starts
     try:
         service = h.service("updates")
         settings = h.app.settings
