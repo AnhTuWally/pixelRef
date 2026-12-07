@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,7 @@ def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugi
     session = Session(settings=settings if settings is not None else QtSettings(), plugin_paths=tuple(Path(p) for p in plugin_paths),
                       trusted_plugin_paths=tuple(Path(p) for p in trusted_plugin_paths),
                       user_plugin_dir=_user_plugin_dir())
+    _move_legacy_plugins(session)
     data_dir = _data_dir()
     if data_dir is not None:  # violations the plugin activity monitor notices are kept here too
         session.plugins.monitor.log_path = data_dir / "plugin-activity.jsonl"
@@ -59,8 +61,55 @@ def _data_dir() -> Path | None:
 
 
 def _user_plugin_dir() -> Path | None:
-    base = _data_dir()
-    return base / "plugins" if base else None
+    """The user plugin folder: ``Documents/pixelRef/plugins``, beside ``boards`` (the portable data
+    folder's ``data/plugins`` in portable mode)."""
+    if (portable := paths.portable()) is not None:
+        return portable.local_data / "plugins"
+    from PySide6.QtCore import QStandardPaths
+
+    base = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home() / "Documents")
+    return Path(base) / "pixelRef" / "plugins"
+
+
+def _legacy_user_plugin_dir() -> Path | None:
+    """Where user plugins lived before they moved to Documents (Qt's AppDataLocation + ``/plugins``)."""
+    if paths.portable() is not None:
+        return None
+    from PySide6.QtCore import QStandardPaths
+
+    base = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
+    return Path(base) / "plugins" if base else None
+
+
+def _move_legacy_plugins(session: Any) -> None:
+    """Move plugins from the old AppData folder to the new one, once, keeping their approvals."""
+    old, new = _legacy_user_plugin_dir(), session.plugins.user_dir
+    if old is None or new is None or new.exists() or not old.is_dir():
+        return
+    try:
+        if not any(old.iterdir()):
+            return
+        new.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(old), str(new))  # a rename when both are on the same drive
+    except OSError:
+        return  # left where it was; the user can still add it in Window → Plugins… → Sources
+    move_plugin_grants(session.plugins.trust, old, new)
+
+
+def move_plugin_grants(trust: Any, old: Path, new: Path) -> None:
+    """Point approvals of plugins under ``old`` at the same folders under ``new``. Safe: an approval
+    still holds only while the plugin's files match the digest recorded when it was approved."""
+    grants = trust.grants()
+    changed = False
+    for grant in grants.values():
+        try:
+            rel = Path(grant.path).relative_to(old)
+        except ValueError:
+            continue
+        grant.path = str(new / rel)
+        changed = True
+    if changed:
+        trust._save_grants(grants)
 
 
 def run(argv: list[str] | None = None) -> int:

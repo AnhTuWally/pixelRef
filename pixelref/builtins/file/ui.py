@@ -28,7 +28,7 @@ class FilesPanel(QWidget):
         form.setContentsMargins(2, 0, 2, 0)
         form.setSpacing(6)
         self.dir_edit = QLineEdit(self)
-        self.dir_edit.setPlaceholderText("Documents/pixelRef (default)")
+        self.dir_edit.setPlaceholderText("Documents/pixelRef/boards (default)")
         self.dir_edit.setReadOnly(True)
         browse = QPushButton("Browse…", self)
         browse.clicked.connect(lambda: self.ui.app.run_command("file.pick_save_dir"))

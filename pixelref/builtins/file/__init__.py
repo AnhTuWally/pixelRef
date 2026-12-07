@@ -76,7 +76,7 @@ def fun_name(settings: Any) -> str:
 
 def save_dir(settings: Any) -> Path:
     """Where new scenes are saved: the user's folder (``save_dir`` setting), else
-    ``Documents/pixelRef`` (created on demand). Never raises: falls back to cwd.
+    ``Documents/pixelRef/boards`` (created on demand). Never raises: falls back to cwd.
     """
     try:
         custom = str(settings.value(SAVE_DIR_SETTING, "") or "").strip()
@@ -86,7 +86,7 @@ def save_dir(settings: Any) -> Path:
             path = portable.boards
         else:
             base = QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation) or str(Path.home() / "Documents")
-            path = Path(base) / "pixelRef"
+            path = Path(base) / "pixelRef" / "boards"
         path.mkdir(parents=True, exist_ok=True)
         return path
     except OSError:
@@ -1709,7 +1709,7 @@ def activate_ui(ui: Any) -> None:
     # ---- Save location & fun names ------------------------------------------------------------
 
     def set_save_dir(path: str) -> str:
-        """Set the folder new scenes are saved to ("" = the default Documents/pixelRef)."""
+        """Set the folder new scenes are saved to ("" = the default Documents/pixelRef/boards)."""
         path = str(path or "").strip()
         if path:
             Path(path).expanduser().mkdir(parents=True, exist_ok=True)

@@ -52,7 +52,7 @@ python -m pixelref                       # the desktop app
 python -m pixelref board.pxref           # open a scene
 ```
 
-New scenes are saved to `Documents/pixelRef` by default, and the *Files* tab
+New scenes are saved to `Documents/pixelRef/boards` by default, and the *Files* tab
 on the right panel bar switches between the boards open in the window.
 
 To build a standalone executable instead, see [Standalone build](#standalone-build).
@@ -278,7 +278,7 @@ python -m pixelref --batch script.py [scene.pxref] [--save out.pxref]
   *Set Shortcut…*. Rearrange the Tools panel with *Customize Palette…*.
 - **Drop a `.py` file** into the scripts folder (*Scripts → Open Scripts
   Folder*) to turn it into a command.
-- **Install plugins** into the user plugin folder (or add their folder in
+- **Install plugins** into `Documents/pixelRef/plugins` (or add their folder in
   *Window → Plugins… → Sources*), then review and approve them there.
   Plugins run with your permissions: only install ones from people you
   trust ([Staying safe](docs/security.md)). Plugins that need Python packages

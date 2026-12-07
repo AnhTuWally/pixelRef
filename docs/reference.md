@@ -697,7 +697,7 @@ User folders on Windows, with the equivalent Qt locations elsewhere:
 | What | Where |
 | --- | --- |
 | scripts, `userSetup.py`, `keymap.toml` | `%LOCALAPPDATA%\pixelRef\pixelRef\` (`scripts\` and `keymap.toml`) |
-| user plugins | `%APPDATA%\pixelRef\pixelRef\plugins\` |
+| user plugins | `Documents\pixelRef\plugins\` |
 | more plugins / scripts | *Plugins → Sources*, `$PIXELREF_PLUGIN_PATH`, `--plugin-path DIR` (need approving), `--trust-plugin-path DIR` (trusted for the run) / `$PIXELREF_SCRIPT_PATH` |
 
 ### 7.1 A script in the Script Editor or batch mode

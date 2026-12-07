@@ -74,9 +74,10 @@ warnings on the plugin's page. `author.name`, `license` and
 Plugins are found in *sources*, in this order:
 
 1. `pixelref/builtins/` (the built-ins);
-2. the user plugin folder. On Windows this is
-   `%APPDATA%\pixelRef\pixelRef\plugins`; elsewhere, Qt's `AppDataLocation`
-   plus `/plugins`. `$PIXELREF_USER_PLUGINS` points it somewhere else;
+2. the user plugin folder, `Documents/pixelRef/plugins` by default (new boards go
+   to `Documents/pixelRef/boards`).
+   Plugins in the old folder (Qt's `AppDataLocation` plus `/plugins`) move there
+   on first start, approvals kept. `$PIXELREF_USER_PLUGINS` points it somewhere else;
 3. folders the user added in *Window → Plugins… → Sources*
    (`pxcmd.add_plugin_source(path)`), in the order they set;
 4. folders on `$PIXELREF_PLUGIN_PATH` (separated like `PATH`);

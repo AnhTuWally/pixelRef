@@ -775,7 +775,7 @@ def test_fun_name_is_adjective_noun_and_respects_the_toggle():
 
 
 def test_save_dir_defaults_to_documents_and_honours_the_setting():
-    """New scenes save to Documents/pixelRef by default, or the user's file/save_dir."""
+    """New scenes save to Documents/pixelRef/boards by default, or the user's file/save_dir."""
     from PySide6.QtCore import QStandardPaths
 
     from pixelref.builtins.file import save_dir
@@ -789,7 +789,7 @@ def test_save_dir_defaults_to_documents_and_honours_the_setting():
         try:
             settings.remove("save_dir")
             default = save_dir(settings)
-            assert default == base / "pixelRef" and default.is_dir(), default
+            assert default == base / "pixelRef" / "boards" and default.is_dir(), default
             custom = base / "my scenes"
             assert h.run("file.set_save_dir", str(custom)) == str(custom)
             assert save_dir(settings) == custom and custom.is_dir()
@@ -824,7 +824,7 @@ def test_save_as_defaults_to_the_save_dir_with_a_fun_name():
         assert h.run("file.save_as")
         default = captured["default"]
         assert default.endswith(SCENE_EXT) and Path(default).name != f"scene{SCENE_EXT}", default
-        assert Path(default).parent.name == "pixelRef", default
+        assert Path(default).parent == Path(base) / "pixelRef" / "boards", default
         assert Path(default).stem.split("-")[0].isalpha()
     finally:
         QFileDialog.getSaveFileName = original

@@ -407,7 +407,7 @@ the rest also work headless (batch mode, scripts).
 | `file.set_fun_names(enabled: bool)` |  |  | Give new scenes a random fun name (e.g. Brave-Tiger) instead of scene.pxref. |
 | `file.set_open_pref(value: str)` |  |  | Set the *Open files on double-click* preference ("current" or "new"). |
 | `file.set_resume_enabled(value: bool)` |  |  | Turn Session Resume on or off (the start panel's checkbox). |
-| `file.set_save_dir(path: str)` |  |  | Set the folder new scenes are saved to ("" = the default Documents/pixelRef). |
+| `file.set_save_dir(path: str)` |  |  | Set the folder new scenes are saved to ("" = the default Documents/pixelRef/boards). |
 | `file.set_watch_mode(mode: str)` |  |  | When the open file changes on disk: "reload" automatically, "notify" with a Reload |
 | `file.switch_to(path: str)` |  |  | Switch to an open file. Files switch without a prompt (the current one is captured first); |
 | `file.thumbnail(path: str \| None = None, save_to: str \| None = None)` |  |  | A scene file's thumbnail (default: the open scene's file): its size and date, |

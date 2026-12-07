@@ -134,6 +134,34 @@ def test_approval_is_pinned_to_the_files():
         forget()
 
 
+def test_moving_the_user_plugin_folder_keeps_approvals():
+    import shutil
+
+    from pixelref.core.settings import MemorySettings
+    from pixelref.ui import move_plugin_grants
+
+    old, new = tmp_dir() / "plugins", tmp_dir() / "Documents" / "pixelRef" / "plugins"
+    write_plugin(old, "mover", code="def activate(ctx):\n    ctx.command('v', lambda: 1)\n")
+    settings = MemorySettings()
+    session = headless([old], settings=settings)
+    session.run("plugin_trust", "mover")
+    session.shutdown()
+    forget()
+    new.parent.mkdir(parents=True)
+    shutil.move(str(old), str(new))
+    session = headless([new], settings=settings)
+    assert not session.plugins.get("mover").active, "an approval is bound to its folder"
+    move_plugin_grants(session.plugins.trust, old, new)
+    session.shutdown()
+    forget()
+    session = headless([new], settings=settings)
+    try:
+        assert session.plugins.get("mover").active and session.run("mover.v") == 1
+    finally:
+        session.shutdown()
+        forget()
+
+
 def test_files_changed_after_approval_are_caught_when_the_code_is_loaded():
     folder = tmp_dir()
     plugin = write_plugin(folder, "racer", code="def activate(ctx):\n    ctx.command('v', lambda: 1)\n")

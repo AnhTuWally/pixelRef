@@ -74,7 +74,7 @@ Look in the corner of your canvas for the **Minimap**:
 Press **`Ctrl + S`** to save your board.
 
 - Everything you pasted or dropped is tucked safely inside **one `.pxref` file** — so even if you clean up or move your Downloads folder later, your board still opens with all your pictures intact!
-- By default, new boards save into your `Documents/pixelRef` folder.
+- By default, new boards save into your `Documents/pixelRef/boards` folder.
 
 ---
 
