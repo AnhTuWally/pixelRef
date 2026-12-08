@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tutorial: Multi-AOV EXR Contact Sheet Templates (Interactive + Batch) — pixelRef</title>
+  <meta name="description" content="Build one colour-managed template and render dozens of EXR breakdown sheets in seconds" />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+  <style>
+    .aov-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+      margin: 1rem 0 1.25rem;
+      padding: 0.75rem 1rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .aov-seg { display: inline-flex; gap: 0.35rem; }
+    .aov-seg button, .aov-media-toggle, .aov-copy-notes {
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 0.38rem 0.75rem;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .aov-seg button.active {
+      background: var(--accent, #e67846);
+      border-color: var(--accent, #e67846);
+      color: #fff;
+    }
+    .aov-copy-notes { margin-left: auto; }
+    .aov-beat {
+      margin: 1.5rem 0 2rem;
+      padding: 1.25rem;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .aov-beat h3 { margin-top: 0; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+    .aov-step-tag {
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 0.18rem 0.55rem;
+      border-radius: 999px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+    }
+    .aov-figure { margin: 0.85rem 0 1rem; }
+    .aov-media-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 0.45rem;
+    }
+    .aov-media-toggle { margin-left: auto; font-size: 0.78rem; padding: 0.22rem 0.6rem; }
+    .aov-callout {
+      margin-top: 0.75rem;
+      padding: 0.7rem 0.95rem;
+      border-left: 3px solid #6fd3a7;
+      background: rgba(111, 211, 167, 0.08);
+      border-radius: 0 6px 6px 0;
+      font-size: 0.92rem;
+    }
+    .aov-sb-only { display: none; }
+    body.aov-sb-mode .aov-sb-only { display: block; }
+    .aov-sb-drawer {
+      margin-top: 0.9rem;
+      padding: 0.85rem 1rem;
+      border: 1px dashed var(--border);
+      border-radius: 8px;
+      background: var(--bg-code);
+    }
+    .aov-sb-meta { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.55rem; }
+    .aov-sb-status { margin-left: auto; background: var(--bg-card); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.22rem 0.5rem; }
+    .aov-director { font-size: 0.88rem; color: var(--text-muted); margin: 0 0 0.5rem; }
+    .aov-narration { padding: 0.55rem 0.75rem; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border); margin-bottom: 0.55rem; }
+    .aov-narration-label { display: block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 0.2rem; }
+    .aov-narration p { margin: 0; font-size: 0.92rem; }
+    .aov-sb-comment { width: 100%; padding: 0.4rem 0.65rem; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text); font: inherit; font-size: 0.85rem; }
+    .aov-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 1rem;
+      margin: 1rem 0 1.5rem;
+    }
+    .aov-grid .docs-figure { margin: 0; }
+    .aov-pack-links { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.75rem; }
+    .aov-pack-links a {
+      display: inline-block;
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      font-size: 0.86rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a href="../tutorials/">Tutorials</a>
+        <a class="active" href="./">Docs</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Tutorial steps">
+      <h4>Multi-AOV Tutorial</h4>
+      <ul>
+        <li><a href="#overview">Overview &amp; Pack</a></li><li><a href="#ch-intro">1. What We&#x27;re Building</a></li><li><a href="#ch-render_area_ocio">2. Render Area &amp; Board OCIO Colour Setup</a></li><li><a href="#ch-exr_aovs">3. One Multi-Layer EXR → Five AOV Tiles</a></li><li><a href="#ch-layout_labels">4. Review Slate Metadata &amp; Static Labels</a></li><li><a href="#ch-make_template">5. Turn the Sheet Into a Reusable Template</a></li><li><a href="#ch-fill_template">6. Fill Template: Automatic AOVs &amp; Colour Conversion</a></li><li><a href="#ch-preview_export">7. Preview 100%, Export &amp; Round-Trip Reuse</a></li><li><a href="#ch-batch_multi_exr">8. Fast Multi-EXR Batch Rendering (UI &amp; CLI)</a></li><li><a href="#ch-bonus_separate_aovs">Bonus A · Separate Per-AOV Files (Fill from Folder)</a></li><li><a href="#ch-bonus_dynamic_grid">Bonus B · Variable AOV Grids &amp; Headless Pipeline</a></li><li><a href="#batch-gallery">Batch Outputs &amp; OCIO</a></li><li><a href="templates.html">Reference: Templates Guide</a></li><li><a href="./">← Documentation Hub</a></li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <section id="overview">
+        <div class="section-eyebrow">Workflow Storyboard · GIF Guide</div>
+        <h1>Multi-AOV EXR Contact Sheet Templates (Interactive + Batch)</h1>
+        <p class="lead">Build one colour-managed template and render dozens of EXR breakdown sheets in seconds</p>
+
+        <div class="aov-toolbar">
+          <div class="aov-seg" role="group" aria-label="View mode">
+            <button type="button" class="active" id="aov-btn-guide">Artist Guide</button>
+            <button type="button" id="aov-btn-sb">Video Storyboard</button>
+          </div>
+          <span style="color: var(--text-muted); font-size: 0.88rem;">11 GIF steps · Est. runtime ~4:54</span>
+          <button type="button" class="aov-copy-notes aov-sb-only" id="aov-copy-notes">Copy Review Notes</button>
+        </div>
+
+        <figure class="docs-figure"><img src="../assets/img/aov-contact-sheets/01_finished_sheet.webp" alt="Multi-AOV EXR Contact Sheet Templates (Interactive + Batch)" data-zoomable /></figure>
+
+        <div class="doc-card" style="margin-bottom: 1.5rem;">
+          <div class="doc-card-head">
+            <h3>Practice EXR &amp; Template Pack</h3>
+            <span class="badge">Ready to Run</span>
+          </div>
+          <p>
+            Download the complete multi-layer EXR pack (<code>orb_copper_v003.exr</code>, <code>orb_jade_v002.exr</code>,
+            <code>orb_obsidian_v004.exr</code>, <code>separate_aovs/</code>, batch manifests, and the 3 <code>.pxref</code> boards):
+          </p>
+          <div class="aov-pack-links">
+            <a href="../assets/downloads/aov-contact-sheets/pixelref-aov-contact-sheet-pack.zip" download>Download Full Practice Pack (.zip)</a>
+            <a href="../assets/downloads/aov-contact-sheets/wf01_start.pxref" download>wf01_start.pxref</a>
+            <a href="../assets/downloads/aov-contact-sheets/wf01_template.pxref" download>wf01_template.pxref</a>
+            <a href="../assets/downloads/aov-contact-sheets/wf01_aov_grid.pxref" download>wf01_aov_grid.pxref</a>
+            <a href="../assets/downloads/aov-contact-sheets/lookdev_batch.json" download>lookdev_batch.json</a>
+          </div>
+        </div>
+      </section>
+
+      
+        <section id="ch-intro">
+          <h2>1. What We&#x27;re Building</h2>
+          
+            <div class="aov-beat" id="beat-b01_intro_card">
+              <h3><span class="aov-step-tag">Step 01</span> Title Slate: Multi-AOV Contact Sheet Workflow</h3>
+              
+              <p>Welcome! In this practical walkthrough you&#x27;ll build one reusable <strong>1920 × 1080 Lookdev AOV Contact Sheet</strong> template in pixelRef—and use it to render colour-accurate breakdown sheets for multiple EXRs in seconds.</p>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b01_intro_card">
+                <div class="aov-sb-meta">
+                  <code>b01_intro_card</code>
+                  <span class="aov-sb-time">0:00 – 0:22 (22.1s)</span>
+                  <select class="aov-sb-status" data-beat="b01_intro_card" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Warm studio title card introducing the practical lookdev dailies scenario.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Hey there! Ever needed clean dailies contact sheets showing your Beauty render alongside Diffuse, Specular, Normal, and Z-Depth passes... without rebuilding the layout for every single shader version? Let&#x27;s build one colour-managed template in pixelRef that turns any new EXR into a finished AOV breakdown sheet in seconds!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b01_intro_card"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+            <div class="aov-beat" id="beat-b02_finished_preview">
+              <h3><span class="aov-step-tag">Step 02</span> Tour the Finished Multi-AOV Template</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Shift + F</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/01_finished_sheet.gif" data-still="../assets/img/aov-contact-sheets/01_finished_sheet.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/01_finished_sheet.gif" alt="Tour the Finished Multi-AOV Template" data-zoomable loading="lazy" />
+                </figure>
+              <p>Open <a href="../assets/downloads/aov-contact-sheets/wf01_template.pxref" target="_blank" rel="noopener">wf01_template.pxref</a>. Notice the purple dashed <strong>Template Field</strong> badges around <strong>Beauty</strong>, <strong>Diffuse</strong>, <strong>Specular</strong>, <strong>Normal</strong>, <strong>Depth</strong>, and the header metadata—while static labels stay fixed.</p>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b02_finished_preview">
+                <div class="aov-sb-meta">
+                  <code>b02_finished_preview</code>
+                  <span class="aov-sb-time">0:22 – 0:47 (25.2s)</span>
+                  <select class="aov-sb-status" data-beat="b02_finished_preview" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Frame the finished 1920x1080 template board, zoom slightly into the AOV slots, then frame all with Shift+F.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Here is what we&#x27;re building. One 1920 by 1080 Render Area with a hero Beauty shot on the left, four AOV breakdown tiles on the right, and a header slate that updates automatically. Those purple dashed tags mark the template fields—drop in a new EXR and every tile pulls its own AOV, exposure, and colour space!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b02_finished_preview"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-render_area_ocio">
+          <h2>2. Render Area &amp; Board OCIO Colour Setup</h2>
+          
+            <div class="aov-beat" id="beat-b03_render_area_ocio">
+              <h3><span class="aov-step-tag">Step 03</span> Configure a 1920×1080 Render Area &amp; Board-Saved OCIO</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Click</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/02_render_area_ocio.gif" data-still="../assets/img/aov-contact-sheets/02_render_area_ocio.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/02_render_area_ocio.gif" alt="Configure a 1920×1080 Render Area &amp; Board-Saved OCIO" data-zoomable loading="lazy" />
+                </figure>
+              <ol>
+<li>Start from <a href="../assets/downloads/aov-contact-sheets/wf01_start.pxref" target="_blank" rel="noopener">wf01_start.pxref</a> and draw a <strong>1920 × 1080 Render Area</strong> named <code>Lookdev_AOV_Sheet</code> (dark slate background <code>#16181E</code>).</li>
+<li>Click empty canvas to inspect <strong>Canvas → Colour</strong>.</li>
+<li>Set <strong>EXR view</strong> to <strong>OCIO</strong>, <strong>Display</strong> to <code>sRGB - Display</code>, <strong>View</strong> to <code>ACES 2.0 - SDR 100 nits (Rec.709)</code>, and <strong>Default input</strong> to <code>ACEScg</code>.</li>
+<li>Tick <strong>Save with this board</strong> so the colour pipeline travels inside the <code>.pxref</code> file.</li>
+</ol>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Setting Default input = ACEScg here means Beauty, Diffuse, and Specular convert automatically—while data passes (Normal, Z-Depth) can stay locked to Raw.</div>
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b03_render_area_ocio">
+                <div class="aov-sb-meta">
+                  <code>b03_render_area_ocio</code>
+                  <span class="aov-sb-time">0:47 – 1:15 (27.4s)</span>
+                  <select class="aov-sb-status" data-beat="b03_render_area_ocio" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open the starter workspace, create the Render Area, then open the Attribute Editor to show Canvas -&gt; Colour with OCIO and &#x27;Save with this board&#x27; enabled.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Start by creating a 1920 by 1080 Render Area and naming its orange tab Lookdev AOV Sheet. Next, click empty canvas and open the Attribute Editor&#x27;s Colour section. With OCIO active, pick ACEScg as the board&#x27;s Default input, keep ACES 2.0 as the display view, and tick Save with this board so your colour pipeline travels with the template everywhere.</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b03_render_area_ocio"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-exr_aovs">
+          <h2>3. One Multi-Layer EXR → Five AOV Tiles</h2>
+          
+            <div class="aov-beat" id="beat-b04_exr_aov_layers">
+              <h3><span class="aov-step-tag">Step 04</span> Split One Multi-Layer EXR Into Five AOV Tiles</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>[</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/03_exr_aov_layers.gif" data-still="../assets/img/aov-contact-sheets/03_exr_aov_layers.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/03_exr_aov_layers.gif" alt="Split One Multi-Layer EXR Into Five AOV Tiles" data-zoomable loading="lazy" />
+                </figure>
+              <p>Drop <code>orb_copper_v003.exr</code> onto the sheet and duplicate it into the <strong>Beauty</strong> hero slot plus four AOV tiles. Select each tile and configure <strong>EXR View</strong> in the Attribute Editor:</p>
+<ul>
+<li><strong>Beauty:</strong> Layer <code>RGBA</code>, Input <code>Auto (ACEScg)</code></li>
+<li><strong>Diffuse:</strong> Layer <code>diffuse</code>, Input <code>Auto (ACEScg)</code></li>
+<li><strong>Specular:</strong> Layer <code>specular</code>, Input <code>Auto (ACEScg)</code></li>
+<li><strong>Normal:</strong> Layer <code>normal</code>, Input <strong><code>Raw</code></strong> <em>(prevents ACES tone-mapping from distorting normal vectors)</em></li>
+<li><strong>Z-Depth:</strong> Layer <code>Z</code>, Input <strong><code>Raw</code></strong>, tap <strong><code>[</code></strong> to step Exposure down to <strong><code>-2.5</code></strong> stops</li>
+</ul>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Important: Never leave Normal or Z-Depth in ACEScg! Always set data AOVs to Input: Raw so vectors and depth aren&#x27;t tone-mapped.</div>
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b04_exr_aov_layers">
+                <div class="aov-sb-meta">
+                  <code>b04_exr_aov_layers</code>
+                  <span class="aov-sb-time">1:15 – 1:47 (32.5s)</span>
+                  <select class="aov-sb-status" data-beat="b04_exr_aov_layers" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open the template layout, step through Diffuse -&gt; Specular -&gt; Normal (Raw) -&gt; Z-Depth (Raw + -2.5 EV) live in EXR View so the viewer sees each tile update.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Drop one multi-layer EXR—our copper orb—and duplicate it across five slots: Beauty, Diffuse, Specular, Normal, and Z-Depth. In EXR View, switch each tile&#x27;s Layer to its pass. Leave Beauty, Diffuse, and Specular on Auto so they inherit ACEScg, then switch Normal and Z-Depth to Raw so data passes never get tone-mapped. On Z-Depth, tap the left bracket key to drop exposure to minus 2.5 stops until the depth falloff pops cleanly!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b04_exr_aov_layers"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-layout_labels">
+          <h2>4. Review Slate Metadata &amp; Static Labels</h2>
+          
+            <div class="aov-beat" id="beat-b05_layout_labels">
+              <h3><span class="aov-step-tag">Step 05</span> Add Review Slate Metadata &amp; Static AOV Labels</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Tab</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/04_layout_labels.gif" data-still="../assets/img/aov-contact-sheets/04_layout_labels.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/04_layout_labels.gif" alt="Add Review Slate Metadata &amp; Static AOV Labels" data-zoomable loading="lazy" />
+                </figure>
+              <p>Add your text elements inside the Render Area:</p>
+<ul>
+<li>Top header line: <code>LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin</code></li>
+<li>Notes block under Beauty for lookdev review notes</li>
+<li>Static AOV labels (<code>BEAUTY</code>, <code>DIFFUSE</code>, <code>SPECULAR</code>, <code>NORMAL</code>, <code>Z-DEPTH</code>) and the pipeline checklist card (which stay unchanged across every sheet)</li>
+</ul>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b05_layout_labels">
+                <div class="aov-sb-meta">
+                  <code>b05_layout_labels</code>
+                  <span class="aov-sb-time">1:47 – 2:09 (22.3s)</span>
+                  <select class="aov-sb-status" data-beat="b05_layout_labels" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Hide the inspector momentarily (Tab) and pan smoothly across the header slate, Beauty notes, and AOV labels.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Now add the text that frames your review: a single header line holding the asset name, version, and artist, a notes block under the Beauty pass, and crisp static labels under each AOV tile. Tap Tab to tuck the side panels away and check your spacing across the whole 16-by-9 sheet.</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b05_layout_labels"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-make_template">
+          <h2>5. Turn the Sheet Into a Reusable Template</h2>
+          
+            <div class="aov-beat" id="beat-b06_make_template">
+              <h3><span class="aov-step-tag">Step 06</span> Make Template &amp; Tokenize Header Words</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Right-Click</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/05_make_template.gif" data-still="../assets/img/aov-contact-sheets/05_make_template.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/05_make_template.gif" alt="Make Template &amp; Tokenize Header Words" data-zoomable loading="lazy" />
+                </figure>
+              <ol>
+<li>Right-click the <code>Lookdev_AOV_Sheet</code> Render Area → <strong>Make Template…</strong> (or <strong>Edit Template…</strong>).</li>
+<li>Keep the 5 EXR slots ticked (<code>Beauty</code>, <code>Diffuse</code>, <code>Specular</code>, <code>Normal</code>, <code>Depth</code>) with <code>Fit whole image</code>.</li>
+<li>Leave the static AOV labels, colour badge, and checklist <strong>unticked</strong> so they never change.</li>
+<li>On the header text, click <strong>Pick Words…</strong>, select <code>Copper Orb</code>, <code>v003</code>, and <code>Maya Lin</code> one by one, and click <strong>Make Field</strong> (<code>Asset</code>, <code>Version</code>, <code>Artist</code>).</li>
+</ol>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> pixelRef automatically remembers each slot&#x27;s EXR View (layer, exposure, and Raw/Auto colorspace) inside the template!</div>
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b06_make_template">
+                <div class="aov-sb-meta">
+                  <code>b06_make_template</code>
+                  <span class="aov-sb-time">2:09 – 2:39 (29.8s)</span>
+                  <select class="aov-sb-status" data-beat="b06_make_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open MakeTemplateDialog cleanly over the workspace, move cursor over the field rows and Make Template button.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Right-click the Render Area and choose Make Template. Keep the five EXR slots ticked and leave your static AOV captions unticked so they stay locked in place. On the header text, click Pick Words to turn Copper Orb, v003, and Maya Lin into separate fields—Asset, Version, and Artist. Hit Make Template, and pixelRef saves every slot&#x27;s AOV layer, exposure, and colour space right into the template!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b06_make_template"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-fill_template">
+          <h2>6. Fill Template: Automatic AOVs &amp; Colour Conversion</h2>
+          
+            <div class="aov-beat" id="beat-b07_fill_template">
+              <h3><span class="aov-step-tag">Step 07</span> Fill Template: Watch New EXRs Inherit Every AOV &amp; Colour Space</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Drag &amp; Drop</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/06_fill_template.gif" data-still="../assets/img/aov-contact-sheets/06_fill_template.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/06_fill_template.gif" alt="Fill Template: Watch New EXRs Inherit Every AOV &amp; Colour Space" data-zoomable loading="lazy" />
+                </figure>
+              <ol>
+<li>Right-click empty canvas or Render Area → <strong>Fill Template…</strong>.</li>
+<li>Update <strong>Asset</strong> (<code>Jade Orb</code>), <strong>Version</strong> (<code>v002</code>), and <strong>Notes</strong>.</li>
+<li>Drop <code>orb_jade_v002.exr</code> onto all 5 image wells (or click <strong>⋯ More → Load Inputs…</strong> with <code>jade_v002_inputs.json</code>).</li>
+<li>Every slot updates instantly—<strong>Beauty / Diffuse / Specular</strong> convert through <strong>ACES 2.0</strong>, <strong>Normal</strong> stays <strong>Raw</strong>, and <strong>Z-Depth</strong> stays <strong>Raw at -2.5 EV</strong>!</li>
+</ol>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b07_fill_template">
+                <div class="aov-sb-meta">
+                  <code>b07_fill_template</code>
+                  <span class="aov-sb-time">2:39 – 3:04 (24.9s)</span>
+                  <select class="aov-sb-status" data-beat="b07_fill_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open FillForm on the right while Lookdev_AOV_Sheet fills live on the left—transition from Copper Orb v003 to Jade Orb v002 and then Obsidian Orb v004.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Now for the magic moment! Open Fill Template. Type Jade Orb and v002, then drop orb_jade_v002 dot exr into the five wells. Watch the whole sheet swap live: Beauty, Diffuse, and Specular decode through ACES 2.0, Normal stays crisp in Raw, and Z-Depth automatically keeps its minus 2.5 stop exposure. Zero manual EXR tweaking needed!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b07_fill_template"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-preview_export">
+          <h2>7. Preview 100%, Export &amp; Round-Trip Reuse</h2>
+          
+            <div class="aov-beat" id="beat-b08_preview_export">
+              <h3><span class="aov-step-tag">Step 08</span> Preview at 100%, Export PNG &amp; Round-Trip Inputs</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Ctrl + Alt + E</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/07_preview_export.gif" data-still="../assets/img/aov-contact-sheets/07_preview_export.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/07_preview_export.gif" alt="Preview at 100%, Export PNG &amp; Round-Trip Inputs" data-zoomable loading="lazy" />
+                </figure>
+              <ul>
+<li>Click <strong>Preview…</strong> above the Render Area to inspect exact 1:1 output pixels (<code>1920 × 1080</code>, zero overlays or purple field tags).</li>
+<li>Press <strong><code>Ctrl + Alt + E</code></strong> (or click <strong>Export…</strong>) to write your PNG, JPEG, or TIFF.</li>
+<li>Choose <strong>Render Area → Save as Template…</strong> to add this sheet to your reusable library (<em>File → New from Template…</em>).</li>
+<li><strong>Hidden superpower:</strong> Every exported template PNG embeds its own inputs—drop any past contact sheet PNG into <strong>Load Inputs…</strong> to recreate or update that exact review!</li>
+</ul>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b08_preview_export">
+                <div class="aov-sb-meta">
+                  <code>b08_preview_export</code>
+                  <span class="aov-sb-time">3:04 – 3:34 (29.8s)</span>
+                  <select class="aov-sb-status" data-beat="b08_preview_export" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Show the 1:1 RenderPreview window over the canvas, hold cleanly, and display Ctrl+Alt+E export shortcut.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Before exporting, hit Preview to check exact 1-to-1 pixels—purple field tags and dashed outlines vanish automatically. Press Control+Alt+E to export a clean PNG, or use Save as Template so this layout lives in File, New from Template forever. Best of all, exported PNGs remember the exact inputs that built them—load any past PNG back into the form to revise a shot later!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b08_preview_export"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-batch_multi_exr">
+          <h2>8. Fast Multi-EXR Batch Rendering (UI &amp; CLI)</h2>
+          
+            <div class="aov-beat" id="beat-b09_batch_multi_exr">
+              <h3><span class="aov-step-tag">Step 09</span> Batch Export Many EXRs at Once (UI + Headless CLI)</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Click</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/08_batch_export.gif" data-still="../assets/img/aov-contact-sheets/08_batch_export.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/08_batch_export.gif" alt="Batch Export Many EXRs at Once (UI + Headless CLI)" data-zoomable loading="lazy" />
+                </figure>
+              <p>Need 10 or 50 contact sheets in one click?</p>
+<ol>
+<li>In <strong>Fill Template</strong>, click <strong>Batch…</strong> to open the <strong>Batch Export</strong> table.</li>
+<li>Click <strong>Load…</strong> and choose <a href="../assets/downloads/aov-contact-sheets/lookdev_batch.json" target="_blank" rel="noopener">lookdev_batch.json</a> (or <strong>lookdev_batch.csv</strong>, or paste rows from a spreadsheet!).</li>
+<li>Click <strong>Show on Board</strong> on any row to spot-check <code>Copper</code>, <code>Jade</code>, or <code>Obsidian</code> live on canvas.</li>
+<li>Set <strong>Name files</strong> to <code>{{Asset}}_{{Version}}_AOVs</code> and click <strong>Export All…</strong>.</li>
+<li><strong>Fast Headless CLI:</strong> Run <code>python -m pixelref render</code> in a terminal to render all sheets with exact OCIO colour conversion and zero UI overhead.</li>
+</ol>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Important for multi-EXR colour conversion: leave &#x27;colorspace&#x27; out of batch &#x27;defaults&#x27; so Colour passes inherit your board&#x27;s ACEScg default input while Normal &amp; Depth keep their slot-level Raw lock.</div>
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b09_batch_multi_exr">
+                <div class="aov-sb-meta">
+                  <code>b09_batch_multi_exr</code>
+                  <span class="aov-sb-time">3:34 – 4:06 (31.6s)</span>
+                  <select class="aov-sb-status" data-beat="b09_batch_multi_exr" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open BatchDialog loaded with lookdev_batch.json; click Show on Board across rows 0 (Copper), 1 (Jade), and 2 (Obsidian) while the left Render Area flips live!</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>When you have a whole batch of EXRs, click Batch in the Fill Template form. Load a JSON or CSV spreadsheet—or paste rows straight from Excel—and hit Show on Board to spot-check Copper, Jade, and Obsidian right on your canvas. Set a naming pattern like Asset Version AOVs and click Export All, or run pixelRef render from the command line to churn out dozens of colour-managed contact sheets in seconds!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b09_batch_multi_exr"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-bonus_separate_aovs">
+          <h2>Bonus A · Separate Per-AOV Files (Fill from Folder)</h2>
+          
+            <div class="aov-beat" id="beat-b10_bonus_separate_aovs">
+              <h3><span class="aov-step-tag">Step 10</span> Bonus A · Separate Per-AOV EXR Files via Fill from Folder</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Click</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/09_folder_automatch.gif" data-still="../assets/img/aov-contact-sheets/09_folder_automatch.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/09_folder_automatch.gif" alt="Bonus A · Separate Per-AOV EXR Files via Fill from Folder" data-zoomable loading="lazy" />
+                </figure>
+              <p>Does your renderer output <strong>one EXR file per AOV</strong> (<code>beauty.exr</code>, <code>diffuse.exr</code>, <code>specular.exr</code>, <code>normal.exr</code>, <code>depth.exr</code>) inside one folder per shot?</p>
+<ol>
+<li>In <strong>Batch Export</strong>, click <strong>Fill from Folder…</strong> and select <code>separate_aovs/</code>.</li>
+<li>pixelRef auto-matches every file whose name starts with a template field (<code>beauty.exr</code> → <strong>Beauty</strong>, <code>normal.exr</code> → <strong>Normal</strong>), and reads <code>Asset.txt</code>, <code>Version.txt</code>, <code>Artist.txt</code>, <code>Notes.txt</code>!</li>
+<li>Or from the CLI: <code>python -m pixelref render wf01_template.pxref --folder separate_aovs --out renders/</code></li>
+</ol>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b10_bonus_separate_aovs">
+                <div class="aov-sb-meta">
+                  <code>b10_bonus_separate_aovs</code>
+                  <span class="aov-sb-time">4:06 – 4:30 (24.4s)</span>
+                  <select class="aov-sb-status" data-beat="b10_bonus_separate_aovs" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open BatchDialog loaded via folder_sheets(&#x27;separate_aovs&#x27;) and preview rows showing automatic field matching.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>What if your renderer writes one EXR file per pass instead of one multi-layer file? Just put each shot in its own folder with files named beauty, diffuse, specular, normal, and depth—then click Fill from Folder in Batch Export, or pass dash-dash-folder to the CLI. pixelRef matches every pass and text file automatically!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b10_bonus_separate_aovs"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-bonus_dynamic_grid">
+          <h2>Bonus B · Variable AOV Grids &amp; Headless Pipeline</h2>
+          
+            <div class="aov-beat" id="beat-b11_bonus_dynamic_grid">
+              <h3><span class="aov-step-tag">Step 11</span> Bonus B · Variable AOV Counts with Repeat as a Grid</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Ctrl + S</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/10_aov_grid_cli.gif" data-still="../assets/img/aov-contact-sheets/10_aov_grid_cli.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/10_aov_grid_cli.gif" alt="Bonus B · Variable AOV Counts with Repeat as a Grid" data-zoomable loading="lazy" />
+                </figure>
+              <p>Want a contact sheet whose AOV count can grow or shrink per shot?</p>
+<ol>
+<li>Open <a href="../assets/downloads/aov-contact-sheets/wf01_aov_grid.pxref" target="_blank" rel="noopener">wf01_aov_grid.pxref</a>: its 5 equal-sized tiles + captions were grouped with <strong>Make Template → Repeat as a grid</strong> (<code>AOVs</code>).</li>
+<li>Feed it <a href="../assets/downloads/aov-contact-sheets/aov_grid_shot.json" target="_blank" rel="noopener">aov_grid_shot.json</a> — each entry can specify its own <code>&quot;layer&quot;</code>, <code>&quot;colorspace&quot;</code>, <code>&quot;exposure&quot;</code>, and caption <code>&quot;name&quot;</code>.</li>
+<li>Adding 3 AOVs or 12 AOVs reflows the grid automatically!</li>
+</ol>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b11_bonus_dynamic_grid">
+                <div class="aov-sb-meta">
+                  <code>b11_bonus_dynamic_grid</code>
+                  <span class="aov-sb-time">4:30 – 4:54 (24.2s)</span>
+                  <select class="aov-sb-status" data-beat="b11_bonus_dynamic_grid" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open wf01_aov_grid.pxref, open FillForm on the right, and fill from aov_grid_json so all 5 grid cells switch cleanly to Jade Orb with per-cell captions.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Finally, if different shots need different numbers of AOVs, group same-sized tiles using Repeat as a grid inside Make Template. Open our grid example board and load aov_grid_shot dot json: each item in the list brings its own layer, colour space, exposure, and caption—and the grid reflows cleanly for three passes or twelve. Happy lookdev!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b11_bonus_dynamic_grid"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+      
+        <section id="batch-gallery">
+          <h2>Real Multi-EXR Batch Outputs &amp; OCIO Colour Conversion</h2>
+          <p>
+            Every contact sheet below was rendered directly from <code>wf01_template.pxref</code> using
+            <code>python -m pixelref render</code>. <strong>Beauty</strong>, <strong>Diffuse</strong>, and
+            <strong>Specular</strong> inherit the board's <code>ACEScg</code> input through <strong>ACES 2.0</strong>,
+            while <strong>Normal</strong> and <strong>Z-Depth</strong> remain locked to <strong>Raw</strong>.
+          </p>
+          <div class="aov-grid">
+            <figure class="docs-figure">
+              <img src="../assets/img/aov-contact-sheets/renders/copper_v003.png" alt="Copper Orb v003 AOV Contact Sheet" data-zoomable loading="lazy" />
+              <figcaption><strong>Copper Orb · v003</strong> — Template sample (OCIO ACEScg → ACES 2.0)</figcaption>
+            </figure>
+            <figure class="docs-figure">
+              <img src="../assets/img/aov-contact-sheets/renders/jade_v002.png" alt="Jade Orb v002 AOV Contact Sheet" data-zoomable loading="lazy" />
+              <figcaption><strong>Jade Orb · v002</strong> — Multi-EXR batch fill (OCIO ACEScg → ACES 2.0)</figcaption>
+            </figure>
+            <figure class="docs-figure">
+              <img src="../assets/img/aov-contact-sheets/renders/obsidian_v004.png" alt="Obsidian Orb v004 AOV Contact Sheet" data-zoomable loading="lazy" />
+              <figcaption><strong>Obsidian Orb · v004</strong> — Multi-EXR batch fill (OCIO ACEScg → ACES 2.0)</figcaption>
+            </figure>
+            <figure class="docs-figure">
+              <img src="../assets/img/aov-contact-sheets/renders/aov_grid_shot.png" alt="Dynamic AOV Grid Contact Sheet" data-zoomable loading="lazy" />
+              <figcaption><strong>Dynamic AOV Grid</strong> — Variable pass list from <code>aov_grid_shot.json</code></figcaption>
+            </figure>
+          </div>
+
+          <h3>OCIO ACES 2.0 vs Built-in Linear → sRGB Comparison</h3>
+          <div class="aov-grid">
+            <figure class="docs-figure">
+              <img src="../assets/img/aov-contact-sheets/renders/copper_v003.png" alt="OCIO ACES 2.0 Render" data-zoomable loading="lazy" />
+              <figcaption><strong>OCIO (ACEScg → ACES 2.0):</strong> Natural copper specular roll-off &amp; Raw data passes</figcaption>
+            </figure>
+            <figure class="docs-figure">
+              <img src="../assets/img/aov-contact-sheets/renders/copper_v003_builtin_srgb.png" alt="Built-in sRGB Render" data-zoomable loading="lazy" />
+              <figcaption><strong>--builtin-color (Plain sRGB):</strong> Hard specular clipping &amp; un-managed primaries</figcaption>
+            </figure>
+          </div>
+
+          <h3>Copy-Ready Multi-EXR Batch &amp; Colour Commands</h3>
+          <div class="code-wrap">
+            <div class="code-header"><span>Batch render multiple multi-layer EXRs (board-saved OCIO)</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>python -m pixelref render wf01_template.pxref \
+  --sheets lookdev_batch.json \
+  --out renders/</code></pre>
+          </div>
+          <div class="code-wrap">
+            <div class="code-header"><span>Batch from separate per-AOV folders + explicit OCIO display/view/input</span><button class="copy-btn" type="button">Copy</button></div>
+            <pre><code>python -m pixelref render wf01_template.pxref \
+  --folder separate_aovs \
+  --name "{{Asset}}_{{Version}}_AOVs" \
+  --ocio ocio://default \
+  --display "sRGB - Display" \
+  --view "ACES 2.0 - SDR 100 nits (Rec.709)" \
+  --input-colorspace ACEScg \
+  --out renders/</code></pre>
+          </div>
+        </section>
+      <p><a href="./">← Back to the Documentation Hub</a></p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div><strong>pixelRef</strong> · MIT License</div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+  <script>
+    (function () {
+      const KEY = "pixelref_gh_storyboard_wf01";
+      const state = JSON.parse(localStorage.getItem(KEY) || "{}");
+      const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+      const bGuide = document.getElementById("aov-btn-guide");
+      const bSB = document.getElementById("aov-btn-sb");
+      const setMode = (sb) => {
+        document.body.classList.toggle("aov-sb-mode", sb);
+        bGuide.classList.toggle("active", !sb);
+        bSB.classList.toggle("active", sb);
+      };
+      bGuide.addEventListener("click", () => setMode(false));
+      bSB.addEventListener("click", () => setMode(true));
+
+      document.querySelectorAll(".aov-sb-status").forEach((sel) => {
+        const bid = sel.dataset.beat;
+        if (state[bid] && state[bid].status) sel.value = state[bid].status;
+        sel.addEventListener("change", () => {
+          state[bid] = state[bid] || {};
+          state[bid].status = sel.value;
+          save();
+        });
+      });
+      document.querySelectorAll(".aov-sb-comment").forEach((inp) => {
+        const bid = inp.dataset.beat;
+        if (state[bid] && state[bid].comment) inp.value = state[bid].comment;
+        inp.addEventListener("input", () => {
+          state[bid] = state[bid] || {};
+          state[bid].comment = inp.value;
+          save();
+        });
+      });
+      document.querySelectorAll(".aov-media-toggle").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const img = btn.closest("figure").querySelector("img");
+          const showStill = btn.dataset.showing === "gif";
+          img.src = showStill ? btn.dataset.still : btn.dataset.gif;
+          btn.dataset.showing = showStill ? "still" : "gif";
+          btn.textContent = showStill ? "Play GIF" : "Show Still";
+        });
+      });
+      const copyNotes = document.getElementById("aov-copy-notes");
+      if (copyNotes) {
+        copyNotes.addEventListener("click", async () => {
+          const lines = ["# Storyboard Review: wf01"];
+          document.querySelectorAll(".aov-sb-drawer").forEach((el) => {
+            const bid = el.dataset.beat;
+            const st = el.querySelector(".aov-sb-status").value;
+            const note = el.querySelector(".aov-sb-comment").value.trim();
+            lines.push("- **" + bid + "** [" + st + "]" + (note ? ": " + note : ""));
+          });
+          try {
+            await navigator.clipboard.writeText(lines.join("\n"));
+            copyNotes.textContent = "Copied!";
+            setTimeout(() => (copyNotes.textContent = "Copy Review Notes"), 1600);
+          } catch (_err) {
+            prompt("Copy storyboard review notes:", lines.join("\n"));
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

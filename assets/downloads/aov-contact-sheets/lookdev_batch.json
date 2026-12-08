@@ -1,0 +1,43 @@
+{
+  "defaults": {
+    "fit": "contain"
+  },
+  "sheets": [
+    {
+      "file": "copper_v003",
+      "Asset": "Copper Orb",
+      "Version": "v003",
+      "Artist": "Maya Lin",
+      "Notes": "Warm copper key light \u00b7 verify brushed specular highlight roll-off",
+      "Beauty": "orb_copper_v003.exr",
+      "Diffuse": "orb_copper_v003.exr",
+      "Specular": "orb_copper_v003.exr",
+      "Normal": "orb_copper_v003.exr",
+      "Depth": "orb_copper_v003.exr"
+    },
+    {
+      "file": "jade_v002",
+      "Asset": "Jade Orb",
+      "Version": "v002",
+      "Artist": "Maya Lin",
+      "Notes": "Emerald glaze \u00b7 check softbox specular edge and subsurface glow",
+      "Beauty": "orb_jade_v002.exr",
+      "Diffuse": "orb_jade_v002.exr",
+      "Specular": "orb_jade_v002.exr",
+      "Normal": "orb_jade_v002.exr",
+      "Depth": "orb_jade_v002.exr"
+    },
+    {
+      "file": "obsidian_v004",
+      "Asset": "Obsidian Orb",
+      "Version": "v004",
+      "Artist": "Devon Park",
+      "Notes": "Dark ceramic glaze \u00b7 check warm gold key vs cool cyan rim contrast",
+      "Beauty": "orb_obsidian_v004.exr",
+      "Diffuse": "orb_obsidian_v004.exr",
+      "Specular": "orb_obsidian_v004.exr",
+      "Normal": "orb_obsidian_v004.exr",
+      "Depth": "orb_obsidian_v004.exr"
+    }
+  ]
+}
