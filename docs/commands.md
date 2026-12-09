@@ -851,7 +851,7 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `scopes.add(images: Any = None, mode: str = 'histogram', name: str = 'Scope')` | `add_scope` | yes | Put a scope next to images (default: the selected ones, or the images in a selected |
-| `scopes.show(mode: str)` |  |  | Show the Colour Scopes panel with a scope: histogram, waveform, vector or hue. |
+| `scopes.show(mode: str)` |  |  | Show the Colour Scopes panel with a scope: histogram, waveform, vector, hue or chromaticity. |
 | `scopes.sources(node: str)` |  |  | The images a scope node shows (linked to it, or inside a linked group). |
 | `scopes.toggle()` |  |  | Show or hide the Colour Scopes panel (Ctrl+Shift+H). The first time it floats over the canvas. |
 

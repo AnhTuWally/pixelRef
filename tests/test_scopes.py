@@ -1,0 +1,370 @@
+"""Colour scopes: the analysis maths (numpy only) and the Scopes panel following the selection."""
+
+from __future__ import annotations
+
+from harness import APP, QTest, make, raises, skip
+
+try:
+    import numpy as np
+except ImportError:  # pragma: no cover - numpy ships with pixelRef
+    np = None
+
+
+def _need_numpy() -> None:
+    if np is None:
+        skip("numpy isn't installed")
+
+
+def _solid(r: int, g: int, b: int, a: int = 255, size: int = 8):
+    image = np.zeros((size, size, 4), np.uint8)
+    image[...] = (r, g, b, a)
+    return image
+
+
+# ---- Analysis ---------------------------------------------------------------------------------
+
+
+def test_histogram_hue_and_vectorscope_of_pure_red():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+
+    rgb = an.pixels(_solid(255, 0, 0))
+    hist = an.histogram(rgb)
+    assert hist["r"].argmax() == 255 and hist["g"].argmax() == 0 and hist["b"].argmax() == 0
+    assert hist["luma"].argmax() == int(0.2126 * 256)
+    hue, sat, val = an.hsv(rgb)
+    assert float(hue[0]) == 0.0 and float(sat[0]) == 1.0 and float(val[0]) == 1.0
+    assert an.hue_histogram(rgb).argmax() == 0
+    counts, colour = an.vectorscope(rgb, size=64)
+    y, x = np.unravel_index(counts.argmax(), counts.shape)
+    fx, fy = an.vectorscope_point((1.0, 0.0, 0.0))
+    assert (x, y) == (int(fx * 64), int(fy * 64))
+    assert y < 32 and x < 32, "red sits up and to the left of centre"
+    assert colour[y, x].tolist() == [1.0, 0.0, 0.0]
+
+
+def test_grey_ramp_is_neutral_flat_and_diagonal():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+
+    ramp = np.zeros((4, 256, 4), np.uint8)
+    ramp[..., :3] = np.arange(256, dtype=np.uint8)[None, :, None]
+    ramp[..., 3] = 255
+    rgb = an.pixels(ramp)
+    hist = an.histogram(rgb)
+    assert hist["luma"].min() == hist["luma"].max() == 4, "every level once per row"
+    counts, _colour = an.vectorscope(rgb, size=64)
+    assert counts[32, 32] == counts.sum(), "greys have no chroma"
+    assert an.hue_histogram(rgb).sum() == 0, "greys have no hue"
+    image, mask = an.image_rgb(ramp)
+    wave = an.waveform(image, mask, columns=256, rows=256)
+    assert wave.shape == (1, 256, 256)
+    assert [int(wave[0, :, x].argmax()) for x in (0, 128, 255)] == [0, 128, 255]
+    parade = an.waveform(image, mask, columns=16, rows=16, parade=True)
+    assert parade.shape == (3, 16, 16) and parade.sum() == 3 * 4 * 256
+    tones = an.tone_split(rgb)
+    assert all(abs(tones[k] - 1 / 3) < 0.01 for k in ("shadows", "midtones", "highlights"))
+
+
+def test_transparent_pixels_are_left_out():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+
+    image = _solid(0, 255, 0)
+    image[:4] = (255, 0, 0, 0)  # transparent red: not counted
+    rgb = an.pixels(image)
+    assert len(rgb) == 32 and an.histogram(rgb)["r"][255] == 0
+    _rgb, mask = an.image_rgb(image)
+    assert int(an.waveform(_rgb, mask).sum()) == 32
+
+
+def test_palette_finds_the_dominant_colours_and_their_shares():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+
+    image = np.zeros((20, 20, 4), np.uint8)
+    image[..., 3] = 255
+    image[:15] = (200, 30, 30, 255)
+    image[15:] = (20, 40, 180, 255)
+    image[15:, :2] = (22, 42, 182, 255)  # nearly the same blue: joins its cluster
+    palette = an.palette(an.pixels(image), count=4)
+    assert len(palette) == 2
+    (red, red_share), (blue, blue_share) = palette
+    assert red == (200, 30, 30) and abs(red_share - 0.75) < 1e-6
+    assert abs(blue[2] - 180) <= 2 and abs(blue_share - 0.25) < 1e-6
+    assert an.palette(an.pixels(_solid(0, 0, 0, a=0))) == []
+
+
+def test_chromaticity_puts_primaries_on_their_gamut_corners_and_greys_on_white():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+
+    colours = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [0.5, 0.5, 0.5], [0, 0, 0]], dtype=np.float32)
+    x, y, mask = an.xy(colours)
+    for index, corner in enumerate(an.GAMUTS["sRGB"]):
+        assert abs(x[index] - corner[0]) < 1e-3 and abs(y[index] - corner[1]) < 1e-3
+    assert abs(x[3] - an.WHITE_D65[0]) < 1e-3 and abs(y[3] - an.WHITE_D65[1]) < 1e-3
+    assert mask.tolist() == [True, True, True, True, False], "black has no chromaticity"
+    counts, colour = an.chromaticity(colours, width=80)
+    assert counts.shape == (90, 80) and counts.sum() == 4
+    reds = np.argwhere((colour[..., 0] == 1.0) & (counts == 1))
+    assert len(reds) == 1
+    row, col = reds[0]
+    assert abs((col + 0.5) / 80 * an.XY_WIDTH - 0.64) <= an.XY_WIDTH / 80
+    assert abs((1 - (row + 0.5) / 90) * an.XY_HEIGHT - 0.33) <= an.XY_HEIGHT / 90
+    field = an.xy_field(40)
+    assert field.shape == (45, 40, 4) and field[..., 3].min() == 255
+    # Every sRGB corner lies inside the spectral locus, and so does white.
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QPolygonF
+
+    locus = QPolygonF([QPointF(*p) for p in an.LOCUS])
+    for point in (*an.GAMUTS["sRGB"], an.WHITE_D65):  # P3 red lies on the locus itself
+        assert locus.containsPoint(QPointF(*point), Qt.OddEvenFill), point
+
+
+def test_density_picture_shows_every_counted_cell():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+
+    counts = np.array([[0, 1], [10, 10000]])
+    picture = an.density_rgba(counts, (1.0, 0.5, 0.0))
+    assert picture.shape == (2, 2, 4) and picture.dtype == np.uint8
+    assert picture[0, 0, 3] == 0 and picture[0, 1, 3] > 0
+    assert picture[0, 1, 3] < picture[1, 0, 3] <= picture[1, 1, 3] == 255
+    assert picture[1, 1, :3].tolist() == [255, 127, 0]
+
+
+# ---- The panel -------------------------------------------------------------------------------------
+
+
+def _panel(h):
+    from pixelref.builtins.scopes.widgets import ScopesPanel
+
+    widget = h.app.panels.mains.get("scopes")
+    assert isinstance(widget, ScopesPanel), widget
+    return widget
+
+
+def _settle(h) -> None:
+    APP.processEvents()
+    QTest.qWait(160)  # the debounce
+    APP.processEvents()
+
+
+def test_panel_follows_the_selection_and_switches_modes():
+    _need_numpy()
+    h = make()
+    try:
+        h.add_image("Red", 0, 0, w=64, h=32)
+        h.add_image("Blue", 100, 0, w=48, h=48)
+        assert h.app.panels.mode("scopes") == "hidden", "hidden until asked for"
+        assert h.run("scopes.toggle") == "floating", "floats the first time"
+        _settle(h)
+        panel = _panel(h)
+        assert panel.isVisible() and panel.samples.empty
+        assert "No image" in panel.status.text()
+        h.select(["Red", "Blue"])
+        _settle(h)
+        assert panel.samples.names == ["Red", "Blue"]
+        assert panel.status.text().startswith("2 images")
+        hist = panel.data()["hist"]
+        assert hist["r"].argmax() == 0xC0, "make_png fills #c04040"
+        for mode in ("waveform", "vector", "hue", "chromaticity"):
+            panel.set_mode(mode)
+            assert panel.data(), mode
+            panel.view.grab()  # paints without errors
+        assert h.session.settings.value("plugins/scopes/mode") == "chromaticity"
+        panel.set_mode("hue")
+        assert panel.data()["palette"][0][0] == (0xC0, 0x40, 0x40)
+        h.run("scopes.show", "histogram")
+        assert panel.mode == "histogram"
+        h.select([])
+        _settle(h)
+        assert panel.samples.empty and not panel.data()
+        assert h.run("scopes.toggle") == "hidden"
+        with raises(Exception):
+            h.run("scopes.show", "nope")
+    finally:
+        h.close()
+
+
+def test_scopes_follow_a_crop():
+    _need_numpy()
+    h = make()
+    try:
+        h.add_image("Photo", 0, 0, w=100, h=50)
+        h.run("scopes.toggle")
+        h.select(["Photo"])
+        _settle(h)
+        panel = _panel(h)
+        assert panel.samples.images[0].shape[:2] == (50, 100)
+        h.run("set_attr", "Photo", "crop", [10, 5, 40, 20])
+        h.refresh()
+        _settle(h)
+        assert panel.samples.images[0].shape[:2] == (20, 40)
+    finally:
+        h.close()
+
+
+# ---- Scope nodes --------------------------------------------------------------------------------------
+
+
+def _wait_nodes(h) -> None:
+    h.refresh()
+    for _ in range(3):
+        QTest.qWait(10)
+        APP.processEvents()
+
+
+def test_scope_node_shows_the_images_linked_to_it():
+    _need_numpy()
+    from pixelref.builtins.scopes.node_ui import ScopeNodeItem
+
+    h = make()
+    try:
+        h.add_image("Red", 0, 0, w=64, h=32)
+        h.add_image("Green", 0, 200, w=40, h=40)
+        h.select(["Red"])
+        scope = h.run("scopes.add")
+        _wait_nodes(h)
+        assert h.type_of(scope) == "scope" and h.sel() == [scope]
+        assert h.run("scopes.sources", scope) == ["Red"]
+        assert h.attr(scope, "translate")[0] > 64, "placed to the right of the image"
+        item = h.item(scope)
+        assert isinstance(item, ScopeNodeItem)
+        assert item.scope.data["hist"]["r"].argmax() == 0xC0
+        assert item.header == "Histogram · Red"
+        # A link drawn by hand, the other way round, adds an image (pooled).
+        h.run("links.connect", scope, "Green")
+        _wait_nodes(h)
+        assert h.run("scopes.sources", scope) == ["Red", "Green"]
+        assert h.item(scope).header == "Histogram · Red +1"
+        assert int(h.item(scope).scope.data["count"]) > 64 * 32
+        # A mode change keeps the item and recomputes.
+        h.run("set_attr", scope, "mode", "vector")
+        _wait_nodes(h)
+        assert h.item(scope).scope.data.get("_mode") == "vector" and "picture" in h.item(scope).scope.data
+        for mode in ("waveform", "hue", "chromaticity", "histogram"):
+            h.run("set_attr", scope, "mode", mode)
+            _wait_nodes(h)
+            assert h.item(scope).scope.data.get("_mode") == mode, mode
+        h.grab()  # paints on the canvas without errors
+        # Deleting the links empties it.
+        h.run("delete", h.nodes_of("link"))
+        _wait_nodes(h)
+        assert h.run("scopes.sources", scope) == []
+        assert not h.item(scope).scope.data and "Link an image" in h.item(scope).scope.message
+        h.undo()
+        _wait_nodes(h)
+        assert h.run("scopes.sources", scope) == ["Red", "Green"]
+    finally:
+        h.close()
+
+
+def test_scope_node_links_to_groups_saves_and_cycles_modes():
+    _need_numpy()
+    from pixelref.builtins.scopes.node_ui import ScopeNodeItem
+
+    h = make()
+    try:
+        h.add_image("A", 0, 0, w=30, h=30)
+        h.add_image("B", 50, 0, w=30, h=30)
+        group = h.run("grouping.group", ["A", "B"])
+        h.refresh()
+        scope = h.run("scopes.add", group, mode="hue")
+        _wait_nodes(h)
+        assert h.run("scopes.sources", scope) == ["A", "B"]
+        assert h.attr(scope, "mode") == "hue" and h.item(scope).scope.data["palette"]
+        assert h.item(scope).header == "Hue · A +1"
+        h.run("set_attr", scope, "title", "Grade")
+        _wait_nodes(h)
+        assert h.item(scope).header == "Hue · Grade"
+        # Double-click cycles the mode.
+        item = h.item(scope)
+        assert h.app.canvas.node_uis["scope"].double_click(h.view, item)
+        assert h.attr(scope, "mode") == "chromaticity"
+        assert h.app.canvas.node_uis["scope"].double_click(h.view, h.item(scope))
+        assert h.attr(scope, "mode") == "histogram", "the last mode wraps round to the first"
+        path = h.work / "scoped.pxref"
+        assert h.save_to(path)
+        assert h.open(path)
+        _wait_nodes(h)
+        assert h.type_of(scope) == "scope" and h.run("scopes.sources", scope) == ["A", "B"]
+        assert isinstance(h.item(scope), ScopeNodeItem) and h.item(scope).scope.data
+        with raises(Exception):
+            h.run("scopes.add", [])
+        with raises(Exception):
+            h.run("scopes.sources", "A")
+    finally:
+        h.close()
+
+
+def test_scope_node_resizes_from_its_handles():
+    _need_numpy()
+    from pixelref.builtins.scopes.nodes import DEFAULT_SIZE, MIN_SIZE
+
+    h = make()
+    try:
+        h.add_image("Photo", 0, 0, w=40, h=40)
+        scope = h.run("scopes.add", "Photo")
+        h.run("set_attr", scope, "translate", [0.0, 100.0])
+        _wait_nodes(h)
+        h.select([scope])
+        x, y = 0.0, 100.0
+        w, hh = DEFAULT_SIZE
+        h.drag(h.vp(x + w, y + hh), h.vp(x + w + 100, y + hh + 50))  # bottom-right handle
+        APP.processEvents()
+        assert h.attr(scope, "size") == [w + 100, hh + 50], h.attr(scope, "size")
+        assert h.attr(scope, "scale") == [1.0, 1.0], "resized, not scaled"
+        h.drag(h.vp(x, y + (hh + 50) / 2), h.vp(x + 2000, y + (hh + 50) / 2))  # left edge past the right
+        APP.processEvents()
+        size = h.attr(scope, "size")
+        assert size[0] == MIN_SIZE[0] and size[1] == hh + 50
+        assert abs(h.attr(scope, "translate")[0] - (x + w + 100 - MIN_SIZE[0])) < 0.01
+    finally:
+        h.close()
+
+
+def test_scopes_see_the_effects_drawn_on_an_image():
+    _need_numpy()
+    h = make()
+    try:
+        h.add_image("Photo", 0, 0, w=64, h=32)  # #c04040
+        scope = h.run("scopes.add", "Photo")
+        h.run("scopes.toggle")
+        h.select(["Photo"])
+        _settle(h)
+        _wait_nodes(h)
+        panel = _panel(h)
+
+        def peaks() -> tuple[int, int, int]:
+            hist = panel.data()["hist"]
+            return int(hist["r"].argmax()), int(hist["g"].argmax()), int(hist["b"].argmax())
+
+        def node_peaks() -> tuple[int, int, int]:
+            hist = h.item(scope).scope.data["hist"]
+            return int(hist["r"].argmax()), int(hist["g"].argmax()), int(hist["b"].argmax())
+
+        assert peaks() == node_peaks() == (0xC0, 0x40, 0x40)
+        h.run("effects.add", "grayscale", ["Photo"])
+        _settle(h)
+        _wait_nodes(h)
+        r, g, b = peaks()
+        assert r == g == b and 0x40 < r < 0xC0, "grayscale: one grey level"
+        assert node_peaks() == (r, g, b), "the scope node sees the effect too"
+        h.run("effects.mute", ["Photo"], on=True)
+        _settle(h)
+        _wait_nodes(h)
+        assert peaks() == node_peaks() == (0xC0, 0x40, 0x40), "muted effects aren't drawn"
+        h.run("effects.mute", ["Photo"], on=False)
+        h.run("effects.show", False)
+        _settle(h)
+        _wait_nodes(h)
+        assert peaks() == (0xC0, 0x40, 0x40), "Show Effects off"
+        h.run("effects.show", True)
+        _settle(h)
+        _wait_nodes(h)
+        assert peaks()[0] == peaks()[1], "and back on"
+    finally:
+        h.close()

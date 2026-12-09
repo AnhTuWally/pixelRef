@@ -928,6 +928,14 @@ header.
   most, greys not at all). Under it are the dominant colours, each as wide as
   its share of the picture, and the split between shadows, midtones and
   highlights. Click a colour to copy its hex code.
+- **CIE xy** is the chromaticity diagram. The horseshoe holds every colour
+  light can have, and the triangles mark the colours sRGB (solid), Display
+  P3 (dashed) and Rec.2020 (dotted) can show. The cross is the D65 white
+  point. The image's colours fall where they sit in that space, so you can
+  see how far a grade pushes toward the edge of the gamut, or compare how
+  wide two palettes really are. Pure blacks are left out (they have no
+  colour to plot). The images the board shows are sRGB, so their colours
+  always land inside the sRGB triangle.
 
 The scopes read the pixels as the board shows them, inside each image's
 crop: EXRs through the colour-managed view, and with each image's effects
@@ -949,8 +957,9 @@ link.
   link and that image leaves the scope. A link to a group or backdrop brings
   in every image inside it.
 - Choose what it shows in the Attribute Editor or the quick bar: *mode*
-  (histogram, waveform, vector or hue), the histogram and waveform styles,
-  the vectorscope zoom and skin-tone line, and a *title* for its header.
+  (histogram, waveform, vector, hue or chromaticity), the histogram and
+  waveform styles, the vectorscope zoom and skin-tone line, the wide-gamut
+  outlines of the chromaticity diagram, and a *title* for its header.
   **Double-click** a scope node to cycle through the modes.
 - Drag its corner and edge handles to resize it. It is saved with the board
   and exported like any other element.

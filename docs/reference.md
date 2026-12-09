@@ -461,6 +461,42 @@ flip, rotation and scale), its size and size before cropping, on-screen scale
 and source file. `image_info.describe(name)` returns the size, crop and
 source.
 
+### Colour scopes (`scopes`)
+
+`Ctrl+Shift+H` (`scopes.toggle`, also *Image* and *View → Overlays* in the
+right-click menu) shows the **Scopes** panel. It floats over the canvas the
+first time and can be docked like any other panel. It shows the colours of
+the selected images as the board shows them, which for EXRs means through the
+colour-managed display. Several selected images are pooled together. The
+panel has five modes:
+
+- **Histogram**: R, G and B overlaid, an RGB parade, or luma. Clipped blacks
+  and whites show as bars on the edges.
+- **Waveform**: levels from 0 to 100 by horizontal position in the active
+  image, as luma or an RGB parade.
+- **Vector**: a vectorscope with 75% colour-bar targets and the skin-tone
+  line. Its 2× zoom spreads out low saturations.
+- **Hue**: the hue histogram weighted by saturation, the dominant colours
+  with their shares (a click copies the hex), and the shadows / midtones /
+  highlights split.
+- **CIE xy**: the CIE 1931 chromaticity diagram with the spectral locus,
+  the sRGB, Display P3 and Rec.2020 gamuts (the wide ones can be hidden) and
+  the D65 white point. Pixels darker than 0.2% luminance are left out.
+
+Images are sampled at about 512 px across their crop, with their effect
+stack applied unless it is muted or *Show Effects* is off. Luma uses Rec.709
+weights. `scopes.show(mode)` opens the panel in `histogram`, `waveform`,
+`vector`, `hue` or `chromaticity` mode.
+
+**Scope nodes** (`scope`) put a scope on the board itself. *Image → Add
+Scope Node* (`scopes.add(images=None, mode="histogram")`) places one beside
+the selected images and links each image to it. A scope node shows every
+image linked to it (either end of a link; a linked group brings its images),
+and `scopes.sources(node)` lists them. Its attributes are `size`, `mode`,
+`histogram_style`, `waveform_style`, `zoom` (`1x` / `2x`), `skin_line`,
+`wide_gamuts` and `title`. Double-clicking a scope node cycles its mode,
+and its handles resize it.
+
 ### Automation (`console`, `macros`, `help`, `tool_palette`)
 
 - **Script Editor** (``Ctrl+` ``): Python with `pxcmd`, `pxnode`, `sel()`,
@@ -513,7 +549,7 @@ shows the actual bindings.
 | Arrange | `Ctrl+P` pack · `Ctrl+Alt+H` / `V` / `G` row / column / grid · `Ctrl+Left` / `Right` / `Up` / `Down` align left / right / top / bottom · `Alt+S` swap mode · `]` `}` `{` `[` stacking |
 | Organise | `G` group · `Ctrl+Shift+G` ungroup or separate a drawing · `Ctrl+Shift+N` new group · `Ctrl+J` combine strokes · `F2` rename · `Alt+H` show all |
 | Links | `Ctrl+L` link the selection · `Ctrl+Shift+L` select linked |
-| Look | `Shift+G` grayscale effect · `Alt+V` value check · `Alt+I` image info · `Shift+I` isolate in view · `Ctrl+'` background pattern · `[` / `]` EXR exposure down / up |
+| Look | `Shift+G` grayscale effect · `Alt+V` value check · `Alt+I` image info · `Ctrl+Shift+H` colour scopes · `Shift+I` isolate in view · `Ctrl+'` background pattern · `[` / `]` EXR exposure down / up |
 | Animation | `K` play/pause · `,` / `.` step · `Ctrl+,` / `Ctrl+.` first / last frame · `Shift+F5` refresh image sequence frames |
 | Interactions | `Ctrl+Enter` finish demonstrating a click action |
 | Panels | `Alt+T` Tools · `Alt+O` Outliner · `Alt+A` or `Alt+Enter` Attribute Editor · `Tab` hide panels |
@@ -1064,6 +1100,7 @@ Which built-in plugin provides each feature:
 | `grouping`, `outliner`, `inspector`, `quick_edit`, `tool_palette` | groups and the panels (the inspector also owns the note, metadata and the Tags section) |
 | `help` | `F1` keyboard shortcuts, the `Shift+F1` Help browser and About |
 | `image`, `playback`, `image_info` | image nodes, GIF/WebP/movie playback, filmstrip scrubbing, the image info readout |
+| `scopes` | the Scopes panel and scope nodes: histogram, waveform, vectorscope, hue and dominant colours of the selection or of linked images |
 | `links` | links |
 | `macros` | the scripts folder, Record Macro and `keymap.toml` macros |
 | `movie` | movie nodes — video playback, always linked by file reference, never embedded |

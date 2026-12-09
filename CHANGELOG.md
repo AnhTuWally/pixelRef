@@ -4,6 +4,25 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added — Colour scopes
+
+- **Scopes panel** (`Ctrl+Shift+H`, *Image → Colour Scopes*): the colour
+  distribution of the selected images, live as the selection changes. Five
+  modes: an **RGB / luma histogram** (overlay or parade, with clipping marks),
+  a **waveform** (luma or RGB parade), a **vectorscope** (75% targets, skin-tone
+  line, 2× zoom), a **hue** breakdown with the dominant colours and their shares
+  (click to copy the hex) and the shadows / midtones / highlights split, and a
+  **CIE xy chromaticity diagram** with the sRGB, Display P3 and Rec.2020 gamuts.
+  It floats over the canvas the first time and docks like any other panel.
+- **Scope nodes** (*Image → Add Scope Node*, `scopes.add`): a scope on the board
+  itself, showing the images linked to it with ordinary links (either direction;
+  a linked group brings its images). Mode and styles are attributes (quick bar,
+  Attribute Editor); double-click cycles the mode; the handles resize it. Saved
+  with the board and exported like any element.
+- The scopes read what the board shows: crops, EXRs through the colour-managed
+  view, and each image's effect stack (unless muted or *Show Effects* is off).
+  Commands `scopes.toggle`, `scopes.show`, `scopes.add`, `scopes.sources`.
+
 ### Added — Colour management: presets, LUTs, a viewer colour button
 
 - **Colour button** in every canvas tile header (display icon + *ACES (default view)*):
