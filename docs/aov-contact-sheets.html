@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Tutorial: Multi-AOV EXR Contact Sheet Templates (Interactive + Batch) — pixelRef</title>
-  <meta name="description" content="Build one colour-managed template and render dozens of EXR breakdown sheets in seconds" />
+  <title>Tutorial: Asset Look Dev Contact Sheet — pixelRef</title>
+  <meta name="description" content="From a simple Render Area template to Macbeth checks &amp; multi-AOV batches" />
   <link rel="icon" href="../assets/img/logo.ico" />
   <link rel="stylesheet" href="../assets/css/style.css" />
   <style>
@@ -127,26 +127,26 @@
     <aside class="docs-sidebar" aria-label="Tutorial steps">
       <h4>Multi-AOV Tutorial</h4>
       <ul>
-        <li><a href="#overview">Overview &amp; Pack</a></li><li><a href="#ch-basic_first">1. Start From Blank: What Is a Render Area &amp; Basic Template</a></li><li><a href="#ch-intro">2. What We&#x27;re Building (Full Multi-AOV Sheet)</a></li><li><a href="#ch-render_area_ocio">3. Render Area &amp; Board OCIO Colour Setup</a></li><li><a href="#ch-exr_aovs">4. One Multi-Layer EXR → Five AOV Tiles</a></li><li><a href="#ch-layout_labels">5. Review Slate Metadata &amp; Static Labels</a></li><li><a href="#ch-make_template">6. Turn the Sheet Into a Reusable Template</a></li><li><a href="#ch-fill_template">7. Fill Template: Automatic AOVs &amp; Colour Conversion</a></li><li><a href="#ch-preview_export">8. Preview 100%, Export &amp; Round-Trip Reuse</a></li><li><a href="#ch-batch_multi_exr">9. Fast Multi-EXR Batch Rendering (UI &amp; CLI)</a></li><li><a href="#ch-bonus_separate_aovs">Bonus A · Separate Per-AOV Files (Fill from Folder)</a></li><li><a href="#ch-bonus_dynamic_grid">Bonus B · Variable AOV Grids &amp; Headless Pipeline</a></li><li><a href="#batch-gallery">Batch Outputs &amp; OCIO</a></li><li><a href="templates.html">Reference: Templates Guide</a></li><li><a href="./">← Documentation Hub</a></li>
+        <li><a href="#overview">Overview &amp; Pack</a></li><li><a href="#ch-overview">Intro: Asset Look Dev Contact Sheet</a></li><li><a href="#ch-render_area_basics">1. Create &amp; Configure a Render Area</a></li><li><a href="#ch-simple_template">2. Simple Example: Build &amp; Fill a Basic Template</a></li><li><a href="#ch-macbeth_aovs_batch">3. Expand Into Macbeth Chart, AOVs &amp; Batch Multi-EXR</a></li><li><a href="#ch-outro">Wrap-Up: Happy Lookdeving!</a></li><li><a href="#batch-gallery">Batch Outputs &amp; OCIO</a></li><li><a href="templates.html">Reference: Templates Guide</a></li><li><a href="./">← Documentation Hub</a></li>
       </ul>
     </aside>
 
     <article class="docs-content">
       <section id="overview">
         <div class="section-eyebrow">Workflow Storyboard · GIF Guide</div>
-        <h1>Multi-AOV EXR Contact Sheet Templates (Interactive + Batch)</h1>
-        <p class="lead">Build one colour-managed template and render dozens of EXR breakdown sheets in seconds</p>
+        <h1>Asset Look Dev Contact Sheet</h1>
+        <p class="lead">From a simple Render Area template to Macbeth checks &amp; multi-AOV batches</p>
 
         <div class="aov-toolbar">
           <div class="aov-seg" role="group" aria-label="View mode">
             <button type="button" class="active" id="aov-btn-guide">Artist Guide</button>
             <button type="button" id="aov-btn-sb">Video Storyboard</button>
           </div>
-          <span style="color: var(--text-muted); font-size: 0.88rem;">16 GIF steps · Est. runtime ~6:41</span>
+          <span style="color: var(--text-muted); font-size: 0.88rem;">15 GIF steps · Est. runtime ~4:16</span>
           <button type="button" class="aov-copy-notes aov-sb-only" id="aov-copy-notes">Copy Review Notes</button>
         </div>
 
-        <figure class="docs-figure"><img src="../assets/img/aov-contact-sheets/01_finished_sheet.webp" alt="Multi-AOV EXR Contact Sheet Templates (Interactive + Batch)" data-zoomable /></figure>
+        <figure class="docs-figure"><img src="../assets/img/aov-contact-sheets/10_zdepth_exposure.webp" alt="Asset Look Dev Contact Sheet" data-zoomable /></figure>
 
         <div class="doc-card" style="margin-bottom: 1.5rem;">
           <div class="doc-card-head">
@@ -169,645 +169,562 @@
       </section>
 
       
-        <section id="ch-basic_first">
-          <h2>1. Start From Blank: What Is a Render Area &amp; Basic Template</h2>
-          
-            <div class="aov-beat" id="beat-b01a_blank_create_render">
-              <h3><span class="aov-step-tag">Step 01</span> Step 1 · Start From a Blank Board &amp; Create a Render Area</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/00a_blank_create_render.gif" data-still="../assets/img/aov-contact-sheets/00a_blank_create_render.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/00a_blank_create_render.gif" alt="Step 1 · Start From a Blank Board &amp; Create a Render Area" data-zoomable loading="lazy" />
-                </figure>
-              <p>What is a <strong>Render Area</strong>? Think of it as an export frame on your infinite canvas:</p>
-<ul>
-<li>Drop images and notes inside it, and <strong>Export</strong> renders <strong>everything inside the frame</strong> as one flat image at an exact pixel size.</li>
-<li>The orange border, its tab, and anything sitting outside the frame are left out automatically.</li>
-</ul>
-<p><strong>Create one from a blank board:</strong></p>
-<ol>
-<li>Open a new blank board (<code>Ctrl + N</code>).</li>
-<li>Pick <strong>Render Area</strong> from the <strong>Tools</strong> panel (or right-click canvas → <strong>Create → Render Area</strong>) and drag out a frame on the canvas.</li>
-<li>Notice the orange tab (<code>Basic_Sheet · 1920 × 1080</code>) showing the area&#x27;s name and exact export pixel size, plus the <strong>Preview / 100% / Export</strong> buttons on the top right.</li>
-</ol>
-              <div class="aov-callout"><strong>Pipeline Note:</strong> The frame&#x27;s size on your board doesn&#x27;t change the output resolution—a 1920 × 1080 Render Area always exports 1920 × 1080 pixels no matter how zoomed in or large you draw it.</div>
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b01a_blank_create_render">
-                <div class="aov-sb-meta">
-                  <code>b01a_blank_create_render</code>
-                  <span class="aov-sb-time">0:22 – 0:47 (25.1s)</span>
-                  <select class="aov-sb-status" data-beat="b01a_blank_create_render" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Start on a completely empty board (Start card visible), create a fresh Render Area on the blank canvas, frame it, and highlight its orange tab.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>New to pixelRef renders? Let&#x27;s start on a completely blank board. A Render Area is like a camera frame on your infinite desk—anything inside it exports as one clean image at an exact pixel resolution, while the orange border and everything outside are left out. Pick Render Area from the Tools panel and drag out your frame!</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b01a_blank_create_render"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
-            <div class="aov-beat" id="beat-b01b_configure_render">
-              <h3><span class="aov-step-tag">Step 02</span> Step 2 · Configure Resolution, Orientation, Background &amp; Title</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/00b_configure_render.gif" data-still="../assets/img/aov-contact-sheets/00b_configure_render.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/00b_configure_render.gif" alt="Step 2 · Configure Resolution, Orientation, Background &amp; Title" data-zoomable loading="lazy" />
-                </figure>
-              <p>Select the Render Area and look at the <strong>Attribute Editor</strong> on the right (<strong>Render</strong> &amp; <strong>Attributes</strong>):</p>
-<ul>
-<li><strong>Title (double-click the orange tab):</strong> Names the Render Area and sets its exported filename (<code>Basic_Sheet.png</code>).</li>
-<li><strong>Preset &amp; Width / Height:</strong> Switch between <strong>HD 1920 × 1080</strong>, <strong>4K</strong>, <strong>Square</strong>, <strong>A4 300 dpi</strong>, or enter custom pixel dimensions (<code>1280 × 720</code>).</li>
-<li><strong>Orientation:</strong> Flip between <strong>Horizontal</strong> (landscape) and <strong>Vertical</strong> (portrait)—width and height swap around the centre.</li>
-<li><strong>Background &amp; Transparent:</strong> Pick a solid backdrop colour (<code>#16181E</code>) or tick <strong>Transparent</strong> for see-through PNG/TIFF exports.</li>
-</ul>
-              
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b01b_configure_render">
-                <div class="aov-sb-meta">
-                  <code>b01b_configure_render</code>
-                  <span class="aov-sb-time">0:47 – 1:11 (23.5s)</span>
-                  <select class="aov-sb-status" data-beat="b01b_configure_render" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open the Attribute Editor soloed so the full Render configuration section is visible; step through Square preset -&gt; custom 1280x720 -&gt; Vertical/Horizontal orientation flip -&gt; Transparent &amp; dark slate background.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Select your Render Area to configure it in the Attribute Editor. Double-click the orange tab to name the output file, pick a resolution Preset like Square or type custom dimensions like 1280 by 720, flip Orientation between wide and tall, and choose either a solid Background colour or Transparent for see-through PNGs.</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b01b_configure_render"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
-            <div class="aov-beat" id="beat-b01b2_add_content_export">
-              <h3><span class="aov-step-tag">Step 03</span> Step 3 · Drop Content Into Your Render Area, Preview &amp; Export</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Ctrl + Alt + E</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/00c_add_content_export.gif" data-still="../assets/img/aov-contact-sheets/00c_add_content_export.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/00c_add_content_export.gif" alt="Step 3 · Drop Content Into Your Render Area, Preview &amp; Export" data-zoomable loading="lazy" />
-                </figure>
-              <p>A Render Area works like a backdrop—anything you drop inside it automatically belongs to it:</p>
-<ol>
-<li>Drag an image (<code>orb_copper_v003.exr</code>) onto the Render Area and add a simple title (<code>Copper Orb</code>).</li>
-<li>Click <strong>Preview</strong> (top-right of the frame) to inspect exact 1:1 output pixels with no borders or guides.</li>
-<li>Press <strong><code>Ctrl + Alt + E</code></strong> (or click <strong>Export</strong>) to save <code>Basic_Sheet.png</code>!</li>
-</ol>
-              
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b01b2_add_content_export">
-                <div class="aov-sb-meta">
-                  <code>b01b2_add_content_export</code>
-                  <span class="aov-sb-time">1:11 – 1:29 (18.5s)</span>
-                  <select class="aov-sb-status" data-beat="b01b2_add_content_export" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Hide side panels, drag-drop copper_v003 onto Basic_Sheet, add Copper Orb title, settle into the Render Area, open 1:1 Preview, and pulse Ctrl+Alt+E.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Now drop an image onto your Render Area and add a quick title—anything inside joins it automatically. Click Preview to inspect your exact 1-to-1 pixels with zero borders or UI overlays, then press Control+Alt+E to export a crisp PNG!</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b01b2_add_content_export"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
-            <div class="aov-beat" id="beat-b01c_basic_make_template">
-              <h3><span class="aov-step-tag">Step 04</span> Step 4 · Turn It Into a Template in 3 Clicks</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Right-Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/00b_basic_make_template.gif" data-still="../assets/img/aov-contact-sheets/00b_basic_make_template.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/00b_basic_make_template.gif" alt="Step 4 · Turn It Into a Template in 3 Clicks" data-zoomable loading="lazy" />
-                </figure>
-              <p>Now turn that plain Render Area into a reusable template:</p>
-<ol>
-<li><strong>Right-click</strong> the <code>Basic_Sheet</code> frame → <strong>Make Template…</strong>.</li>
-<li>Tick both items and give them simple field names: <strong><code>Title</code></strong> and <strong><code>Render</code></strong>.</li>
-<li>Click <strong>Make Template</strong>. Purple dashed outlines (<code>T Title</code> and <code>▣ Render</code>) appear around your slots—meaning you can now swap them out anytime without touching your layout!</li>
-</ol>
-              
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b01c_basic_make_template">
-                <div class="aov-sb-meta">
-                  <code>b01c_basic_make_template</code>
-                  <span class="aov-sb-time">1:29 – 1:48 (19.2s)</span>
-                  <select class="aov-sb-status" data-beat="b01c_basic_make_template" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open MakeTemplateDialog on Basic_Sheet with Title and Render ticked, apply it live, and hold so purple template field tags appear on canvas.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>To turn this basic render into a template, right-click the Render Area and pick Make Template. Tick the text and call it Title, tick the image and call it Render, and click Make Template. Those purple dashed outlines mean your layout is now reusable!</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b01c_basic_make_template"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
-            <div class="aov-beat" id="beat-b01d_basic_fill_template">
-              <h3><span class="aov-step-tag">Step 05</span> Step 5 · Swap In a New Image &amp; Title with Fill Template</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Drag &amp; Drop</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/00c_basic_fill_template.gif" data-still="../assets/img/aov-contact-sheets/00c_basic_fill_template.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/00c_basic_fill_template.gif" alt="Step 5 · Swap In a New Image &amp; Title with Fill Template" data-zoomable loading="lazy" />
-                </figure>
-              <ol>
-<li>Right-click empty canvas → <strong>Fill Template…</strong>.</li>
-<li>Change <strong>Title</strong> to <code>Jade Orb</code> and <strong>drag-and-drop</strong> a new EXR (<code>orb_jade_v002.exr</code>) straight onto the <strong>Render</strong> drop well (or click the well to browse).</li>
-<li>Your sheet updates live—without moving your layout or touching EXR settings! Now let&#x27;s scale this exact workflow to a full <strong>5-AOV Lookdev Contact Sheet</strong> with OCIO colour management.</li>
-</ol>
-              
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b01d_basic_fill_template">
-                <div class="aov-sb-meta">
-                  <code>b01d_basic_fill_template</code>
-                  <span class="aov-sb-time">1:48 – 2:09 (20.6s)</span>
-                  <select class="aov-sb-status" data-beat="b01d_basic_fill_template" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open FillForm beside Basic_Sheet, type Title -&gt; Jade Orb character-by-character, then visibly drag an orb_jade_v002.exr file ghost onto the Render DropWell and watch Basic_Sheet swap live.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Now open Fill Template, type a new title like Jade Orb, and drop a new picture into the Render well. Your sheet updates instantly without moving a single pixel! That&#x27;s all a template is—now let&#x27;s use this exact workflow to build a full multi-AOV lookdev contact sheet.</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b01d_basic_fill_template"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
-        </section>
-        <section id="ch-intro">
-          <h2>2. What We&#x27;re Building (Full Multi-AOV Sheet)</h2>
+        <section id="ch-overview">
+          <h2>Intro: Asset Look Dev Contact Sheet</h2>
           
             <div class="aov-beat" id="beat-b01_intro_card">
-              <h3><span class="aov-step-tag">Step 06</span> Title Slate: Multi-AOV Contact Sheet Workflow</h3>
+              <h3><span class="aov-step-tag">Step 01</span> Asset Look Dev Contact Sheet</h3>
               
-              <p>Welcome! In this practical walkthrough you&#x27;ll build one reusable <strong>1920 × 1080 Lookdev AOV Contact Sheet</strong> template in pixelRef—and use it to render colour-accurate breakdown sheets for multiple EXRs in seconds.</p>
+              <p>Welcome! Today you&#x27;ll start on a blank canvas, build one simple reusable <strong>Render Area Template</strong>, and then expand that exact sheet with a <strong>24-patch Macbeth ColorChecker</strong>, <strong>5 OCIO/Raw AOV passes</strong>, and <strong>Batch Multi-EXR</strong> rendering.</p>
               
               
               <div class="aov-sb-only aov-sb-drawer" data-beat="b01_intro_card">
                 <div class="aov-sb-meta">
                   <code>b01_intro_card</code>
-                  <span class="aov-sb-time">0:00 – 0:22 (22.1s)</span>
+                  <span class="aov-sb-time">0:00 – 0:14 (13.6s)</span>
                   <select class="aov-sb-status" data-beat="b01_intro_card" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Warm studio title card introducing the practical lookdev dailies scenario.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Bright pastel title slate introducing Asset Look Dev Contact Sheet.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Hey there! Ever needed clean dailies contact sheets showing your Beauty render alongside Diffuse, Specular, Normal, and Z-Depth passes... without rebuilding the layout for every single shader version? Let&#x27;s build one colour-managed template in pixelRef that turns any new EXR into a finished AOV breakdown sheet in seconds!</p>
+                  <p>Hey there! Want crisp, colour-managed Look Dev Contact Sheets in seconds? Let&#x27;s build one reusable template, add a Macbeth chart and AOV passes, and batch-render multiple EXRs!</p>
                 </div>
                 <input class="aov-sb-comment" type="text" data-beat="b01_intro_card"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-            <div class="aov-beat" id="beat-b02_finished_preview">
-              <h3><span class="aov-step-tag">Step 07</span> Tour the Finished Multi-AOV Template</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Shift + F</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/01_finished_sheet.gif" data-still="../assets/img/aov-contact-sheets/01_finished_sheet.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/01_finished_sheet.gif" alt="Tour the Finished Multi-AOV Template" data-zoomable loading="lazy" />
-                </figure>
-              <p>Open <a href="../assets/downloads/aov-contact-sheets/wf01_template.pxref" target="_blank" rel="noopener">wf01_template.pxref</a>. Notice the purple dashed <strong>Template Field</strong> badges around <strong>Beauty</strong>, <strong>Diffuse</strong>, <strong>Specular</strong>, <strong>Normal</strong>, <strong>Depth</strong>, and the header metadata—while static labels stay fixed.</p>
-              
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b02_finished_preview">
-                <div class="aov-sb-meta">
-                  <code>b02_finished_preview</code>
-                  <span class="aov-sb-time">2:09 – 2:34 (25.2s)</span>
-                  <select class="aov-sb-status" data-beat="b02_finished_preview" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Frame the finished 1920x1080 template board, zoom slightly into the AOV slots, then frame all with Shift+F.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Here is what we&#x27;re building. One 1920 by 1080 Render Area with a hero Beauty shot on the left, four AOV breakdown tiles on the right, and a header slate that updates automatically. Those purple dashed tags mark the template fields—drop in a new EXR and every tile pulls its own AOV, exposure, and colour space!</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b02_finished_preview"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
         </section>
-        <section id="ch-render_area_ocio">
-          <h2>3. Render Area &amp; Board OCIO Colour Setup</h2>
+        <section id="ch-render_area_basics">
+          <h2>1. Create &amp; Configure a Render Area</h2>
           
-            <div class="aov-beat" id="beat-b03_render_area_ocio">
-              <h3><span class="aov-step-tag">Step 08</span> Configure a 1920×1080 Render Area &amp; Board-Saved OCIO</h3>
+            <div class="aov-beat" id="beat-b02_search_render_area">
+              <h3><span class="aov-step-tag">Step 02</span> Step 1 · Right-Click Search “render” &amp; Draw a Render Area</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/02_render_area_ocio.gif" data-still="../assets/img/aov-contact-sheets/02_render_area_ocio.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/01_search_render_area.gif" data-still="../assets/img/aov-contact-sheets/01_search_render_area.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/02_render_area_ocio.gif" alt="Configure a 1920×1080 Render Area &amp; Board-Saved OCIO" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/01_search_render_area.gif" alt="Step 1 · Right-Click Search “render” &amp; Draw a Render Area" data-zoomable loading="lazy" />
                 </figure>
-              <ol>
-<li>Start from <a href="../assets/downloads/aov-contact-sheets/wf01_start.pxref" target="_blank" rel="noopener">wf01_start.pxref</a> and draw a <strong>1920 × 1080 Render Area</strong> named <code>Lookdev_AOV_Sheet</code> (dark slate background <code>#16181E</code>).</li>
-<li>Click empty canvas to inspect <strong>Canvas → Colour</strong>.</li>
-<li>Set <strong>EXR view</strong> to <strong>OCIO</strong>, <strong>Display</strong> to <code>sRGB - Display</code>, <strong>View</strong> to <code>ACES 2.0 - SDR 100 nits (Rec.709)</code>, and <strong>Default input</strong> to <code>ACEScg</code>.</li>
-<li>Tick <strong>Save with this board</strong> so the colour pipeline travels inside the <code>.pxref</code> file.</li>
+              <p>What is a <strong>Render Area</strong>? It is an export window on your infinite canvas—anything sitting inside the frame exports as one flat image at an exact pixel resolution, while the orange tab and border stay excluded.</p>
+<p><strong>Quickest way from a blank board (with side panels tucked via <code>Tab</code>):</strong></p>
+<ol>
+<li><strong>Right-click</strong> anywhere on the canvas to open the context menu with search focused.</li>
+<li>Type <strong><code>render</code></strong> and click <strong>Render Area</strong> from the filtered results.</li>
+<li><strong>Left-drag</strong> across the canvas to draw your frame (dragging a handle later resizes the frame visually without changing its export pixel dimensions).</li>
 </ol>
-              <div class="aov-callout"><strong>Pipeline Note:</strong> Setting Default input = ACEScg here means Beauty, Diffuse, and Specular convert automatically—while data passes (Normal, Z-Depth) can stay locked to Raw.</div>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Dragging a corner or edge handle only resizes the frame visually on your canvas—its output resolution in pixels stays whatever you configure in the Attribute Editor.</div>
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b03_render_area_ocio">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b02_search_render_area">
                 <div class="aov-sb-meta">
-                  <code>b03_render_area_ocio</code>
-                  <span class="aov-sb-time">2:34 – 3:02 (27.3s)</span>
-                  <select class="aov-sb-status" data-beat="b03_render_area_ocio" aria-label="Shot status">
+                  <code>b02_search_render_area</code>
+                  <span class="aov-sb-time">0:14 – 0:29 (15.7s)</span>
+                  <select class="aov-sb-status" data-beat="b02_search_render_area" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open the starter workspace, create the Render Area, then open the Attribute Editor to show Canvas -&gt; Colour with OCIO and &#x27;Save with this board&#x27; enabled.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Blank board (right panels tucked) -&gt; right-click menu search typing &#x27;render&#x27; -&gt; click Render Area -&gt; drag out dashed orange frame -&gt; highlight tab -&gt; resize edge.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Start by creating a 1920 by 1080 Render Area and naming its orange tab Lookdev AOV Sheet. Next, click empty canvas and open the Attribute Editor&#x27;s Colour section. With OCIO active, pick ACEScg as the board&#x27;s Default input, keep ACES 2.0 as the display view, and tick Save with this board so your colour pipeline travels with the template everywhere.</p>
+                  <p>Let&#x27;s jump straight onto a blank canvas! Right-click anywhere, type &quot;render&quot;, and click Render Area. Now drag across your board to draw a frame — a Render Area is your magic export window, so anything inside exports at an exact pixel size!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b03_render_area_ocio"
+                <input class="aov-sb-comment" type="text" data-beat="b02_search_render_area"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-        </section>
-        <section id="ch-exr_aovs">
-          <h2>4. One Multi-Layer EXR → Five AOV Tiles</h2>
-          
-            <div class="aov-beat" id="beat-b04_exr_aov_layers">
-              <h3><span class="aov-step-tag">Step 09</span> Split One Multi-Layer EXR Into Five AOV Tiles</h3>
+            <div class="aov-beat" id="beat-b03_config_title_preset">
+              <h3><span class="aov-step-tag">Step 03</span> Step 2 · Name the Tab &amp; Set Output Resolution</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>[</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/03_exr_aov_layers.gif" data-still="../assets/img/aov-contact-sheets/03_exr_aov_layers.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/02_config_title_preset.gif" data-still="../assets/img/aov-contact-sheets/02_config_title_preset.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/03_exr_aov_layers.gif" alt="Split One Multi-Layer EXR Into Five AOV Tiles" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/02_config_title_preset.gif" alt="Step 2 · Name the Tab &amp; Set Output Resolution" data-zoomable loading="lazy" />
                 </figure>
-              <p>Drop <code>orb_copper_v003.exr</code> onto the sheet and duplicate it into the <strong>Beauty</strong> hero slot plus four AOV tiles. Select each tile and configure <strong>EXR View</strong> in the Attribute Editor:</p>
+              <p>Select the <strong>Render Area</strong> to open its settings in the <strong>Attribute Editor</strong> (<strong>Render</strong>):</p>
 <ul>
-<li><strong>Beauty:</strong> Layer <code>RGBA</code>, Input <code>Auto (ACEScg)</code></li>
-<li><strong>Diffuse:</strong> Layer <code>diffuse</code>, Input <code>Auto (ACEScg)</code></li>
-<li><strong>Specular:</strong> Layer <code>specular</code>, Input <code>Auto (ACEScg)</code></li>
-<li><strong>Normal:</strong> Layer <code>normal</code>, Input <strong><code>Raw</code></strong> <em>(prevents ACES tone-mapping from distorting normal vectors)</em></li>
-<li><strong>Z-Depth:</strong> Layer <code>Z</code>, Input <strong><code>Raw</code></strong>, tap <strong><code>[</code></strong> to step Exposure down to <strong><code>-2.5</code></strong> stops</li>
-</ul>
-              <div class="aov-callout"><strong>Pipeline Note:</strong> Important: Never leave Normal or Z-Depth in ACEScg! Always set data AOVs to Input: Raw so vectors and depth aren&#x27;t tone-mapped.</div>
-              
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b04_exr_aov_layers">
-                <div class="aov-sb-meta">
-                  <code>b04_exr_aov_layers</code>
-                  <span class="aov-sb-time">3:02 – 3:34 (32.4s)</span>
-                  <select class="aov-sb-status" data-beat="b04_exr_aov_layers" aria-label="Shot status">
-                    <option value="draft">Draft</option>
-                    <option value="approved">Approved</option>
-                    <option value="tweak">Needs Tweak</option>
-                  </select>
-                </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open the template layout, step through Diffuse -&gt; Specular -&gt; Normal (Raw) -&gt; Z-Depth (Raw + -2.5 EV) live in EXR View so the viewer sees each tile update.</p>
-                <div class="aov-narration">
-                  <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Drop one multi-layer EXR—our copper orb—and duplicate it across five slots: Beauty, Diffuse, Specular, Normal, and Z-Depth. In EXR View, switch each tile&#x27;s Layer to its pass. Leave Beauty, Diffuse, and Specular on Auto so they inherit ACEScg, then switch Normal and Z-Depth to Raw so data passes never get tone-mapped. On Z-Depth, tap the left bracket key to drop exposure to minus 2.5 stops until the depth falloff pops cleanly!</p>
-                </div>
-                <input class="aov-sb-comment" type="text" data-beat="b04_exr_aov_layers"
-                       placeholder="Add storyboard review note (saved locally in browser)..." />
-              </div>
-            </div>
-        </section>
-        <section id="ch-layout_labels">
-          <h2>5. Review Slate Metadata &amp; Static Labels</h2>
-          
-            <div class="aov-beat" id="beat-b05_layout_labels">
-              <h3><span class="aov-step-tag">Step 10</span> Add Review Slate Metadata &amp; Static AOV Labels</h3>
-              
-                <figure class="docs-figure aov-figure">
-                  <div class="aov-media-bar">
-                    <span class="badge">GIF</span>
-                    <kbd>Tab</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/04_layout_labels.gif" data-still="../assets/img/aov-contact-sheets/04_layout_labels.webp" data-showing="gif">Show Still</button>
-                  </div>
-                  <img src="../assets/img/aov-contact-sheets/04_layout_labels.gif" alt="Add Review Slate Metadata &amp; Static AOV Labels" data-zoomable loading="lazy" />
-                </figure>
-              <p>Add your text elements inside the Render Area:</p>
-<ul>
-<li>Top header line: <code>LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin</code></li>
-<li>Notes block under Beauty for lookdev review notes</li>
-<li>Static AOV labels (<code>BEAUTY</code>, <code>DIFFUSE</code>, <code>SPECULAR</code>, <code>NORMAL</code>, <code>Z-DEPTH</code>) and the pipeline checklist card (which stay unchanged across every sheet)</li>
+<li><strong>Title:</strong> Double-click the orange tab (e.g. <code>Lookdev_AOV_Sheet</code>) to name both the frame on your board and its exported file.</li>
+<li><strong>Preset &amp; Width / Height:</strong> Choose <strong>Square 2048 × 2048</strong>, <strong>HD 1920 × 1080</strong>, <strong>4K</strong>, or enter custom pixel dimensions.</li>
 </ul>
               
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b05_layout_labels">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b03_config_title_preset">
                 <div class="aov-sb-meta">
-                  <code>b05_layout_labels</code>
-                  <span class="aov-sb-time">3:34 – 3:56 (22.2s)</span>
-                  <select class="aov-sb-status" data-beat="b05_layout_labels" aria-label="Shot status">
+                  <code>b03_config_title_preset</code>
+                  <span class="aov-sb-time">0:29 – 0:46 (16.3s)</span>
+                  <select class="aov-sb-status" data-beat="b03_config_title_preset" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Hide the inspector momentarily (Tab) and pan smoothly across the header slate, Beauty notes, and AOV labels.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Attribute Editor soloed on Render Area -&gt; double-click orange tab -&gt; Lookdev_AOV_Sheet -&gt; switch Preset Square 2048x2048 -&gt; HD 1920x1080.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Now add the text that frames your review: a single header line holding the asset name, version, and artist, a notes block under the Beauty pass, and crisp static labels under each AOV tile. Tap Tab to tuck the side panels away and check your spacing across the whole 16-by-9 sheet.</p>
+                  <p>Click the Render Area to pop open its settings in the Attribute Editor, and double-click the orange tab to name your export! Under Render, you can pick a preset like Square or HD 1920 by 1080, or type in custom pixel dimensions.</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b05_layout_labels"
+                <input class="aov-sb-comment" type="text" data-beat="b03_config_title_preset"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-        </section>
-        <section id="ch-make_template">
-          <h2>6. Turn the Sheet Into a Reusable Template</h2>
-          
-            <div class="aov-beat" id="beat-b06_make_template">
-              <h3><span class="aov-step-tag">Step 11</span> Make Template &amp; Tokenize Header Words</h3>
+            <div class="aov-beat" id="beat-b04_config_orient_bg">
+              <h3><span class="aov-step-tag">Step 04</span> Step 3 · Flip Orientation &amp; Set Background / Transparent</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>Right-Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/05_make_template.gif" data-still="../assets/img/aov-contact-sheets/05_make_template.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/03_config_orient_bg.gif" data-still="../assets/img/aov-contact-sheets/03_config_orient_bg.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/05_make_template.gif" alt="Make Template &amp; Tokenize Header Words" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/03_config_orient_bg.gif" alt="Step 3 · Flip Orientation &amp; Set Background / Transparent" data-zoomable loading="lazy" />
                 </figure>
-              <ol>
-<li>Right-click the <code>Lookdev_AOV_Sheet</code> Render Area → <strong>Make Template…</strong> (or <strong>Edit Template…</strong>).</li>
-<li>Keep the 5 EXR slots ticked (<code>Beauty</code>, <code>Diffuse</code>, <code>Specular</code>, <code>Normal</code>, <code>Depth</code>) with <code>Fit whole image</code>.</li>
-<li>Leave the static AOV labels, colour badge, and checklist <strong>unticked</strong> so they never change.</li>
-<li>On the header text, click <strong>Pick Words…</strong>, select <code>Copper Orb</code>, <code>v003</code>, and <code>Maya Lin</code> one by one, and click <strong>Make Field</strong> (<code>Asset</code>, <code>Version</code>, <code>Artist</code>).</li>
-</ol>
-              <div class="aov-callout"><strong>Pipeline Note:</strong> pixelRef automatically remembers each slot&#x27;s EXR View (layer, exposure, and Raw/Auto colorspace) inside the template!</div>
+              <p>Fine-tune the frame shape and backdrop in the <strong>Attribute Editor</strong>:</p>
+<ul>
+<li><strong>Orientation:</strong> Click between <strong>Horizontal</strong> (landscape sheets) and <strong>Vertical</strong> (turntable strips or portrait sheets).</li>
+<li><strong>Background &amp; Transparent:</strong> Toggle <strong>Transparent</strong> for clean alpha cutouts, or set a neutral dark slate <strong>Background</strong> (<code>#16181E</code>) so lookdev highlights shine.</li>
+</ul>
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b06_make_template">
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b04_config_orient_bg">
                 <div class="aov-sb-meta">
-                  <code>b06_make_template</code>
-                  <span class="aov-sb-time">3:56 – 4:26 (29.9s)</span>
-                  <select class="aov-sb-status" data-beat="b06_make_template" aria-label="Shot status">
+                  <code>b04_config_orient_bg</code>
+                  <span class="aov-sb-time">0:46 – 1:02 (16.5s)</span>
+                  <select class="aov-sb-status" data-beat="b04_config_orient_bg" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open MakeTemplateDialog cleanly over the workspace, move cursor over the field rows and Make Template button.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Attribute Editor soloed -&gt; flip Orientation Vertical -&gt; Horizontal -&gt; toggle Transparent -&gt; dark slate Background #16181E.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Right-click the Render Area and choose Make Template. Keep the five EXR slots ticked and leave your static AOV captions unticked so they stay locked in place. On the header text, click Pick Words to turn Copper Orb, v003, and Maya Lin into separate fields—Asset, Version, and Artist. Hit Make Template, and pixelRef saves every slot&#x27;s AOV layer, exposure, and colour space right into the template!</p>
+                  <p>Love switching layouts? Flip Orientation between Vertical and Horizontal with a single click! And down in Attributes, toggle Transparent for crisp alpha exports, or pick a clean dark slate Background so your lookdev really shines!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b06_make_template"
+                <input class="aov-sb-comment" type="text" data-beat="b04_config_orient_bg"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
         </section>
-        <section id="ch-fill_template">
-          <h2>7. Fill Template: Automatic AOVs &amp; Colour Conversion</h2>
+        <section id="ch-simple_template">
+          <h2>2. Simple Example: Build &amp; Fill a Basic Template</h2>
           
-            <div class="aov-beat" id="beat-b07_fill_template">
-              <h3><span class="aov-step-tag">Step 12</span> Fill Template: Watch New EXRs Inherit Every AOV &amp; Colour Space</h3>
+            <div class="aov-beat" id="beat-b05_simple_drop_title">
+              <h3><span class="aov-step-tag">Step 05</span> Step 4 · Simple Example: Drop Hero Render &amp; Add Header</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
                     <kbd>Drag &amp; Drop</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/06_fill_template.gif" data-still="../assets/img/aov-contact-sheets/06_fill_template.webp" data-showing="gif">Show Still</button>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/04_simple_drop_title.gif" data-still="../assets/img/aov-contact-sheets/04_simple_drop_title.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/06_fill_template.gif" alt="Fill Template: Watch New EXRs Inherit Every AOV &amp; Colour Space" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/04_simple_drop_title.gif" alt="Step 4 · Simple Example: Drop Hero Render &amp; Add Header" data-zoomable loading="lazy" />
                 </figure>
-              <ol>
-<li>Right-click empty canvas or Render Area → <strong>Fill Template…</strong>.</li>
-<li>Update <strong>Asset</strong> (<code>Jade Orb</code>), <strong>Version</strong> (<code>v002</code>), and <strong>Notes</strong>.</li>
-<li>Drop <code>orb_jade_v002.exr</code> onto all 5 image wells (or click <strong>⋯ More → Load Inputs…</strong> with <code>jade_v002_inputs.json</code>).</li>
-<li>Every slot updates instantly—<strong>Beauty / Diffuse / Specular</strong> convert through <strong>ACES 2.0</strong>, <strong>Normal</strong> stays <strong>Raw</strong>, and <strong>Z-Depth</strong> stays <strong>Raw at -2.5 EV</strong>!</li>
+              <p>Tuck the side panels away (<code>Tab</code>) for a spacious canvas and build <strong>one simple contact sheet</strong> inside <code>Lookdev_AOV_Sheet</code> (starting with <a href="../assets/downloads/aov-contact-sheets/wf01_basic.pxref" target="_blank" rel="noopener">wf01_basic.pxref</a>):</p>
+<ol>
+<li>Drag <code>orb_copper_v003.exr</code> onto the left hero slot (<code>992 × 558</code>).</li>
+<li>Add a clean review header (<code>LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin</code>) at the top.</li>
+<li>Both automatically settle into your Render Area for export (<code>Ctrl + Alt + E</code>).</li>
 </ol>
               
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b07_fill_template">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b05_simple_drop_title">
                 <div class="aov-sb-meta">
-                  <code>b07_fill_template</code>
-                  <span class="aov-sb-time">4:26 – 4:51 (24.9s)</span>
-                  <select class="aov-sb-status" data-beat="b07_fill_template" aria-label="Shot status">
+                  <code>b05_simple_drop_title</code>
+                  <span class="aov-sb-time">1:02 – 1:18 (16.0s)</span>
+                  <select class="aov-sb-status" data-beat="b05_simple_drop_title" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open FillForm on the right while Lookdev_AOV_Sheet fills live on the left—transition from Copper Orb v003 to Jade Orb v002 and then Obsidian Orb v004.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Side panels tucked -&gt; drag copper_v003 EXR into left hero slot -&gt; type review header -&gt; settle into Lookdev_AOV_Sheet.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Now for the magic moment! Open Fill Template. Type Jade Orb and v002, then drop orb_jade_v002 dot exr into the five wells. Watch the whole sheet swap live: Beauty, Diffuse, and Specular decode through ACES 2.0, Normal stays crisp in Raw, and Z-Depth automatically keeps its minus 2.5 stop exposure. Zero manual EXR tweaking needed!</p>
+                  <p>Awesome! Now let&#x27;s tuck those side panels away and build a simple contact sheet inside! Drag our lathed copper orb EXR into the left half of the frame, then type a clean review header at the top — they join your Render Area automatically!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b07_fill_template"
+                <input class="aov-sb-comment" type="text" data-beat="b05_simple_drop_title"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-        </section>
-        <section id="ch-preview_export">
-          <h2>8. Preview 100%, Export &amp; Round-Trip Reuse</h2>
-          
-            <div class="aov-beat" id="beat-b08_preview_export">
-              <h3><span class="aov-step-tag">Step 13</span> Preview at 100%, Export PNG &amp; Round-Trip Inputs</h3>
+            <div class="aov-beat" id="beat-b06_simple_make_template">
+              <h3><span class="aov-step-tag">Step 06</span> Step 5 · Right-Click Border → Make Template (2 Fields)</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>Ctrl + Alt + E</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/07_preview_export.gif" data-still="../assets/img/aov-contact-sheets/07_preview_export.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/05_simple_make_template.gif" data-still="../assets/img/aov-contact-sheets/05_simple_make_template.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/07_preview_export.gif" alt="Preview at 100%, Export PNG &amp; Round-Trip Inputs" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/05_simple_make_template.gif" alt="Step 5 · Right-Click Border → Make Template (2 Fields)" data-zoomable loading="lazy" />
                 </figure>
-              <ul>
-<li>Click <strong>Preview…</strong> above the Render Area to inspect exact 1:1 output pixels (<code>1920 × 1080</code>, zero overlays or purple field tags).</li>
-<li>Press <strong><code>Ctrl + Alt + E</code></strong> (or click <strong>Export…</strong>) to write your PNG, JPEG, or TIFF.</li>
-<li>Choose <strong>Render Area → Save as Template…</strong> to add this sheet to your reusable library (<em>File → New from Template…</em>).</li>
-<li><strong>Hidden superpower:</strong> Every exported template PNG embeds its own inputs—drop any past contact sheet PNG into <strong>Load Inputs…</strong> to recreate or update that exact review!</li>
+              <ol>
+<li><strong>Right-click</strong> the <code>Lookdev_AOV_Sheet</code> border (or right-click search <code>make template</code>) → <strong>Make Template…</strong>.</li>
+<li>Tick the header text and name it <strong><code>Asset</code></strong>, tick the EXR render and name it <strong><code>Beauty</code></strong>.</li>
+<li>Click <strong>Make Template</strong>—purple dashed field badges (<code>T Asset</code> and <code>▣ Beauty</code>) show your sheet is ready to reuse!</li>
+</ol>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b06_simple_make_template">
+                <div class="aov-sb-meta">
+                  <code>b06_simple_make_template</code>
+                  <span class="aov-sb-time">1:18 – 1:34 (15.5s)</span>
+                  <select class="aov-sb-status" data-beat="b06_simple_make_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;make template&#x27; on Lookdev_AOV_Sheet -&gt; MakeTemplateDialog ticking Asset &amp; Beauty -&gt; purple dashed outlines.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Here&#x27;s the best part — turn it into a reusable template! Right-click the border, pick Make Template, tick both slots as Asset and Beauty, and confirm! Those purple dashed outlines mean your sheet is officially ready to reuse!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b06_simple_make_template"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+            <div class="aov-beat" id="beat-b07_simple_fill_template">
+              <h3><span class="aov-step-tag">Step 07</span> Step 6 · Right-Click Canvas → Fill Template Live Swap</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/06_simple_fill_template.gif" data-still="../assets/img/aov-contact-sheets/06_simple_fill_template.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/06_simple_fill_template.gif" alt="Step 6 · Right-Click Canvas → Fill Template Live Swap" data-zoomable loading="lazy" />
+                </figure>
+              <ol>
+<li><strong>Right-click</strong> empty canvas (or border) → <strong>Fill Template…</strong>.</li>
+<li>Type a new Jade Orb title into <strong><code>Asset</code></strong>: <code>LOOKDEV REVIEW  ·  Jade Orb  ·  v002  ·  Maya Lin</code>.</li>
+<li>Drag <code>orb_jade_v002.exr</code> onto the <strong><code>Beauty</code></strong> drop well—everything updates live without shifting a single pixel!</li>
+</ol>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b07_simple_fill_template">
+                <div class="aov-sb-meta">
+                  <code>b07_simple_fill_template</code>
+                  <span class="aov-sb-time">1:34 – 1:51 (17.8s)</span>
+                  <select class="aov-sb-status" data-beat="b07_simple_fill_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;fill template&#x27; -&gt; FillForm typing Jade Orb title -&gt; dragging orb_jade_v002.exr onto Beauty well.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Let&#x27;s test it right away! Right-click the canvas and open Fill Template. Type a fresh Jade Orb title into Asset, then drop orb_jade_v002 dot exr onto the Beauty well — boom, your sheet swaps live without shifting a single pixel!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b07_simple_fill_template"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-macbeth_aovs_batch">
+          <h2>3. Expand Into Macbeth Chart, AOVs &amp; Batch Multi-EXR</h2>
+          
+            <div class="aov-beat" id="beat-b08_add_macbeth">
+              <h3><span class="aov-step-tag">Step 08</span> Step 7 · Expand the Same Sheet: Add a Macbeth ColorChecker</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    <kbd>Drag &amp; Drop</kbd>
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/07_add_macbeth.gif" data-still="../assets/img/aov-contact-sheets/07_add_macbeth.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/07_add_macbeth.gif" alt="Step 7 · Expand the Same Sheet: Add a Macbeth ColorChecker" data-zoomable loading="lazy" />
+                </figure>
+              <p>Now build directly on that same <code>Lookdev_AOV_Sheet</code> for calibrated studio lookdev:</p>
+<ol>
+<li>Drag <a href="../assets/downloads/aov-contact-sheets/macbeth_chart.png" target="_blank" rel="noopener">macbeth_chart.png</a> onto the bottom-left (<code>[44, 824]</code>) below <code>slot_beauty</code>.</li>
+<li>Compare your static 24-patch sRGB reference chart side by side with the 3D ColorChecker inside every EXR!</li>
+</ol>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Comparing the 3D studio Macbeth chart inside each ACEScg EXR against your static sRGB Macbeth chart lets supervisors verify colour conversion at a glance.</div>
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b08_add_macbeth">
+                <div class="aov-sb-meta">
+                  <code>b08_add_macbeth</code>
+                  <span class="aov-sb-time">1:51 – 2:06 (14.6s)</span>
+                  <select class="aov-sb-status" data-beat="b08_add_macbeth" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; drag macbeth_chart.png to bottom-left below Beauty -&gt; highlight reference chart and hover 3D chart inside EXR.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Now let&#x27;s supercharge that exact same sheet for full studio lookdev! Drag our 24-patch Macbeth ColorChecker chart right below Beauty so supervisors can compare it side by side with the 3D chart inside every EXR!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b08_add_macbeth"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+            <div class="aov-beat" id="beat-b09_board_ocio">
+              <h3><span class="aov-step-tag">Step 09</span> Step 8 · Lock Board-Saved OCIO (ACEScg → ACES 2.0)</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/08_board_ocio.gif" data-still="../assets/img/aov-contact-sheets/08_board_ocio.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/08_board_ocio.gif" alt="Step 8 · Lock Board-Saved OCIO (ACEScg → ACES 2.0)" data-zoomable loading="lazy" />
+                </figure>
+              <p>Click empty canvas to open <strong>Canvas → Colour</strong> in the <strong>Attribute Editor</strong>:</p>
+<ul>
+<li><strong>EXR view:</strong> <code>OCIO</code></li>
+<li><strong>Default input:</strong> <code>ACEScg</code></li>
+<li><strong>View:</strong> <code>ACES 2.0 - SDR 100 nits (Rec.709)</code></li>
+<li>Tick <strong>Save with this board</strong> so every team render matches your studio pipeline automatically.</li>
 </ul>
               
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b08_preview_export">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b09_board_ocio">
                 <div class="aov-sb-meta">
-                  <code>b08_preview_export</code>
-                  <span class="aov-sb-time">4:51 – 5:21 (29.9s)</span>
-                  <select class="aov-sb-status" data-beat="b08_preview_export" aria-label="Shot status">
+                  <code>b09_board_ocio</code>
+                  <span class="aov-sb-time">2:06 – 2:22 (15.6s)</span>
+                  <select class="aov-sb-status" data-beat="b09_board_ocio" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Show the 1:1 RenderPreview window over the canvas, hold cleanly, and display Ctrl+Alt+E export shortcut.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Click empty canvas -&gt; Attribute Editor Canvas Colour -&gt; EXR view OCIO, ACEScg input, ACES 2.0 view, Save with this board.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Before exporting, hit Preview to check exact 1-to-1 pixels—purple field tags and dashed outlines vanish automatically. Press Control+Alt+E to export a clean PNG, or use Save as Template so this layout lives in File, New from Template forever. Best of all, exported PNGs remember the exact inputs that built them—load any past PNG back into the form to revise a shot later!</p>
+                  <p>Click empty canvas for Canvas Colour! Set EXR view to OCIO, choose ACEScg into ACES 2.0, and tick Save with this board — so every render looks rock-solid and matches your studio pipeline!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b08_preview_export"
+                <input class="aov-sb-comment" type="text" data-beat="b09_board_ocio"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-        </section>
-        <section id="ch-batch_multi_exr">
-          <h2>9. Fast Multi-EXR Batch Rendering (UI &amp; CLI)</h2>
-          
-            <div class="aov-beat" id="beat-b09_batch_multi_exr">
-              <h3><span class="aov-step-tag">Step 14</span> Batch Export Many EXRs at Once (UI + Headless CLI)</h3>
+            <div class="aov-beat" id="beat-b10_pick_aov_passes">
+              <h3><span class="aov-step-tag">Step 10</span> Step 9 · Pick Each AOV Pass in EXR View &amp; Lock Normal to Raw</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/08_batch_export.gif" data-still="../assets/img/aov-contact-sheets/08_batch_export.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/09_pick_aov_passes.gif" data-still="../assets/img/aov-contact-sheets/09_pick_aov_passes.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/08_batch_export.gif" alt="Batch Export Many EXRs at Once (UI + Headless CLI)" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/09_pick_aov_passes.gif" alt="Step 9 · Pick Each AOV Pass in EXR View &amp; Lock Normal to Raw" data-zoomable loading="lazy" />
                 </figure>
-              <p>Need 10 or 50 contact sheets in one click?</p>
+              <p>Duplicate your EXR into four right-side tiles (<a href="../assets/downloads/aov-contact-sheets/wf01_template.pxref" target="_blank" rel="noopener">wf01_template.pxref</a>) and pick each pass in <strong>EXR View</strong>:</p>
 <ol>
-<li>In <strong>Fill Template</strong>, click <strong>Batch…</strong> to open the <strong>Batch Export</strong> table.</li>
-<li>Click <strong>Load…</strong> and choose <a href="../assets/downloads/aov-contact-sheets/lookdev_batch.json" target="_blank" rel="noopener">lookdev_batch.json</a> (or <strong>lookdev_batch.csv</strong>, or paste rows from a spreadsheet!).</li>
-<li>Click <strong>Show on Board</strong> on any row to spot-check <code>Copper</code>, <code>Jade</code>, or <code>Obsidian</code> live on canvas.</li>
-<li>Set <strong>Name files</strong> to <code>{{Asset}}_{{Version}}_AOVs</code> and click <strong>Export All…</strong>.</li>
-<li><strong>Fast Headless CLI:</strong> Run <code>python -m pixelref render</code> in a terminal to render all sheets with exact OCIO colour conversion and zero UI overhead.</li>
+<li>Select <strong>Diffuse</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>diffuse</code></strong> <em>(keeps <strong>Auto (ACEScg)</strong>)</em>.</li>
+<li>Select <strong>Specular</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>specular</code></strong> <em>(keeps <strong>Auto (ACEScg)</strong>)</em>.</li>
+<li>Select <strong>Normal</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>normal</code></strong>, then open <strong>Input</strong> → lock to <strong><code>Utility / Raw</code></strong> <em>(prevents ACES tone-mapping from bending vectors)</em>.</li>
 </ol>
-              <div class="aov-callout"><strong>Pipeline Note:</strong> Important for multi-EXR colour conversion: leave &#x27;colorspace&#x27; out of batch &#x27;defaults&#x27; so Colour passes inherit your board&#x27;s ACEScg default input while Normal &amp; Depth keep their slot-level Raw lock.</div>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Always set data passes (Normal, Z-Depth) to Input = Utility / Raw in EXR View so ACES colour conversion stays accurate on Beauty, Diffuse, and Specular without distorting vectors.</div>
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b09_batch_multi_exr">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b10_pick_aov_passes">
                 <div class="aov-sb-meta">
-                  <code>b09_batch_multi_exr</code>
-                  <span class="aov-sb-time">5:21 – 5:53 (31.6s)</span>
-                  <select class="aov-sb-status" data-beat="b09_batch_multi_exr" aria-label="Shot status">
+                  <code>b10_pick_aov_passes</code>
+                  <span class="aov-sb-time">2:22 – 2:43 (21.2s)</span>
+                  <select class="aov-sb-status" data-beat="b10_pick_aov_passes" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open BatchDialog loaded with lookdev_batch.json; click Show on Board across rows 0 (Copper), 1 (Jade), and 2 (Obsidian) while the left Render Area flips live!</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Reset right-side EXR passes to Beauty, select each tile, open EXR View Layer dropdown live to pick diffuse, specular, normal, and Input dropdown for Utility / Raw.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>When you have a whole batch of EXRs, click Batch in the Fill Template form. Load a JSON or CSV spreadsheet—or paste rows straight from Excel—and hit Show on Board to spot-check Copper, Jade, and Obsidian right on your canvas. Set a naming pattern like Asset Version AOVs and click Export All, or run pixelRef render from the command line to churn out dozens of colour-managed contact sheets in seconds!</p>
+                  <p>Now let&#x27;s duplicate the EXR into four tiles on the right and pick each render pass right in EXR View! Open Layer and switch the first tile to diffuse, and the next to specular — both keep Auto ACEScg. Then pick the normal layer, and open Input to lock Normal to Utility Raw so vectors never tone-map!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b09_batch_multi_exr"
+                <input class="aov-sb-comment" type="text" data-beat="b10_pick_aov_passes"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-        </section>
-        <section id="ch-bonus_separate_aovs">
-          <h2>Bonus A · Separate Per-AOV Files (Fill from Folder)</h2>
-          
-            <div class="aov-beat" id="beat-b10_bonus_separate_aovs">
-              <h3><span class="aov-step-tag">Step 15</span> Bonus A · Separate Per-AOV EXR Files via Fill from Folder</h3>
+            <div class="aov-beat" id="beat-b11_zdepth_exposure">
+              <h3><span class="aov-step-tag">Step 11</span> Step 10 · Pick Z-Depth Pass, Set Raw &amp; Dial Exposure in EXR View</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>Click</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/09_folder_automatch.gif" data-still="../assets/img/aov-contact-sheets/09_folder_automatch.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/10_zdepth_exposure.gif" data-still="../assets/img/aov-contact-sheets/10_zdepth_exposure.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/09_folder_automatch.gif" alt="Bonus A · Separate Per-AOV EXR Files via Fill from Folder" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/10_zdepth_exposure.gif" alt="Step 10 · Pick Z-Depth Pass, Set Raw &amp; Dial Exposure in EXR View" data-zoomable loading="lazy" />
                 </figure>
-              <p>Does your renderer output <strong>one EXR file per AOV</strong> (<code>beauty.exr</code>, <code>diffuse.exr</code>, <code>specular.exr</code>, <code>normal.exr</code>, <code>depth.exr</code>) inside one folder per shot?</p>
+              <p>Select the <strong>Z-Depth</strong> tile and configure <strong>EXR View</strong>:</p>
 <ol>
-<li>In <strong>Batch Export</strong>, click <strong>Fill from Folder…</strong> and select <code>separate_aovs/</code>.</li>
-<li>pixelRef auto-matches every file whose name starts with a template field (<code>beauty.exr</code> → <strong>Beauty</strong>, <code>normal.exr</code> → <strong>Normal</strong>), and reads <code>Asset.txt</code>, <code>Version.txt</code>, <code>Artist.txt</code>, <code>Notes.txt</code>!</li>
-<li>Or from the CLI: <code>python -m pixelref render wf01_template.pxref --folder separate_aovs --out renders/</code></li>
+<li>Open <strong>Layer</strong> and pick <strong><code>Z</code></strong>.</li>
+<li>Open <strong>Input</strong> and switch to <strong><code>Utility / Raw</code></strong>.</li>
+<li>Adjust <strong>Exposure</strong> down to <strong><code>-2.5 EV</code></strong> right in the <strong>EXR View</strong> panel until foreground-to-background depth gradients read cleanly!</li>
 </ol>
               
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b10_bonus_separate_aovs">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b11_zdepth_exposure">
                 <div class="aov-sb-meta">
-                  <code>b10_bonus_separate_aovs</code>
-                  <span class="aov-sb-time">5:53 – 6:17 (24.4s)</span>
-                  <select class="aov-sb-status" data-beat="b10_bonus_separate_aovs" aria-label="Shot status">
+                  <code>b11_zdepth_exposure</code>
+                  <span class="aov-sb-time">2:43 – 3:01 (18.6s)</span>
+                  <select class="aov-sb-status" data-beat="b11_zdepth_exposure" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open BatchDialog loaded via folder_sheets(&#x27;separate_aovs&#x27;) and preview rows showing automatic field matching.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Select slot_depth -&gt; open EXR View Layer dropdown for Z -&gt; open Input dropdown for Utility / Raw -&gt; adjust Exposure control down to -2.5 EV in inspector (no bracket hotkey).</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>What if your renderer writes one EXR file per pass instead of one multi-layer file? Just put each shot in its own folder with files named beauty, diffuse, specular, normal, and depth—then click Fill from Folder in Batch Export, or pass dash-dash-folder to the CLI. pixelRef matches every pass and text file automatically!</p>
+                  <p>For the Z-Depth tile, pick the Z layer in EXR View and switch Input to Utility Raw too! Since linear depth starts bright white at zero stops, dial Exposure down to minus 2.5 right here in the Attribute Editor until the foreground and background depth gradient pops cleanly!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b10_bonus_separate_aovs"
+                <input class="aov-sb-comment" type="text" data-beat="b11_zdepth_exposure"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>
-        </section>
-        <section id="ch-bonus_dynamic_grid">
-          <h2>Bonus B · Variable AOV Grids &amp; Headless Pipeline</h2>
-          
-            <div class="aov-beat" id="beat-b11_bonus_dynamic_grid">
-              <h3><span class="aov-step-tag">Step 16</span> Bonus B · Variable AOV Counts with Repeat as a Grid</h3>
+            <div class="aov-beat" id="beat-b12_update_template">
+              <h3><span class="aov-step-tag">Step 12</span> Step 11 · Right-Click → Edit Template: Keep 5 AOVs &amp; Static Macbeth</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
                     <span class="badge">GIF</span>
-                    <kbd>Ctrl + S</kbd>
-                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/10_aov_grid_cli.gif" data-still="../assets/img/aov-contact-sheets/10_aov_grid_cli.webp" data-showing="gif">Show Still</button>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/11_update_template.gif" data-still="../assets/img/aov-contact-sheets/11_update_template.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/10_aov_grid_cli.gif" alt="Bonus B · Variable AOV Counts with Repeat as a Grid" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/11_update_template.gif" alt="Step 11 · Right-Click → Edit Template: Keep 5 AOVs &amp; Static Macbeth" data-zoomable loading="lazy" />
                 </figure>
-              <p>Want a contact sheet whose AOV count can grow or shrink per shot?</p>
-<ol>
-<li>Open <a href="../assets/downloads/aov-contact-sheets/wf01_aov_grid.pxref" target="_blank" rel="noopener">wf01_aov_grid.pxref</a>: its 5 equal-sized tiles + captions were grouped with <strong>Make Template → Repeat as a grid</strong> (<code>AOVs</code>).</li>
-<li>Feed it <a href="../assets/downloads/aov-contact-sheets/aov_grid_shot.json" target="_blank" rel="noopener">aov_grid_shot.json</a> — each entry can specify its own <code>&quot;layer&quot;</code>, <code>&quot;colorspace&quot;</code>, <code>&quot;exposure&quot;</code>, and caption <code>&quot;name&quot;</code>.</li>
-<li>Adding 3 AOVs or 12 AOVs reflows the grid automatically!</li>
+              <ol>
+<li><strong>Right-click</strong> the <code>Lookdev_AOV_Sheet</code> border → <strong>Edit Template…</strong>.</li>
+<li>Keep all 5 EXR slots ticked (<strong><code>Beauty</code></strong>, <strong><code>Diffuse</code></strong>, <strong><code>Specular</code></strong>, <strong><code>Normal</code></strong>, <strong><code>Depth</code></strong>) and tokenize header words with <strong>Pick Words…</strong>.</li>
+<li>Leave <strong><code>Macbeth_Ref</code></strong> and the pass labels <strong>unticked</strong> so they stay permanently locked on every contact sheet!</li>
 </ol>
               
               
-              <div class="aov-sb-only aov-sb-drawer" data-beat="b11_bonus_dynamic_grid">
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b12_update_template">
                 <div class="aov-sb-meta">
-                  <code>b11_bonus_dynamic_grid</code>
-                  <span class="aov-sb-time">6:17 – 6:41 (24.2s)</span>
-                  <select class="aov-sb-status" data-beat="b11_bonus_dynamic_grid" aria-label="Shot status">
+                  <code>b12_update_template</code>
+                  <span class="aov-sb-time">3:01 – 3:17 (15.9s)</span>
+                  <select class="aov-sb-status" data-beat="b12_update_template" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Open wf01_aov_grid.pxref, open FillForm on the right, and fill from aov_grid_json so all 5 grid cells switch cleanly to Jade Orb with per-cell captions.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;edit template&#x27; -&gt; Edit Template dialog touring ticked AOV slots, unticked Macbeth_Ref, and Pick Words.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Finally, if different shots need different numbers of AOVs, group same-sized tiles using Repeat as a grid inside Make Template. Open our grid example board and load aov_grid_shot dot json: each item in the list brings its own layer, colour space, exposure, and caption—and the grid reflows cleanly for three passes or twelve. Happy lookdev!</p>
+                  <p>Time to lock it all in! Right-click the frame, choose Edit Template, and keep all five AOV slots ticked — Beauty, Diffuse, Specular, Normal, and Depth — while leaving the Macbeth chart and labels unticked so they stay anchored forever!</p>
                 </div>
-                <input class="aov-sb-comment" type="text" data-beat="b11_bonus_dynamic_grid"
+                <input class="aov-sb-comment" type="text" data-beat="b12_update_template"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+            <div class="aov-beat" id="beat-b13_fill_all_aovs">
+              <h3><span class="aov-step-tag">Step 13</span> Step 12 · Right-Click → Fill All 5 AOV Slots &amp; Inspect Jade Lookdev</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/12_fill_all_aovs.gif" data-still="../assets/img/aov-contact-sheets/12_fill_all_aovs.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/12_fill_all_aovs.gif" alt="Step 12 · Right-Click → Fill All 5 AOV Slots &amp; Inspect Jade Lookdev" data-zoomable loading="lazy" />
+                </figure>
+              <ol>
+<li><strong>Right-click</strong> the board → <strong>Fill Template…</strong>.</li>
+<li>Update <strong><code>Asset</code></strong> (<code>Jade Orb</code>) and <strong><code>Version</code></strong> (<code>v002</code>), then drag <code>orb_jade_v002.exr</code> into all 5 AOV wells.</li>
+<li>Every pass preserves its exact <strong>Layer</strong>, <strong><code>Utility / Raw</code></strong>, and <strong><code>-2.5 EV</code></strong> exposure—look how vividly the fluted Jade Orb&#x27;s Normals, Specular, and Depth update!</li>
+</ol>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b13_fill_all_aovs">
+                <div class="aov-sb-meta">
+                  <code>b13_fill_all_aovs</code>
+                  <span class="aov-sb-time">3:17 – 3:43 (25.9s)</span>
+                  <select class="aov-sb-status" data-beat="b13_fill_all_aovs" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;fill template&#x27; -&gt; FillForm typing Jade Orb v002 + dropping orb_jade_v002.exr into all 5 wells -&gt; zoom onto fluted Normal/Specular/Depth.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>Let&#x27;s see the whole five-pass sheet in action! Right-click, open Fill Template, update Asset to Jade Orb version two, and drop orb_jade_v002 dot exr into all five wells. Every pass keeps its exact layer, Raw lock, and exposure — look how vividly those fluted normals and depth pop!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b13_fill_all_aovs"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+            <div class="aov-beat" id="beat-b14_batch_multi_exr">
+              <h3><span class="aov-step-tag">Step 14</span> Step 13 · Right-Click → Batch Export Multiple EXRs (UI &amp; CLI)</h3>
+              
+                <figure class="docs-figure aov-figure">
+                  <div class="aov-media-bar">
+                    <span class="badge">GIF</span>
+                    
+                    <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/13_batch_multi_exr.gif" data-still="../assets/img/aov-contact-sheets/13_batch_multi_exr.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img src="../assets/img/aov-contact-sheets/13_batch_multi_exr.gif" alt="Step 13 · Right-Click → Batch Export Multiple EXRs (UI &amp; CLI)" data-zoomable loading="lazy" />
+                </figure>
+              <p>Ready to render dozens of EXR lookdev sheets at once?</p>
+<ol>
+<li><strong>Right-click</strong> the board → <strong>Batch Export…</strong>, load <a href="../assets/downloads/aov-contact-sheets/lookdev_batch.json" target="_blank" rel="noopener">lookdev_batch.json</a> (or <code>.csv</code>), spot-check <strong>Copper</strong>, <strong>Jade</strong>, and <strong>Obsidian</strong> live, set <strong>Name files</strong> to <code>{{Asset}}_{{Version}}_AOVs</code>, and click <strong>Export All…</strong>.</li>
+<li><strong>Separate per-AOV files?</strong> Click <strong>Fill from Folder…</strong> (or <code>--folder separate_aovs</code>).</li>
+<li><strong>Variable AOV counts?</strong> Open <a href="../assets/downloads/aov-contact-sheets/wf01_aov_grid.pxref" target="_blank" rel="noopener">wf01_aov_grid.pxref</a> with <a href="../assets/downloads/aov-contact-sheets/aov_grid_shot.json" target="_blank" rel="noopener">aov_grid_shot.json</a>.</li>
+</ol>
+              <div class="aov-callout"><strong>Pipeline Note:</strong> Never put &#x27;colorspace&#x27; in batch &#x27;defaults&#x27;—leaving it unset lets Colour passes inherit your board&#x27;s ACEScg default input while Normal &amp; Z-Depth stay locked to Raw.</div>
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b14_batch_multi_exr">
+                <div class="aov-sb-meta">
+                  <code>b14_batch_multi_exr</code>
+                  <span class="aov-sb-time">3:43 – 4:02 (18.9s)</span>
+                  <select class="aov-sb-status" data-beat="b14_batch_multi_exr" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;batch&#x27; -&gt; BatchDialog cycling Copper, Jade, Obsidian live on board -&gt; output pattern -&gt; Export All -&gt; CLI toast.</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>And for the finale — batch magic! Right-click and open Batch Export to load a JSON or CSV list of EXRs. Spot-check Copper, Jade, and Obsidian live on your board, set your output naming pattern, and hit Export All — or fire the CLI for instant colour-managed sheets!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b14_batch_multi_exr"
+                       placeholder="Add storyboard review note (saved locally in browser)..." />
+              </div>
+            </div>
+        </section>
+        <section id="ch-outro">
+          <h2>Wrap-Up: Happy Lookdeving!</h2>
+          
+            <div class="aov-beat" id="beat-b15_outro_card">
+              <h3><span class="aov-step-tag">Step 15</span> Happy Lookdeving!</h3>
+              
+              <p>You&#x27;ve built a complete, studio-ready <strong>Asset Look Dev Contact Sheet</strong> template with a 24-patch Macbeth check, ACEScg → ACES 2.0 OCIO management, per-pass <code>Utility / Raw</code> &amp; Exposure settings, and one-click batch rendering.</p>
+<p>Grab the practice pack below, drop in your own EXRs — <strong>happy lookdeving, and let your creativity shine!</strong></p>
+              
+              
+              <div class="aov-sb-only aov-sb-drawer" data-beat="b15_outro_card">
+                <div class="aov-sb-meta">
+                  <code>b15_outro_card</code>
+                  <span class="aov-sb-time">4:02 – 4:16 (13.7s)</span>
+                  <select class="aov-sb-status" data-beat="b15_outro_card" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Cute pastel outro slate: Happy Lookdeving! Let your creativity shine!</p>
+                <div class="aov-narration">
+                  <span class="aov-narration-label">Voiceover Script</span>
+                  <p>And that&#x27;s a wrap! One reusable template for crisp, colour-managed lookdev contact sheets in seconds. Grab the starter pack below, drop in your own EXRs — happy lookdeving, and let your creativity shine!</p>
+                </div>
+                <input class="aov-sb-comment" type="text" data-beat="b15_outro_card"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
               </div>
             </div>

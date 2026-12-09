@@ -1,4 +1,4 @@
 File name,Asset,Version,Artist,Notes,Beauty,Diffuse,Specular,Normal,Depth
-copper_v003,Copper Orb,v003,Maya Lin,Warm copper key light · verify brushed specular highlight roll-off,orb_copper_v003.exr,orb_copper_v003.exr,orb_copper_v003.exr,orb_copper_v003.exr,orb_copper_v003.exr
-jade_v002,Jade Orb,v002,Maya Lin,Emerald glaze · check softbox specular edge and subsurface glow,orb_jade_v002.exr,orb_jade_v002.exr,orb_jade_v002.exr,orb_jade_v002.exr,orb_jade_v002.exr
-obsidian_v004,Obsidian Orb,v004,Devon Park,Dark ceramic glaze · check warm gold key vs cool cyan rim contrast,orb_obsidian_v004.exr,orb_obsidian_v004.exr,orb_obsidian_v004.exr,orb_obsidian_v004.exr,orb_obsidian_v004.exr
+copper_v003,Copper Orb,v003,Maya Lin,Lathed copper + right Macbeth chart · brushed anisotropic specular & horizontal relief,orb_copper_v003.exr,orb_copper_v003.exr,orb_copper_v003.exr,orb_copper_v003.exr,orb_copper_v003.exr
+jade_v002,Jade Orb,v002,Maya Lin,Fluted emerald jade on plinth + left Macbeth chart · clearcoat ribbons & subsurface,orb_jade_v002.exr,orb_jade_v002.exr,orb_jade_v002.exr,orb_jade_v002.exr,orb_jade_v002.exr
+obsidian_v004,Obsidian Orb,v004,Devon Park,Faceted obsidian crystal + monolith & Macbeth chart · razor-sharp gold vs cyan reflections,orb_obsidian_v004.exr,orb_obsidian_v004.exr,orb_obsidian_v004.exr,orb_obsidian_v004.exr,orb_obsidian_v004.exr
