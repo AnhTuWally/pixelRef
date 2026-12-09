@@ -233,11 +233,12 @@ def box_reduce(array: Any, width: int, height: int) -> Any:
 
 
 def view_transform(array: Any, exposure: float = 0.0, gamma: float = 1.0, channel: str = "rgb",
-                   display: Any = None, input_space: str = "") -> Any:
+                   display: Any = None, input_space: str = "", lut: Any = ...) -> Any:
     """Linear RGBA (H×W×4) to premultiplied 8-bit display RGBA, as numpy uint8.
 
     ``display`` (an OCIO ``Display`` of the ocio plugin) replaces the sRGB curve with its
-    display/view transform from ``input_space``; the alpha channel is always shown raw.
+    display/view transform from ``input_space``, with ``lut`` (an OCIO ``Lut``, None for none;
+    left out: the board's); the alpha channel is always shown raw.
     """
     import numpy as np
 
@@ -266,7 +267,7 @@ def view_transform(array: Any, exposure: float = 0.0, gamma: float = 1.0, channe
         rgba = np.empty(color.shape[:2] + (4,), dtype=np.float32)
         rgba[..., :3] = color
         rgba[..., 3] = 1.0
-        color = display.apply(rgba, input_space)[..., :3]
+        color = (display.apply(rgba, input_space) if lut is ... else display.apply(rgba, input_space, lut))[..., :3]
         color = np.clip(np.nan_to_num(color, nan=0.0), 0.0, 1.0)
     else:
         color = np.clip(color, 0.0, 1.0)

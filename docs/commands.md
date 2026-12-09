@@ -373,8 +373,8 @@ the rest also work headless (batch mode, scripts).
 | `exr.cycle_channel(nodes: Any = None)` |  | yes | Show the next channel (RGB → R → G → B → A → luminance → RGB). Returns it. |
 | `exr.install_support()` |  |  | Install the OpenEXR and numpy Python packages EXR images need (in the background). |
 | `exr.layers(node: str \| None = None)` | `exr_layers` |  | The layers (AOVs) of an EXR image or sequence ("" is the beauty, RGBA). |
-| `exr.reset_view(nodes: Any = None)` |  | yes | Back to the plain view: beauty layer, exposure 0, gamma 1, RGB, the default input colour space. |
-| `exr.set_view(nodes: Any = None, exposure: float \| None = None, gamma: float \| None = None, layer: str \| None = None, channel: str \| None = None, colorspace: str \| None = None)` | `exr_set_view` | yes | Change how EXR images are shown: exposure (stops), gamma, layer ("" = beauty), channel, |
+| `exr.reset_view(nodes: Any = None)` |  | yes | Back to the plain view: beauty layer, exposure 0, gamma 1, RGB, the default input colour |
+| `exr.set_view(nodes: Any = None, exposure: float \| None = None, gamma: float \| None = None, layer: str \| None = None, channel: str \| None = None, colorspace: str \| None = None, lut: str \| None = None, lut_mode: str \| None = None, lut_space: str \| None = None)` | `exr_set_view` | yes | Change how EXR images are shown: exposure (stops), gamma, layer ("" = beauty), channel, |
 
 ## file
 
@@ -668,16 +668,27 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
+| `ocio.add_lut_effect()` |  |  | Add a LUT (.cube) effect to the selected images: pick the LUT file. |
 | `ocio.colorspaces()` |  |  | The colour spaces of the OCIO config in effect. |
 | `ocio.displays()` |  |  | The displays of the OCIO config in effect and their views. |
 | `ocio.info()` | `color_info` |  | The colour settings in effect, where they come from, and the display shown. |
 | `ocio.install_support()` |  |  | Install the opencolorio and numpy Python packages colour management needs (in the background). |
 | `ocio.looks()` |  |  | The looks of the OCIO config in effect. |
+| `ocio.next_preset()` |  |  | Show the board through the next colour preset (and say which in the status bar). |
 | `ocio.pick_config()` |  |  | Open an OCIO config file (.ocio / .ocioz) and show EXRs through it. |
-| `ocio.reload()` |  |  | Read the OCIO config files again (after editing them). |
+| `ocio.pick_lut()` |  |  | Open a LUT file (.cube, .3dl, .csp, .spi3d, .clf…) for the whole board, on top of the view. |
+| `ocio.preset_apply(name: str)` | `color_preset` | yes | Show the board through the colour preset ``name``. |
+| `ocio.preset_cycle(step: int = 1)` |  | yes | Show the board through the next colour preset (``step`` -1: the previous one). Returns its name. |
+| `ocio.preset_delete(name: str)` |  |  | Delete your colour preset ``name`` (built-in and studio ones can't be deleted). |
+| `ocio.preset_save(name: str)` |  |  | Save the colour settings in effect as your preset ``name`` (replacing one of that name). |
+| `ocio.presets()` |  |  | The colour presets (built-in, the studio's $PIXELREF_COLOR_PRESETS, yours), the current one marked. |
+| `ocio.reload()` |  |  | Read the OCIO config and LUT files again (after editing them). |
+| `ocio.save_preset_as()` |  |  | Save the colour settings in effect as a named preset. |
 | `ocio.save_with_board(on: bool = True)` |  | yes | Save the colour settings with this board (on) or use your preferences (off). |
-| `ocio.set(mode: str \| None = None, config: str \| None = None, display: str \| None = None, view: str \| None = None, look: str \| None = None, input: str \| None = None)` | `color_set` | yes | Change how EXRs are shown: mode ("builtin" sRGB or "ocio"), config (a path, "ocio://…", |
+| `ocio.set(mode: str \| None = None, config: str \| None = None, display: str \| None = None, view: str \| None = None, look: str \| None = None, input: str \| None = None, lut: str \| None = None, lut_mode: str \| None = None, lut_space: str \| None = None)` | `color_set` | yes | Change how EXRs are shown: mode ("builtin" sRGB or "ocio"), config (a path, "ocio://…", |
+| `ocio.show_settings()` |  |  | Show the Colour panel: the Attribute Editor with nothing selected. |
 | `ocio.toggle()` |  |  | Switch EXR images between the built-in sRGB view and OCIO colour management. |
+| `ocio.toggle_tags()` |  |  | Show or hide the input colour space and LUT on each colour-managed EXR. |
 
 ## order
 
@@ -834,6 +845,15 @@ the rest also work headless (batch mode, scripts).
 | `render_area.turn_selected()` |  |  |  |
 | `render_area.view_actual_size(node: str \| None = None)` |  |  | Zoom the active view so the area shows at its export size (one pixel of the render per |
 | `render_area.wrap(nodes: Any = None, px_width: int = 1920, px_height: int = 1080, padding: float = 24.0, title: str = 'Render', **attrs: Any)` |  | yes | Put a render area around nodes (default: the selection), centred on them, and put them on it. |
+
+## scopes
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `scopes.add(images: Any = None, mode: str = 'histogram', name: str = 'Scope')` | `add_scope` | yes | Put a scope next to images (default: the selected ones, or the images in a selected |
+| `scopes.show(mode: str)` |  |  | Show the Colour Scopes panel with a scope: histogram, waveform, vector or hue. |
+| `scopes.sources(node: str)` |  |  | The images a scope node shows (linked to it, or inside a linked group). |
+| `scopes.toggle()` |  |  | Show or hide the Colour Scopes panel (Ctrl+Shift+H). The first time it floats over the canvas. |
 
 ## select
 

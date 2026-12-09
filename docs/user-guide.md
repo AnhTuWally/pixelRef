@@ -283,9 +283,13 @@ viewer shows them: instead of a plain sRGB curve, pixelRef applies an OpenColorI
 transform from the image's *input colour space* to a *display* and *view*
 (ACES tone mapping, a show LUT…), plus an optional *look*.
 
-- **Where:** click empty canvas: the Attribute Editor shows a **Colour**
-  panel under *Canvas*. Set *EXR view* to *OCIO*, then pick the *Config*,
-  *Display*, *View*, *Look* and the board's *Default input* colour space.
+- **Where:** every canvas tile header has a **Colour** button
+  (display icon + *ACES (default view)*, say): its menu switches presets, display,
+  view, look and LUT, and its tooltip shows the whole chain. For everything,
+  click empty canvas (or the button's *Colour Settings…*): the Attribute Editor
+  shows a **Colour** panel under *Canvas*. Set *EXR view* to *OCIO*, then pick
+  the *Config*, *Display*, *View*, *Look* and the board's *Default input* colour
+  space. The colour-space lists are grouped by family; type in them to search.
   *Toggle OCIO Colour Management* (right-click an EXR → *Image*, or `Ctrl+K`)
   flips between OCIO and the built-in sRGB view.
 - **Packages:** the `opencolorio` and numpy Python packages ship with
@@ -307,6 +311,36 @@ transform from the image's *input colour space* to a *display* and *view*
   (*Input*); *Auto* uses the board's *Default input*, else the config's file
   rules (the built-in ACES configs map `.exr` to ACES2065-1), else its
   `scene_linear` role. Renders in ACEScg: set *Default input* to `ACEScg`.
+  The grey line under the EXR View settings says which one is used and why
+  (*Input: ACES2065-1 — file rule “EXR”*). For many EXRs at once: select them,
+  right-click → *Image → Input Colour Space*. *File → Preferences → Colour
+  Management → Show Colour Tags* labels every EXR on the board with its input
+  colour space (and LUT).
+- **Presets:** named colour settings (config, display, view, look, LUT; not
+  the input colour spaces). Built in: *sRGB curve*, *ACES (default view)* and
+  *Raw*. *Save…* in the Colour panel (or *Save as Preset…* in the Colour button)
+  keeps yours; `Ctrl+Alt+L` goes to the next preset. A studio can share
+  presets in a JSON file named by `$PIXELREF_COLOR_PRESETS`:
+  `{"presets": {"Show LUT": {"config": "/show/config.ocio", "view": "Film",
+  "lut": "$SHOW/luts/show.cube"}}}` (read-only in pixelRef).
+- **LUTs:** *LUT* in the Colour panel (or the Colour button's *LUT* menu, or
+  *File → Preferences → Colour Management → Load LUT…*) puts a LUT file on the
+  whole board: `.cube` and every other format OCIO reads (`.3dl`, `.csp`,
+  `.spi1d`, `.spi3d`, `.clf`…). Two modes:
+  - *After view*: the LUT goes on top of the OCIO view, on the display
+    picture (a creative look made for an sRGB or Rec.709 screen).
+  - *Instead of view*: the pixels go into the colour space the LUT expects
+    (*LUT input*, e.g. a log space), then through the LUT, which makes the
+    display picture itself (a show LUT). The board's look, if any, is applied
+    on the way in.
+  Each EXR can use the board's LUT, *None* or one of its own (*EXR View →
+  LUT*, or *Image → LUT* for the selection). LUT paths can use `~` and
+  `$VARS`. *Reload OCIO Config and LUTs* picks up an edited LUT file.
+- **LUT on any image:** *Effects → Add → Add LUT Effect (.cube)…* grades PNGs,
+  JPEGs and every other image (EXRs too) through a `.cube` file, on their
+  display colours, as an effect in the image's stack (with *mix*, mute and
+  the rest). Editing the `.cube` file shows up after *Reload OCIO Config and
+  LUTs*.
 - **Exposure, gamma and channels** still work: exposure applies to the linear
   values before OCIO, gamma after it; single channels go through the view as
   grey, alpha is always shown raw.
@@ -316,7 +350,10 @@ transform from the image's *input colour space* to a *display* and *view*
   isn't on this machine opens with your config (or the built-in one) and a
   warning in the panel.
 - Only EXR images and EXR sequences are colour managed; PNG, JPEG, movies and
-  the rest of the board are shown as they are.
+  the rest of the board are shown as they are (a LUT effect can still grade them).
+- Render from the command line with a preset or LUT:
+  `python -m pixelref render board.pxref --color-preset "Show LUT"` or
+  `--lut grade.cube --lut-mode after_view`.
 
 ### PureRef boards
 
@@ -864,6 +901,63 @@ From a script: `pxcmd.color_palette.extract("Photo", count=6)` returns
 `{"backdrop", "created", "colors"}`. The link is marked with a hidden `palette_role`
 attribute and each generated swatch with `palette_swatch` (its position), which is how a
 palette is recognised. A new link you draw yourself is never taken for a palette link.
+
+## Colour scopes
+
+**Colour Scopes** (`Ctrl+Shift+H`, or *Image → Colour Scopes*) opens a
+panel that shows how the colours of the selected images are distributed.
+Use it to study a reference's grade or to compare several images. Select one
+or more images and the panel updates as you change the selection, crop an
+image or switch the colour-managed view of an EXR. The panel floats over the
+canvas, and like the other panels it can be docked in the sidebar from its
+header.
+
+- **Histogram** shows how many pixels sit at each level, from black on the
+  left to white on the right. Choose *RGB Overlay*, *RGB Parade* (each
+  channel on its own) or *Luma*. A bar on either edge means clipped shadows
+  or highlights.
+- **Waveform** plots the brightness of the picture from left to right, with
+  0 at the bottom and 100 at the top. It reads the active image (the last one
+  you selected). *RGB Parade* shows the three channels side by side, which
+  makes colour casts easy to spot.
+- **Vector** is a vectorscope. The angle is the hue and the distance from
+  the centre is the saturation. Neutral greys sit in the middle, the boxes
+  mark 75% red, magenta, blue, cyan, green and yellow, and the dashed line is
+  where skin tones fall. *2×* magnifies subtle, low-saturation grades.
+- **Hue** shows how much of each hue the image holds (vivid colours count
+  most, greys not at all). Under it are the dominant colours, each as wide as
+  its share of the picture, and the split between shadows, midtones and
+  highlights. Click a colour to copy its hex code.
+
+The scopes read the pixels as the board shows them, inside each image's
+crop: EXRs through the colour-managed view, and with each image's effects
+applied. Add a grayscale or a brightness / contrast effect and the scopes
+show the result; mute the effects (or turn off *Show Effects*) and they show
+the image as it is. The view's own display filters (its greyscale and
+value-check modes) are not included. With several images selected, the
+histogram, vectorscope and hue modes pool them together.
+
+### Scope nodes
+
+A scope can also sit on the board itself, next to the pictures it analyses.
+Select one or more images (or a group) and choose **Image → Add Scope
+Node**. A scope node appears beside them, joined to each image by a dashed
+link.
+
+- A scope node shows **every image linked to it**. Link another image to it
+  with the link tool (`W`), in either direction, and it is added. Delete a
+  link and that image leaves the scope. A link to a group or backdrop brings
+  in every image inside it.
+- Choose what it shows in the Attribute Editor or the quick bar: *mode*
+  (histogram, waveform, vector or hue), the histogram and waveform styles,
+  the vectorscope zoom and skin-tone line, and a *title* for its header.
+  **Double-click** a scope node to cycle through the modes.
+- Drag its corner and edge handles to resize it. It is saved with the board
+  and exported like any other element.
+- It follows the same rules as the panel: crops, colour management and
+  effects are included, several images are pooled, and the waveform shows
+  the first linked image.
+
 
 ## Animated images
 

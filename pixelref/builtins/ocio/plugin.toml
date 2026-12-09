@@ -2,8 +2,8 @@ id = "ocio"
 name = "Colour Management (OCIO)"
 version = "1.0.0"
 api = 1
-optional = ["inspector"]
-description = "Show EXR images and EXR sequences through an OpenColorIO display and view: $OCIO, a config file of your own or OCIO's built-in ACES config, per-image input colour spaces, and settings that can be saved with a board. On by default. The opencolorio and numpy packages it uses ship with pixelRef; a source install missing them can add them with Image → Install OCIO Support… (right-click menu or Ctrl+K)."
+optional = ["inspector", "effects"]
+description = "Show EXR images and EXR sequences through an OpenColorIO display and view: $OCIO, a config file of your own or OCIO's built-in ACES config, per-image input colour spaces, LUTs (.cube and the other formats OCIO reads) for the board or per image, colour presets and a colour button in every canvas header, a LUT effect for any image, and settings that can be saved with a board. On by default. The opencolorio and numpy packages it uses ship with pixelRef; a source install missing them can add them with Image → Install OCIO Support… (right-click menu or Ctrl+K)."
 
 [python]
 # Bundled with the app (requirements.txt, packaging/pixelref.spec). Still optional rather than

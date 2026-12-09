@@ -1,22 +1,80 @@
-"""The Qt side of colour management: the Colour panel (nothing selected), actions and the installer."""
+"""The Qt side of colour management: the Colour panel (nothing selected), the viewer's colour
+button (every canvas tile header), presets, LUTs, actions and the installer."""
 
 from __future__ import annotations
 
+import logging
+import os
 from typing import Any
 
-import os
-
-from PySide6.QtWidgets import QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
+                               QLabel, QMenu, QToolButton, QVBoxLayout, QWidget)
 
 from pixelref.plugin_api.contracts import EmptyPanel
+from pixelref.plugin_api.ui import icon
 from pixelref.plugin_api.ui import widgets as w
 
 from . import CHANGED
 from . import config as cfg
+from .widgets import ColorSpaceCombo, fill_colorspaces, pick_lut_file, recent_luts
+
+log = logging.getLogger(__name__)
 
 PACKAGES = ("opencolorio>=2.2", "numpy>=1.26")  # plugin.toml's [python] optional
 AUTO = ""  # the config combo's "$OCIO, else the built-in ACES config"
 CUSTOM = "\0custom"  # the config combo's "Choose a file…"
+LOAD_LUT = "\0load"  # the LUT combo's "Load LUT…"
+CUSTOM_PRESET = "\0custom"  # the preset combo when no preset matches
+PRESET_KEY = "Ctrl+Alt+L"
+BUTTON_WIDTH = 170  # px at most: the tile header must not push the sidebar narrower
+
+
+def chain_text(api: Any) -> str:
+    """The whole display chain in words (the viewer button's tooltip)."""
+    settings = api.settings()
+    if settings["mode"] != "ocio":
+        return "EXRs: pixelRef's built-in sRGB curve"
+    display = api.display()
+    if display is None:
+        return f"OCIO: {api.error or 'not available'}"
+    lines = [f"Config: {display.config.getName() or display.config_spec}",
+             f"Display: {display.display}", f"View: {display.view}"]
+    if display.look:
+        lines.append(f"Look: {display.look}")
+    if display.input:
+        lines.append(f"Default input: {display.input}")
+    if display.lut is not None:
+        lines.append(f"LUT: {display.lut.describe()}")
+    if api.error:
+        lines.append(f"⚠ {api.error}")
+    return "\n".join(lines)
+
+
+def button_parts(api: Any) -> tuple[str, str]:
+    """(preset or view, " +LUT" / " ⚠" marks) for the viewer's colour button."""
+    settings = api.settings()
+    preset = api.current_preset()
+    if preset:
+        name = preset
+    elif settings["mode"] != "ocio":
+        name = "sRGB curve"
+    else:
+        display = api.display()
+        name = display.view if display is not None else "OCIO"
+    marks = ""
+    if settings["mode"] == "ocio" and settings.get("lut"):
+        marks += " +LUT"
+    if api.error:
+        marks += " ⚠"
+    return name, marks
+
+
+def button_text(api: Any) -> str:
+    """The colour button's whole text (before it is cut to fit): ``<preset | view>`` (+LUT, ⚠)."""
+    name, marks = button_parts(api)
+    return name + marks
 
 
 class ColorPanel(QWidget):
@@ -34,6 +92,24 @@ class ColorPanel(QWidget):
         self.form = form = QFormLayout()
         form.setContentsMargins(2, 0, 2, 0)
         form.setSpacing(6)
+
+        self.preset_row = QWidget(self)
+        preset_layout = QHBoxLayout(self.preset_row)
+        preset_layout.setContentsMargins(0, 0, 0, 0)
+        preset_layout.setSpacing(4)
+        self.preset = w.make_combo((), self.preset_row)
+        self.preset.setToolTip(f"Named colour settings: built-in, your studio's, yours ({PRESET_KEY}: next one)")
+        self.preset.activated.connect(self._on_preset)
+        preset_layout.addWidget(self.preset, 1)
+        self.save_preset = w.make_tool_button("Save…", "Save these colour settings as a preset", width=48,
+                                              parent=self.preset_row)
+        self.save_preset.clicked.connect(lambda: ui.app.trigger("ocio.save_preset"))
+        preset_layout.addWidget(self.save_preset)
+        self.delete_preset = w.make_tool_button("Delete", "Delete this preset (yours only)", width=48,
+                                                parent=self.preset_row)
+        self.delete_preset.clicked.connect(self._on_delete_preset)
+        preset_layout.addWidget(self.delete_preset)
+        form.addRow("Preset", self.preset_row)
 
         self.mode = w.make_combo((("builtin", "Built-in sRGB"), ("ocio", "OCIO")), self)
         self.mode.setToolTip("How EXR images are shown: pixelRef's plain sRGB curve, or an OCIO display and view")
@@ -66,10 +142,29 @@ class ColorPanel(QWidget):
         self.look.currentIndexChanged.connect(lambda _i: self._set(look=self.look.currentData() or ""))
         form.addRow("Look", self.look)
 
-        self.input = w.make_combo((), self)
-        self.input.setToolTip("The colour space of EXRs that don't pick their own (Auto: the config's file rules)")
-        self.input.currentIndexChanged.connect(lambda _i: self._set(input=self.input.currentData() or ""))
+        self.input = ColorSpaceCombo(self)
+        self.input.setToolTip("The colour space of EXRs that don't pick their own (Auto: the config's file rules); "
+                              "type to search")
+        self.input.chosen.connect(lambda name: self._set(input=name))
         form.addRow("Default input", self.input)
+
+        self.lut = w.make_combo((), self)
+        self.lut.setToolTip("A LUT for the whole board (.cube and the other formats OCIO reads); "
+                            "an EXR can use its own or none (EXR View)")
+        self.lut.activated.connect(self._on_lut)
+        form.addRow("LUT", self.lut)
+
+        self.lut_mode = w.make_combo(tuple(cfg.LUT_MODE_LABELS.items()), self)
+        self.lut_mode.setToolTip("After view: the LUT goes on top of the OCIO view\n"
+                                 "Instead of view: the pixels go into the LUT's input colour space, "
+                                 "and the LUT makes the display picture")
+        self.lut_mode.activated.connect(lambda _i: self._set(lut_mode=str(self.lut_mode.currentData())))
+        form.addRow("LUT mode", self.lut_mode)
+
+        self.lut_space = ColorSpaceCombo(self)
+        self.lut_space.setToolTip("The colour space the LUT expects (e.g. a log space for a show LUT)")
+        self.lut_space.chosen.connect(lambda name: self._set(lut_space=name))
+        form.addRow("LUT input", self.lut_space)
 
         self.save_with_board = QCheckBox("Save with this board", self)
         self.save_with_board.setToolTip("Keep these colour settings in the board file (else your preferences apply)")
@@ -106,6 +201,34 @@ class ColorPanel(QWidget):
         if value != self.api.settings()["config"]:
             self._set(config=value)
 
+    def _on_preset(self, _index: int) -> None:
+        name = self.preset.currentData()
+        if self._updating or not name or name == CUSTOM_PRESET:
+            return
+        if name != self.api.current_preset():
+            self.ui.app.run_command("ocio.preset_apply", name)
+        self._shown = None
+        self.refresh()
+
+    def _on_delete_preset(self) -> None:
+        name = self.api.current_preset()
+        if name:
+            self.ui.app.run_command("ocio.preset_delete", name)
+
+    def _on_lut(self, _index: int) -> None:
+        if self._updating:
+            return
+        value = str(self.lut.currentData() or "")
+        current = self.api.settings()["lut"]
+        if value == LOAD_LUT:
+            value = pick_lut_file(self.ui.app.main_window(), self.api.prefs, current)
+            if not value:
+                self._shown = None
+                self.refresh()  # cancelled
+                return
+        if value != current:
+            self._set(lut=value)
+
     def _on_save_with_board(self, on: bool) -> None:
         if not self._updating:
             self.ui.app.run_command("ocio.save_with_board", on)
@@ -116,8 +239,11 @@ class ColorPanel(QWidget):
         settings = self.api.settings()
         display = self.api.display()
         available = self.api.available()
+        presets = self.api.presets()
+        current_preset = self.api.current_preset()
         # The inspector refreshes its panels on every canvas refresh: rebuild the menus only on change.
-        shown = (tuple(settings.values()), self.api.key(), available, self.api.saved_with_scene(), self.api.error)
+        shown = (tuple(settings.values()), self.api.key(), available, self.api.saved_with_scene(), self.api.error,
+                 tuple((p.name, p.source) for p in presets), current_preset)
         if shown == getattr(self, "_shown", None):
             return
         self._shown = shown
@@ -125,6 +251,7 @@ class ColorPanel(QWidget):
         config = self.api.config() if managed and available else None
         self._updating = True
         try:
+            self._fill_presets(presets, current_preset)
             w.set_combo(self.mode, settings["mode"])
             self._fill_configs(settings["config"])
             shown_display = display.display if display is not None else settings["display"]
@@ -132,15 +259,44 @@ class ColorPanel(QWidget):
             self._fill(self.display, cfg.displays(config) if config else [], shown_display)
             self._fill(self.view, cfg.views(config, shown_display) if config else [], shown_view)
             self._fill(self.look, cfg.looks(config) if config else [], settings["look"], ("", "None"))
-            spaces = [name for name, _family in cfg.colorspaces(config)] if config else []
-            self._fill(self.input, spaces, settings["input"], ("", "Auto (file rules)"))
+            fill_colorspaces(self.input, config, settings["input"], (("", "Auto (file rules)"),))
+            self._fill_luts(settings["lut"])
+            w.set_combo(self.lut_mode, settings["lut_mode"])
+            fill_colorspaces(self.lut_space, config, settings["lut_space"])
             self.save_with_board.setChecked(self.api.saved_with_scene())
         finally:
             self._updating = False
-        for row in (self.config_row, self.display, self.view, self.look, self.input):
-            self.form.setRowVisible(row, managed and available)
+        on = managed and available
+        for row in (self.config_row, self.display, self.view, self.look, self.input, self.lut):
+            self.form.setRowVisible(row, on)
+        self.form.setRowVisible(self.lut_mode, on and bool(settings["lut"]))
+        self.form.setRowVisible(self.lut_space, on and bool(settings["lut"])
+                                and settings["lut_mode"] == cfg.REPLACE_VIEW)
         self.form.setRowVisible(self.install, managed and not available)
+        source = next((p.source for p in presets if p.name == current_preset), "")
+        self.delete_preset.setEnabled(source == "user")
         self.status.setText(self._status(settings, display))
+
+    def _fill_presets(self, presets: list[Any], current: str) -> None:
+        self.preset.clear()
+        if not current:
+            self.preset.addItem("Custom", CUSTOM_PRESET)
+        for preset in presets:
+            label = preset.name if preset.source != "studio" else f"{preset.name} (studio)"
+            self.preset.addItem(label, preset.name)
+        w.set_combo(self.preset, current or CUSTOM_PRESET)
+
+    def _fill_luts(self, current: str) -> None:
+        self.lut.clear()
+        self.lut.addItem("None", "")
+        paths = recent_luts(self.api.prefs)
+        if current and current not in paths:
+            paths.insert(0, current)
+        for path in paths:
+            self.lut.addItem(os.path.basename(path) or path, path)
+            self.lut.setItemData(self.lut.count() - 1, path, Qt.ToolTipRole)
+        self.lut.addItem("Load LUT…", LOAD_LUT)
+        w.set_combo(self.lut, current)
 
     def _fill_configs(self, current: str) -> None:
         env = cfg.env_config()
@@ -170,7 +326,8 @@ class ColorPanel(QWidget):
         if self.api.error:
             return f"⚠ {self.api.error}"
         if display is not None:
-            return f"{where} · {display.config.getName() or display.config_spec}"
+            lut = f" · LUT {display.lut.describe()}" if display.lut is not None else ""
+            return f"{where} · {display.config.getName() or display.config_spec}{lut}"
         if settings["mode"] == "ocio":
             return where
         return f"{where} · EXRs shown with the sRGB curve"
@@ -178,6 +335,7 @@ class ColorPanel(QWidget):
 
 def activate_ocio_ui(ui: Any) -> None:
     session = ui.session
+    app = ui.app
     api = session.services.require("color")
     panels: list[ColorPanel] = []
 
@@ -201,7 +359,7 @@ def activate_ocio_ui(ui: Any) -> None:
         if api.error and api.error != state["error"]:
             ui.status(f"Colour: {api.error}")
         state["error"] = api.error
-        ui.app.actions.refresh_states()
+        app.actions.refresh_states()
 
     ui.on(CHANGED, sync)
 
@@ -228,18 +386,52 @@ def activate_ocio_ui(ui: Any) -> None:
         if not api.available(recheck=True):
             ui.status("OCIO isn't installed: Image → Install OCIO Support…")
             return ""
-        path, _filter = QFileDialog.getOpenFileName(ui.app.main_window(), "Open OCIO Config", start_folder(),
+        path, _filter = QFileDialog.getOpenFileName(app.main_window(), "Open OCIO Config", start_folder(),
                                                     "OCIO configs (*.ocio *.ocioz);;All files (*)")
         if not path:
             return ""
         path = os.path.normpath(path)
         api.prefs.setValue("last_config_dir", os.path.dirname(path))
-        if ui.app.run_command("ocio.set", config=path, mode="ocio") is None:
+        if app.run_command("ocio.set", config=path, mode="ocio") is None:
             return ""  # refused (not a valid config): run_command reported why
         display = api.display()
         name = display.config.getName() if display is not None else ""
         ui.status(f"OCIO config: {name or os.path.basename(path)}")
         return path
+
+    def pick_lut() -> str:
+        """Open a LUT file (.cube, .3dl, .csp, .spi3d, .clf…) for the whole board, on top of the view."""
+        if not api.available(recheck=True):
+            ui.status("OCIO isn't installed: Image → Install OCIO Support…")
+            return ""
+        path = pick_lut_file(app.main_window(), api.prefs, api.settings()["lut"])
+        if not path or app.run_command("ocio.set", lut=path) is None:
+            return ""
+        ui.status(f"LUT: {os.path.basename(path)}")
+        return path
+
+    def save_preset() -> str:
+        """Save the colour settings in effect as a named preset."""
+        name, ok = QInputDialog.getText(app.main_window(), "Save Colour Preset", "Preset name:",
+                                        text=api.current_preset() or "")
+        name = str(name or "").strip()
+        if not ok or not name:
+            return ""
+        if app.run_command("ocio.preset_save", name) is None:
+            return ""
+        ui.status(f"Colour preset saved: {name}")
+        return name
+
+    def show_settings() -> None:
+        """Show the Colour panel: the Attribute Editor with nothing selected."""
+        session.selection.clear()
+        ui.status("Colour settings: Attribute Editor (nothing selected)")
+
+    def cycle_preset() -> str:
+        """Show the board through the next colour preset (and say which in the status bar)."""
+        name = session.run("ocio.preset_cycle", 1)
+        ui.status(f"Colour: {name}")
+        return name
 
     def install_support() -> None:
         """Install the opencolorio and numpy Python packages colour management needs (in the background)."""
@@ -249,7 +441,7 @@ def activate_ocio_ui(ui: Any) -> None:
             return
         from pixelref.ui.package_jobs import package_runner
 
-        runner = package_runner(ui.app)
+        runner = package_runner(app)
 
         def finished(result: dict[str, Any]) -> None:
             runner.finished.disconnect(finished)
@@ -268,6 +460,10 @@ def activate_ocio_ui(ui: Any) -> None:
 
     ui.command("toggle", toggle, undoable=False)
     ui.command("pick_config", pick_config, undoable=False, echo=False)
+    ui.command("pick_lut", pick_lut, undoable=False, echo=False)
+    ui.command("save_preset_as", save_preset, undoable=False, echo=False)
+    ui.command("show_settings", show_settings, undoable=False, echo=False)
+    ui.command("next_preset", cycle_preset, undoable=False, echo=False)
     ui.command("install_support", install_support, undoable=False)
 
     ui.action("ocio.toggle", "ocio.toggle", "Toggle OCIO Colour Management",
@@ -275,11 +471,24 @@ def activate_ocio_ui(ui: Any) -> None:
               checked=lambda: api.settings()["mode"] == "ocio", icon="display")
     ui.action("ocio.pick_config", "ocio.pick_config", "Open OCIO Config…",
               keywords="color colour ocio config aces file open browse choose load", category="Image", icon="folder")
-    ui.action("ocio.reload", "ocio.reload", "Reload OCIO Config",
-              keywords="color colour ocio config reload refresh", category="Image", icon="refresh")
+    ui.action("ocio.pick_lut", "ocio.pick_lut", "Load LUT…",
+              keywords="lut cube 3dl look grade color colour ocio file open board", category="Image", icon="folder")
+    ui.action("ocio.clear_lut", "ocio.set", "Remove Board LUT", kwargs={"lut": ""},
+              keywords="lut cube none remove clear colour color", category="Image", icon="channels",
+              enabled=lambda: bool(api.settings()["lut"]))
+    ui.action("ocio.reload", "ocio.reload", "Reload OCIO Config and LUTs",
+              keywords="color colour ocio config lut cube reload refresh", category="Image", icon="refresh")
+    ui.action("ocio.save_preset", "ocio.save_preset_as", "Save Colour Preset…",
+              keywords="color colour preset save ocio view display lut", category="Image", icon="save")
+    ui.action("ocio.next_preset", "ocio.next_preset", "Next Colour Preset",
+              keywords="color colour preset cycle next switch ocio view display lut", category="Image",
+              icon="display")
+    ui.action("ocio.show_settings", "ocio.show_settings", "Colour Settings",
+              keywords="color colour settings ocio panel preferences management", category="Image", icon="display")
     ui.action("ocio.install", "ocio.install_support", "Install OCIO Support…",
               keywords="opencolorio ocio aces colour color management package install", category="Image",
               icon="download", enabled=lambda: not api.available())
+    ui.bind(PRESET_KEY, "ocio.next_preset", scope="window")
 
     def selection_has_exr() -> bool:
         exr = session.services.get("exr")
@@ -292,7 +501,345 @@ def activate_ocio_ui(ui: Any) -> None:
     # Always reachable, EXR selected or not.
     ui.place_submenu("canvas", "File/Preferences/Colour Management", group="file.watch", order=10, icon="channels")
     ui.menu("canvas", "ocio.pick_config", path="File/Preferences/Colour Management", group="ocio", order=0)
-    ui.menu("canvas", "ocio.reload", path="File/Preferences/Colour Management", group="ocio", order=1)
+    ui.menu("canvas", "ocio.pick_lut", path="File/Preferences/Colour Management", group="ocio", order=1)
+    ui.menu("canvas", "ocio.reload", path="File/Preferences/Colour Management", group="ocio", order=2)
     ui.menu("canvas", "ocio.toggle", path="File/Preferences/Colour Management", group="ocio.mode", order=0)
+    ui.menu("canvas", "ocio.next_preset", path="File/Preferences/Colour Management", group="ocio.mode", order=1)
+    ui.menu("canvas", "ocio.save_preset", path="File/Preferences/Colour Management", group="ocio.mode", order=2)
     ui.menu("canvas", "ocio.install", path="Image", group="exr", order=11,
             when=lambda: selection_has_exr() and api.settings()["mode"] == "ocio" and not api.available())
+
+    # ---- The viewer's colour button (every canvas tile header) ----------------------------------
+
+    def run(command: str, *args: Any, **kwargs: Any) -> None:
+        app.run_command(command, *args, **kwargs)
+
+    def fill_header_menu(menu: QMenu) -> None:
+        menu.clear()
+        settings = api.settings()
+        current = api.current_preset()
+        for preset in api.presets():
+            label = preset.name if preset.source != "studio" else f"{preset.name} (studio)"
+            action = menu.addAction(label, lambda n=preset.name: run("ocio.preset_apply", n))
+            action.setCheckable(True)
+            action.setChecked(preset.name == current)
+        menu.addSeparator()
+        managed = settings["mode"] == "ocio"
+        config = api.config() if managed and api.available() else None
+        display = api.display()
+        if config is not None:
+            shown_display = display.display if display is not None else ""
+            displays = menu.addMenu("Display")
+            for name in cfg.displays(config):
+                action = displays.addAction(name, lambda n=name: run("ocio.set", display=n))
+                action.setCheckable(True)
+                action.setChecked(name == shown_display)
+            views = menu.addMenu("View")
+            for name in cfg.views(config, shown_display):
+                action = views.addAction(name, lambda n=name: run("ocio.set", view=n))
+                action.setCheckable(True)
+                action.setChecked(display is not None and name == display.view)
+            names = cfg.looks(config)
+            if names:
+                looks = menu.addMenu("Look")
+                for value, label in [("", "None")] + [(n, n) for n in names]:
+                    action = looks.addAction(label, lambda v=value: run("ocio.set", look=v))
+                    action.setCheckable(True)
+                    action.setChecked(settings["look"] == value)
+            luts = menu.addMenu("LUT")
+            none = luts.addAction("None", lambda: run("ocio.set", lut=""))
+            none.setCheckable(True)
+            none.setChecked(not settings["lut"])
+            paths = recent_luts(api.prefs)
+            if settings["lut"] and settings["lut"] not in paths:
+                paths.insert(0, settings["lut"])
+            for path in paths:
+                action = luts.addAction(os.path.basename(path), lambda p=path: run("ocio.set", lut=p))
+                action.setToolTip(path)
+                action.setCheckable(True)
+                action.setChecked(path == settings["lut"])
+            luts.addAction("Load LUT…", lambda: app.trigger("ocio.pick_lut"))
+            if settings["lut"]:
+                luts.addSeparator()
+                for mode, label in cfg.LUT_MODE_LABELS.items():
+                    action = luts.addAction(label, lambda m=mode: run("ocio.set", lut_mode=m))
+                    action.setCheckable(True)
+                    action.setChecked(settings["lut_mode"] == mode)
+                if settings["lut_mode"] == cfg.REPLACE_VIEW:
+                    luts.addAction(f"LUT input: {settings['lut_space'] or '(choose…)'}",
+                                   lambda: app.trigger("ocio.show_settings"))
+            menu.addSeparator()
+        toggle_action = menu.addAction("OCIO Colour Management", lambda: app.trigger("ocio.toggle"))
+        toggle_action.setCheckable(True)
+        toggle_action.setChecked(managed)
+        menu.addAction("Save as Preset…", lambda: app.trigger("ocio.save_preset"))
+        menu.addAction("Reload Config and LUTs", lambda: app.trigger("ocio.reload"))
+        menu.addAction("Colour Settings…", lambda: app.trigger("ocio.show_settings"))
+
+    def header_color_button(_view: Any) -> QToolButton:
+        button = QToolButton()
+        button.setObjectName("headerMenuButton")
+        button.setFocusPolicy(Qt.NoFocus)
+        button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        button.setIconSize(QSize(14, 14))
+        button.setMenu(QMenu(button))
+        button.setPopupMode(QToolButton.InstantPopup)
+        button.setIcon(icon("display", "#8a93a3"))
+        button.setMaximumWidth(BUTTON_WIDTH)
+        button.setAccessibleName("Colour")
+        button.setProperty("colorButton", True)
+
+        def update_text(_event: Any = None) -> None:
+            try:
+                text = button_text(api)
+                room = BUTTON_WIDTH - button.iconSize().width() - 34  # icon, padding, menu arrow
+                button.setText(button.fontMetrics().elidedText(text, Qt.ElideMiddle, room))
+                button.setToolTip(f"{chain_text(api)}\n\n{PRESET_KEY}: next colour preset")
+            except RuntimeError:  # deleted with its tile
+                pass
+
+        button.menu().aboutToShow.connect(lambda: fill_header_menu(button.menu()))
+        update_text()
+        subscription = session.events.on(CHANGED, update_text)
+        button.destroyed.connect(lambda *_a: subscription.dispose())
+        return button
+
+    ui.contribute("canvas.header_widgets", header_color_button)
+
+    # ---- Many images at once: Image ▸ Input Colour Space / LUT -----------------------------------
+
+    def selected_exrs() -> list[str]:
+        exr = session.services.get("exr")
+        scene = session.scene
+        if exr is None:
+            return []
+        return [n for n in session.selection.names if scene.has(n) and exr.is_exr(scene.get_node(n))]
+
+    def shared(attr: str) -> str | None:
+        """The value of ``attr`` all the selected EXRs share, else None."""
+        values = {str(session.scene.get_node(n).attrs.get(attr, "") or "") for n in selected_exrs()}
+        return values.pop() if len(values) == 1 else None
+
+    def managed_exr_selected() -> bool:
+        return api.settings()["mode"] == "ocio" and api.display() is not None and bool(selected_exrs())
+
+    def set_selected(**view: Any) -> None:
+        names = selected_exrs()
+        if names:
+            run("exr.set_view", names, **view)
+
+    def input_menu(menu: QMenu) -> None:
+        display = api.display()
+        if display is None:
+            return
+        current = shared("colorspace")
+        auto = menu.addAction("Auto (board default / file rules)", lambda: set_selected(colorspace=""))
+        auto.setCheckable(True)
+        auto.setChecked(current == "")
+        menu.addSeparator()
+        for family, names in cfg.colorspaces_by_family(display.config).items():
+            sub = menu.addMenu(family)
+            for name in names:
+                action = sub.addAction(name, lambda n=name: set_selected(colorspace=n))
+                action.setCheckable(True)
+                action.setChecked(current == name)
+
+    def lut_menu(menu: QMenu) -> None:
+        if api.display() is None:
+            return
+        current = shared("lut")
+        board = api.settings()["lut"]
+        for value, label in (("", f"Board ({os.path.basename(board) if board else 'none'})"), ("none", "None")):
+            action = menu.addAction(label, lambda v=value: set_selected(lut=v))
+            action.setCheckable(True)
+            action.setChecked(current == value)
+        paths = recent_luts(api.prefs)
+        if paths:
+            menu.addSeparator()
+        for path in paths:
+            action = menu.addAction(os.path.basename(path), lambda p=path: set_selected(lut=p, lut_mode=cfg.AFTER_VIEW))
+            action.setToolTip(path)
+            action.setCheckable(True)
+            action.setChecked(current == path)
+        menu.addSeparator()
+
+        def load() -> None:
+            path = pick_lut_file(app.main_window(), api.prefs, current if current not in (None, "", "none") else "")
+            if path:
+                set_selected(lut=path, lut_mode=cfg.AFTER_VIEW)
+
+        menu.addAction("Load LUT…", load)
+
+    ui.menu("canvas", builder=input_menu, text="Input Colour Space", icon="palette", path="Image", group="exr", order=7,
+            when=managed_exr_selected)
+    ui.menu("canvas", builder=lut_menu, text="LUT", icon="channels", path="Image", group="exr", order=8, when=managed_exr_selected)
+
+    # ---- Colour tags: the input colour space and LUT on each EXR (opt-in) ------------------------
+
+    tags = ColorTags(ui, api)
+    ui.overlay(tags.paint, order=45.0)
+    ui.on(CHANGED, lambda _e: tags.forget())
+    ui.on("document.changed", lambda _e: tags.forget())
+
+    def toggle_tags() -> bool:
+        """Show or hide the input colour space and LUT on each colour-managed EXR."""
+        tags.set_shown(not tags.shown)
+        return tags.shown
+
+    ui.command("toggle_tags", toggle_tags, undoable=False, echo=False)
+    ui.action("ocio.toggle_tags", "ocio.toggle_tags", "Show Colour Tags",
+              keywords="color colour tag badge label input colorspace lut exr ocio show", category="Image",
+              icon="label", checked=lambda: tags.shown)
+    ui.menu("canvas", "ocio.toggle_tags", path="File/Preferences/Colour Management", group="ocio.mode", order=3)
+
+    # ---- The LUT (.cube) effect: any image -------------------------------------------------------
+
+    ui.contribute("effects.processors", ("lut", lut_effect))
+
+    def add_lut_effect() -> list[str]:
+        """Add a LUT (.cube) effect to the selected images: pick the LUT file."""
+        names = list(session.selection.names)
+        if not names:
+            ui.status("Select the images to grade first")
+            return []
+        path = pick_lut_file(app.main_window(), api.prefs, "")
+        if not path:
+            return []
+        from . import cube
+
+        try:
+            cube.load(path)
+        except ValueError as exc:
+            ui.status(f"Not a usable .cube LUT: {exc}")
+            return []
+        return app.run_command("effects.add", "lut", names, path=path) or []
+
+    def refresh_effects() -> None:
+        """After a reload: draw the LUT effects again (an edited .cube file changes their key)."""
+        canvas = getattr(app, "canvas", None)
+        if canvas is not None:
+            canvas.request_full_refresh()
+
+    api.reload_hooks.append(refresh_effects)
+    ui.track(lambda: refresh_effects in api.reload_hooks and api.reload_hooks.remove(refresh_effects))
+    ui.command("add_lut_effect", add_lut_effect, undoable=False, echo=False)
+    ui.action("ocio.add_lut_effect", "ocio.add_lut_effect", "Add LUT Effect (.cube)…",
+              keywords="lut cube effect grade look color colour filter png jpg image", category="Effects",
+              icon="effects", enabled=lambda: bool(session.selection.names))
+    ui.menu("canvas", "ocio.add_lut_effect", path="Effects/Add", group="effects.add.lut_file", order=0,
+            when="selection.count > 0")
+
+
+_lut_errors: set[str] = set()  # LUT files already reported (the effect runs on every redraw)
+
+
+def lut_effect(image: QImage, params: dict[str, Any], _fx: Any) -> QImage:
+    """effects.processors ``lut``: the picture's colours (straight alpha, 0…1) through a .cube LUT."""
+    path = str(params.get("path", "") or "").strip()
+    if not path:
+        return image
+    try:
+        import numpy as np
+
+        from . import cube
+
+        lut = cube.load(path)
+    except (ImportError, ValueError) as exc:
+        if path not in _lut_errors:
+            _lut_errors.add(path)
+            log.warning("LUT effect: %s", exc)
+        return image
+    source = image if image.format() == QImage.Format_ARGB32 else image.convertToFormat(QImage.Format_ARGB32)
+    width, height, stride = source.width(), source.height(), source.bytesPerLine()
+    if width <= 0 or height <= 0:
+        return image
+    # ARGB32 is 0xAARRGGBB: B, G, R, A bytes in memory (little-endian).
+    pixels = np.frombuffer(source.constBits(), np.uint8, count=stride * height).reshape(height, stride)
+    pixels = pixels[:, :width * 4].reshape(height, width, 4)
+    graded = lut.apply(pixels[..., 2::-1].astype(np.float32) * (1.0 / 255.0))
+    out = np.empty((height, width, 4), np.uint8)
+    out[..., :3] = np.clip(graded[..., ::-1] * 255.0 + 0.5, 0, 255)
+    out[..., 3] = pixels[..., 3]
+    return QImage(out.data, width, height, width * 4, QImage.Format_ARGB32).copy()
+
+
+class ColorTags:
+    """canvas.overlays: a small label in the top-left corner of each colour-managed EXR, its
+    input colour space (and LUT), while the switch is on. Drawn over the canvas (never into
+    exports, the minimap or cached tiles); the texts are worked out once per change."""
+
+    HEIGHT = 16.0
+
+    def __init__(self, ui: Any, api: Any) -> None:
+        self.ui = ui
+        self.api = api
+        self.shown = bool(api.prefs.value("show_tags", False) in (True, "true", "1", 1))
+        self._texts: dict[str, str] | None = None
+
+    def forget(self) -> None:
+        self._texts = None
+
+    def texts(self) -> dict[str, str]:
+        """{EXR node name: its tag}, recomputed after a colour or document change."""
+        if self._texts is not None:
+            return self._texts
+        session = self.ui.session
+        exr = session.services.get("exr")
+        display = self.api.display()
+        texts: dict[str, str] = {}
+        if exr is not None and display is not None:
+            for name, node in session.scene.nodes.items():
+                if node.node_type not in ("image", "sequence") or not exr.is_exr(node):
+                    continue
+                source = exr.source(node)
+                attrs = node.attrs
+                space = display.input_for(str(attrs.get("colorspace", "") or ""),
+                                          source if isinstance(source, str) else "")
+                lut = display.lut_for(str(attrs.get("lut", "") or ""), str(attrs.get("lut_mode", "") or ""),
+                                      str(attrs.get("lut_space", "") or ""))
+                texts[name] = f"{space} \u00b7 {lut.name}" if lut is not None else space
+        self._texts = texts
+        return texts
+
+    def text_for(self, name: str) -> str:
+        return self.texts().get(name, "") if self.shown else ""
+
+    def paint(self, view: Any, painter: QPainter) -> None:
+        if not self.shown or not view.display.show_overlays:
+            return
+        texts = self.texts()
+        if not texts:
+            return
+        canvas = self.ui.canvas
+        bounds = QRectF(view.viewport().rect())
+        font = QFont(painter.font())
+        font.setPixelSize(10)
+        metrics = QFontMetricsF(font)
+        painter.save()
+        try:
+            painter.setFont(font)
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            for name, text in texts.items():
+                item = canvas.items.get(name)
+                if item is None or not item.isVisible() or not view.display.shows(name):
+                    continue
+                try:
+                    corner = view.to_viewport(item.scene_polygon()[0])
+                except (RuntimeError, AttributeError, IndexError):
+                    continue
+                rect = QRectF(corner.x() + 1.0, corner.y() + 1.0, metrics.horizontalAdvance(text) + 10.0, self.HEIGHT)
+                if not rect.intersects(bounds):
+                    continue
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QColor(16, 20, 26, 200))
+                painter.drawRoundedRect(rect, 3.0, 3.0)
+                painter.setPen(QColor(230, 234, 240))
+                painter.drawText(rect.adjusted(5.0, 0.0, 0.0, 0.0), Qt.AlignVCenter | Qt.AlignLeft, text)
+        finally:
+            painter.restore()
+
+    def set_shown(self, on: bool) -> None:
+        self.shown = bool(on)
+        self.api.prefs.setValue("show_tags", self.shown)
+        self.ui.app.actions.refresh_states()
+        self.ui.app.update_views()

@@ -9,7 +9,10 @@ shown through a per-node *view*:
 * ``gamma``: applied after the sRGB curve (1 = plain sRGB);
 * ``channel``: ``rgb``, or one of ``r g b a luma`` shown as grey;
 * ``colorspace``: the OCIO input colour space when colour management is on
-  (the ocio plugin, service ``"color"``), "" for the board's default.
+  (the ocio plugin, service ``"color"``), "" for the board's default;
+* ``lut``: "" for the board's LUT, ``"none"`` for no LUT, or a LUT file of the
+  image's own, applied as ``lut_mode`` (``after_view`` / ``replace_view``, from
+  the colour space ``lut_space``); colour management on only.
 
 The attributes are sparse (only stored once changed) and live on image and
 sequence nodes. Reading EXRs needs the OpenEXR and numpy Python packages, which
@@ -21,6 +24,7 @@ see ``core/imagesize.py``).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +35,8 @@ from . import decode
 EXR_MIME = "image/x-exr"
 VIEW_TYPES = ("image", "sequence")
 EXPOSURE_RANGE = (-20.0, 20.0)
+LUT_MODES = ("after_view", "replace_view")  # the ocio plugin's (config.LUT_MODES)
+NO_LUT = "none"
 
 VIEW_ATTRS = (
     Attr("exr_layer", "string", "", group="EXR View", label="Layer", omit_default=True,
@@ -44,6 +50,12 @@ VIEW_ATTRS = (
          doc="Show the colour, or one channel (red, green, blue, alpha, luminance) as grey"),
     Attr("colorspace", "string", "", group="EXR View", label="Input", omit_default=True,
          doc="OCIO input colour space (colour management on); empty = the board default / the config's file rules"),
+    Attr("lut", "path", "", group="EXR View", label="LUT", omit_default=True,
+         doc="LUT file of this image (.cube…, colour management on); empty = the board's LUT, \"none\" = no LUT"),
+    Attr("lut_mode", "enum", "after_view", choices=LUT_MODES, group="EXR View", label="LUT mode", omit_default=True,
+         doc="after_view: on top of the OCIO view · replace_view: from lut_space through the LUT, no view"),
+    Attr("lut_space", "string", "", group="EXR View", label="LUT input", omit_default=True,
+         doc="The colour space the image's own LUT expects (replace_view)"),
 )
 VIEW_DEFAULTS = {attr.name: attr.default for attr in VIEW_ATTRS}
 
@@ -113,16 +125,25 @@ def activate(ctx: Any) -> None:
         return api.layers(scene.get_node(names[0]))
 
     def set_view(nodes: Any = None, exposure: float | None = None, gamma: float | None = None,
-                 layer: str | None = None, channel: str | None = None, colorspace: str | None = None) -> list[str]:
+                 layer: str | None = None, channel: str | None = None, colorspace: str | None = None,
+                 lut: str | None = None, lut_mode: str | None = None, lut_space: str | None = None) -> list[str]:
         """Change how EXR images are shown: exposure (stops), gamma, layer ("" = beauty), channel,
-        and OCIO input colorspace ("" = the board default / the config's file rules)."""
+        OCIO input colorspace ("" = the board default / the config's file rules), and LUT ("" = the
+        board's, "none" = no LUT, or a LUT file) with lut_mode ("after_view" / "replace_view") and
+        lut_space (the colour space a replace_view LUT expects)."""
         if channel is not None and channel not in decode.CHANNELS:
             raise CommandError(f"Channel must be one of {', '.join(decode.CHANNELS)}")
-        if colorspace:
-            color = session.services.get("color")
-            config = color.config() if color is not None else None
-            if config is not None and config.getColorSpace(colorspace) is None:
-                raise CommandError(f"The OCIO config has no colour space '{colorspace}'")
+        if lut_mode is not None and lut_mode not in LUT_MODES:
+            raise CommandError(f"lut_mode must be one of {', '.join(LUT_MODES)}")
+        if lut:
+            lut = str(lut).strip()
+            if lut != NO_LUT and not os.path.isfile(os.path.expandvars(os.path.expanduser(lut))):
+                raise CommandError(f"LUT not found: {lut}")
+        color = session.services.get("color")
+        config = color.config() if color is not None and (colorspace or lut_space) else None
+        for space in (colorspace, lut_space):
+            if space and config is not None and config.getColorSpace(space) is None:
+                raise CommandError(f"The OCIO config has no colour space '{space}'")
         names = targets(nodes)
         for name in names:
             if exposure is not None:
@@ -137,6 +158,12 @@ def activate(ctx: Any) -> None:
                 put(name, "channel", channel)
             if colorspace is not None:
                 put(name, "colorspace", str(colorspace))
+            if lut is not None:
+                put(name, "lut", str(lut))
+            if lut_mode is not None:
+                put(name, "lut_mode", lut_mode)
+            if lut_space is not None:
+                put(name, "lut_space", str(lut_space))
         return names
 
     def adjust_exposure(stops: float, nodes: Any = None) -> list[str]:
@@ -157,8 +184,10 @@ def activate(ctx: Any) -> None:
         return following
 
     def reset_view(nodes: Any = None) -> list[str]:
-        """Back to the plain view: beauty layer, exposure 0, gamma 1, RGB, the default input colour space."""
-        return set_view(nodes, exposure=0.0, gamma=1.0, layer="", channel="rgb", colorspace="")
+        """Back to the plain view: beauty layer, exposure 0, gamma 1, RGB, the default input colour
+        space and the board's LUT."""
+        return set_view(nodes, exposure=0.0, gamma=1.0, layer="", channel="rgb", colorspace="",
+                        lut="", lut_mode="after_view", lut_space="")
 
     ctx.command("layers", layers, alias="exr_layers", label="EXR layers", undoable=False)
     ctx.command("set_view", set_view, alias="exr_set_view", label="EXR view")

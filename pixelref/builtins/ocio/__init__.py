@@ -4,7 +4,14 @@ Without it (or in the *built-in* mode) EXRs are shown with pixelRef's plain
 linear-to-sRGB curve. In the *OCIO* mode the EXR plugin hands the linear pixels
 to the :class:`~.config.Display` this plugin provides (service ``"color"``):
 
-    input colour space  →  display / view (+ look)
+    input colour space  →  display / view (+ look)  [→ LUT]
+
+A LUT file (``.cube`` and the other formats OCIO reads) can go on top of the
+view (``lut_mode`` ``after_view``) or replace it (``replace_view``: from the
+colour space ``lut_space`` through the LUT); each EXR can use the board's, its
+own or none (the EXR plugin's ``lut`` attribute). Named *presets* bundle these
+settings (``presets.py``); the viewer's colour button and Ctrl+Alt+L switch
+between them.
 
 Where the settings come from, first found wins:
 
@@ -29,19 +36,37 @@ from __future__ import annotations
 
 from typing import Any
 
-from pixelref.plugin_api import CommandError
+from pixelref.plugin_api import Attr, CommandError
+from pixelref.plugin_api.contracts import EffectType
 
 from . import config as cfg
+from . import presets as presets_mod
 
 KEY = "ocio"  # scene plugin data
 MODES = ("builtin", "ocio")
-FIELDS = ("mode", "config", "display", "view", "look", "input")
+FIELDS = ("mode", "config", "display", "view", "look", "input", "lut", "lut_mode", "lut_space")
 CHANGED = "ocio.changed"  # session event: the display settings may have changed
+
+
+class LutEffectType(EffectType):
+    """The *LUT (.cube)* effect: its resolved parameters carry the LUT file's (modification time,
+    size), so the effect cache key changes when the file is edited (no stamp stored in the scene)."""
+
+    def resolved(self, params: dict[str, Any]) -> dict[str, Any]:
+        values = super().resolved(params)
+        values["_file"] = list(cfg.file_stamp(cfg.expand_path(str(values.get("path", "") or ""))) or ())
+        return values
+
+
+LUT_EFFECT = LutEffectType("lut", "LUT (.cube)", (
+    Attr("path", "path", "", label="LUT file",
+         doc="A .cube LUT (Resolve / Adobe format); ~ and $VARS work. Applied to the picture's display colours"),
+), category="Color", doc="Grade the picture through a .cube LUT file")
 
 
 def default_settings() -> dict[str, str]:
     return {"mode": "ocio", "config": "", "display": "", "view": "",
-            "look": "", "input": ""}
+            "look": "", "input": "", "lut": "", "lut_mode": cfg.AFTER_VIEW, "lut_space": ""}
 
 
 class ColorApi:
@@ -54,6 +79,7 @@ class ColorApi:
         self._memo: tuple[tuple, Any, str] | None = None  # (settings, Display | None, error)
         self._available: bool | None = None
         self.error = ""  # why the OCIO display couldn't be made ("" when fine)
+        self.reload_hooks: list[Any] = []  # run by ocio.reload (e.g. redrawing the LUT effects)
 
     # ---- Settings ------------------------------------------------------------------------
 
@@ -66,6 +92,8 @@ class ColorApi:
                     prefs[name] = str(stored)
             if prefs["mode"] not in MODES:
                 prefs["mode"] = "builtin"
+            if prefs["lut_mode"] not in cfg.LUT_MODES:
+                prefs["lut_mode"] = cfg.AFTER_VIEW
             self._prefs = prefs
         return dict(self._prefs)
 
@@ -78,6 +106,8 @@ class ColorApi:
         settings.update({k: str(v) for k, v in data.items() if k in FIELDS and v is not None})
         if settings["mode"] not in MODES:
             settings["mode"] = "builtin"
+        if settings["lut_mode"] not in cfg.LUT_MODES:
+            settings["lut_mode"] = cfg.AFTER_VIEW
         return settings
 
     def saved_with_scene(self) -> bool:
@@ -120,21 +150,26 @@ class ColorApi:
 
     def _make(self, settings: dict[str, str]) -> tuple[cfg.Display | None, str]:
         spec = self.config_spec(settings)
+        args = (settings["display"], settings["view"], settings["look"], settings["input"],
+                settings["lut"], settings["lut_mode"], settings["lut_space"])
+        display, error = None, ""
         try:
-            return cfg.make_display(spec, settings["display"], settings["view"], settings["look"],
-                                    settings["input"]), ""
+            display = cfg.make_display(spec, *args)
         except ValueError as exc:
             error = str(exc)
-        # A board saved with a config this machine doesn't have: your config, then the built-in one.
-        for fallback in (self.config_spec(self.preferences()), cfg.BUILTIN):
-            if fallback == spec:
-                continue
-            try:
-                return cfg.make_display(fallback, settings["display"], settings["view"], settings["look"],
-                                        settings["input"]), f"{error} (showing {fallback} instead)"
-            except ValueError:
-                continue
-        return None, error
+            # A board saved with a config this machine doesn't have: your config, then the built-in one.
+            for fallback in (self.config_spec(self.preferences()), cfg.BUILTIN):
+                if fallback == spec:
+                    continue
+                try:
+                    display = cfg.make_display(fallback, *args)
+                    error = f"{error} (showing {fallback} instead)"
+                    break
+                except ValueError:
+                    continue
+        if display is not None and display.lut_error:
+            error = f"{error} \u00b7 {display.lut_error}" if error else display.lut_error
+        return display, error
 
     def key(self) -> tuple:
         """Identifies the current display for the image cache: a change decodes EXRs again."""
@@ -153,10 +188,61 @@ class ColorApi:
         except ValueError:
             return None
 
+    # ---- Presets ---------------------------------------------------------------------------
+
+    def presets(self) -> list[presets_mod.Preset]:
+        return presets_mod.all_presets(self.prefs)
+
+    def effective(self, settings: dict[str, str]) -> tuple:
+        """What ``settings`` show, with the defaults they leave to the config filled in (so a
+        preset with no view matches the settings naming the config's default view)."""
+        if settings.get("mode") != "ocio":
+            return ("builtin",)
+        spec = self.config_spec(settings)
+        display, view = settings.get("display", ""), settings.get("view", "")
+        try:
+            config = cfg.load_config(spec) if self.available() else None
+        except ValueError:
+            config = None
+        if config is not None:
+            if display not in cfg.displays(config):
+                display = config.getDefaultDisplay()
+            if view not in cfg.views(config, display):
+                view = config.getDefaultView(display)
+        lut = cfg.expand_path(settings.get("lut", ""))
+        mode = (settings.get("lut_mode") or cfg.AFTER_VIEW) if lut else ""
+        return ("ocio", spec, display, view, settings.get("look", ""), lut, mode,
+                settings.get("lut_space", "") if mode == cfg.REPLACE_VIEW else "")
+
+    def current_preset(self) -> str:
+        """The name of the preset the settings in effect match, or "" (custom settings)."""
+        settings = self.settings()
+        key = tuple(settings[k] for k in FIELDS) + (cfg.env_config(),)
+        memo = getattr(self, "_preset_memo", None)
+        names = tuple(p.name for p in self.presets())
+        if memo is not None and memo[0] == key and memo[1] == names:
+            return memo[2]
+        shown = self.effective(settings)
+        found = ""
+        for preset in self.presets():
+            if self.effective(dict(settings, **preset.changes())) == shown:
+                found = preset.name
+                break
+        self._preset_memo = (key, names, found)
+        return found
+
+    def find_preset(self, name: str) -> presets_mod.Preset:
+        for preset in self.presets():
+            if preset.name == name:
+                return preset
+        known = ", ".join(p.name for p in self.presets())
+        raise CommandError(f"No colour preset '{name}' (presets: {known})")
+
     # ---- Changes ---------------------------------------------------------------------------
 
     def changed(self) -> None:
         self._memo = None
+        self._preset_memo = None
         self.session.events.emit(CHANGED, {})
 
     def write(self, changes: dict[str, str]) -> None:
@@ -186,6 +272,9 @@ def activate(ctx: Any) -> None:
     # Tracked first, so disposed last: once the service is gone, EXRs go back to plain sRGB.
     ctx.track(lambda: session.events.emit(CHANGED, {}))
     ctx.provide_service("color", api)
+    # Pending until the effects plugin declares the point; gone with this plugin.
+    LUT_EFFECT.plugin = ctx.plugin_id
+    ctx.contribute("effects.types", LUT_EFFECT)
 
     def need_config() -> Any:
         config = api.config()
@@ -194,11 +283,14 @@ def activate(ctx: Any) -> None:
         return config
 
     def set_color(mode: str | None = None, config: str | None = None, display: str | None = None,
-                  view: str | None = None, look: str | None = None, input: str | None = None  # noqa: A002
+                  view: str | None = None, look: str | None = None, input: str | None = None,  # noqa: A002
+                  lut: str | None = None, lut_mode: str | None = None, lut_space: str | None = None
                   ) -> dict[str, str]:
         """Change how EXRs are shown: mode ("builtin" sRGB or "ocio"), config (a path, "ocio://…",
-        or "" for $OCIO / the built-in ACES config), display, view, look ("" = none) and the board's
-        default input colour space ("" = from the config's file rules)."""
+        or "" for $OCIO / the built-in ACES config), display, view, look ("" = none), the board's
+        default input colour space ("" = from the config's file rules), and the board's LUT: lut (a
+        .cube or other LUT file, "" = none), lut_mode ("after_view": on top of the view;
+        "replace_view": from lut_space through the LUT, no view) and lut_space."""
         changes: dict[str, str] = {}
         if mode is not None:
             if mode not in MODES:
@@ -242,6 +334,26 @@ def activate(ctx: Any) -> None:
                 if input and not cfg.has_colorspace(ocio, input):
                     raise CommandError(f"No colour space '{input}'")
                 changes["input"] = input
+        if lut_mode is not None:
+            if lut_mode not in cfg.LUT_MODES:
+                raise CommandError(f"lut_mode must be one of {', '.join(cfg.LUT_MODES)}")
+            changes["lut_mode"] = lut_mode
+        if lut_space is not None:
+            changes["lut_space"] = str(lut_space)
+        if lut is not None:
+            changes["lut"] = str(lut).strip()
+            if changes["lut"] and mode is None:
+                changes["mode"] = "ocio"  # a LUT needs OCIO
+        if any(changes.get(k) for k in ("lut", "lut_space")) or "lut_mode" in changes:
+            current = dict(api.settings(), **changes)
+            if current["lut"]:
+                if not api.available():
+                    raise CommandError("OpenColorIO isn't installed (Image \u2192 Install OCIO Support\u2026)")
+                try:
+                    ocio = cfg.load_config(api.config_spec(current))
+                    cfg.make_lut(ocio, current["lut"], current["lut_mode"], current["lut_space"])
+                except ValueError as exc:
+                    raise CommandError(str(exc)) from exc
         if changes:
             api.write(changes)
         return api.settings()
@@ -261,6 +373,8 @@ def activate(ctx: Any) -> None:
             "config_used": display.config_spec if display is not None else "",
             "display_used": display.display if display is not None else "",
             "view_used": display.view if display is not None else "",
+            "lut_used": display.lut.path if display is not None and display.lut is not None else "",
+            "preset": api.current_preset(),
             "available": api.available(),
             "error": api.error,
         }
@@ -279,12 +393,70 @@ def activate(ctx: Any) -> None:
         return cfg.looks(need_config())
 
     def reload() -> None:
-        """Read the OCIO config files again (after editing them)."""
+        """Read the OCIO config and LUT files again (after editing them)."""
         cfg.forget_configs()
+        for hook in list(api.reload_hooks):
+            hook()
         api.changed()
 
+    def presets() -> list[dict[str, Any]]:
+        """The colour presets (built-in, the studio's $PIXELREF_COLOR_PRESETS, yours), the current one marked."""
+        current = api.current_preset()
+        return [dict(p.as_dict(), current=p.name == current) for p in api.presets()]
+
+    def preset_apply(name: str) -> str:
+        """Show the board through the colour preset ``name``."""
+        preset = api.find_preset(name)
+        changes = preset.changes()
+        if changes.get("mode") == "ocio" and not api.available():
+            raise CommandError("OpenColorIO isn't installed (Image \u2192 Install OCIO Support\u2026)")
+        api.write(changes)
+        return preset.name
+
+    def preset_save(name: str) -> str:
+        """Save the colour settings in effect as your preset ``name`` (replacing one of that name)."""
+        name = str(name or "").strip()
+        if not name:
+            raise CommandError("A preset needs a name")
+        settings = api.settings()
+        values = {"mode": "builtin"} if settings["mode"] == "builtin" else \
+            {k: settings[k] for k in presets_mod.FIELDS if settings.get(k)}
+        user = presets_mod.read_user(api.prefs)
+        user[name] = values
+        presets_mod.write_user(api.prefs, user)
+        api.changed()
+        return name
+
+    def preset_delete(name: str) -> str:
+        """Delete your colour preset ``name`` (built-in and studio ones can't be deleted)."""
+        user = presets_mod.read_user(api.prefs)
+        if name not in user:
+            preset = api.find_preset(name)
+            raise CommandError(f"'{preset.name}' is a {preset.source} preset: it can't be deleted")
+        del user[name]
+        presets_mod.write_user(api.prefs, user)
+        api.changed()
+        return name
+
+    def preset_cycle(step: int = 1) -> str:
+        """Show the board through the next colour preset (``step`` -1: the previous one). Returns its name."""
+        names = [p.name for p in api.presets()]
+        current = api.current_preset()
+        if current in names:
+            index = (names.index(current) + int(step)) % len(names)
+        else:
+            index = 0 if int(step) > 0 else len(names) - 1
+        for offset in range(len(names)):  # skip presets that can't apply here (OCIO missing)
+            name = names[(index + offset * (1 if int(step) > 0 else -1)) % len(names)]
+            try:
+                return preset_apply(name)
+            except CommandError:
+                continue
+        raise CommandError("No colour preset can be applied")
+
     labels = {"mode": "Colour mode", "config": "OCIO config", "display": "Display", "view": "View",
-              "look": "Look", "input": "Input colour space"}
+              "look": "Look", "input": "Input colour space", "lut": "LUT", "lut_mode": "LUT mode",
+              "lut_space": "LUT input colour space"}
 
     def set_label(*args: Any, **kwargs: Any) -> str:
         return labels.get(next(iter(kwargs)), "Colour settings") if len(kwargs) == 1 and not args \
@@ -297,6 +469,11 @@ def activate(ctx: Any) -> None:
     ctx.command("displays", displays, undoable=False, echo=False)
     ctx.command("looks", looks, undoable=False, echo=False)
     ctx.command("reload", reload, undoable=False)
+    ctx.command("presets", presets, undoable=False, echo=False)
+    ctx.command("preset_apply", preset_apply, alias="color_preset", label="Colour preset")
+    ctx.command("preset_save", preset_save, undoable=False)
+    ctx.command("preset_delete", preset_delete, undoable=False)
+    ctx.command("preset_cycle", preset_cycle, label="Colour preset")
 
     # Opening a board, undo and redo can change its colour settings.
     ctx.on("document.replaced", lambda _e: api.changed())

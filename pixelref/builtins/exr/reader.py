@@ -36,15 +36,23 @@ def colorspace_of(attrs: dict[str, Any]) -> str:
     return str(attrs.get("colorspace", "") or "")
 
 
+def lut_of(attrs: dict[str, Any]) -> tuple[str, str, str]:
+    """The node's (lut, lut_mode, lut_space): lut "" = the board's LUT, "none" = no LUT."""
+    return (str(attrs.get("lut", "") or ""), str(attrs.get("lut_mode", "") or "after_view"),
+            str(attrs.get("lut_space", "") or ""))
+
+
 class ExrReader:
     def __init__(self, source: Any, attrs: dict[str, Any], display: Any = None) -> None:
         self.source = source  # a file path (str) or the embedded bytes
         self.layer_name, self.exposure, self.gamma, self.channel = view_of(attrs)
         self.display = display  # an OCIO Display snapshot (ocio plugin), or None for plain sRGB
         self.input_space = ""
+        self.lut: Any = None  # the OCIO Lut the image is shown through (its own or the board's)
         if display is not None:
             path = source if isinstance(source, str) else ""
             self.input_space = display.input_for(colorspace_of(attrs), path)
+            self.lut = display.lut_for(*lut_of(attrs))
         self.info = decode.info_of(source)
         self._scaled: QSize | None = None
 
@@ -83,5 +91,5 @@ class ExrReader:
         # At least the target size: the image plugin smooths the rest (``shrink``).
         reduced = decode.box_reduce(array, target.width(), target.height())
         pixels = decode.view_transform(reduced, self.exposure, self.gamma, self.channel,
-                                       self.display, self.input_space)
+                                       self.display, self.input_space, self.lut)
         return decode.to_qimage(pixels)

@@ -5,6 +5,7 @@
                                          [--name PATTERN] [--check]
                                          [--ocio CONFIG] [--display D] [--view V] [--look L]
                                          [--input-colorspace CS] [--builtin-color]
+                                         [--color-preset NAME] [--lut FILE] [--lut-mode M] [--lut-space CS]
 
 Each ``--inputs`` JSON file is one sheet (named after the file unless it says ``"file"``); a
 ``--sheets`` file (JSON, CSV or TSV) holds many; ``--folder`` makes a sheet of each folder in it.
@@ -17,7 +18,8 @@ and neither are your preferences (the run works on a copy of them).
 area with plain images (embedded) and texts, no fields left, ready to open and edit.
 
 EXR images render through the board's colour view: its saved colour settings, else your
-preferences, else ``$OCIO``. The colour options override that for this run only.
+preferences, else ``$OCIO``. The colour options override that for this run only: a colour preset
+first, then the single settings on top of it.
 """
 
 from __future__ import annotations
@@ -60,18 +62,35 @@ def parser() -> argparse.ArgumentParser:
                        help="the board's default input colour space (\"\" = from the config's file rules)")
     color.add_argument("--builtin-color", action="store_true",
                        help="no colour management: the built-in linear → sRGB view")
+    color.add_argument("--color-preset", metavar="NAME", help="a colour preset (built-in, the studio's, yours)")
+    color.add_argument("--lut", metavar="FILE", help="a LUT for the board (.cube, .3dl, .csp…; \"\" = none)")
+    color.add_argument("--lut-mode", choices=("after_view", "replace_view"),
+                       help="after_view: on top of the OCIO view; replace_view: from --lut-space through the LUT")
+    color.add_argument("--lut-space", metavar="NAME", help="the colour space a replace_view LUT expects")
     return p
 
 
 def set_color(run: Any, args: argparse.Namespace) -> str:
     """Apply the colour options; returns a line saying which view EXRs render through ("" if none given)."""
     given = {"config": args.ocio, "display": args.display, "view": args.view, "look": args.look,
-             "input": args.input_colorspace}
+             "input": args.input_colorspace, "lut": getattr(args, "lut", None),
+             "lut_mode": getattr(args, "lut_mode", None), "lut_space": getattr(args, "lut_space", None)}
+    preset = getattr(args, "color_preset", None)
     if args.builtin_color:
-        if any(v is not None for v in given.values()):
+        if any(v is not None for v in given.values()) or preset:
             raise ValueError("--builtin-color can't be combined with OCIO options")
         run("ocio.set", mode="builtin")
         return "colour: built-in linear → sRGB"
+    if preset:
+        run("ocio.preset_apply", preset)
+        if all(v is None for v in given.values()):
+            info = run("ocio.info")
+            if info.get("error"):
+                raise ValueError(info["error"])
+            if info["mode"] != "ocio":
+                return f"colour: preset {preset} (built-in linear → sRGB)"
+            return f"colour: preset {preset} · OCIO {info['config_used']} · {info['display_used']} / " \
+                   f"{info['view_used']}" + (f" · LUT {info['lut_used']}" if info.get("lut_used") else "")
     if all(v is None for v in given.values()):
         return ""
     if not run("ocio.info")["available"]:
@@ -83,7 +102,8 @@ def set_color(run: Any, args: argparse.Namespace) -> str:
     if info.get("error"):
         raise ValueError(info["error"])
     return f"colour: OCIO {info['config_used']} · {info['display_used']} / {info['view_used']}" + (
-        f" · look {info['look']}" if info.get("look") else "")
+        f" · look {info['look']}" if info.get("look") else "") + (
+        f" · LUT {info['lut_used']}" if info.get("lut_used") else "")
 
 
 def collect_sheets(run: Any, args: argparse.Namespace) -> list[dict[str, Any]]:

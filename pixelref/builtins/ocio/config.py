@@ -6,10 +6,21 @@ an immutable snapshot: the image plugin decodes on worker threads with the
 snapshot taken when the image was opened, so changing the settings never
 touches a decode in flight (it makes new decodes instead; see ``key``).
 
+A :class:`Lut` (a LUT file: ``.cube`` and every other format OCIO reads) can
+go with it, in one of two modes:
+
+* ``after_view``: input → display / view (+ look) → LUT, a display-referred
+  look on top of the view (OCIO's "display CC");
+* ``replace_view``: input → the LUT's own input colour space (+ look) → LUT,
+  the LUT making the display picture itself (a show LUT from log, say).
+
+The board has one (``Display.lut``); an image can use its own or none
+(:meth:`Display.resolve_lut`).
+
 Configs are loaded once per (spec, modification time) and processors once per
-(config, input colour space, display, view, look). Both are safe to share
-across threads (OCIO 2 guarantees it for ``Config.getProcessor`` and
-``CPUProcessor.apply*``).
+(config, input colour space, display, view, look, LUT and its file stamp).
+Both are safe to share across threads (OCIO 2 guarantees it for
+``Config.getProcessor`` and ``CPUProcessor.apply*``).
 """
 
 from __future__ import annotations
@@ -30,6 +41,15 @@ BUILTIN_CONFIGS = (
 )
 PROCESSORS = 64  # processors kept (each is a few KB… to a few MB with LUTs)
 
+AFTER_VIEW = "after_view"
+REPLACE_VIEW = "replace_view"
+LUT_MODES = (AFTER_VIEW, REPLACE_VIEW)
+LUT_MODE_LABELS = {AFTER_VIEW: "After view", REPLACE_VIEW: "Instead of view"}
+NO_LUT = "none"  # an image's ``lut`` attribute: no LUT, whatever the board has
+LUT_EXTS = (".cube", ".3dl", ".csp", ".spi1d", ".spi3d", ".spimtx", ".clf", ".ctf", ".cdl", ".cc", ".ccc",
+            ".lut", ".itx", ".look", ".mga", ".m3d", ".vf", ".hdl", ".cub", ".csv")
+LUT_FILTER = ("LUT files (" + " ".join(f"*{ext}" for ext in LUT_EXTS) + ");;Cube LUTs (*.cube);;All files (*)")
+
 
 def available() -> bool:
     """Whether PyOpenColorIO and numpy can be imported (looked up, not imported)."""
@@ -49,6 +69,7 @@ def env_config() -> str:
 
 
 _configs: dict[str, tuple[Any, Any]] = {}  # spec -> (mtime, config)
+_generation = [0]  # bumped by forget_configs: displays made after a reload decode again
 _configs_lock = threading.Lock()
 
 
@@ -91,6 +112,10 @@ def forget_configs() -> None:
         _configs.clear()
     with _processors_lock:
         _processors.clear()
+    with _luts_lock:
+        _luts.clear()
+    _generation[0] += 1
+    clear_ocio_caches()
 
 
 # ---- Facts about a config (for menus and validation) --------------------------------------------
@@ -126,22 +151,149 @@ def scene_linear(config: Any) -> str:
     return names[0] if names else ""
 
 
-def input_from_rules(config: Any, path: str) -> str:
-    """The colour space the config's file rules give ``path``; the scene_linear role when only
-    the catch-all default rule matches (or there is no path, e.g. an embedded image)."""
+def colorspaces_by_family(config: Any) -> dict[str, list[str]]:
+    """The config's active colour spaces grouped by family ("Other" for none), in the config's order."""
+    groups: dict[str, list[str]] = {}
+    for name, family in colorspaces(config):
+        groups.setdefault(family or "Other", []).append(name)
+    return groups
+
+
+def rule_source(config: Any, path: str) -> tuple[str, str]:
+    """(colour space, reason) the config's file rules give ``path``: reason ``"rule:<name>"``;
+    the scene_linear role (``"scene_linear"``) when only the catch-all default rule matches (or
+    there is no path, e.g. an embedded image)."""
     if path:
         try:
             if not config.filepathOnlyMatchesDefaultRule(path):
                 found = config.getColorSpaceFromFilepath(path)
                 name = found[0] if isinstance(found, tuple) else found  # (name, rule index) in newer bindings
                 if name and config.getColorSpace(name) is not None:
-                    return str(name)
+                    rule = ""
+                    if isinstance(found, tuple) and len(found) > 1:
+                        try:
+                            rule = str(config.getFileRules().getName(int(found[1])))
+                        except Exception:  # noqa: BLE001
+                            rule = ""
+                    return str(name), f"rule:{rule}"
         except Exception:  # noqa: BLE001
             log.debug("OCIO file rules failed for %s", path, exc_info=True)
-    return scene_linear(config)
+    return scene_linear(config), "scene_linear"
+
+
+def input_from_rules(config: Any, path: str) -> str:
+    """The colour space the config's file rules give ``path`` (see :func:`rule_source`)."""
+    return rule_source(config, path)[0]
+
+
+def describe_source(reason: str) -> str:
+    """Words for a reason of :meth:`Display.input_source`."""
+    if reason == "image":
+        return "set on this image"
+    if reason == "board":
+        return "the board's default input"
+    if reason.startswith("rule:"):
+        name = reason[5:]
+        return f"file rule \u201c{name}\u201d" if name else "the config's file rules"
+    return "the config's scene_linear role"
+
+
+# ---- LUTs -----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Lut:
+    """A LUT file and how to apply it (see the module docstring). ``stamp`` is the file's
+    (modification time, size) when it was looked at: an edited file makes a new processor."""
+
+    path: str
+    mode: str = AFTER_VIEW
+    space: str = ""  # replace_view: the colour space the LUT expects
+    stamp: tuple = ()
+
+    @property
+    def key(self) -> tuple:
+        return (self.path, self.stamp, self.mode, self.space)
+
+    @property
+    def name(self) -> str:
+        return os.path.basename(self.path)
+
+    def describe(self) -> str:
+        if self.mode == REPLACE_VIEW:
+            return f"{self.name} (instead of view, from {self.space})"
+        return f"{self.name} (after view)"
+
+
+def expand_path(path: str) -> str:
+    """``path`` with ``~`` and ``$VARS`` expanded (a board can point at ``$SHOW/luts/show.cube``)."""
+    path = str(path or "").strip()
+    return os.path.normpath(os.path.expandvars(os.path.expanduser(path))) if path else ""
+
+
+def file_stamp(path: str) -> tuple | None:
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+_luts: dict[tuple, Any] = {}  # (config cache id, path, stamp) -> True | error message
+_luts_lock = threading.Lock()
+_lut_stamps: dict[str, tuple] = {}  # path -> the stamp last seen
+
+
+def clear_ocio_caches() -> None:
+    """OCIO keeps the LUT files it read by path, edited or not: forget them."""
+    try:
+        import PyOpenColorIO as ocio
+
+        ocio.ClearAllCaches()
+    except Exception:  # noqa: BLE001
+        log.debug("OCIO ClearAllCaches failed", exc_info=True)
+
+
+def make_lut(config: Any, path: str, mode: str = AFTER_VIEW, space: str = "") -> Lut:
+    """A checked :class:`Lut` (the file exists, OCIO reads it, the replace_view space is in
+    ``config``). Raises ``ValueError`` with a readable message otherwise."""
+    import PyOpenColorIO as ocio
+
+    resolved = expand_path(path)
+    stamp = file_stamp(resolved) if resolved else None
+    if stamp is None:
+        raise ValueError(f"LUT not found: {path}")
+    mode = mode if mode in LUT_MODES else AFTER_VIEW
+    if mode == REPLACE_VIEW:
+        if not space:
+            raise ValueError(f"LUT {os.path.basename(resolved)}: choose the colour space it expects "
+                             "(\u201cInstead of view\u201d needs one)")
+        if not has_colorspace(config, space):
+            raise ValueError(f"LUT {os.path.basename(resolved)}: no colour space '{space}' in the config")
+    key = (str(config.getCacheID()), resolved, stamp)
+    with _luts_lock:
+        checked = _luts.get(key)
+        edited = _lut_stamps.get(resolved, stamp) != stamp
+        _lut_stamps[resolved] = stamp
+    if edited:
+        clear_ocio_caches()  # else OCIO goes on using the file as it was
+    if checked is None:
+        try:
+            config.getProcessor(ocio.FileTransform(src=resolved, interpolation=ocio.INTERP_BEST))
+            checked = True
+        except Exception as exc:  # noqa: BLE001
+            checked = f"Couldn't read the LUT {os.path.basename(resolved)}: {exc}"
+        with _luts_lock:
+            _luts[key] = checked
+    if checked is not True:
+        raise ValueError(str(checked))
+    return Lut(resolved, mode, space if mode == REPLACE_VIEW else "", stamp)
 
 
 # ---- The display snapshot ------------------------------------------------------------------------
+
+
+BOARD = object()  # Display.apply / processor: "the board's LUT"
 
 
 @dataclass(frozen=True)
@@ -157,43 +309,73 @@ class Display:
     view: str
     look: str = ""
     input: str = ""  # the board's default input colour space; "" = from the config's file rules
+    lut: Lut | None = None  # the board's LUT
     config: Any = field(default=None, compare=False, hash=False, repr=False)
+    lut_error: str = field(default="", compare=False)  # why the board's LUT was left out
+    generation: int = 0  # of forget_configs (a reload re-reads every image's LUT file)
 
     @property
     def key(self) -> tuple:
-        return ("ocio", self.cache_id, self.display, self.view, self.look, self.input)
+        return ("ocio", self.cache_id, self.display, self.view, self.look, self.input,
+                self.lut.key if self.lut is not None else (), self.generation)
+
+    def input_source(self, colorspace: str, path: str = "") -> tuple[str, str]:
+        """(input colour space, reason) of an image: its own (``"image"``), else the board default
+        (``"board"``), else the config's file rules (``"rule:<name>"`` / ``"scene_linear"``)."""
+        if colorspace and has_colorspace(self.config, colorspace):
+            return colorspace, "image"
+        if self.input and has_colorspace(self.config, self.input):
+            return self.input, "board"
+        return rule_source(self.config, path)
 
     def input_for(self, colorspace: str, path: str = "") -> str:
         """The input colour space of an image: its own, else the board default, else the file rules."""
-        for name in (colorspace, self.input):
-            if name and has_colorspace(self.config, name):
-                return name
-        return input_from_rules(self.config, path)
+        return self.input_source(colorspace, path)[0]
+
+    def resolve_lut(self, own: str = "", mode: str = "", space: str = "") -> tuple[Lut | None, str]:
+        """(LUT, error) for an image whose ``lut`` attribute is ``own``: "" = the board's,
+        ``"none"`` = no LUT, else that file (with ``mode`` and ``space``). A LUT that can't be
+        used is left out, with the reason."""
+        own = str(own or "").strip()
+        if not own:
+            return self.lut, ""
+        if own == NO_LUT:
+            return None, ""
+        try:
+            return make_lut(self.config, own, mode or AFTER_VIEW, space), ""
+        except ValueError as exc:
+            return None, str(exc)
+
+    def lut_for(self, own: str = "", mode: str = "", space: str = "") -> Lut | None:
+        return self.resolve_lut(own, mode, space)[0]
 
     def luma_coefs(self) -> tuple[float, float, float]:
         coefs = list(self.config.getDefaultLumaCoefs())
         return (float(coefs[0]), float(coefs[1]), float(coefs[2])) if len(coefs) == 3 else (0.2126, 0.7152, 0.0722)
 
-    def processor(self, input_space: str) -> Any:
-        """The CPU processor taking ``input_space`` to this display/view (cached)."""
-        return processor(self, input_space)
+    def processor(self, input_space: str, lut: Any = BOARD) -> Any:
+        """The CPU processor taking ``input_space`` to this display/view (cached), with ``lut``
+        (default: the board's; None: no LUT)."""
+        return processor(self, input_space, self.lut if lut is BOARD else lut)
 
-    def apply(self, rgba: Any, input_space: str) -> Any:
-        """``rgba`` (H×W×4 float32, straight alpha) through the display transform, in place; returns it."""
+    def apply(self, rgba: Any, input_space: str, lut: Any = BOARD) -> Any:
+        """``rgba`` (H×W×4 float32, straight alpha) through the display transform (and ``lut``,
+        default the board's), in place; returns it."""
         import numpy as np
 
         if rgba.dtype != np.float32 or not rgba.flags.c_contiguous:
             rgba = np.ascontiguousarray(rgba, dtype=np.float32)
         alpha = rgba[..., 3].copy()  # views can touch alpha; the board shows it raw
-        self.processor(input_space).applyRGBA(rgba)
+        self.processor(input_space, lut).applyRGBA(rgba)
         rgba[..., 3] = alpha
         return rgba
 
 
-def make_display(spec: str, display: str = "", view: str = "", look: str = "", input: str = "") -> Display:  # noqa: A002
+def make_display(spec: str, display: str = "", view: str = "", look: str = "", input: str = "",  # noqa: A002
+                 lut: str = "", lut_mode: str = "", lut_space: str = "") -> Display:
     """A :class:`Display` for config ``spec``; an unknown display, view or look falls back to the
-    config's defaults (a board made with another config still shows). Raises ``ValueError``
-    when the config can't be loaded."""
+    config's defaults (a board made with another config still shows). A LUT that can't be used
+    is left out, the reason in ``lut_error``. Raises ``ValueError`` when the config can't be loaded."""
     config = load_config(spec)
     all_displays = displays(config)
     if display not in all_displays:
@@ -205,7 +387,14 @@ def make_display(spec: str, display: str = "", view: str = "", look: str = "", i
         look = ""
     if input and not has_colorspace(config, input):
         input = ""  # noqa: A001
-    return Display(str(spec or BUILTIN), str(config.getCacheID()), display, view, look, input, config)
+    board_lut, lut_error = None, ""
+    if lut and lut != NO_LUT:
+        try:
+            board_lut = make_lut(config, lut, lut_mode or AFTER_VIEW, lut_space)
+        except ValueError as exc:
+            lut_error = str(exc)
+    return Display(str(spec or BUILTIN), str(config.getCacheID()), display, view, look, input, board_lut,
+                   config, lut_error, _generation[0])
 
 
 # ---- Processors ----------------------------------------------------------------------------------
@@ -215,8 +404,9 @@ _processors: OrderedDict[tuple, Any] = OrderedDict()
 _processors_lock = threading.Lock()
 
 
-def processor(display: Display, input_space: str) -> Any:
-    key = (display.cache_id, input_space, display.display, display.view, display.look)
+def processor(display: Display, input_space: str, lut: Lut | None = None) -> Any:
+    key = (display.cache_id, input_space, display.display, display.view, display.look,
+           lut.key if lut is not None else ())
     with _processors_lock:
         cpu = _processors.get(key)
         if cpu is not None:
@@ -224,16 +414,32 @@ def processor(display: Display, input_space: str) -> Any:
             return cpu
     import PyOpenColorIO as ocio
 
-    transform = ocio.DisplayViewTransform(src=input_space, display=display.display, view=display.view)
-    if display.look:
-        # The look goes on top of the view (what the "looks" override of a viewer does).
+    config = display.config
+    if lut is not None and lut.mode == REPLACE_VIEW:
+        # The LUT makes the display picture: into the colour space it expects (through the look,
+        # if any), then the LUT. No view transform.
+        group = ocio.GroupTransform()
+        if display.look:
+            group.appendTransform(ocio.LookTransform(src=input_space, dst=lut.space, looks=display.look))
+        else:
+            group.appendTransform(ocio.ColorSpaceTransform(src=input_space, dst=lut.space))
+        group.appendTransform(ocio.FileTransform(src=lut.path, interpolation=ocio.INTERP_BEST))
+        cpu = config.getProcessor(group).getDefaultCPUProcessor()
+    elif display.look or lut is not None:
+        transform = ocio.DisplayViewTransform(src=input_space, display=display.display, view=display.view)
         viewing = ocio.LegacyViewingPipeline()
         viewing.setDisplayViewTransform(transform)
-        viewing.setLooksOverride(display.look)
-        viewing.setLooksOverrideEnabled(True)
-        cpu = viewing.getProcessor(display.config).getDefaultCPUProcessor()
+        if display.look:
+            # The look goes on top of the view (what the "looks" override of a viewer does).
+            viewing.setLooksOverride(display.look)
+            viewing.setLooksOverrideEnabled(True)
+        if lut is not None:
+            # After the view, on the display-referred picture.
+            viewing.setDisplayCC(ocio.FileTransform(src=lut.path, interpolation=ocio.INTERP_BEST))
+        cpu = viewing.getProcessor(config).getDefaultCPUProcessor()
     else:
-        cpu = display.config.getProcessor(transform).getDefaultCPUProcessor()
+        transform = ocio.DisplayViewTransform(src=input_space, display=display.display, view=display.view)
+        cpu = config.getProcessor(transform).getDefaultCPUProcessor()
     with _processors_lock:
         _processors[key] = cpu
         while len(_processors) > PROCESSORS:

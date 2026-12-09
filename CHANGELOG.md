@@ -4,6 +4,33 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added — Colour management: presets, LUTs, a viewer colour button
+
+- **Colour button** in every canvas tile header (display icon + *ACES (default view)*):
+  switch presets, display, view, look and LUT from its menu; its tooltip shows
+  the whole chain (config · display · view · look · LUT) and a ⚠ when something
+  is wrong.
+- **Colour presets**: named colour settings (config, display, view, look, LUT).
+  Built in: *sRGB curve*, *ACES (default view)*, *Raw*; save your own from the
+  Colour panel or the button; a studio's in a JSON file named by
+  `$PIXELREF_COLOR_PRESETS`. `Ctrl+Alt+L` cycles them. Commands
+  `ocio.presets`, `ocio.preset_apply`, `ocio.preset_save`, `ocio.preset_delete`,
+  `ocio.preset_cycle`; `render --color-preset NAME`.
+- **LUTs** (`.cube` and every format OCIO reads) for the whole board or per EXR,
+  *after the view* (a display-referred look) or *instead of the view* (from the
+  LUT's input colour space, a show LUT). `ocio.set(lut=…, lut_mode=…,
+  lut_space=…)`; `exr.set_view(lut=…)` (`"none"`: no LUT for that image);
+  `render --lut FILE --lut-mode M --lut-space CS`. Paths can use `~` and `$VARS`;
+  *Reload OCIO Config and LUTs* picks up edited files.
+- **LUT (.cube) effect** for any image (PNG, JPEG…): *Effects → Add → Add LUT
+  Effect (.cube)…*.
+- **Why this colour space:** the EXR View section says where an EXR's input
+  colour space comes from (set on the image, the board default, a file rule, the
+  scene_linear role). Opt-in **colour tags** label each EXR with it
+  (*Show Colour Tags*).
+- Colour-space lists are grouped by family and searchable (type in them).
+  *Image → Input Colour Space* and *Image → LUT* set them on every selected EXR.
+
 ## [1.6.0] - 2026-12-07
 
 ### Added
