@@ -134,6 +134,7 @@ class EpisodeSpec:
     tags: list[str] = field(default_factory=list)
     summary: str = ""
     tts_style: str = ""
+    youtube: dict[str, Any] = field(default_factory=dict)  # optional: titles (list), intro (str)
 
 
 @dataclass
@@ -308,6 +309,7 @@ def load_episode(ep_id_or_slug: str) -> EpisodeSpec:
         tags=list(data.get("tags", [])),
         summary=str(data.get("summary", "")).strip(),
         tts_style=str(data.get("tts_style", "")).strip(),
+        youtube=dict(data.get("youtube") or {}),
     )
 
 

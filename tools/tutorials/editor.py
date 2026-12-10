@@ -205,6 +205,36 @@ def _write_youtube_package(
     tags = ", ".join(ep.tags or ["pixelRef", "reference board", "digital art", "PureRef alternative", "art tutorial"])
 
     is_wf = ep.id.startswith("wf")
+    # Per-episode `youtube: {titles: [...], intro: "..."}` in episode.yaml; the defaults suit any episode.
+    yt = ep.youtube or {}
+    titles = [str(t) for t in yt.get("titles") or []] or [
+        ep.title,
+        f"{ep.short_title} | pixelRef Tutorial Episode {ep.number:02d}",
+    ]
+    title_ideas = "\n".join(f"{i}. **{t}**" for i, t in enumerate(titles, 1))
+    if yt.get("intro"):
+        intro = str(yt["intro"]).strip()
+    elif ep.number == 1:
+        intro = ("In this cosy, zero-jargon walkthrough, we take our first steps in **pixelRef** — no scary menus, "
+                 "no tech talk, just a comfy canvas for your art references!")
+    else:
+        intro = (f"Episode {ep.number} of our cosy, zero-jargon **pixelRef** series — no scary menus, no tech talk, "
+                 "just a comfy canvas for your art references!")
+    if yt.get("shortcuts"):
+        shortcuts = "\n".join(f"- {line}" for line in yt["shortcuts"])
+    elif ep.number == 1:
+        shortcuts = '- `Ctrl + V` — Paste a picture straight from your clipboard\n- `Scroll Wheel` — Zoom smoothly in and out\n- `Space + Drag` (or Middle-Drag) — Glide around the canvas\n- `Shift + F` — Rescue yourself! Frame every picture on the board\n- `F` — Zoom straight to the picture you clicked\n- `Ctrl + S` — Save your board as one neat `.pxref` file'
+    else:  # the keycaps the episode shows, once each, labelled with their step
+        seen: dict[str, str] = {}
+        for beat in ep.beats:
+            for action in beat.actions:
+                key = action.params.get("keycap") or (action.params.get("text") if action.type == "set_keycap" else None)
+                if key and key not in seen:
+                    seen[key] = beat.title.split("·", 1)[-1].strip()
+        shortcuts = "\n".join(f"- `{k}` — {v}" for k, v in seen.items())
+    pinned = str(yt.get("pinned") or "").strip() or (
+        "Have you tried making your first board yet? Drop a comment if you got stuck on anything — or tell me what kind of art you're collecting references for! 🎨✨" if ep.number == 1
+        else f"Which trick from {ep.short_title} will you try first? Tell me in the comments what you'd like to see next! 🎨✨")
     if is_wf:
         content = f"""# YouTube Publishing Package — {ep.title}
 
@@ -260,9 +290,7 @@ def _write_youtube_package(
 ---
 
 ## Title Ideas (Pick One)
-1. **{ep.title}**
-2. **Meet pixelRef! The Cosy Free Reference Board for Artists (Beginner Walkthrough)**
-3. **Stop Losing Your Art References — pixelRef Episode {ep.number:02d}**
+{title_ideas}
 
 ---
 
@@ -270,7 +298,7 @@ def _write_youtube_package(
 
 {ep.summary or ep.subtitle}
 
-In this cosy, zero-jargon walkthrough, we take our first steps in **pixelRef** — no scary menus, no tech talk, just a comfy canvas for your art references!
+{intro}
 
 ### Practice Along
 - Written guide & screenshots: `docs/tutorials/episodes/{ep.slug}/tutorial.md`
@@ -280,17 +308,12 @@ In this cosy, zero-jargon walkthrough, we take our first steps in **pixelRef** �
 {chapters_block}
 
 ### Helpful Shortcuts From Today
-- `Ctrl + V` — Paste a picture straight from your clipboard
-- `Scroll Wheel` — Zoom smoothly in and out
-- `Space + Drag` (or Middle-Drag) — Glide around the canvas
-- `Shift + F` — Rescue yourself! Frame every picture on the board
-- `F` — Zoom straight to the picture you clicked
-- `Ctrl + S` — Save your board as one neat `.pxref` file
+{shortcuts}
 
 ---
 
 ## Pinned Comment Idea
-> Have you tried making your first board yet? Drop a comment if you got stuck on anything — or tell me what kind of art you're collecting references for! 🎨✨
+> {pinned}
 
 ## Tags
 `{tags}`

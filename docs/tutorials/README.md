@@ -101,3 +101,16 @@ playback time when you click into the note box. A beat can't be approved while i
 that moment; after a fix, `notes ep04 --fixed n3 n4 --fix "what changed"` marks them for re-checking.
 Rebuilding moves a beat from *changes* to *rebuilt*; re-voicing an approved beat sends its voice and
 picture back to *pending*, since the recording no longer matches the audio.
+
+`render ep04` (or `edit ep04`) also writes `youtube.md`: chapters with exact timestamps, description,
+shortcuts, pinned comment and tags. Give each episode its own copy with an optional block in
+`episode.yaml`; without it the shortcuts list is built from the episode's keycaps:
+
+```yaml
+youtube:
+  titles: ["Main title", "Alternative title"]
+  intro: "One line under the summary."
+  shortcuts:
+    - "`Ctrl + P` — what it does"
+  pinned: "A question for the pinned comment."
+```
