@@ -9,6 +9,7 @@ from typing import Any
 from PySide6.QtCore import QPointF, QRectF, QTimer, QUrl, Qt
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QTransform
 from PySide6.QtWidgets import QApplication, QColorDialog, QComboBox, QFileDialog, QFontComboBox, QInputDialog, QLabel
+from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError, fast_copy
 from pixelref.plugin_api.contracts import IngestHandler, InspectorSection, PaletteButton, SelectionInfo
@@ -887,7 +888,7 @@ def activate_note_extras(ui: Any, service: TextService) -> None:
             if hovered == self.hovered and over == self.over:
                 return
             for entry in (self.hovered, hovered):
-                if entry is not None:
+                if entry is not None and isValid(entry[0]):
                     entry[0].viewport().update()
             self.hovered, self.over = hovered, over
 
