@@ -78,7 +78,8 @@ def _mux_beat(
     tempo_filter = f"atempo={tempo:.3f}," if abs(tempo - 1.0) > 0.005 else ""
     delay_ms = max(0, int(round(pause_before * 1000)))
     delay_filter = f"adelay={delay_ms}:all=1," if delay_ms > 0 else ""
-    af = f"{tempo_filter}{delay_filter}apad=whole_dur={target_duration:.3f},aresample=48000"
+    # A 5 ms fade-in: no narration starts with a hard edge (clicks, and transcoders clip them).
+    af = f"{tempo_filter}afade=t=in:st=0:d=0.005,{delay_filter}apad=whole_dur={target_duration:.3f},aresample=48000"
     cmd = [
         "ffmpeg",
         "-y",
@@ -588,7 +589,7 @@ def build_audio_preview(
                 "-t",
                 f"{target_dur:.3f}",
                 "-af",
-                f"{tempo_filter}{delay_filter}apad=whole_dur={target_dur:.3f},aresample=48000",
+                f"{tempo_filter}afade=t=in:st=0:d=0.005,{delay_filter}apad=whole_dur={target_dur:.3f},aresample=48000",
                 "-ar",
                 "48000",
                 "-ac",

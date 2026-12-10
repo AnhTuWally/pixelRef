@@ -32,6 +32,35 @@ def normalize_for_tts(text: str, rules: list[dict[str, str]] | None = None) -> s
     return re.sub(r"\s+", " ", out).strip()
 
 
+# A narration that starts loud on its first sample (TTS engines sometimes clip their own lead-in) must not
+# start on the cut: video transcoders (YouTube's) can swallow the first syllable. Such beats get at least
+# this much silence first, whatever their pause_before.
+MIN_LEAD_S = 0.2
+LOUD_ONSET_RMS = 0.02  # over the first 30 ms
+
+
+def onset_rms(audio_path: Path, window_s: float = 0.03) -> float:
+    """Loudness of the first *window_s* of a clip (0 = silent)."""
+    try:
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(audio_path), "-t", f"{window_s:.3f}", "-ac", "1", "-ar", "16000",
+             "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return 0.0
+    n = len(raw) // 2
+    if not n:
+        return 0.0
+    import array
+
+    samples = array.array("h", raw[: n * 2])
+    return (sum(x * x for x in samples) / n) ** 0.5 / 32768.0
+
+
+def lead_in(pause_before: float, onset: float) -> float:
+    """The silence a beat really gets before its narration."""
+    return max(pause_before, MIN_LEAD_S) if onset >= LOUD_ONSET_RMS else pause_before
+
+
 def probe_duration(media_path: Path) -> float:
     """Measure exact audio/video duration in seconds via ffprobe."""
     proc = subprocess.run(
@@ -698,19 +727,26 @@ def synthesize_episode(
                 word_cues = aligned["word_cues"]
                 timing_source = "aligned"
 
+        entry = cache.setdefault(beat.id, {})
+        if entry.get("onset_hash") != row["key"] or "onset_rms" not in entry:
+            entry["onset_rms"], entry["onset_hash"] = round(onset_rms(audio_file), 4), row["key"]
+        lead = lead_in(beat.pause_before, float(entry["onset_rms"]))
+        if lead > beat.pause_before:
+            print(f"  {beat.id}: narration starts loud; {lead:.2f}s lead-in (pause_before {beat.pause_before:g})")
+
         words = time_script_words(beat.narration, word_cues, audio_dur)
         for w in words:
-            w["start"] = round(beat.pause_before + w["start"] / tempo, 3)
-            w["end"] = round(beat.pause_before + w["end"] / tempo, 3)
+            w["start"] = round(lead + w["start"] / tempo, 3)
+            w["end"] = round(lead + w["end"] / tempo, 3)
         cues = _group_subtitle_cues(words)
-        total_dur = round(beat.pause_before + audio_dur + beat.pause_after, 3)
+        total_dur = round(lead + audio_dur + beat.pause_after, 3)
         beat_entries.append(
             {
                 "id": beat.id,
                 "chapter": beat.chapter,
                 "audio_path": str(audio_file),
                 "audio_duration": round(audio_dur, 3),
-                "pause_before": round(beat.pause_before, 3),
+                "pause_before": round(lead, 3),
                 "pause_after": round(beat.pause_after, 3),
                 "total_duration": total_dur,
                 "narration": beat.narration,

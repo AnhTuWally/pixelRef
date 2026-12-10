@@ -65,6 +65,7 @@ beats:
     chapter: outro
     title: "Your Turn!"
     director_note: "Outro card."
+    pause_before: 0.35
     pause_after: 1.6
     actions:
       - type: outro_card
