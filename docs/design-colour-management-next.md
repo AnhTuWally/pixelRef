@@ -1,6 +1,6 @@
 # Design notes: colour management, where to go next
 
-Status: **Phase A done (2026-12-10); B, C, D planned.** A pipeline review of the OCIO system found
+Status: **Phases A and B done (2026-12-10); C, D planned.** A pipeline review of the OCIO system found
 eight issues. The four that gave wrong pictures with no way round them are fixed (`80dd861`;
 changelog *Fixed — Colour management*):
 
@@ -84,7 +84,7 @@ D65 to the ACES white.
 - Tests: ACEScg input → AP1 weights to 4 decimals; a config without the role → its own
   coefficients.
 
-## Phase B: exposure through OCIO (medium; needs care with threads)
+## Phase B: exposure in linear light (done 2026-12-10)
 
 **Problem.** Exposure multiplies the pixels in their *input* colour space before the view
 (`decode.view_transform`). That's right for linear input, wrong for a float image tagged
@@ -105,15 +105,27 @@ decoding at once would race. Options:
 2. A dynamic processor per thread (thread-local copies of the shared `Processor`'s CPU
    processor): no rebuilds while scrubbing, more code.
 
-**Plan.** Option 1 for now (float images only: that's where exposure exists), keyed on
-exposure rounded to 1/100 stop. Revisit 2 only if profiles show processor builds while
-scrubbing. The viewer *gamma* stays where it is (after the view, on display values, like
-Nuke's viewer gamma).
+**What was built instead (done 2026-12-10): neither.** For a *linear* input space the numpy
+multiply already is exposure in scene-linear: colour space matrices and scaling commute. Only
+*encoded* inputs were wrong. So those pixels are converted to `scene_linear` once, when they
+enter the float cache (`ExrReader.converted`, `Display.space_kind`), the same mechanism the
+log-DPX fix uses, and `scene_linear` becomes their input space for the view. Exposure,
+channel isolation, luminance, the linear-light downscale and the scopes then all work on
+light, with no processor per exposure value, no dynamic property and no thread question.
 
-- Files: `config.py` (`processor` gains `exposure`), `exr/decode.py` (drop the numpy
-  multiply when managed; keep it for the built-in sRGB mode), `scopes/source.py` (same).
-- Tests: a log-tagged EXR at +1 stop matches OCIO's own (log → linear ×2 → view); linear
-  EXRs look exactly as before (regression guard on the existing exposure tests).
+- A space's kind (data / linear / encoded) comes from `isColorSpaceLinear`, cached. Data
+  spaces (Raw) are never converted: they pass through the view untouched. This also fixed a
+  bug in the log-DPX fix: a DPX set to Raw went through the view.
+- The converted pixels are made from the cached stored ones, so switching between two log
+  spaces converts again without reading the file.
+- The picker still shows the value the file stores (converted back for the readout).
+- Cost: one OCIO pass over a log-tagged image when it's first shown, and its stored and
+  converted pixels both kept in the float cache.
+- The viewer *gamma* stays where it is (after the view, on display values, like Nuke's
+  viewer gamma).
+- Tests: a log-tagged image at +1 stop matches OCIO's own (log → linear ×2 → view) in
+  ACEScct and ACEScc, with no file read between them; a linear one as before; a Raw DPX
+  shows its code values.
 
 ## Phase C: one LUT engine (medium)
 
@@ -167,6 +179,6 @@ Resolve's 1D shaper + 3D cubes.
 | Phase | Items | Size | Risk |
 | --- | --- | --- | --- |
 | A | A1 HDR displays, A2 bake speed, A3 luma | done | low |
-| B | exposure through OCIO | ~1 day | medium (threads, regressions) |
+| B | exposure in linear light | done | low (simpler than planned) |
 | C | one LUT engine | ~1 day | low |
 | D | video range, 16-bit linear, ICC, dither | ½ day each | low |

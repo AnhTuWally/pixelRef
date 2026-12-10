@@ -630,6 +630,80 @@ def test_baked_luts_match_the_transform_and_luma_follows_the_primaries():
     assert studio.luma_coefs("lin") == cfg.default_luma(studio.config), "no aces_interchange role"
 
 
+def test_exposure_scales_light_even_for_log_tagged_images():
+    """A float image tagged with a log space is taken to scene_linear once (kept so), so exposure
+    doubles light, not log codes; switching between log spaces reads nothing from disk."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+    import PyOpenColorIO as ocio
+
+    from pixelref.builtins.exr import decode
+
+    cct = (0.4135884, 0.35, 0.3)  # ACEScct: 0.4136 is 0.18 linear
+    path = _uniform_pfm("log_tagged.pfm", cct)
+    h = make()
+    try:
+        api = _fresh(h)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.run("exr.set_view", [name], colorspace="ACEScct", exposure=1.0)
+        config = api.display().config
+
+        def expected(space: str, stops: float) -> list[int]:
+            pixel = np.array([[list(cct)]], np.float32)
+            to_linear = config.getProcessor(ocio.ColorSpaceTransform(src=space, dst="ACEScg"))
+            to_linear.getDefaultCPUProcessor().applyRGB(pixel)
+            pixel *= 2.0 ** stops
+            api.display().processor("ACEScg", None).applyRGB(pixel)
+            return [int(v) for v in np.clip(pixel[0, 0] * 255.0 + 0.5, 0, 255)]
+
+        got = _pixels(_shown(h, name).pixmap().toImage())[12, 24, :3].tolist()
+        assert all(abs(a - b) <= 1 for a, b in zip(got, expected("ACEScct", 1.0))), (got, expected("ACEScct", 1.0))
+        # The picker still reads the value the file stores (log), in the image's colour space.
+        found = h.run("ocio.sample", name, 3, 4)
+        assert found["space"] == "ACEScct" and abs(found["value"][0] - cct[0]) < 1e-4, found
+        assert abs(found["linear"][0] - 0.18) < 2e-3, found
+        # Another log space: converted again from the kept stored pixels, no file read.
+        reads = decode.FLOATS.reads
+        h.run("exr.set_view", [name], colorspace="ACEScc")
+        got = _pixels(_shown(h, name).pixmap().toImage())[12, 24, :3].tolist()
+        assert decode.FLOATS.reads == reads, "switching log spaces reads nothing"
+        assert all(abs(a - b) <= 1 for a, b in zip(got, expected("ACEScc", 1.0))), got
+        # A linear space: exposure as before.
+        h.run("exr.set_view", [name], colorspace="ACEScg")
+        got = _pixels(_shown(h, name).pixmap().toImage())[12, 24, :3].tolist()
+        assert all(abs(a - b) <= 1 for a, b in zip(got, expected("ACEScg", 1.0))), got
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_raw_film_frames_pass_through_untouched():
+    """A DPX set to Raw (data) is read as code values and shown as they are: no curve, no view."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+
+    from pixelref.builtins.exr import formats
+
+    code = np.zeros((24, 48, 3), np.int64)
+    code[...] = np.linspace(95, 900, 48).astype(int)[None, :, None]
+    path = TMP / "hdr" / "plate_raw.dpx"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(formats.write_dpx(code))
+    h = make()
+    try:
+        _fresh(h)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.run("exr.set_view", [name], colorspace="Raw")
+        got = _pixels(_shown(h, name).pixmap().toImage())[..., :3]
+        want = np.clip(code / 1023.0 * 255.0 + 0.5, 0, 255).astype(np.int16)
+        assert np.abs(got - want).max() <= 1, np.abs(got - want).max()
+    finally:
+        _fresh(h)
+        h.close()
+
+
 def test_log_plates_reach_ocio_as_code_values():
     """A DPX whose input colour space is an encoding (ACEScct here) goes to OCIO as its code
     values, not through the Cineon curve first; a linear input space still gets the curve."""

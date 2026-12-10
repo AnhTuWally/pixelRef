@@ -96,9 +96,9 @@ class ExrApi:
 
     def pixel(self, node: Any, x: int, y: int) -> list[float] | None:
         """The stored RGBA of one pixel (the layer shown; alpha unpremultiplied, before the
-        exposure): linear, or the file's code values for a film frame whose input colour space is
-        an encoding (LogC, ACEScct…; see ``ExrReader.encoded``). None outside the image or when it
-        can't be read (needs numpy)."""
+        exposure), as the file stores it: linear, or log / code values when its input colour space
+        is an encoding (LogC, ACEScct…; see ``ExrReader.converted``). None outside the image or
+        when it can't be read (needs numpy)."""
         from .reader import ExrReader
 
         source = self.source(node)
@@ -121,7 +121,7 @@ class ExrApi:
         r, g, b, a = (float(v) for v in array[y, x])
         if a > 1e-6:
             r, g, b = r / a, g / a, b / a
-        if reader.encoded:  # back to the code values the file stores
+        if reader.converted:  # back to the values the file stores (log codes…)
             import PyOpenColorIO as ocio
 
             from pixelref.builtins.ocio.config import get_processor

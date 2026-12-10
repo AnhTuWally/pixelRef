@@ -141,6 +141,7 @@ def forget_configs() -> None:
         _processors.clear()
     _identity.clear()
     _hdr.clear()
+    _kinds.clear()
     _luma.clear()
     _conversions.clear()
     with _luts_lock:
@@ -866,16 +867,30 @@ class Display:
         space, reason = self.input_source(colorspace, path)
         if transfer == "linear" or reason == "format" or not space:
             return space, reason, False
-        found = self.config.getColorSpace(space)
-        if found is not None and found.isData():
-            return space, reason, True
-        try:
-            import PyOpenColorIO as ocio
+        return space, reason, self.space_kind(space) != "linear"
 
-            linear = bool(self.config.isColorSpaceLinear(space, ocio.REFERENCE_SPACE_SCENE))
-        except Exception:  # noqa: BLE001  (OCIO before 2.2, or a space it can't judge)
-            linear = True  # as before: linearised pixels
-        return space, reason, not linear
+    def space_kind(self, space: str) -> str:
+        """``"data"`` (Raw: no colour, passed through), ``"linear"`` (scene-linear light: exposure
+        and averaging are right on it) or ``"encoded"`` (log, video, sRGB…: they aren't) for a
+        colour space of the config (unknown ones count as linear, as before)."""
+        key = (self.cache_id, space)
+        found = _kinds.get(key)
+        if found is not None:
+            return found
+        found = "linear"
+        cs = self.config.getColorSpace(space) if space else None
+        if cs is not None and cs.isData():
+            found = "data"
+        elif cs is not None:
+            try:
+                import PyOpenColorIO as ocio
+
+                if not self.config.isColorSpaceLinear(space, ocio.REFERENCE_SPACE_SCENE):
+                    found = "encoded"
+            except Exception:  # noqa: BLE001  (OCIO before 2.2, or a space it can't judge)
+                pass
+        _kinds[key] = found
+        return found
 
     def to_scene_linear(self, rgba: Any, space: str) -> Any:
         """``rgba`` (H×W×4 float32) from ``space`` to the config's scene_linear role, in place
@@ -1208,6 +1223,7 @@ def display_processor(display: Display, source: str, target: str, lut: Lut | Non
 _with_context: dict[tuple, Display] = {}  # Display.for_attrs
 _identity: dict[tuple, bool] = {}
 _hdr: dict[tuple, bool] = {}  # Display.hdr, by (config cache id, display)
+_kinds: dict[tuple, str] = {}  # Display.space_kind, by (config cache id, colour space)
 _conversions: dict[tuple, tuple[str, str, str]] = {}  # Display.display_conversion, by config/display/view
 
 

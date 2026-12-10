@@ -83,6 +83,13 @@ All notable changes to pixelRef are documented here.
   red, green and blue by the input colour space's own primaries (ACEScg:
   0.272, 0.674, 0.054) instead of the config's one set of coefficients
   (Rec.709's in the built-in config).
+- **Exposure scales light for log-tagged images too:** a float image whose
+  input colour space is an encoding (*ACEScct*, *ARRI LogC3*…) is converted
+  to scene-linear once, so exposure, channels, luminance and the scopes work
+  on light instead of log values. The picker still shows the stored value.
+  Switching between log spaces doesn't read the file again.
+- A DPX or Cineon frame set to *Raw* shows its code values untouched (it went
+  through the view).
 - 8/16-bit images get their colour transform's 3D LUT about 2.5× faster
   (720 → 290 ms after a view change).
 

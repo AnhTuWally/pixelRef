@@ -62,11 +62,14 @@ class ExrReader:
         self.layer_name, self.exposure, self.gamma, self.channel = view_of(attrs)
         self.display = display  # an OCIO Display snapshot (ocio plugin), or None for plain sRGB
         self.input_space = ""  # the colour space of the float pixels handed to the view
-        # A film frame (DPX, Cineon) whose input colour space is itself an encoding (LogC, ACEScct…)
-        # is read as code values and OCIO takes them from ``file_space`` to scene_linear, which then
-        # is ``input_space``: exposure, the linear-light downscale, scopes all see linear light.
-        self.encoded = False
         self.file_space = ""  # the input colour space the file's pixels are in (as resolved)
+        # A film frame (DPX, Cineon) whose input colour space is itself an encoding (LogC, ACEScct,
+        # Raw…) is read as its code values, not through pixelRef's own curve.
+        self.encoded = False
+        # Pixels in an encoded colour space (log, video…; any format) are taken by OCIO from
+        # ``file_space`` to scene_linear once, which then is ``input_space``: exposure, channel,
+        # luminance, the linear-light downscale and scopes all work on linear light.
+        self.converted = False
         self.lut: Any = None  # the OCIO Lut the image is shown through (its own or the board's)
         self.cdl: Any = None  # the OCIO Cdl it is graded with first (its ``cdl`` attribute)
         self.info = decode.info_of(source)
@@ -82,10 +85,13 @@ class ExrReader:
             else:
                 self.file_space = display.input_for(colorspace_of(attrs), path)
             self.input_space = self.file_space
-            if self.encoded:
+            space_kind = getattr(display, "space_kind", None)
+            if space_kind is not None and space_kind(self.file_space) == "encoded":
                 from pixelref.builtins.ocio.config import scene_linear
 
-                self.input_space = scene_linear(display.config) or self.file_space
+                linear = scene_linear(display.config)
+                if linear and linear != self.file_space:
+                    self.converted, self.input_space = True, linear
             self.lut = display.lut_for(*lut_of(attrs))
             grade_of = getattr(display, "grade_of", None)
             if grade_of is not None:
@@ -93,19 +99,27 @@ class ExrReader:
         self._scaled: QSize | None = None
 
     def floats(self, layer: Any) -> Any:
-        """The layer's float pixels (``decode.FLOATS``), in ``input_space``: a film frame read as
-        code values is converted to scene_linear once and kept that way."""
-        if not self.encoded:
+        """The layer's float pixels (``decode.FLOATS``), premultiplied, in ``input_space``: pixels
+        in an encoded colour space are converted to scene_linear once and kept that way (see
+        ``converted``); a film frame's code values are read as they are (``encoded``)."""
+        if not self.encoded and not self.converted:
             return decode.FLOATS.get(self.source, layer)
-        display, space = self.display, self.file_space
+        display, space, codes, converted = self.display, self.file_space, self.encoded, self.converted
 
         def linearise(rgba: Any) -> Any:
-            rgba = display.to_scene_linear(rgba, space)
+            import numpy as np
+
+            if not codes:  # stored premultiplied (as an EXR): the curve works on the real colour
+                alpha = rgba[..., 3:4]
+                np.divide(rgba[..., :3], alpha, out=rgba[..., :3], where=alpha > 1e-6)
+            if converted:
+                rgba = display.to_scene_linear(rgba, space)
             rgba[..., :3] *= rgba[..., 3:4]  # premultiplied, as every float layer is
             return rgba
 
-        key = ("encoded", display.cache_id, space, display.context, display.generation)
-        return decode.FLOATS.get(self.source, layer, (key, linearise))
+        key = ("codes" if codes else "stored", display.cache_id, space if converted else "", display.context,
+               display.generation)
+        return decode.FLOATS.get(self.source, layer, (key, linearise, codes))
 
     # ---- QImageReader, the parts ImageHandle uses -------------------------------------------
 

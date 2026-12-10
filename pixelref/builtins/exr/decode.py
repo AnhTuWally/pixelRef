@@ -209,9 +209,11 @@ class FloatCache:
         self._loading: dict[tuple, threading.Event] = {}
 
     def get(self, source: Any, layer: Layer, convert: tuple = ()) -> Any:
-        """The layer's float pixels. ``convert``: (key, function) for a film frame read as its
-        code values (``read_layer(…, encoded=True)``) and turned into linear light by OCIO
-        (the function); kept converted, under ``key``."""
+        """The layer's float pixels as stored. ``convert``: (key, function, codes) for pixels
+        whose colour space is an encoding (log…): the function (OCIO) turns them into linear
+        light, kept that way under ``key``. ``codes``: from a film frame's code values
+        (``read_layer(…, encoded=True)``, read from the file); else from the pixels as stored
+        (the cached ones when there are: switching between log spaces reads nothing)."""
         key = (source_id(source), layer, convert[0] if convert else ())
         while True:
             with self._lock:
@@ -225,10 +227,13 @@ class FloatCache:
                     break
             event.wait()  # another thread is reading it; take its result (or read it after a failure)
         try:
-            array = read_layer(source, layer, bool(convert))
-            if convert:
-                array = convert[1](array)
-            self.reads += 1
+            if convert and not convert[2]:
+                array = convert[1](self.get(source, layer).copy())  # the stored pixels, kept too
+            else:
+                array = read_layer(source, layer, bool(convert))
+                if convert:
+                    array = convert[1](array)
+                self.reads += 1
             with self._lock:
                 self.entries[key] = array
                 self.bytes += array.nbytes
