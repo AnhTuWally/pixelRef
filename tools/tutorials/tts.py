@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import BUILD_DIR, ROOT
+from .align import align_audio, aligner_available, aligner_id, time_script_words
 from .schema import BeatSpec, EpisodeSpec, SeriesManifest, load_manifest, load_pronunciation
 
 
@@ -552,50 +553,27 @@ def select_audition_voice(candidate_name: str) -> Path:
     return dest_anchor
 
 
-def _group_subtitle_cues(
-    display_text: str,
-    word_cues: list[dict[str, Any]],
-    audio_duration: float,
-    max_words: int = 9,
-) -> list[dict[str, Any]]:
-    """Group narration into comfortable ~9-word subtitle phrases aligned to audio."""
-    clean = re.sub(r"\s+", " ", display_text).strip()
-    words = clean.split(" ") if clean else []
-    if not words:
-        return []
-    phrases: list[list[str]] = []
-    current: list[str] = []
+def _group_subtitle_cues(words: list[dict[str, Any]], max_words: int = 9) -> list[dict[str, Any]]:
+    """Group timed script words into comfortable ~9-word subtitle phrases."""
+    cues: list[dict[str, Any]] = []
+    current: list[dict[str, Any]] = []
+
+    def _flush() -> None:
+        if current:
+            t0 = float(current[0]["start"])
+            t1 = max(t0 + 0.4, float(current[-1]["end"]))
+            cues.append({"start": round(t0, 3), "end": round(t1, 3), "text": " ".join(w["word"] for w in current)})
+
     for w in words:
         current.append(w)
-        ends_sentence = w.endswith((".", "!", "?", "—", ":"))
+        ends_sentence = str(w["word"]).endswith((".", "!", "?", "—", ":"))
         if len(current) >= max_words or (ends_sentence and len(current) >= 4):
-            phrases.append(current)
+            _flush()
             current = []
-    if current:
-        phrases.append(current)
-
-    cues: list[dict[str, Any]] = []
-    if len(word_cues) >= len(words) // 2 and word_cues:
-        # Proportional mapping from spoken word boundaries to display phrase slices
-        total_words = len(words)
-        idx = 0
-        for p_words in phrases:
-            start_ratio = idx / total_words
-            idx += len(p_words)
-            end_ratio = idx / total_words
-            start_i = min(len(word_cues) - 1, int(start_ratio * len(word_cues)))
-            end_i = min(len(word_cues) - 1, max(start_i, int(end_ratio * len(word_cues)) - 1))
-            t0 = float(word_cues[start_i]["start"])
-            t1 = max(t0 + 0.4, float(word_cues[end_i]["end"]))
-            cues.append({"start": t0, "end": min(audio_duration, t1), "text": " ".join(p_words)})
-    else:
-        total_chars = sum(len(" ".join(p)) for p in phrases) or 1
-        cursor = 0.0
-        for p_words in phrases:
-            text = " ".join(p_words)
-            dur = audio_duration * (len(text) / total_chars)
-            cues.append({"start": cursor, "end": cursor + dur, "text": text})
-            cursor += dur
+    _flush()
+    # Keep cues from overlapping after the 0.4 s minimum.
+    for a, b in zip(cues, cues[1:]):
+        a["end"] = min(a["end"], b["start"])
     return cues
 
 
@@ -687,6 +665,8 @@ def synthesize_episode(
         for item in pending_items:
             word_cues_map[item["id"]] = engine.synthesize(item["text"], Path(item["out_wav"]))
 
+    tempo = float(manifest.tts.get("tempo", 1.0)) or 1.0
+    use_aligner = aligner_available()
     beat_entries: list[dict[str, Any]] = []
     for row in prepared:
         beat = row["beat"]
@@ -705,11 +685,24 @@ def synthesize_episode(
                 "word_cues": word_cues,
             }
 
-        cues = _group_subtitle_cues(beat.narration, word_cues, audio_dur)
-        if beat.pause_before > 0:
-            for cue in cues:
-                cue["start"] = round(float(cue["start"]) + beat.pause_before, 3)
-                cue["end"] = round(float(cue["end"]) + beat.pause_before, 3)
+        timing_source = "engine" if word_cues else "estimated"
+        if not word_cues and use_aligner:
+            entry = cache.setdefault(beat.id, {})
+            aligned = entry.get("aligned")
+            if not (aligned and aligned.get("hash") == row["key"] and aligned.get("aligner") == aligner_id()):
+                got = align_audio(audio_file, prompt=row["spoken"])
+                aligned = {"hash": row["key"], "aligner": aligner_id(), "word_cues": got} if got else None
+                if aligned:
+                    entry["aligned"] = aligned
+            if aligned and aligned.get("word_cues"):
+                word_cues = aligned["word_cues"]
+                timing_source = "aligned"
+
+        words = time_script_words(beat.narration, word_cues, audio_dur)
+        for w in words:
+            w["start"] = round(beat.pause_before + w["start"] / tempo, 3)
+            w["end"] = round(beat.pause_before + w["end"] / tempo, 3)
+        cues = _group_subtitle_cues(words)
         total_dur = round(beat.pause_before + audio_dur + beat.pause_after, 3)
         beat_entries.append(
             {
@@ -720,8 +713,11 @@ def synthesize_episode(
                 "pause_before": round(beat.pause_before, 3),
                 "pause_after": round(beat.pause_after, 3),
                 "total_duration": total_dur,
+                "narration": beat.narration,
                 "spoken_text": row["spoken"],
                 "cues": cues,
+                "word_timing": timing_source,
+                "words": words,
             }
         )
 
@@ -736,4 +732,6 @@ def synthesize_episode(
     timings_path = audio_dir / "timings.json"
     timings_path.write_text(json.dumps(timings, indent=2), encoding="utf-8")
     write_captions(timings, ep_build_dir, ep.id)
+    # Not persisted: which beats got new audio this run (review state uses it).
+    timings["synthesized"] = [item["id"] for item in pending_items]
     return timings

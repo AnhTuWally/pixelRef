@@ -362,7 +362,7 @@ def test_chunk_review_workflow_state_draft_mux_and_range_server() -> None:
     t.start()
     try:
         html_body = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode("utf-8")
-        assert "Chunk Review Studio" in html_body
+        assert "Review Studio" in html_body and "data-stage=\"voice\"" in html_body
 
         state = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state").read().decode("utf-8"))
         assert state["total_beats"] >= 1
@@ -382,3 +382,270 @@ def test_chunk_review_workflow_state_draft_mux_and_range_server() -> None:
         srv.server_close()
 
 
+
+
+def test_word_timing_maps_spoken_engine_cues_onto_script_words() -> None:
+    from tools.tutorials.align import time_script_words
+
+    narration = "Open pixelRef and press Ctrl+Z now."
+    # Engine cues follow the *spoken* text (pronunciation rules split/rename words).
+    spoken = ["Open", "Pixel", "Ref", "and", "press", "Control", "Zed", "now"]
+    cues = [{"start": i * 0.5, "end": i * 0.5 + 0.4, "text": w} for i, w in enumerate(spoken)]
+    words = time_script_words(narration, cues, audio_duration=4.0)
+
+    assert [w["token"] for w in words] == ["open", "pixelref", "and", "press", "ctrlz", "now"]
+    by_tok = {w["token"]: w for w in words}
+    assert by_tok["open"]["start"] == 0.0
+    assert by_tok["press"]["start"] == 2.0  # matched exactly
+    assert by_tok["now"]["start"] == 3.5
+    # Unmatched words are interpolated between their matched neighbours.
+    assert 0.4 <= by_tok["pixelref"]["start"] < by_tok["and"]["start"] == 1.5
+    assert 2.4 <= by_tok["ctrlz"]["start"] < 3.5
+    starts = [w["start"] for w in words]
+    assert starts == sorted(starts)
+
+    # No cues: estimated across the audio, still ordered and inside it.
+    est = time_script_words(narration, [], audio_duration=3.0)
+    assert len(est) == 6 and est[0]["start"] == 0.0 and est[-1]["end"] <= 3.0
+
+
+def test_narration_anchors_resolve_validate_and_suggest() -> None:
+    from tools.tutorials.align import (
+        AnchorError,
+        check_anchor,
+        resolve_actions,
+        suggest_anchor,
+        time_script_words,
+    )
+    from tools.tutorials.schema import ActionSpec
+
+    narration = "Right-click anywhere, type render, then drag across your board to draw a frame."
+    cues = [{"start": i * 0.5, "end": i * 0.5 + 0.45, "text": t} for i, t in enumerate(
+        "right click anywhere type render then drag across your board to draw a frame".split())]
+    words = time_script_words(narration, cues, 8.0)
+    for w in words:  # beat-relative timeline: shift by pause_before
+        w["start"] += 0.3
+        w["end"] += 0.3
+
+    actions = [
+        ActionSpec("context_menu_search", {"at": "Right-click", "query": "render"}),
+        ActionSpec("draw_render_area", {
+            "at": {"at": "drag across", "offset": -0.2},
+            "tab_wait_until": "draw a frame",
+            "resize_wait_until": {"at": "draw a frame", "edge": "end", "offset": 0.1},
+        }),
+        ActionSpec("show_fill_template", {"drops": [{"wait_until": "your board"}, {"wait_until": 1.25}]}),
+        ActionSpec("wait_until", {"time": "type render"}),
+    ]
+    out = resolve_actions(actions, words)
+    assert [a.type for a in out] == [
+        "wait_until", "context_menu_search", "wait_until", "draw_render_area", "show_fill_template", "wait_until"]
+    assert out[0].params == {"time": 0.3} and "at" not in out[1].params
+    assert out[2].params["time"] == round(0.3 + 3.0 - 0.2, 3)
+    assert out[3].params["tab_wait_until"] == 0.3 + 5.5
+    assert out[3].params["resize_wait_until"] == round(0.3 + 6.5 + 0.45 + 0.1, 3)
+    assert out[4].params["drops"] == [{"wait_until": 0.3 + 4.0}, {"wait_until": 1.25}]
+    assert out[5].params["time"] == 0.3 + 1.5
+    assert actions[1].params["tab_wait_until"] == "draw a frame"  # originals untouched
+
+    assert check_anchor(narration, "drag across") is None
+    assert "not found" in check_anchor(narration, "drop it here")
+    assert "not found" in check_anchor(narration, {"at": "render", "occurrence": 2})
+    try:
+        resolve_actions([ActionSpec("wait_until", {"time": "nowhere"})], words)
+    except AnchorError as exc:
+        assert "nowhere" in str(exc)
+    else:
+        raise AssertionError("missing anchor should raise")
+
+    sug = suggest_anchor(0.3 + 3.1, words)
+    assert sug == {"at": "drag across", "offset": 0.1}
+
+
+def test_tts_timings_carry_word_times_and_captions_follow_them() -> None:
+    ep = load_episode("ep01")
+    out_root = tmp_dir()
+    timings = synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
+    for entry, beat in zip(timings["beats"], ep.beats):
+        assert entry["word_timing"] == "engine"
+        words = entry["words"]
+        assert words and words[0]["start"] >= beat.pause_before
+        assert words[-1]["end"] <= entry["total_duration"]
+        cues = entry["cues"]
+        assert cues[0]["start"] == words[0]["start"]
+        assert " ".join(c["text"] for c in cues) == " ".join(w["word"] for w in words)
+        assert all(a["end"] <= b["start"] for a, b in zip(cues, cues[1:]))
+
+
+def _tmp_episode(n_beats: int = 2) -> EpisodeSpec:
+    """ep01's first beats, pointed at a temp folder so review.json/script.md stay out of the repo."""
+    real = load_episode("ep01")
+    work = tmp_dir()
+    return EpisodeSpec(
+        id=real.id, slug=real.slug, track=real.track, number=real.number, title=real.title,
+        short_title=real.short_title, subtitle=real.subtitle, board="", end_board="",
+        chapters=real.chapters, beats=real.beats[:n_beats], path=work / "episode.yaml",
+    )
+
+
+def test_review_notes_block_approval_and_track_rebuilds() -> None:
+    from tools.tutorials.review_server import (
+        add_note,
+        load_review,
+        mark_rebuilt,
+        set_chunk_review,
+        set_note_state,
+    )
+
+    ep = _tmp_episode()
+    b1, b2 = ep.beats[0].id, ep.beats[1].id
+
+    # Voice stage: a script note blocks approval until it is fixed.
+    n1 = add_note(ep, b1, stage="voice", kind="script", t=2.4, text="say 'board' not 'canvas'")
+    assert n1["id"] == "n1" and load_review(ep)["chunks"][b1]["voice_status"] == "changes"
+    try:
+        set_chunk_review(ep, b1, stage="voice", status="approved")
+    except ValueError as exc:
+        assert "n1" in str(exc)
+    else:
+        raise AssertionError("approval with open notes must be refused")
+    try:
+        add_note(ep, b1, stage="voice", kind="motion", t=0, text="x")
+    except ValueError as exc:
+        assert "not valid for stage" in str(exc)
+    else:
+        raise AssertionError("motion is a picture-stage kind")
+
+    # Re-voicing moves changes -> rebuilt; fixing then approving closes the note.
+    assert mark_rebuilt(ep, [b1], "voice") == {b1: "rebuilt"}
+    set_note_state(ep, ["n1"], "fixed", fix="reworded line 2")
+    set_chunk_review(ep, b1, stage="voice", status="approved")
+    chunk = load_review(ep)["chunks"][b1]
+    assert chunk["voice_status"] == "approved" and chunk["items"][0]["state"] == "done"
+    assert chunk["items"][0]["fix"] == "reworded line 2"
+
+    # Picture stage is independent; re-voicing an approved beat invalidates both stages.
+    n2 = add_note(ep, b2, stage="picture", kind="timing", t=1.0, text="menu opens late")
+    assert n2["id"] == "n2"
+    set_note_state(ep, ["n2"], "done")
+    set_chunk_review(ep, b2, stage="picture", status="approved")
+    set_chunk_review(ep, b2, stage="voice", status="approved")
+    mark_rebuilt(ep, [b2], "voice")
+    chunk = load_review(ep)["chunks"][b2]
+    assert chunk["voice_status"] == "pending" and chunk["status"] == "pending"
+
+    # Reopening a note sends its stage back to changes.
+    set_note_state(ep, ["n2"], "open")
+    assert load_review(ep)["chunks"][b2]["status"] == "changes"
+
+    # Old review.json files (status + notes only) still load; approved picture implies approved voice.
+    import json as _json
+
+    from tools.tutorials.review_server import review_path_for
+
+    review_path_for(ep).write_text(_json.dumps({"chunks": {b1: {"status": "approved", "notes": "old"}}}), encoding="utf-8")
+    old = load_review(ep)["chunks"]
+    assert old[b1] == {"status": "approved", "voice_status": "approved", "notes": "old", "items": []}
+    assert old[b2]["voice_status"] == "pending"
+
+
+def test_write_script_narration_keeps_cues_comments_and_line_endings() -> None:
+    from tools.tutorials.schema import parse_script_md, write_script_narration
+
+    path = tmp_dir() / "script.md"
+    src = (
+        "# Title\r\n\r\n<!--\r\n  header\r\n-->\r\n\r\n## b01_hi\r\n> [On screen: card]\r\n<!-- keep\r\n me -->\r\n\r\n"
+        "Old words here.\r\n\r\n---\r\n\r\n## b02_next\r\n\r\nSecond beat.\r\n"
+    )
+    path.write_bytes(src.encode("utf-8"))
+    write_script_narration(path, "b01_hi", "Brand new\n line!")
+    write_script_narration(path, "b03_added", "Appended beat.")
+    text = path.read_bytes().decode("utf-8")
+    assert "\n" not in text.replace("\r\n", "")  # CRLF kept everywhere
+    assert "> [On screen: card]" in text and "<!-- keep\r\n me -->" in text and "---" in text
+    assert parse_script_md(path) == {"b01_hi": "Brand new line!", "b02_next": "Second beat.", "b03_added": "Appended beat."}
+
+
+def test_scaffold_new_episode_validates() -> None:
+    import tools.tutorials.scaffold as scaffold
+    from tools.tutorials import schema
+
+    tmp_eps = tmp_dir()
+    orig_s, orig_v = scaffold.EPISODES_DIR, schema.EPISODES_DIR
+    scaffold.EPISODES_DIR = schema.EPISODES_DIR = tmp_eps
+    try:
+        made = scaffold.scaffold_episode("ep05")
+        assert sorted(p.name for p in made) == ["episode.yaml", "script.md", "tutorial.md"]
+        assert schema.validate_episode("ep05", check_shortcuts=False) == []
+        ep = schema.load_episode("ep05")
+        assert [b.id for b in ep.beats] == ["b01_intro_card", "b02_first_step", "b03_outro_card"]
+        assert "Ep 06" in ep.beats[-1].actions[0].params["next_ep"]
+        try:
+            scaffold.scaffold_episode("ep05")
+        except SystemExit as exc:
+            assert "already exists" in str(exc)
+        else:
+            raise AssertionError("must not overwrite an existing episode")
+    finally:
+        scaffold.EPISODES_DIR, schema.EPISODES_DIR = orig_s, orig_v
+
+
+def test_review_api_notes_narration_and_jobs() -> None:
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from tools.tutorials import review_server
+
+    ep = _tmp_episode()
+    out_root = tmp_dir()
+    synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
+    b1 = ep.beats[0].id
+
+    # Bind the handler to the temp episode and keep jobs from running real CLI commands.
+    submitted: list[tuple[str, str, list[str]]] = []
+    orig_load, orig_submit = review_server.load_episode, review_server.JobQueue.submit
+    review_server.load_episode = lambda _x: ep
+    review_server.JobQueue.submit = lambda self, kind, beat, args: submitted.append((kind, beat, args)) or {"id": 1}
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), review_server.make_review_handler("ep01", out_root=out_root))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(path: str, body: dict) -> tuple[int, dict]:
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        st = json.loads(urllib.request.urlopen(base + "/api/state").read())
+        row = st["beats"][0]
+        assert row["audio_url"].startswith("/media/audio/") and row["words"] and row["voice_status"] == "pending"
+        assert st["counts"]["voice"]["pending"] == 2 and "picture" in st["counts"]
+
+        code, res = post("/api/note", {"beat_id": b1, "stage": "voice", "kind": "voice", "t": 1.2, "text": "too fast"})
+        assert code == 200 and res["item"]["id"] == "n1"
+        code, res = post("/api/review", {"beat_id": b1, "stage": "voice", "status": "approved"})
+        assert code == 400 and "open" in res["error"]
+
+        st = json.loads(urllib.request.urlopen(base + "/api/state").read())
+        item = st["beats"][0]["items"][0]
+        assert item["said"] and "[" in item["said"]  # context: words around 1.2s, current word bracketed
+
+        code, _ = post("/api/narration", {"beat_id": b1, "text": "A brand new opening line."})
+        assert code == 200 and submitted[-1] == ("voice", b1, ["tts", "ep01"])
+        assert "A brand new opening line." in (ep.path.parent / "script.md").read_text(encoding="utf-8")
+        code, _ = post("/api/rebuild", {"beat_id": b1, "stage": "picture"})
+        assert code == 200 and submitted[-1] == ("picture", b1, ["chunk", "ep01", b1, "--draft"])
+        code, res = post("/api/rebuild", {"beat_id": "nope"})
+        assert code == 400
+
+        report = review_server.open_notes_report("ep01", out_root=out_root)
+        assert "n1" in report and "too fast" in report and "said:" in report
+    finally:
+        srv.shutdown()
+        srv.server_close()
+        review_server.load_episode, review_server.JobQueue.submit = orig_load, orig_submit

@@ -15,9 +15,15 @@ from pathlib import Path
 from typing import Any
 
 from . import BUILD_DIR
-from .schema import EpisodeSpec, load_episode
+from .schema import EpisodeSpec, load_episode, write_script_narration
 
-VALID_STATUSES = frozenset({"pending", "approved", "changes"})
+VALID_STATUSES = frozenset({"pending", "changes", "rebuilt", "approved"})
+STAGES = ("voice", "picture")
+NOTE_KINDS = {
+    "voice": ("script", "voice"),
+    "picture": ("timing", "motion", "glitch", "script"),
+}
+NOTE_STATES = frozenset({"open", "fixed", "done"})
 _REVIEW_LOCK = threading.Lock()
 
 
@@ -26,17 +32,50 @@ def review_path_for(ep: EpisodeSpec) -> Path:
     return ep.path.parent / "review.json"
 
 
+def _status_key(stage: str) -> str:
+    if stage not in STAGES:
+        raise ValueError(f"Unknown review stage {stage!r}; expected one of {STAGES}")
+    return "status" if stage == "picture" else "voice_status"
+
+
+def _norm_status(value: Any) -> str:
+    st = str(value or "pending")
+    return st if st in VALID_STATUSES else "pending"
+
+
+def _norm_item(raw: dict[str, Any]) -> dict[str, Any] | None:
+    try:
+        stage = str(raw.get("stage", "picture"))
+        if stage not in STAGES:
+            return None
+        state = str(raw.get("state", "open"))
+        return {
+            "id": str(raw["id"]),
+            "stage": stage,
+            "kind": str(raw.get("kind", "motion")),
+            "t": round(float(raw.get("t", 0.0)), 2),
+            "text": str(raw.get("text", "")),
+            "state": state if state in NOTE_STATES else "open",
+            "fix": str(raw.get("fix", "")),
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def _normalize_review_data(ep: EpisodeSpec, raw: dict[str, Any] | None) -> dict[str, Any]:
     raw_chunks = dict((raw or {}).get("chunks", {}))
     chunks: dict[str, dict[str, Any]] = {}
     for beat in ep.beats:
         prev = raw_chunks.get(beat.id) or {}
-        st = str(prev.get("status", "pending"))
-        if st not in VALID_STATUSES:
-            st = "pending"
+        st = _norm_status(prev.get("status"))
+        # Episodes reviewed before the voice stage existed: an approved picture implies an approved voice.
+        voice_default = "approved" if st == "approved" else "pending"
+        items = [i for i in (_norm_item(x) for x in prev.get("items", []) if isinstance(x, dict)) if i]
         chunks[beat.id] = {
             "status": st,
+            "voice_status": _norm_status(prev.get("voice_status", voice_default)),
             "notes": str(prev.get("notes", "")),
+            "items": items,
         }
     return {"episode": ep.id, "chunks": chunks}
 
@@ -64,38 +103,162 @@ def save_review(ep: EpisodeSpec, data: dict[str, Any]) -> Path:
     return rpath
 
 
+def _open_items(entry: dict[str, Any], stage: str) -> list[dict[str, Any]]:
+    return [i for i in entry["items"] if i["stage"] == stage and i["state"] == "open"]
+
+
 def set_chunk_review(
     ep: EpisodeSpec,
     beat_id: str,
     *,
     status: str | None = None,
     notes: str | None = None,
+    stage: str = "picture",
 ) -> dict[str, Any]:
-    """Update a single chunk's approval status and/or timestamped notes."""
+    """Update a chunk's status for one stage and/or its freeform notes.
+
+    Approving is refused while the stage has open note items; approving marks
+    its ``fixed`` items ``done``.
+    """
     known_ids = {b.id for b in ep.beats}
     if beat_id not in known_ids:
         raise ValueError(f"Unknown beat id {beat_id!r} in episode {ep.id!r}")
     if status is not None and status not in VALID_STATUSES:
         raise ValueError(f"Invalid chunk status {status!r}; expected one of {sorted(VALID_STATUSES)}")
+    key = _status_key(stage)
     with _REVIEW_LOCK:
         data = load_review(ep)
         entry = data["chunks"][beat_id]
         if status is not None:
-            entry["status"] = status
+            if status == "approved":
+                still_open = _open_items(entry, stage)
+                if still_open:
+                    raise ValueError(
+                        f"{beat_id}: {len(still_open)} open {stage} note(s) "
+                        f"({', '.join(i['id'] for i in still_open)}); resolve them before approving"
+                    )
+                for item in entry["items"]:
+                    if item["stage"] == stage and item["state"] == "fixed":
+                        item["state"] = "done"
+            entry[key] = status
         if notes is not None:
             entry["notes"] = str(notes)
         save_review(ep, data)
         return data
 
 
-def unapproved_beats(ep: EpisodeSpec) -> list[str]:
-    """Return beat IDs whose status is not ``approved`` in episode order."""
+def add_note(ep: EpisodeSpec, beat_id: str, *, stage: str, kind: str, t: float, text: str) -> dict[str, Any]:
+    """Add an open note item to a beat; the stage moves to ``changes``. Returns the item."""
+    _status_key(stage)
+    if beat_id not in {b.id for b in ep.beats}:
+        raise ValueError(f"Unknown beat id {beat_id!r} in episode {ep.id!r}")
+    if kind not in NOTE_KINDS[stage]:
+        raise ValueError(f"Note kind {kind!r} is not valid for stage {stage!r}; use one of {NOTE_KINDS[stage]}")
+    if not str(text).strip():
+        raise ValueError("Note text is empty")
+    with _REVIEW_LOCK:
+        data = load_review(ep)
+        used = [int(i["id"][1:]) for ch in data["chunks"].values() for i in ch["items"] if i["id"][1:].isdigit()]
+        item = {
+            "id": f"n{max(used, default=0) + 1}",
+            "stage": stage,
+            "kind": kind,
+            "t": round(max(0.0, float(t)), 2),
+            "text": str(text).strip(),
+            "state": "open",
+            "fix": "",
+        }
+        entry = data["chunks"][beat_id]
+        entry["items"].append(item)
+        entry[_status_key(stage)] = "changes"
+        save_review(ep, data)
+        return item
+
+
+def set_note_state(ep: EpisodeSpec, note_ids: list[str], state: str, *, fix: str = "") -> list[dict[str, Any]]:
+    """Set ``open``/``fixed``/``done`` on note items (``fix`` records what was changed)."""
+    if state not in NOTE_STATES:
+        raise ValueError(f"Invalid note state {state!r}; expected one of {sorted(NOTE_STATES)}")
+    wanted = set(note_ids)
+    changed: list[dict[str, Any]] = []
+    with _REVIEW_LOCK:
+        data = load_review(ep)
+        for entry in data["chunks"].values():
+            for item in entry["items"]:
+                if item["id"] in wanted:
+                    item["state"] = state
+                    if fix:
+                        item["fix"] = fix
+                    changed.append(item)
+                    if state == "open":
+                        entry[_status_key(item["stage"])] = "changes"
+        missing = wanted - {i["id"] for i in changed}
+        if missing:
+            raise ValueError(f"Unknown note id(s): {', '.join(sorted(missing))}")
+        save_review(ep, data)
+    return changed
+
+
+def mark_rebuilt(ep: EpisodeSpec, beat_ids: list[str], stage: str) -> dict[str, str]:
+    """After a beat is re-voiced or re-recorded, update review statuses.
+
+    * the rebuilt stage: ``changes`` -> ``rebuilt`` (ready to re-check); ``approved`` -> ``pending``
+    * a re-voiced beat's picture no longer matches its audio: ``approved``/``rebuilt`` -> ``pending``
+    """
+    key = _status_key(stage)
+    out: dict[str, str] = {}
+    with _REVIEW_LOCK:
+        data = load_review(ep)
+        for bid in beat_ids:
+            entry = data["chunks"].get(bid)
+            if entry is None:
+                continue
+            if entry[key] == "changes":
+                entry[key] = "rebuilt"
+            elif entry[key] == "approved":
+                entry[key] = "pending"
+            if stage == "voice" and entry["status"] in ("approved", "rebuilt"):
+                entry["status"] = "pending"
+            out[bid] = entry[key]
+        save_review(ep, data)
+    return out
+
+
+def unapproved_beats(ep: EpisodeSpec, stage: str = "picture") -> list[str]:
+    """Return beat IDs whose ``stage`` status is not ``approved`` in episode order."""
     data = load_review(ep)
-    return [b.id for b in ep.beats if data["chunks"].get(b.id, {}).get("status") != "approved"]
+    key = _status_key(stage)
+    return [b.id for b in ep.beats if data["chunks"].get(b.id, {}).get(key) != "approved"]
+
+
+def _stage_counts(chunks: dict[str, dict[str, Any]], stage: str) -> dict[str, int]:
+    key = _status_key(stage)
+    counts = {s: 0 for s in ("approved", "rebuilt", "changes", "pending")}
+    for ch in chunks.values():
+        counts[ch[key]] = counts.get(ch[key], 0) + 1
+    return counts
+
+
+def note_context(t: float, words: list[dict[str, Any]], actions: list[dict[str, Any]]) -> dict[str, str]:
+    """What was being said and done around beat time ``t`` (for turning notes into fixes)."""
+    said = ""
+    if words:
+        idx = min(range(len(words)), key=lambda i: abs(float(words[i]["start"]) - t))
+        lo, hi = max(0, idx - 3), min(len(words), idx + 4)
+        said = " ".join(("[" + w["word"] + "]") if i == idx else w["word"] for i, w in enumerate(words[lo:hi], lo))
+    doing = ""
+    active = [a for a in actions if float(a.get("start_s", 0)) <= t <= float(a.get("end_s", 0)) + 0.05
+              and a.get("type") != "wait_until"]
+    if active:
+        a = active[-1]
+        doing = f"{a['type']} {a.get('detail', '')}".strip() + f" ({a['start_s']:.2f}-{a['end_s']:.2f}s)"
+    return {"said": said, "doing": doing}
 
 
 def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> dict[str, Any]:
     """Build complete state payload (metadata, review state, timelines, media URLs)."""
+    from .align import beat_words
+
     ep = load_episode(ep_id_or_slug)
     ep_build = (out_root or BUILD_DIR) / ep.id
     review = load_review(ep)
@@ -120,9 +283,12 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         except Exception:
             pass
 
+    def _url(path: Path) -> str:
+        rel = path.resolve().relative_to(ep_build.resolve()).as_posix()
+        return f"/media/{rel}?v={int(path.stat().st_mtime)}"
+
     chapter_titles = {c.id: c.title for c in ep.chapters}
     beats_out: list[dict[str, Any]] = []
-    counts = {"approved": 0, "changes": 0, "pending": 0}
     total_dur = 0.0
 
     for idx, beat in enumerate(ep.beats, 1):
@@ -132,17 +298,24 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         dur = float(t_row.get("total_duration", 0.0))
         total_dur += dur
 
-        media_url = ""
-        if muxed_p.exists():
-            mtime = int(muxed_p.stat().st_mtime)
-            media_url = f"/media/muxed/{beat.id}.mp4?v={mtime}"
-        elif clip_p.exists():
-            mtime = int(clip_p.stat().st_mtime)
-            media_url = f"/media/clips/{beat.id}.mp4?v={mtime}"
+        media_url = _url(muxed_p) if muxed_p.exists() else (_url(clip_p) if clip_p.exists() else "")
+        audio_url = ""
+        audio_p = Path(t_row["audio_path"]) if t_row.get("audio_path") else None
+        if audio_p is not None and audio_p.is_file():
+            try:
+                audio_url = _url(audio_p)
+            except ValueError:
+                audio_url = ""
+        # Narration on disk may be newer than the synthesised audio (edited, re-voice pending).
+        voice_stale = bool(t_row) and t_row.get("narration", beat.narration) != beat.narration
+        words = beat_words(t_row, beat.narration) if t_row else []
+        actions = timelines.get(beat.id, [])
 
-        rev = review["chunks"].get(beat.id, {"status": "pending", "notes": ""})
-        st = rev["status"]
-        counts[st] = counts.get(st, 0) + 1
+        rev = review["chunks"][beat.id]
+        items = []
+        for it in rev["items"]:
+            ctx = note_context(it["t"], words, actions if it["stage"] == "picture" else [])
+            items.append({**it, **ctx})
 
         qual = beat_quality.get(beat.id, "hq" if (muxed_p.exists() or clip_p.exists()) else "missing")
         beats_out.append({
@@ -152,13 +325,21 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
             "chapter_title": chapter_titles.get(beat.chapter, beat.chapter),
             "title": beat.title or beat.id,
             "narration": beat.narration,
+            "director_note": beat.director_note,
             "duration": round(dur, 2),
             "media_url": media_url,
+            "audio_url": audio_url,
+            "audio_offset": float(t_row.get("pause_before", 0.0)),
+            "voice_stale": voice_stale,
+            "word_timing": t_row.get("word_timing", ""),
+            "words": [{"w": w["word"], "t": w["start"]} for w in words],
             "has_muxed": muxed_p.exists(),
             "quality": qual,
-            "status": st,
+            "status": rev["status"],
+            "voice_status": rev["voice_status"],
             "notes": rev["notes"],
-            "actions": timelines.get(beat.id, []),
+            "items": items,
+            "actions": actions,
         })
 
     final_p = ep_build / f"{ep.id}_final.mp4"
@@ -173,541 +354,495 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
             "total_duration": round(total_dur, 2),
             "review_file": str(review_path_for(ep)),
         },
-        "counts": counts,
+        "counts": {stage: _stage_counts(review["chunks"], stage) for stage in STAGES},
+        "note_kinds": NOTE_KINDS,
         "total_beats": len(beats_out),
         "final_url": final_url,
         "beats": beats_out,
     }
 
 
+def open_notes_report(ep_id_or_slug: str, *, stage: str | None = None, out_root: Path | None = None) -> str:
+    """Markdown list of open/fixed note items with what was said and done at each time."""
+    state = build_review_state(ep_id_or_slug, out_root=out_root)
+    lines = [f"# Open review notes: {state['episode']['id']}"]
+    for b in state["beats"]:
+        items = [i for i in b["items"] if i["state"] != "done" and (stage is None or i["stage"] == stage)]
+        if not items:
+            continue
+        lines.append(f"\n## {b['id']}  (voice: {b['voice_status']}, picture: {b['status']})")
+        for i in items:
+            m, sec = divmod(i["t"], 60)
+            lines.append(f"- {i['id']} [{int(m)}:{sec:04.1f}] {i['stage']}/{i['kind']} ({i['state']}): {i['text']}")
+            if i.get("said"):
+                lines.append(f"    said:  {i['said']}")
+            if i.get("doing"):
+                lines.append(f"    doing: {i['doing']}")
+            if i.get("fix"):
+                lines.append(f"    fix:   {i['fix']}")
+    if len(lines) == 1:
+        lines.append("\nNo open notes.")
+    return "\n".join(lines)
+
+
 def render_review_html(ep: EpisodeSpec) -> str:
-    """Render the self-contained Chunk Review Studio HTML page."""
-    title_esc = html.escape(ep.title)
-    sub_esc = html.escape(ep.subtitle)
-    ep_id_esc = html.escape(ep.id)
-    return f"""<!DOCTYPE html>
+    """Render the self-contained Review Studio page (voice + picture stages)."""
+    return (
+        _REVIEW_HTML.replace("__TITLE__", html.escape(ep.title))
+        .replace("__SUBTITLE__", html.escape(ep.subtitle))
+        .replace("__EP_ID_JSON__", json.dumps(ep.id))
+    )
+
+
+_REVIEW_HTML = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Chunk Review Studio — {title_esc}</title>
-  <style>
-    :root {{
-      --bg: #111319;
-      --panel: #181c24;
-      --card: #1e2330;
-      --border: #2c3345;
-      --text: #eef1f8;
-      --muted: #98a2b8;
-      --green: #4ade80;
-      --green-bg: rgba(74, 222, 128, 0.14);
-      --amber: #fbbf24;
-      --amber-bg: rgba(251, 191, 36, 0.15);
-      --slate: #94a3b8;
-      --slate-bg: rgba(148, 163, 184, 0.14);
-      --accent: #f97316;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }}
-    * {{ box-sizing: border-box; }}
-    body {{
-      margin: 0;
-      font-family: var(--sans);
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
-    }}
-    .topbar {{
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      background: rgba(17, 19, 25, 0.94);
-      backdrop-filter: blur(10px);
-      border-bottom: 1px solid var(--border);
-      padding: 14px 24px;
-    }}
-    .topbar-inner {{
-      max-width: 1280px;
-      margin: 0 auto;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      align-items: center;
-      justify-content: space-between;
-    }}
-    .brand h1 {{
-      margin: 0;
-      font-size: 1.15rem;
-      font-weight: 700;
-    }}
-    .brand p {{
-      margin: 2px 0 0;
-      font-size: 0.85rem;
-      color: var(--muted);
-    }}
-    .stats-row {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-    }}
-    .progress-wrap {{
-      width: 170px;
-      height: 8px;
-      border-radius: 99px;
-      background: #272d3d;
-      overflow: hidden;
-    }}
-    .progress-bar {{
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, #4ade80, #22d3ee);
-      transition: width 0.25s ease;
-    }}
-    .btn {{
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 11px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      cursor: pointer;
-    }}
-    .btn:hover {{ border-color: #64748b; }}
-    .btn.active {{ background: #2d364b; border-color: #60a5fa; color: #fff; }}
-    .btn-approve.active {{ background: var(--green-bg); border-color: var(--green); color: var(--green); }}
-    .btn-changes.active {{ background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }}
-    .btn-pending.active {{ background: var(--slate-bg); border-color: var(--slate); color: #e2e8f0; }}
-    .btn-accent {{ background: rgba(249, 115, 22, 0.16); border-color: var(--accent); color: #fed7aa; }}
-    main {{
-      max-width: 1280px;
-      margin: 0 auto;
-      padding: 20px 24px 64px;
-    }}
-    details.fullcut {{
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px 16px;
-      margin-bottom: 22px;
-    }}
-    details.fullcut summary {{
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 0.95rem;
-    }}
-    .fullcut video {{
-      width: 100%;
-      max-height: 520px;
-      margin-top: 12px;
-      border-radius: 8px;
-      background: #000;
-    }}
-    .chapter-heading {{
-      margin: 26px 0 12px;
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--border);
-      font-size: 1rem;
-      color: #cbd5e1;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }}
-    .chunk-card {{
-      display: grid;
-      grid-template-columns: minmax(340px, 52%) 1fr;
-      gap: 18px;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px;
-      margin-bottom: 16px;
-    }}
-    .chunk-card.status-approved {{ border-left: 4px solid var(--green); }}
-    .chunk-card.status-changes {{ border-left: 4px solid var(--amber); }}
-    .chunk-card.status-pending {{ border-left: 4px solid var(--slate); }}
-    @media (max-width: 920px) {{
-      .chunk-card {{ grid-template-columns: 1fr; }}
-    }}
-    .video-col video {{
-      width: 100%;
-      border-radius: 10px;
-      background: #090b10;
-      display: block;
-    }}
-    .video-controls {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 8px;
-      align-items: center;
-      justify-content: space-between;
-    }}
-    .meta-head {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 8px;
-    }}
-    .chunk-title {{
-      font-size: 1.02rem;
-      font-weight: 700;
-      margin: 0;
-    }}
-    .badges {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }}
-    .pill {{
-      font-family: var(--mono);
-      font-size: 0.72rem;
-      padding: 2px 8px;
-      border-radius: 99px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      color: var(--muted);
-    }}
-    .pill.q-draft {{ color: #fde68a; border-color: #a16207; }}
-    .pill.q-hq {{ color: #67e8f9; border-color: #0e7490; }}
-    .pill.s-approved {{ background: var(--green-bg); border-color: var(--green); color: var(--green); }}
-    .pill.s-changes {{ background: var(--amber-bg); border-color: var(--amber); color: var(--amber); }}
-    .narration {{
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 0.9rem;
-      color: #e2e8f0;
-      margin-bottom: 10px;
-    }}
-    .status-bar {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
-    }}
-    textarea.notes {{
-      width: 100%;
-      min-height: 68px;
-      resize: vertical;
-      background: #12151d;
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-family: var(--sans);
-      font-size: 0.86rem;
-    }}
-    .notes-actions {{
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 6px;
-      align-items: center;
-      justify-content: space-between;
-    }}
-    .cmd-box {{
-      margin-top: 10px;
-      background: #0d1016;
-      border: 1px solid #232938;
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-family: var(--mono);
-      font-size: 0.75rem;
-      color: #93c5fd;
-      display: flex;
-      gap: 8px;
-      align-items: center;
-      justify-content: space-between;
-    }}
-    details.timeline {{
-      margin-top: 8px;
-      font-size: 0.78rem;
-      color: var(--muted);
-    }}
-    details.timeline ul {{
-      margin: 6px 0 0;
-      padding-left: 18px;
-      font-family: var(--mono);
-      font-size: 0.73rem;
-    }}
-  </style>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review Studio — __TITLE__</title>
+<style>
+  :root {
+    --bg:#111319; --panel:#181c24; --card:#1e2330; --border:#2c3345; --text:#eef1f8; --muted:#98a2b8;
+    --green:#4ade80; --green-bg:rgba(74,222,128,.14); --amber:#fbbf24; --amber-bg:rgba(251,191,36,.15);
+    --blue:#60a5fa; --blue-bg:rgba(96,165,250,.15); --slate:#94a3b8; --slate-bg:rgba(148,163,184,.14);
+    --red:#f87171; --accent:#f97316;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+    --sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:var(--sans); background:var(--bg); color:var(--text); line-height:1.5; }
+  .topbar { position:sticky; top:0; z-index:50; background:rgba(17,19,25,.95); backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--border); padding:12px 24px; }
+  .topbar-inner { max-width:1320px; margin:0 auto; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+  .brand h1 { margin:0; font-size:1.1rem; } .brand p { margin:2px 0 0; font-size:.82rem; color:var(--muted); }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .progress-wrap { width:150px; height:8px; border-radius:99px; background:#272d3d; overflow:hidden; }
+  .progress-bar { height:100%; width:0; background:linear-gradient(90deg,#4ade80,#22d3ee); transition:width .25s; }
+  .btn { background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:5px 10px;
+    font-size:.8rem; font-weight:600; cursor:pointer; }
+  .btn:hover { border-color:#64748b; } .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn.active { background:#2d364b; border-color:var(--blue); color:#fff; }
+  .btn.stage { font-size:.9rem; padding:6px 14px; }
+  .btn-approve.active { background:var(--green-bg); border-color:var(--green); color:var(--green); }
+  .btn-changes.active { background:var(--amber-bg); border-color:var(--amber); color:var(--amber); }
+  .btn-pending.active { background:var(--slate-bg); border-color:var(--slate); }
+  .btn-accent { background:rgba(249,115,22,.16); border-color:var(--accent); color:#fed7aa; }
+  main { max-width:1320px; margin:0 auto; padding:18px 24px 80px; }
+  .help { color:var(--muted); font-size:.82rem; margin:0 0 14px; }
+  .help kbd { font-family:var(--mono); background:var(--card); border:1px solid var(--border); border-radius:4px; padding:0 4px; }
+  details.fullcut { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:18px; }
+  .fullcut video { width:100%; max-height:520px; margin-top:10px; border-radius:8px; background:#000; }
+  .chapter-heading { margin:24px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--border); font-size:.95rem;
+    color:#cbd5e1; text-transform:uppercase; letter-spacing:.04em; }
+  .card { display:grid; grid-template-columns:minmax(340px,52%) 1fr; gap:18px; background:var(--panel);
+    border:1px solid var(--border); border-left-width:4px; border-radius:14px; padding:14px; margin-bottom:14px; }
+  .card.st-approved { border-left-color:var(--green); } .card.st-changes { border-left-color:var(--amber); }
+  .card.st-rebuilt { border-left-color:var(--blue); } .card.st-pending { border-left-color:var(--slate); }
+  @media (max-width:920px) { .card { grid-template-columns:1fr; } }
+  video.media { width:100%; border-radius:10px; background:#090b10; display:block; }
+  audio.media { width:100%; display:block; }
+  .nomedia { padding:28px; text-align:center; color:var(--muted); border:1px dashed var(--border); border-radius:10px; }
+  .words { margin-top:8px; font-size:.86rem; line-height:1.9; }
+  .words span { cursor:pointer; padding:1px 2px; border-radius:4px; }
+  .words span:hover { background:#2d364b; } .words span.now { background:var(--blue-bg); color:#fff; }
+  textarea.narr { width:100%; min-height:96px; resize:vertical; background:#12151d; color:var(--text);
+    border:1px solid var(--border); border-radius:8px; padding:8px 10px; font:inherit; font-size:.9rem; margin-top:8px; }
+  .head { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .title { margin:0; font-size:1rem; font-weight:700; }
+  .pill { font-family:var(--mono); font-size:.7rem; padding:2px 8px; border-radius:99px; background:var(--card);
+    border:1px solid var(--border); color:var(--muted); white-space:nowrap; }
+  .pill.approved { background:var(--green-bg); border-color:var(--green); color:var(--green); }
+  .pill.changes { background:var(--amber-bg); border-color:var(--amber); color:var(--amber); }
+  .pill.rebuilt { background:var(--blue-bg); border-color:var(--blue); color:var(--blue); }
+  .pill.warn { border-color:var(--amber); color:var(--amber); } .pill.bad { border-color:var(--red); color:var(--red); }
+  .director { font-size:.8rem; color:var(--muted); margin:0 0 8px; }
+  .narration { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:.88rem; margin-bottom:8px; }
+  .notes { list-style:none; margin:8px 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  .note { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:6px 8px; font-size:.84rem; }
+  .note.open { border-left:3px solid var(--amber); } .note.fixed { border-left:3px solid var(--blue); }
+  .note.done { opacity:.55; }
+  .note .ts { font-family:var(--mono); color:var(--blue); cursor:pointer; margin-right:6px; }
+  .note .ctx { font-family:var(--mono); font-size:.72rem; color:var(--muted); margin-top:2px; }
+  .note .fix { font-size:.78rem; color:#93c5fd; margin-top:2px; }
+  .note .acts { float:right; display:flex; gap:4px; }
+  .note .acts .btn { padding:1px 7px; font-size:.72rem; }
+  .addnote { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px; }
+  .addnote input { flex:1; min-width:180px; background:#12151d; color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:6px 9px; font:inherit; font-size:.86rem; }
+  .kind { font-size:.72rem; padding:2px 8px; }
+  .stamp { font-family:var(--mono); font-size:.75rem; color:var(--blue); min-width:52px; }
+  .job { font-family:var(--mono); font-size:.75rem; margin-top:6px; color:var(--muted); white-space:pre-wrap; }
+  .job.failed { color:var(--red); }
+  details.more { margin-top:8px; font-size:.78rem; color:var(--muted); }
+  details.more ul { margin:6px 0 0; padding-left:18px; font-family:var(--mono); font-size:.72rem; }
+  details.more textarea { width:100%; min-height:56px; background:#12151d; color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:6px; font:inherit; font-size:.8rem; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#3b1d1d; border:1px solid var(--red);
+    color:#fecaca; padding:8px 14px; border-radius:8px; font-size:.85rem; display:none; z-index:99; }
+</style>
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div class="brand">
-        <h1>Chunk Review Studio · {title_esc}</h1>
-        <p>{sub_esc}</p>
-      </div>
-      <div class="stats-row">
-        <div class="progress-wrap"><div id="progBar" class="progress-bar"></div></div>
-        <span id="summaryText" class="pill">Loading…</span>
-        <button class="btn active" data-filter="all">All</button>
-        <button class="btn" data-filter="pending">Pending</button>
-        <button class="btn" data-filter="changes">Needs Changes</button>
-        <button class="btn" data-filter="approved">Approved</button>
-        <button class="btn" id="autoAdvBtn" title="Play next unapproved chunk automatically">Auto-Advance: Off</button>
-        <button class="btn btn-accent" id="copyFeedbackBtn">Copy Change Requests</button>
-        <button class="btn" id="refreshBtn">↻ Refresh Clips</button>
-      </div>
+<header class="topbar"><div class="topbar-inner">
+  <div class="brand"><h1>Review Studio · __TITLE__</h1><p>__SUBTITLE__</p></div>
+  <div class="row">
+    <button class="btn stage" data-stage="voice" title="M2: listen to each beat and lock the voice">🎙 Voice</button>
+    <button class="btn stage" data-stage="picture" title="M4: watch each recorded beat">🎬 Picture</button>
+  </div>
+  <div class="row">
+    <div class="progress-wrap"><div id="progBar" class="progress-bar"></div></div>
+    <span id="summary" class="pill">Loading…</span>
+    <span id="jobsPill" class="pill" style="display:none"></span>
+  </div>
+  <div class="row">
+    <button class="btn active" data-filter="all">All</button>
+    <button class="btn" data-filter="todo">To review</button>
+    <button class="btn" data-filter="changes">Changes</button>
+    <button class="btn" data-filter="approved">Approved</button>
+    <button class="btn" id="autoAdv" title="When a beat ends, play the next one still to review">Auto-advance: Off</button>
+    <button class="btn btn-accent" id="copyNotes" title="Copy open notes as text (or run: python -m tools.tutorials notes EP)">Copy open notes</button>
+    <button class="btn" id="refresh">↻</button>
+  </div>
+</div></header>
+<main>
+  <p class="help" id="help"></p>
+  <details class="fullcut" id="fullcut" style="display:none"><summary>Full assembled video</summary><video id="fullVid" controls preload="metadata"></video></details>
+  <div id="root"></div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+const EP_ID = __EP_ID_JSON__;
+const qs = new URLSearchParams(location.search);
+let stage = qs.get("stage") || localStorage.getItem("rs-stage") || "voice";
+let filter = "all";
+let autoAdv = false;
+let S = null;            // state from /api/state
+let JOBS = [];
+const cardSig = {};      // beat id -> JSON signature of what the card shows
+
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = (t) => { const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(1).padStart(4, "0")}`; };
+const statusOf = (b) => stage === "voice" ? b.voice_status : b.status;
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg; el.style.display = "block";
+  clearTimeout(toast._t); toast._t = setTimeout(() => (el.style.display = "none"), 4000);
+}
+
+async function api(path, body) {
+  const res = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await res.json();
+  if (!res.ok || data.error) { toast(data.error || res.statusText); throw new Error(data.error); }
+  return data;
+}
+
+async function fetchState(force) {
+  S = await (await fetch("/api/state?t=" + Date.now())).json();
+  render(force);
+}
+
+async function pollJobs() {
+  try {
+    const prev = JSON.stringify(JOBS.map((j) => [j.id, j.state]));
+    JOBS = (await (await fetch("/api/jobs")).json()).jobs;
+    if (JSON.stringify(JOBS.map((j) => [j.id, j.state])) !== prev) {
+      const finished = JOBS.some((j) => j.state === "done" || j.state === "failed");
+      if (finished) await fetchState(false); else render(false);
+    }
+  } catch (e) {}
+  const busy = JOBS.some((j) => j.state === "queued" || j.state === "running");
+  setTimeout(pollJobs, busy ? 1200 : 4000);
+}
+
+function header() {
+  document.querySelectorAll("[data-stage]").forEach((b) => b.classList.toggle("active", b.dataset.stage === stage));
+  const c = S.counts[stage], n = S.total_beats;
+  document.getElementById("progBar").style.width = `${n ? Math.round((c.approved / n) * 100) : 0}%`;
+  document.getElementById("summary").textContent =
+    `${stage}: ${c.approved}/${n} approved · ${c.rebuilt} rebuilt · ${c.changes} changes · ${c.pending} pending`;
+  const active = JOBS.filter((j) => j.state === "queued" || j.state === "running");
+  const jp = document.getElementById("jobsPill");
+  jp.style.display = active.length ? "" : "none";
+  jp.textContent = active.map((j) => `${j.state === "running" ? "⟳" : "…"} ${j.kind} ${j.kind === "voice" ? "" : j.beat}`).join("  ");
+  document.getElementById("help").innerHTML = stage === "voice"
+    ? "Listen to each beat. Click a word to jump to it. Edit the narration and <b>Save &amp; re-voice</b> to hear the change. " +
+      "Approve once the voice is right: this locks the beat's length for recording."
+    : "Watch each beat. Click in the note box: the video pauses and the time is stamped. Pick a kind, type, <kbd>Enter</kbd>. " +
+      "<b>Rebuild draft</b> re-records one beat. A beat can only be approved when it has no open notes.";
+  const fc = document.getElementById("fullcut");
+  fc.style.display = stage === "picture" && S.final_url ? "" : "none";
+  if (S.final_url && document.getElementById("fullVid").getAttribute("src") !== S.final_url)
+    document.getElementById("fullVid").setAttribute("src", S.final_url);
+}
+
+function visible(b) {
+  const st = statusOf(b);
+  if (filter === "all") return true;
+  if (filter === "todo") return st !== "approved";
+  return st === filter;
+}
+
+function jobFor(b) {
+  const kind = stage === "voice" ? "voice" : "picture";
+  return [...JOBS].reverse().find((j) => j.kind === kind && (kind === "voice" || j.beat === b.id));
+}
+
+function render(force) {
+  if (!S) return;
+  header();
+  const root = document.getElementById("root");
+  if (force || root.dataset.stage !== stage) { root.innerHTML = ""; root.dataset.stage = stage; for (const k in cardSig) delete cardSig[k]; }
+  let lastChapter = null;
+  S.beats.forEach((b, i) => {
+    let h = root.querySelector(`[data-chapter="${b.chapter}"]`);
+    if (b.chapter !== lastChapter && !h) {
+      h = document.createElement("h2"); h.className = "chapter-heading"; h.dataset.chapter = b.chapter;
+      h.textContent = b.chapter_title; root.appendChild(h);
+    }
+    lastChapter = b.chapter;
+    const job = jobFor(b);
+    const sig = JSON.stringify([stage, b, job && [job.id, job.state]]);
+    let card = root.querySelector(`[data-card="${b.id}"]`);
+    if (card && cardSig[b.id] === sig) { card.style.display = visible(b) ? "" : "none"; return; }
+    if (card && card.contains(document.activeElement) && document.activeElement.tagName !== "BUTTON") return; // don't clobber typing
+    const fresh = buildCard(b, i, job);
+    if (card) card.replaceWith(fresh); else root.appendChild(fresh);
+    cardSig[b.id] = sig;
+    fresh.style.display = visible(b) ? "" : "none";
+  });
+}
+
+function buildCard(b, idx, job) {
+  const st = statusOf(b);
+  const items = b.items.filter((it) => it.stage === stage);
+  const open = items.filter((it) => it.state === "open").length;
+  const card = document.createElement("section");
+  card.className = `card st-${st}`;
+  card.dataset.card = b.id;
+  const kinds = S.note_kinds[stage];
+  const isVoice = stage === "voice";
+  const mediaUrl = isVoice ? b.audio_url : b.media_url;
+  const offset = isVoice ? b.audio_offset : 0;   // word times are beat-relative; the audio file starts after pause_before
+  const media = !mediaUrl
+    ? `<div class="nomedia">${isVoice ? "No audio yet: run tts" : "Not recorded yet: Rebuild draft"}</div>`
+    : isVoice ? `<audio class="media" controls preload="metadata" src="${mediaUrl}"></audio>`
+              : `<video class="media" controls preload="metadata" src="${mediaUrl}"></video>`;
+  const words = b.words.map((w, i) => `<span data-w="${i}" data-t="${w.t}">${esc(w.w)}</span>`).join(" ");
+  const jobHtml = job ? `<div class="job ${job.state === "failed" ? "failed" : ""}">${job.state === "running" ? "⟳ running…" :
+      job.state === "queued" ? "… queued" : job.state === "failed" ? "✗ failed\n" + esc(job.log) : "✓ rebuilt"}</div>` : "";
+  const quality = b.quality === "draft" ? "DRAFT" : b.quality === "hq" ? "HQ" : "—";
+
+  card.innerHTML = `
+    <div>
+      ${media}
+      ${isVoice ? `<textarea class="narr" spellcheck="true">${esc(b.narration)}</textarea>
+        <div class="row" style="margin-top:6px">
+          <button class="btn btn-accent" data-revoice disabled>Save &amp; re-voice</button>
+          ${b.voice_stale ? '<span class="pill warn">narration edited, not re-voiced yet</span>' : ""}
+          <span class="pill">${esc(b.word_timing || "no timing")}</span>
+        </div>`
+      : `<div class="row" style="margin-top:6px;justify-content:space-between">
+          <div class="row"><button class="btn" data-rate="0.75">0.75×</button><button class="btn active" data-rate="1">1×</button>
+          <button class="btn" data-rate="1.5">1.5×</button><button class="btn" data-loop>Loop</button></div>
+          <button class="btn btn-accent" data-rebuild>⟳ Rebuild draft</button></div>`}
+      ${jobHtml}
+      <div class="words">${words}</div>
     </div>
-  </header>
+    <div>
+      <div class="head">
+        <h3 class="title">${String(b.index).padStart(2, "0")}. ${esc(b.title)}</h3>
+        <div class="row"><span class="pill">${esc(b.id)}</span><span class="pill">${b.duration.toFixed(1)}s</span>
+          ${isVoice ? "" : `<span class="pill">${quality}</span>`}<span class="pill ${st}">${st.toUpperCase()}</span></div>
+      </div>
+      ${!isVoice && b.director_note ? `<p class="director">🎬 ${esc(b.director_note)}</p>` : ""}
+      ${!isVoice ? `<div class="narration">${esc(b.narration)}</div>` : ""}
+      <div class="row">
+        <button class="btn btn-approve ${st === "approved" ? "active" : ""}" data-status="approved" ${open ? `disabled title="${open} open note(s)"` : ""}>✓ Approve</button>
+        <button class="btn btn-changes ${st === "changes" ? "active" : ""}" data-status="changes">✎ Changes</button>
+        <button class="btn btn-pending ${st === "pending" ? "active" : ""}" data-status="pending">○ Pending</button>
+      </div>
+      <ul class="notes">${items.map(noteHtml).join("")}</ul>
+      <div class="addnote">
+        <span class="stamp" data-stamp>@0:00.0</span>
+        ${kinds.map((k, i) => `<button class="btn kind ${i === 0 ? "active" : ""}" data-kind="${k}">${k}</button>`).join("")}
+        <input type="text" placeholder="Note… (Enter to add)" data-noteinput />
+      </div>
+      <details class="more"><summary>Freeform notes${b.notes ? " ●" : ""}</summary><textarea data-free>${esc(b.notes)}</textarea></details>
+      ${!isVoice && b.actions.length ? `<details class="more"><summary>Action timeline (${b.actions.length})</summary><ul>${
+        b.actions.map((a) => `<li>${a.start_s.toFixed(2)}–${a.end_s.toFixed(2)}s ${esc(a.type)} ${esc(a.detail || "")}</li>`).join("")}</ul></details>` : ""}
+    </div>`;
 
-  <main>
-    <details class="fullcut" id="fullcutWrap" style="display:none;">
-      <summary>Full Assembled Video Preview ({ep_id_esc}_final.mp4)</summary>
-      <video id="fullcutVideo" controls preload="metadata"></video>
-    </details>
-    <div id="chunksRoot"></div>
-  </main>
+  const m = card.querySelector(".media");
+  let stampT = 0, kind = kinds[0];
+  const beatTime = () => (m ? m.currentTime + offset : 0);
+  const seek = (t) => { if (m) { m.currentTime = Math.max(0, t - offset); m.play().catch(() => {}); } };
 
-  <script>
-    const EP_ID = {json.dumps(ep.id)};
-    let currentFilter = "all";
-    let autoAdvance = false;
-    let stateData = null;
+  card.querySelectorAll("[data-w]").forEach((el) => el.addEventListener("click", () => seek(parseFloat(el.dataset.t))));
+  if (m) {
+    const spans = [...card.querySelectorAll("[data-w]")];
+    m.addEventListener("timeupdate", () => {
+      const t = beatTime();
+      let cur = -1;
+      spans.forEach((sp, i) => { if (parseFloat(sp.dataset.t) <= t) cur = i; });
+      spans.forEach((sp, i) => sp.classList.toggle("now", i === cur && !m.paused));
+    });
+    m.addEventListener("ended", () => {
+      if (!autoAdv) return;
+      const next = S.beats.slice(idx + 1).find((nb) => statusOf(nb) !== "approved" && visible(nb));
+      const nm = next && document.querySelector(`[data-card="${next.id}"] .media`);
+      if (nm) { nm.scrollIntoView({behavior: "smooth", block: "center"}); nm.play().catch(() => {}); }
+    });
+  }
+  card.querySelectorAll("[data-ts]").forEach((el) => el.addEventListener("click", () => seek(parseFloat(el.dataset.ts))));
+  card.querySelectorAll("[data-rate]").forEach((btn) => btn.addEventListener("click", () => {
+    if (m) m.playbackRate = parseFloat(btn.dataset.rate);
+    card.querySelectorAll("[data-rate]").forEach((x) => x.classList.toggle("active", x === btn));
+  }));
+  const loop = card.querySelector("[data-loop]");
+  if (loop) loop.addEventListener("click", () => { if (m) { m.loop = !m.loop; loop.classList.toggle("active", m.loop); } });
 
-    async function fetchState() {{
-      const res = await fetch("/api/state?t=" + Date.now());
-      stateData = await res.json();
-      render();
-    }}
+  card.querySelectorAll("[data-status]").forEach((btn) => btn.addEventListener("click", async () => {
+    await api("/api/review", {beat_id: b.id, stage, status: btn.dataset.status}); fetchState(false);
+  }));
+  card.querySelectorAll("[data-kind]").forEach((btn) => btn.addEventListener("click", () => {
+    kind = btn.dataset.kind; card.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("active", x === btn));
+    card.querySelector("[data-noteinput]").focus();
+  }));
+  const input = card.querySelector("[data-noteinput]");
+  const stampEl = card.querySelector("[data-stamp]");
+  input.addEventListener("focus", () => { if (m) m.pause(); stampT = beatTime(); stampEl.textContent = "@" + fmt(stampT); });
+  input.addEventListener("keydown", async (ev) => {
+    if (ev.key === "Escape") { input.value = ""; input.blur(); return; }
+    if (ev.key !== "Enter" || !input.value.trim()) return;
+    await api("/api/note", {beat_id: b.id, stage, kind, t: stampT, text: input.value.trim()});
+    input.value = ""; input.blur(); fetchState(false);
+  });
+  card.querySelectorAll("[data-note-state]").forEach((btn) => btn.addEventListener("click", async () => {
+    await api("/api/note_state", {ids: [btn.dataset.id], state: btn.dataset.noteState}); fetchState(false);
+  }));
+  const free = card.querySelector("[data-free]");
+  let ft = null;
+  free.addEventListener("input", () => { clearTimeout(ft); ft = setTimeout(() => api("/api/review", {beat_id: b.id, stage, notes: free.value}), 400); });
 
-    async function updateReview(beatId, patch) {{
-      const res = await fetch("/api/review", {{
-        method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ beat_id: beatId, ...patch }}),
-      }});
-      const updated = await res.json();
-      if (stateData) {{
-        stateData.counts = updated.counts;
-        const b = stateData.beats.find((x) => x.id === beatId);
-        if (b && updated.chunks && updated.chunks[beatId]) {{
-          b.status = updated.chunks[beatId].status;
-          b.notes = updated.chunks[beatId].notes;
-        }}
-        renderHeaderOnly();
-        const card = document.querySelector(`[data-card="${{beatId}}"]`);
-        if (card && b) {{
-          card.className = `chunk-card status-${{b.status}}`;
-          const pill = card.querySelector("[data-status-pill]");
-          if (pill) {{
-            pill.className = `pill s-${{b.status}}`;
-            pill.textContent = b.status.toUpperCase();
-          }}
-          card.querySelectorAll("[data-set-status]").forEach((btn) => {{
-            btn.classList.toggle("active", btn.dataset.setStatus === b.status);
-          }});
-          applyFilterToCard(card, b.status);
-        }}
-      }}
-    }}
+  const narr = card.querySelector("textarea.narr");
+  const revoice = card.querySelector("[data-revoice]");
+  if (narr) {
+    narr.addEventListener("input", () => (revoice.disabled = narr.value.trim() === b.narration.trim()));
+    revoice.addEventListener("click", async () => {
+      revoice.disabled = true;
+      await api("/api/narration", {beat_id: b.id, text: narr.value});
+      narr.blur(); pollNow();
+    });
+  }
+  const rebuild = card.querySelector("[data-rebuild]");
+  if (rebuild) rebuild.addEventListener("click", async () => { rebuild.disabled = true; await api("/api/rebuild", {beat_id: b.id, stage}); pollNow(); });
+  return card;
+}
 
-    function fmtTs(sec) {{
-      const m = Math.floor(sec / 60);
-      const s = (sec % 60).toFixed(1).padStart(4, "0");
-      return `[${{m}}:${{s}}]`;
-    }}
+function noteHtml(it) {
+  const acts = it.state === "done"
+    ? `<button class="btn" data-note-state="open" data-id="${it.id}">reopen</button>`
+    : it.state === "fixed"
+      ? `<button class="btn" data-note-state="done" data-id="${it.id}" title="The fix works">✓ ok</button><button class="btn" data-note-state="open" data-id="${it.id}" title="Not fixed yet">✗ reopen</button>`
+      : `<button class="btn" data-note-state="done" data-id="${it.id}" title="Drop this note">dismiss</button>`;
+  return `<li class="note ${it.state}"><span class="acts">${acts}</span>
+    <span class="ts" data-ts="${it.t}">${fmt(it.t)}</span><span class="pill">${esc(it.kind)}</span>
+    <span class="pill ${it.state === "open" ? "changes" : it.state === "fixed" ? "rebuilt" : ""}">${it.state}</span> ${esc(it.text)}
+    ${it.said ? `<div class="ctx">“${esc(it.said)}”${it.doing ? " · " + esc(it.doing) : ""}</div>` : ""}
+    ${it.fix ? `<div class="fix">fix: ${esc(it.fix)}</div>` : ""}</li>`;
+}
 
-    function applyFilterToCard(card, status) {{
-      const show = currentFilter === "all" || currentFilter === status;
-      card.style.display = show ? "" : "none";
-    }}
+function pollNow() { clearTimeout(pollNow._t); fetch("/api/jobs").then((r) => r.json()).then((d) => { JOBS = d.jobs; render(false); }); }
 
-    function renderHeaderOnly() {{
-      if (!stateData) return;
-      const {{ counts, total_beats }} = stateData;
-      const pct = total_beats ? Math.round(((counts.approved || 0) / total_beats) * 100) : 0;
-      document.getElementById("progBar").style.width = `${{pct}}%`;
-      document.getElementById("summaryText").textContent =
-        `${{counts.approved || 0}}/${{total_beats}} approved · ${{counts.changes || 0}} changes · ${{counts.pending || 0}} pending`;
-    }}
+document.querySelectorAll("[data-stage]").forEach((btn) => btn.addEventListener("click", () => {
+  stage = btn.dataset.stage; localStorage.setItem("rs-stage", stage); render(true);
+}));
+document.querySelectorAll("[data-filter]").forEach((btn) => btn.addEventListener("click", () => {
+  filter = btn.dataset.filter;
+  document.querySelectorAll("[data-filter]").forEach((x) => x.classList.toggle("active", x === btn));
+  render(true);
+}));
+document.getElementById("autoAdv").addEventListener("click", (ev) => {
+  autoAdv = !autoAdv; ev.target.textContent = `Auto-advance: ${autoAdv ? "On" : "Off"}`; ev.target.classList.toggle("active", autoAdv);
+});
+document.getElementById("refresh").addEventListener("click", () => fetchState(true));
+document.getElementById("copyNotes").addEventListener("click", async (ev) => {
+  const lines = [];
+  S.beats.forEach((b) => b.items.filter((it) => it.state !== "done").forEach((it) =>
+    lines.push(`- ${b.id} ${it.id} [${fmt(it.t)}] ${it.stage}/${it.kind} (${it.state}): ${it.text}`)));
+  await navigator.clipboard.writeText(lines.length ? lines.join("\n") : "No open notes.").catch(() => {});
+  ev.target.textContent = "Copied!"; setTimeout(() => (ev.target.textContent = "Copy open notes"), 1400);
+});
 
-    function render() {{
-      if (!stateData) return;
-      renderHeaderOnly();
-
-      const fcWrap = document.getElementById("fullcutWrap");
-      const fcVid = document.getElementById("fullcutVideo");
-      if (stateData.final_url) {{
-        fcWrap.style.display = "";
-        if (fcVid.getAttribute("src") !== stateData.final_url) {{
-          fcVid.setAttribute("src", stateData.final_url);
-        }}
-      }}
-
-      const root = document.getElementById("chunksRoot");
-      root.innerHTML = "";
-      let lastChapter = null;
-
-      stateData.beats.forEach((b, idx) => {{
-        if (b.chapter !== lastChapter) {{
-          lastChapter = b.chapter;
-          const ch = document.createElement("h2");
-          ch.className = "chapter-heading";
-          ch.textContent = b.chapter_title;
-          root.appendChild(ch);
-        }}
-
-        const card = document.createElement("section");
-        card.className = `chunk-card status-${{b.status}}`;
-        card.dataset.card = b.id;
-
-        const qLabel = b.quality === "draft" ? "DRAFT 15fps" : (b.quality === "hq" ? "FINAL 1080p" : "MISSING");
-        const qCls = b.quality === "draft" ? "q-draft" : "q-hq";
-        const actsHtml = (b.actions || [])
-          .filter((a) => !["frame", "select", "new_empty_board", "open_board", "hide_panels"].includes(a.type) || (a.end_s - a.start_s) >= 0.05)
-          .map((a) => `<li>${{a.start_s.toFixed(2)}}s → ${{a.end_s.toFixed(2)}}s · ${{a.type}} ${{a.detail || ""}}</li>`)
-          .join("");
-
-        const chunkCmd = `python -m tools.tutorials chunk ${{EP_ID}} ${{b.id}} --draft`;
-
-        card.innerHTML = `
-          <div class="video-col">
-            <video controls preload="metadata" data-vid="${{b.id}}" src="${{b.media_url}}"></video>
-            <div class="video-controls">
-              <div>
-                <button class="btn" data-rate="0.75">0.75×</button>
-                <button class="btn active" data-rate="1">1×</button>
-                <button class="btn" data-rate="1.25">1.25×</button>
-              </div>
-              <button class="btn" data-loop="0">Loop: Off</button>
-            </div>
-          </div>
-          <div class="info-col">
-            <div class="meta-head">
-              <h3 class="chunk-title">${{String(b.index).padStart(2, "0")}}. ${{b.title}}</h3>
-              <div class="badges">
-                <span class="pill">${{b.id}}</span>
-                <span class="pill">${{b.duration.toFixed(1)}}s</span>
-                <span class="pill ${{qCls}}">${{qLabel}}</span>
-                <span class="pill s-${{b.status}}" data-status-pill>${{b.status.toUpperCase()}}</span>
-              </div>
-            </div>
-            <div class="narration">${{b.narration}}</div>
-            <div class="status-bar">
-              <button class="btn btn-approve ${{b.status === "approved" ? "active" : ""}}" data-set-status="approved">✓ Approve</button>
-              <button class="btn btn-changes ${{b.status === "changes" ? "active" : ""}}" data-set-status="changes">✎ Needs Changes</button>
-              <button class="btn btn-pending ${{b.status === "pending" ? "active" : ""}}" data-set-status="pending">○ Pending</button>
-            </div>
-            <textarea class="notes" placeholder="Leave feedback with timestamps (e.g. [0:04.2] move menu closer)..."></textarea>
-            <div class="notes-actions">
-              <button class="btn" data-stamp>⏱ Stamp Time</button>
-              <span class="pill" data-saved-hint>Saved in review.json</span>
-            </div>
-            <div class="cmd-box">
-              <span>${{chunkCmd}}</span>
-              <button class="btn" data-copy-cmd>Copy</button>
-            </div>
-            ${{actsHtml ? `<details class="timeline"><summary>Action Timeline (${{(b.actions || []).length}} steps)</summary><ul>${{actsHtml}}</ul></details>` : ""}}
-          </div>
-        `;
-
-        const vid = card.querySelector("video");
-        const ta = card.querySelector("textarea.notes");
-        ta.value = b.notes || "";
-
-        card.querySelectorAll("[data-rate]").forEach((btn) => {{
-          btn.addEventListener("click", () => {{
-            vid.playbackRate = parseFloat(btn.dataset.rate);
-            card.querySelectorAll("[data-rate]").forEach((x) => x.classList.remove("active"));
-            btn.classList.add("active");
-          }});
-        }});
-
-        const loopBtn = card.querySelector("[data-loop]");
-        loopBtn.addEventListener("click", () => {{
-          vid.loop = !vid.loop;
-          loopBtn.textContent = vid.loop ? "Loop: On" : "Loop: Off";
-          loopBtn.classList.toggle("active", vid.loop);
-        }});
-
-        vid.addEventListener("ended", () => {{
-          if (!autoAdvance || vid.loop) return;
-          const next = stateData.beats.slice(idx + 1).find((nb) => nb.status !== "approved");
-          if (next) {{
-            const nextVid = document.querySelector(`video[data-vid="${{next.id}}"]`);
-            if (nextVid) {{
-              nextVid.scrollIntoView({{ behavior: "smooth", block: "center" }});
-              nextVid.play().catch(() => {{}});
-            }}
-          }}
-        }});
-
-        card.querySelectorAll("[data-set-status]").forEach((btn) => {{
-          btn.addEventListener("click", () => updateReview(b.id, {{ status: btn.dataset.setStatus }}));
-        }});
-
-        let saveTimer = null;
-        ta.addEventListener("input", () => {{
-          clearTimeout(saveTimer);
-          saveTimer = setTimeout(() => updateReview(b.id, {{ notes: ta.value }}), 350);
-        }});
-
-        card.querySelector("[data-stamp]").addEventListener("click", () => {{
-          const ts = fmtTs(vid.currentTime || 0);
-          const prefix = ta.value && !ta.value.endsWith("\\n") ? "\\n" : "";
-          ta.value = `${{ta.value}}${{prefix}}${{ts}} `;
-          ta.focus();
-          updateReview(b.id, {{ notes: ta.value, status: b.status === "approved" ? "changes" : b.status }});
-        }});
-
-        card.querySelector("[data-copy-cmd]").addEventListener("click", async (ev) => {{
-          await navigator.clipboard.writeText(chunkCmd).catch(() => {{}});
-          ev.target.textContent = "Copied!";
-          setTimeout(() => (ev.target.textContent = "Copy"), 1200);
-        }});
-
-        applyFilterToCard(card, b.status);
-        root.appendChild(card);
-      }});
-    }}
-
-    document.querySelectorAll("[data-filter]").forEach((btn) => {{
-      btn.addEventListener("click", () => {{
-        currentFilter = btn.dataset.filter;
-        document.querySelectorAll("[data-filter]").forEach((x) => x.classList.remove("active"));
-        btn.classList.add("active");
-        document.querySelectorAll("[data-card]").forEach((card) => {{
-          const bid = card.dataset.card;
-          const b = stateData.beats.find((x) => x.id === bid);
-          if (b) applyFilterToCard(card, b.status);
-        }});
-      }});
-    }});
-
-    document.getElementById("autoAdvBtn").addEventListener("click", (ev) => {{
-      autoAdvance = !autoAdvance;
-      ev.target.textContent = autoAdvance ? "Auto-Advance: On" : "Auto-Advance: Off";
-      ev.target.classList.toggle("active", autoAdvance);
-    }});
-
-    document.getElementById("refreshBtn").addEventListener("click", fetchState);
-
-    document.getElementById("copyFeedbackBtn").addEventListener("click", async (ev) => {{
-      if (!stateData) return;
-      const items = stateData.beats.filter((b) => b.status === "changes" || (b.status !== "approved" && (b.notes || "").trim()));
-      const md = items.length
-        ? items.map((b) => `- **${{b.id}}** [${{b.status}}]: ${{b.notes.trim() || "(needs rework)"}}`).join("\\n")
-        : "All reviewed chunks approved!";
-      await navigator.clipboard.writeText(md).catch(() => {{}});
-      ev.target.textContent = "Copied Feedback!";
-      setTimeout(() => (ev.target.textContent = "Copy Change Requests"), 1500);
-    }});
-
-    fetchState();
-  </script>
+fetchState(true).then(pollJobs);
+</script>
 </body>
 </html>
 """
 
 
 _RANGE_RE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+class JobQueue:
+    """Runs pipeline CLI commands one at a time in the background (recording is not parallel-safe)."""
+
+    def __init__(self, ep_id: str) -> None:
+        self.ep_id = ep_id
+        self.jobs: list[dict[str, Any]] = []
+        self._cv = threading.Condition()
+        self._next_id = 1
+        threading.Thread(target=self._worker, name="review-jobs", daemon=True).start()
+
+    def submit(self, kind: str, beat_id: str, args: list[str]) -> dict[str, Any]:
+        with self._cv:
+            for job in self.jobs:  # coalesce identical queued work
+                if job["state"] == "queued" and job["kind"] == kind and (kind == "voice" or job["beat"] == beat_id):
+                    return job
+            job = {
+                "id": self._next_id,
+                "kind": kind,
+                "beat": beat_id,
+                "args": args,
+                "state": "queued",
+                "started": None,
+                "ended": None,
+                "log": "",
+            }
+            self._next_id += 1
+            self.jobs.append(job)
+            self._cv.notify()
+            return job
+
+    def snapshot(self) -> list[dict[str, Any]]:
+        with self._cv:
+            return [{k: v for k, v in j.items() if k != "args"} for j in self.jobs[-30:]]
+
+    def _worker(self) -> None:
+        import subprocess
+        import sys
+        import time
+
+        from . import ROOT
+
+        while True:
+            with self._cv:
+                while not any(j["state"] == "queued" for j in self.jobs):
+                    self._cv.wait()
+                job = next(j for j in self.jobs if j["state"] == "queued")
+                job["state"] = "running"
+                job["started"] = time.time()
+            proc = subprocess.run(
+                [sys.executable, "-m", "tools.tutorials", *job["args"]],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+            )
+            out = (proc.stdout + proc.stderr).strip().splitlines()
+            with self._cv:
+                job["state"] = "done" if proc.returncode == 0 else "failed"
+                job["ended"] = time.time()
+                job["log"] = "\n".join(out[-12:])
 
 
 def make_review_handler(
@@ -718,6 +853,7 @@ def make_review_handler(
     """Create a thread-safe HTTP handler bound to ``ep_id_or_slug``."""
     ep = load_episode(ep_id_or_slug)
     ep_build_resolved = ((out_root or BUILD_DIR) / ep.id).resolve()
+    jobs = JobQueue(ep.id)
 
     class ReviewHandler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -750,6 +886,10 @@ def make_review_handler(
             if route == "/api/state":
                 state = build_review_state(ep_id_or_slug, out_root=out_root)
                 self._send_json(state)
+                return
+
+            if route == "/api/jobs":
+                self._send_json({"jobs": jobs.snapshot()})
                 return
 
             if route.startswith("/media/"):
@@ -834,29 +974,53 @@ def make_review_handler(
             self.send_error(HTTPStatus.NOT_FOUND)
 
         def do_POST(self) -> None:  # noqa: N802
-            parsed = urllib.parse.urlparse(self.path)
-            if parsed.path != "/api/review":
-                self.send_error(HTTPStatus.NOT_FOUND)
-                return
+            route = urllib.parse.urlparse(self.path).path
             length = int(self.headers.get("Content-Length", "0") or 0)
             body = self.rfile.read(length) if length > 0 else b"{}"
             try:
                 payload = json.loads(body.decode("utf-8"))
                 cur_ep = load_episode(ep_id_or_slug)
-                updated = set_chunk_review(
-                    cur_ep,
-                    str(payload["beat_id"]),
-                    status=payload.get("status"),
-                    notes=payload.get("notes"),
-                )
+                if route == "/api/review":
+                    set_chunk_review(
+                        cur_ep,
+                        str(payload["beat_id"]),
+                        status=payload.get("status"),
+                        notes=payload.get("notes"),
+                        stage=str(payload.get("stage", "picture")),
+                    )
+                    result: dict[str, Any] = {}
+                elif route == "/api/note":
+                    result = {"item": add_note(
+                        cur_ep,
+                        str(payload["beat_id"]),
+                        stage=str(payload["stage"]),
+                        kind=str(payload["kind"]),
+                        t=float(payload.get("t", 0.0)),
+                        text=str(payload.get("text", "")),
+                    )}
+                elif route == "/api/note_state":
+                    result = {"items": set_note_state(cur_ep, [str(x) for x in payload["ids"]], str(payload["state"]))}
+                elif route == "/api/narration":
+                    beat_id = str(payload["beat_id"])
+                    if beat_id not in {b.id for b in cur_ep.beats}:
+                        raise ValueError(f"Unknown beat id {beat_id!r}")
+                    write_script_narration(cur_ep.path.parent / "script.md", beat_id, str(payload["text"]))
+                    result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
+                elif route == "/api/rebuild":
+                    beat_id = str(payload["beat_id"])
+                    if beat_id not in {b.id for b in cur_ep.beats}:
+                        raise ValueError(f"Unknown beat id {beat_id!r}")
+                    if payload.get("stage") == "voice":
+                        result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
+                    else:
+                        result = {"job": jobs.submit("picture", beat_id, ["chunk", cur_ep.id, beat_id, "--draft"])}
+                else:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
             except Exception as exc:
                 self._send_json({"error": str(exc)}, code=HTTPStatus.BAD_REQUEST)
                 return
-
-            counts = {"approved": 0, "changes": 0, "pending": 0}
-            for ch in updated["chunks"].values():
-                counts[ch["status"]] = counts.get(ch["status"], 0) + 1
-            self._send_json({"ok": True, "counts": counts, "chunks": updated["chunks"]})
+            self._send_json({"ok": True, **result})
 
     return ReviewHandler
 
@@ -873,7 +1037,7 @@ def serve_review_studio(
     save_review(ep, load_review(ep))
     handler = make_review_handler(ep_id_or_slug, out_root=out_root)
     server = ThreadingHTTPServer((host, port), handler)
-    print(f"Chunk Review Studio for {ep.id} running at http://{host}:{port}", flush=True)
+    print(f"Review Studio for {ep.id} running at http://{host}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

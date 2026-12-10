@@ -169,6 +169,13 @@ class TutorialRecorder:
                 return True
         return False
 
+    def _settle_layout(self, passes: int = 4) -> None:
+        """Flush posted events (layout requests, deferred zero-timers) until widget geometry is stable."""
+        for _ in range(passes):
+            self.APP.sendPostedEvents()
+            self.APP.processEvents()
+            time.sleep(0.005)
+
     def _grab_window_frame(self, *, live_tick: bool = True) -> Any:
         """Pump Qt events (advancing live GIFs/animations) and grab a fresh window frame."""
         from PySide6.QtCore import QPoint
@@ -524,6 +531,11 @@ class TutorialRecorder:
             for i in range(n_frames):
                 if frames_written >= total_frames:
                     break
+                if frames_written == 0:
+                    # Setup actions at t=0 (opening a board, soloing the Attribute Editor...) leave layout
+                    # requests and zero-timers pending; flush them so frame 0 doesn't show a half-laid-out
+                    # dock that snaps into place on frame 1.
+                    self._settle_layout()
                 t_local = i / max(1, n_frames - 1)
                 img = render_fn(i, t_local)
                 if spotlight_node is not None:
@@ -2612,6 +2624,24 @@ class TutorialRecorder:
         return self.cursor_pos
 
 
+def resolve_beat_anchors(beat: BeatSpec, t_entry: dict[str, Any]) -> BeatSpec:
+    """Return ``beat`` with narration-anchored action times resolved to seconds."""
+    import dataclasses
+
+    from .align import AnchorError, beat_words, resolve_actions
+
+    words = beat_words(t_entry, beat.narration)
+    try:
+        actions = resolve_actions(beat.actions, words)
+    except AnchorError as exc:
+        raise AnchorError(f"{beat.id}: {exc}") from exc
+    total = float(t_entry.get("total_duration", 0.0))
+    for act in actions:
+        if act.type == "wait_until" and total and float(act.params.get("time", 0.0)) > total:
+            print(f"warning: {beat.id}: wait_until {act.params['time']:.2f}s is past the beat end ({total:.2f}s)")
+    return dataclasses.replace(beat, actions=actions)
+
+
 def record_episode(
     ep_id_or_slug: str,
     *,
@@ -2700,6 +2730,7 @@ def record_episode(
                 elif bid in prev_shots:
                     saved_shots[beat.id] = prev_shots[bid]
                 continue
+            beat = resolve_beat_anchors(beat, t_entry)
             shot = recorder.record_beat(
                 beat,
                 float(t_entry["total_duration"]),

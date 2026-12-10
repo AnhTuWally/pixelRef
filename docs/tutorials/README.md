@@ -61,3 +61,43 @@ python -m tools.tutorials boards ep01
 # Synthesise voiceover + record 1080p app footage + edit final MP4 + YouTube chapters
 python -m tools.tutorials render ep01 --tts-engine edge-tts
 ```
+
+### Timing actions to the narration
+
+Instead of hand-tuned seconds, any action can start on a phrase the narrator says, so a
+re-worded or re-synthesised beat stays in sync:
+
+```yaml
+- type: draw_render_area
+  at: "drag across"                     # start when the voice says these words
+  tab_wait_until: "magic export"        # every *wait_until field takes a phrase too
+  resize_wait_until: {at: "exact pixel size", edge: end, offset: -0.3}
+```
+
+- `at` / `*wait_until` / `wait_until.time` accept seconds (as before), a phrase, or
+  `{at, offset, edge: start|end, occurrence}`. Phrases match the narration words, ignoring case and punctuation.
+- `validate` fails if a phrase is no longer in the narration.
+- `python -m tools.tutorials timeline wf01 [--beat b02_…] [--words]` lists each action's time against
+  the narration and suggests a phrase anchor for every hard-coded number.
+
+Word times come from the TTS engine when it reports them (edge-tts), else from forced
+alignment of the audio if `faster-whisper` is installed (`pip install faster-whisper`; model via
+`PIXELREF_ALIGN_MODEL`, default `base.en`), else they are estimated from character counts.
+`timeline` shows which source a beat used. Captions use the same word times.
+
+### Making an episode: milestones and review
+
+| Milestone | Command | Review |
+| --- | --- | --- |
+| M0/M1 Outline & script | `python -m tools.tutorials new ep04`, then edit `script.md` + `episode.yaml` | read it |
+| M2 Voice | `tts ep04`, then `review ep04` → **Voice** tab | listen; edit narration in the page and **Save & re-voice**; approve to lock beat lengths |
+| M3 Board | `boards ep04` (add a builder to `board_builder.py` first) | open the `.pxref` |
+| M4 Picture | **Rebuild draft** in the page (or `chunk ep04 <beat> --draft`) → **Picture** tab | watch; add notes; approve |
+| M5 Final | `edit ep04` | full cut at the top of the Picture tab |
+
+Notes in the review page are typed (`script`, `voice`, `timing`, `motion`, `glitch`) and stamped with the
+playback time when you click into the note box. A beat can't be approved while it has **open** notes.
+`python -m tools.tutorials notes ep04` lists them with the words being said and the action running at
+that moment; after a fix, `notes ep04 --fixed n3 n4 --fix "what changed"` marks them for re-checking.
+Rebuilding moves a beat from *changes* to *rebuilt*; re-voicing an approved beat sends its voice and
+picture back to *pending*, since the recording no longer matches the audio.

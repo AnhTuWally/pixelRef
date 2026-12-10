@@ -10,7 +10,8 @@ from . import EPISODES_DIR
 from .board_builder import BUILDERS, build_episode_boards
 from .editor import build_audio_preview, edit_episode, mux_beats
 from .recorder import record_episode
-from .review_server import serve_review_studio
+from .review_server import mark_rebuilt, open_notes_report, serve_review_studio, set_note_state
+from .scaffold import scaffold_episode
 from .schema import collect_live_shortcuts, load_episode, validate_episode
 from .storyboard import generate_storyboard
 from .tts import audition_voices, select_audition_voice, synthesize_episode
@@ -90,6 +91,22 @@ def main(argv: list[str] | None = None) -> int:
     p_ren.add_argument("--music", type=Path, help="Optional background music track")
     p_ren.add_argument("--no-music", action="store_true", help="Disable automatic background music")
 
+    p_new = sub.add_parser("new", help="Scaffold an episode folder from its series_manifest.yaml entry")
+    p_new.add_argument("episode", help="Episode ID from series_manifest.yaml (e.g. ep04)")
+
+    p_notes = sub.add_parser("notes", help="List open review notes with what was said/done at each time; mark fixes")
+    p_notes.add_argument("episode", help="Episode ID or slug")
+    p_notes.add_argument("--stage", choices=("voice", "picture"), help="Only one review stage")
+    p_notes.add_argument("--fixed", nargs="+", metavar="NOTE", help="Mark note id(s) fixed (reviewer re-checks them)")
+    p_notes.add_argument("--done", nargs="+", metavar="NOTE", help="Mark note id(s) done")
+    p_notes.add_argument("--reopen", nargs="+", metavar="NOTE", help="Mark note id(s) open again")
+    p_notes.add_argument("--fix", default="", help="With --fixed: what was changed (shown to the reviewer)")
+
+    p_tl = sub.add_parser("timeline", help="Show action times against narration words; suggest phrase anchors")
+    p_tl.add_argument("episode", help="Episode ID or slug")
+    p_tl.add_argument("--beat", action="append", dest="beats", help="Only these beat ID(s)")
+    p_tl.add_argument("--words", action="store_true", help="Also list every narration word with its time")
+
     p_sb = sub.add_parser("storyboard", help="Build Stage-1 GIF storyboard website (validate -> boards -> record -> GIFs -> HTML)")
     p_sb.add_argument("episode", help="Episode ID or slug (e.g. wf01)")
     p_sb.add_argument("--mode", choices=("offscreen", "window"), default="offscreen")
@@ -125,6 +142,9 @@ def main(argv: list[str] | None = None) -> int:
         timings = synthesize_episode(ep, engine_name=args.engine, voice=args.voice, force=args.force)
         total = sum(b["total_duration"] for b in timings["beats"])
         print(f"synthesised {len(timings['beats'])} beats ({total:.1f}s) using {timings['engine']} [{timings['voice']}]")
+        if timings["synthesized"]:
+            print("new audio:", ", ".join(timings["synthesized"]))
+            mark_rebuilt(ep, timings["synthesized"], "voice")
         return 0
 
     if args.cmd == "audition":
@@ -177,7 +197,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ERROR: {e}")
             return 1
         if not args.skip_tts:
-            synthesize_episode(ep)
+            synth = synthesize_episode(ep)["synthesized"]
+            if synth:
+                mark_rebuilt(ep, synth, "voice")
         sel_beats = [b.strip() for raw in args.beats for b in raw.split(",") if b.strip()] or None
         if sel_beats is None and not args.unapproved:
             raise SystemExit("Specify beat ID(s) or --unapproved for `chunk`.")
@@ -197,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
                 force=True,
                 draft=args.draft,
             )
+        if recorded:
+            mark_rebuilt(ep, recorded, "picture")
         dt = time.time() - t0
         print(
             f"chunk {ep.id}: recorded {len(recorded)} beat(s) ({recorded}), "
@@ -225,6 +249,42 @@ def main(argv: list[str] | None = None) -> int:
         out = edit_episode(ep.id, music_path=args.music, no_music=args.no_music)
         for k, v in out.items():
             print(f"{k}: {v}")
+        return 0
+
+    if args.cmd == "new":
+        for path in scaffold_episode(args.episode):
+            print("created:", path)
+        return 0
+
+    if args.cmd == "notes":
+        ep = load_episode(args.episode)
+        for ids, state in ((args.fixed, "fixed"), (args.done, "done"), (args.reopen, "open")):
+            if ids:
+                for item in set_note_state(ep, ids, state, fix=args.fix if state == "fixed" else ""):
+                    print(f"{item['id']} -> {state}")
+        if not (args.fixed or args.done or args.reopen):
+            print(open_notes_report(ep.id, stage=args.stage))
+        return 0
+
+    if args.cmd == "timeline":
+        import json
+
+        from . import BUILD_DIR
+        from .align import beat_words, describe_beat_timing
+
+        ep = load_episode(args.episode)
+        timings_path = BUILD_DIR / ep.id / "audio" / "timings.json"
+        if not timings_path.exists():
+            raise SystemExit(f"Missing {timings_path}; run `tts {ep.id}` first.")
+        entries = {b["id"]: b for b in json.loads(timings_path.read_text(encoding="utf-8"))["beats"]}
+        wanted = {b.strip() for raw in (args.beats or []) for b in raw.split(",") if b.strip()}
+        for beat in ep.beats:
+            if (wanted and beat.id not in wanted) or beat.id not in entries:
+                continue
+            for line in describe_beat_timing(beat, entries[beat.id]):
+                print(line)
+            if args.words:
+                print("    " + "  ".join(f"{w['word']}@{w['start']:.2f}" for w in beat_words(entries[beat.id], beat.narration)))
         return 0
 
     if args.cmd == "storyboard":

@@ -10,6 +10,7 @@ from typing import Any
 import yaml
 
 from . import ASSETS_DIR, BOARDS_DIR, EPISODES_DIR, MANIFEST_PATH, PRONUNCIATION_PATH, ROOT
+from .align import check_anchor, is_anchor, iter_time_fields
 
 SUPPORTED_ACTIONS = frozenset({
     "title_card",
@@ -214,6 +215,43 @@ def parse_script_md(path: Path) -> dict[str, str]:
     return sections
 
 
+def write_script_narration(script_path: Path, beat_id: str, narration: str) -> None:
+    """Replace the spoken lines of ``## <beat_id>`` in ``script.md`` (stage directions are kept).
+
+    The section is appended if missing. Line endings of an existing file are preserved.
+    """
+    text = script_path.read_bytes().decode("utf-8") if script_path.exists() else ""
+    nl = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines()
+    body = [ln for ln in re.sub(r"\s+", " ", narration).strip().split("\n")]
+    start = next(
+        (i for i, ln in enumerate(lines) if ln.strip().startswith("## ") and ln.strip()[3:].split()[:1] == [beat_id]),
+        None,
+    )
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines += [f"## {beat_id}", "", *body, ""]
+    else:
+        end = next((i for i in range(start + 1, len(lines)) if lines[i].strip().startswith("## ")), len(lines))
+        section = lines[start + 1 : end]
+        keep: list[str] = []
+        in_comment = False
+        for ln in section:
+            st = ln.strip()
+            if in_comment or st.startswith("<!--"):
+                keep.append(ln)
+                in_comment = "-->" not in st
+            elif st.startswith(">") or st == "---":
+                keep.append(ln)
+        trailing_rule = bool(keep) and keep[-1].strip() == "---"
+        if trailing_rule:
+            keep = keep[:-1]
+        new_section = [""] + ([*keep, ""] if keep else []) + body + [""] + (["---", ""] if trailing_rule else [])
+        lines[start + 1 : end] = new_section
+    script_path.write_bytes((nl.join(lines) + nl).encode("utf-8"))
+
+
 def load_episode(ep_id_or_slug: str) -> EpisodeSpec:
     ep_dir = resolve_episode_dir(ep_id_or_slug)
     yaml_path = ep_dir / "episode.yaml"
@@ -368,6 +406,15 @@ def validate_episode(
         for idx, action in enumerate(beat.actions):
             if action.type not in SUPPORTED_ACTIONS:
                 errors.append(f"{ep.id}/{beat.id} action[{idx}]: unsupported action {action.type!r}")
+            for _container, key, value in iter_time_fields(action.type, action.params):
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    continue
+                if not is_anchor(value):
+                    errors.append(f"{ep.id}/{beat.id} action[{idx}] {key}: expected seconds or a phrase, got {value!r}")
+                    continue
+                problem = check_anchor(beat.narration, value)
+                if problem:
+                    errors.append(f"{ep.id}/{beat.id} action[{idx}] {key}: {problem}")
             if action.type == "import_image":
                 src = action.params.get("asset") or action.params.get("path")
                 if src:
