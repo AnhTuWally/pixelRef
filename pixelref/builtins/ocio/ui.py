@@ -916,12 +916,12 @@ def activate_ocio_ui(ui: Any) -> None:
               icon="label", checked=lambda: tags.shown)
     ui.menu("canvas", "ocio.toggle_tags", path="File/Preferences/Colour Management", group="ocio.mode", order=3)
 
-    # ---- The LUT (.cube) effect: any image -------------------------------------------------------
+    # ---- The LUT effect: any image -----------------------------------------------------------------
 
     ui.contribute("effects.processors", ("lut", lut_effect))
 
     def add_lut_effect() -> list[str]:
-        """Add a LUT (.cube) effect to the selected images: pick the LUT file."""
+        """Add a LUT effect to the selected images: pick the LUT file (.cube, .3dl, .csp, .clf…)."""
         names = list(session.selection.names)
         if not names:
             ui.status("Select the images to grade first")
@@ -929,12 +929,10 @@ def activate_ocio_ui(ui: Any) -> None:
         path = pick_lut_file(app.main_window(), api.prefs, "")
         if not path:
             return []
-        from . import cube
-
         try:
-            cube.load(path)
-        except ValueError as exc:
-            ui.status(f"Not a usable .cube LUT: {exc}")
+            effect_lut(path)
+        except (ImportError, ValueError) as exc:
+            ui.status(f"Not a usable LUT: {exc}")
             return []
         return app.run_command("effects.add", "lut", names, path=path) or []
 
@@ -947,7 +945,7 @@ def activate_ocio_ui(ui: Any) -> None:
     api.reload_hooks.append(refresh_effects)
     ui.track(lambda: refresh_effects in api.reload_hooks and api.reload_hooks.remove(refresh_effects))
     ui.command("add_lut_effect", add_lut_effect, undoable=False, echo=False)
-    ui.action("ocio.add_lut_effect", "ocio.add_lut_effect", "Add LUT Effect (.cube)…",
+    ui.action("ocio.add_lut_effect", "ocio.add_lut_effect", "Add LUT Effect…",
               keywords="lut cube effect grade look color colour filter png jpg image", category="Effects",
               icon="effects", enabled=lambda: bool(session.selection.names))
     ui.menu("canvas", "ocio.add_lut_effect", path="Effects/Add", group="effects.add.lut_file", order=0,
@@ -957,17 +955,46 @@ def activate_ocio_ui(ui: Any) -> None:
 _lut_errors: set[str] = set()  # LUT files already reported (the effect runs on every redraw)
 
 
+def effect_lut(path: str) -> Any:
+    """``apply(rgb) -> rgb`` (…×3 float32, 0…1) of the LUT file at ``path`` for the *LUT* effect:
+    read by OCIO when it is installed (every format it reads, tetrahedral, exactly as a board or
+    image LUT), else by pixelRef's own ``.cube`` reader, which also takes the ``.cube`` files
+    OCIO refuses (``LUT_IN_VIDEO_RANGE``). Raises ``ValueError`` (``ImportError``: no numpy)."""
+    import numpy as np
+
+    from . import cube
+
+    try:
+        cpu = cfg.file_lut_cpu(path)
+    except ImportError:
+        cpu, error = None, None
+    except ValueError as exc:
+        cpu, error = None, exc
+    if cpu is not None:
+        def apply(rgb: Any) -> Any:
+            out = np.ascontiguousarray(rgb, dtype=np.float32).copy()
+            cpu.applyRGB(out)
+            return out
+
+        return apply
+    try:
+        lut = cube.load(path)
+    except ValueError:
+        if error is not None and not str(path).lower().endswith(".cube"):
+            raise error from None  # not a .cube: OCIO's reason is the one that matters
+        raise
+    return lut.apply
+
+
 def lut_effect(image: QImage, params: dict[str, Any], _fx: Any) -> QImage:
-    """effects.processors ``lut``: the picture's colours (straight alpha, 0…1) through a .cube LUT."""
+    """effects.processors ``lut``: the picture's colours (straight alpha, 0…1) through a LUT file."""
     path = str(params.get("path", "") or "").strip()
     if not path:
         return image
     try:
         import numpy as np
 
-        from . import cube
-
-        lut = cube.load(path)
+        apply = effect_lut(path)
     except (ImportError, ValueError) as exc:
         if path not in _lut_errors:
             _lut_errors.add(path)
@@ -980,7 +1007,7 @@ def lut_effect(image: QImage, params: dict[str, Any], _fx: Any) -> QImage:
     # ARGB32 is 0xAARRGGBB: B, G, R, A bytes in memory (little-endian).
     pixels = np.frombuffer(source.constBits(), np.uint8, count=stride * height).reshape(height, stride)
     pixels = pixels[:, :width * 4].reshape(height, width, 4)
-    graded = lut.apply(pixels[..., 2::-1].astype(np.float32) * (1.0 / 255.0))
+    graded = apply(pixels[..., 2::-1].astype(np.float32) * (1.0 / 255.0))
     out = np.empty((height, width, 4), np.uint8)
     out[..., :3] = np.clip(graded[..., ::-1] * 255.0 + 0.5, 0, 255)
     out[..., 3] = pixels[..., 3]

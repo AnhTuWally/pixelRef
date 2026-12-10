@@ -748,6 +748,48 @@ def test_log_plates_reach_ocio_as_code_values():
         h.close()
 
 
+def test_lut_effect_reads_luts_as_board_luts_do():
+    """The LUT effect goes through OCIO (every format it reads, tetrahedral: the same pixels as a
+    board LUT), and falls back to pixelRef's .cube reader for the cubes OCIO refuses."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+    import PyOpenColorIO as ocio
+    from PySide6.QtGui import QColor, QImage
+
+    from pixelref.builtins.ocio import cube
+    from pixelref.builtins.ocio.ui import effect_lut, lut_effect
+
+    folder = TMP / "luts"
+    folder.mkdir(parents=True, exist_ok=True)
+    spi = folder / "square.spi1d"  # a format only OCIO reads
+    spi.write_text("Version 1\nFrom 0.0 1.0\nLength 256\nComponents 1\n{\n"
+                   + "\n".join(f"{(i / 255) ** 2}" for i in range(256)) + "\n}\n", encoding="utf-8")
+    shaped = folder / "shaped.cube"  # Resolve: 1D shaper then 3D
+    rows3 = "\n".join(f"{(r / 16) ** 2} {(g / 16) ** 2} {(b / 16) ** 2}"
+                      for b in range(17) for g in range(17) for r in range(17))
+    shaped.write_text("LUT_1D_SIZE 64\nLUT_3D_SIZE 17\n" + "\n".join(f"{(i / 63) ** 0.5} " * 3 for i in range(64))
+                      + "\n" + rows3 + "\n", encoding="utf-8")
+    video = folder / "video.cube"  # OCIO refuses LUT_IN_VIDEO_RANGE
+    video.write_text("LUT_3D_SIZE 17\nLUT_IN_VIDEO_RANGE\n" + rows3 + "\n", encoding="utf-8")
+    rgb = np.array([[0.2, 0.5, 0.9], [0.05, 0.3, 0.7]], np.float32)
+    for path in (spi, shaped):
+        want = rgb.copy()
+        ocio.Config.CreateRaw().getProcessor(ocio.FileTransform(src=str(path), interpolation=ocio.INTERP_BEST)
+                                             ).getDefaultCPUProcessor().applyRGB(want)
+        assert np.allclose(effect_lut(str(path))(rgb), want, atol=1e-6), path.name
+    assert np.allclose(effect_lut(str(video))(rgb), cube.load(str(video)).apply(rgb), atol=1e-6), "the fallback"
+    image = QImage(4, 2, QImage.Format_ARGB32)
+    image.fill(QColor(200, 100, 50, 128))
+    got = lut_effect(image, {"path": str(spi)}, None).pixelColor(1, 1)
+    assert abs(got.red() - round((200 / 255) ** 2 * 255)) <= 1 and got.alpha() == 128, got.getRgb()
+    try:
+        effect_lut(str(folder / "nonsense.3dl"))
+        raise AssertionError("a missing LUT should raise")
+    except ValueError as exc:
+        assert "not found" in str(exc)
+
+
 def test_colour_button_lut_effect_and_tags():
     if not HAVE_OCIO:
         skip("needs PyOpenColorIO, OpenEXR and numpy")
@@ -1068,6 +1110,65 @@ def _tagged_picture(name: str, space: str, fmt: str = "PNG"):
     path = TMP / "pictures" / name
     assert image.save(str(path), fmt, 100), path
     return path
+
+
+def test_wide_profiles_reach_ocio_unclipped():
+    """A scene picture whose profile no OCIO space matches (ProPhoto) is made linear Rec.2020 as
+    float by Qt, then OCIO: not 8-bit sRGB first, which clips its saturated colours."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    from pixelref.builtins.ocio import config as cfg
+    from pixelref.builtins.ocio.imaging import convert_profile
+
+    path = _tagged_picture("icc_prophoto.png", "ProPhotoRgb")
+    h = make()
+    try:
+        api = _fresh(h)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.run("ocio.set_image_color", [name], role="scene")
+        found = h.run("ocio.image_color", name)
+        assert found["input"] == "Linear Rec.2020" and found["input_reason"].startswith("profile_wide:"), found
+        assert "made linear Rec.2020 (as float) by Qt first" in found["text"], found["text"]
+        assert "made sRGB first" not in found["text"]
+        # What Qt and OCIO make of it: Qt to linear Rec.2020 (float), OCIO through the view.
+        wide = convert_profile(QImage(str(path)), cfg.QT_LINEAR_2020).convertToFormat(QImage.Format_RGBA32FPx4)
+        rgba = np.frombuffer(wide.constBits(), np.float32, count=wide.width() * wide.height() * 4).reshape(
+            wide.height(), wide.width(), 4).copy()
+        alpha = rgba[..., 3].copy()
+        api.display().processor("Linear Rec.2020", None).applyRGBA(rgba)
+        want = np.clip(rgba * 255.0 + 0.5, 0, 255).astype(np.int16)
+        want[..., 3] = np.round(alpha * 255.0)
+        got = _pixels(_shown(h, name).pixmap().toImage())
+        assert _opaque_diff(got, want) <= 1, _opaque_diff(got, want)
+        # The picker: the stored value under the profile's name, its linear value through Rec.2020.
+        sample = h.run("ocio.sample", name, 47, 0)
+        assert sample["space"] == found["profile"] and sample["linear"] is not None, sample
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_linear_8_16_bit_input_runs_the_exact_transform():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+
+    from pixelref.builtins.ocio import config as cfg
+
+    display = cfg.make_display(cfg.BUILTIN)
+    # 16-bit pixels tagged linear: the exact transform, not a 65³ LUT that loses the shadows.
+    ramp = np.zeros((1, 512, 4), np.uint16)
+    ramp[0, :, :3] = np.linspace(0, 1300, 512).astype(np.uint16)[:, None]  # the bottom 2 %
+    ramp[..., 3] = 65535
+    got = ramp.copy()
+    cfg.processor(display, "Linear Rec.709 (sRGB)", None, "u16").applyRGBA(got)
+    exact = (ramp / 65535.0).astype(np.float32)
+    cfg.processor(display, "Linear Rec.709 (sRGB)", None, "f32").applyRGBA(exact)
+    error = np.abs(got[..., :3].astype(np.float64) - np.clip(exact[..., :3], 0, 1) * 65535.0).max()
+    assert error < 4, f"{error:.0f} 16-bit levels off (a baked 65³ LUT: about 410)"
 
 
 def test_embedded_profiles_convert_only_when_they_should():

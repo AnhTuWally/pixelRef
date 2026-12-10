@@ -1,6 +1,6 @@
 # Design notes: colour management, where to go next
 
-Status: **Phases A and B done (2026-12-10); C, D planned.** A pipeline review of the OCIO system found
+Status: **all four phases done (2026-12-10); dither tried and backed out (see Phase D).** A pipeline review of the OCIO system found
 eight issues. The four that gave wrong pictures with no way round them are fixed (`80dd861`;
 changelog *Fixed — Colour management*):
 
@@ -127,40 +127,52 @@ light, with no processor per exposure value, no dynamic property and no thread q
   ACEScct and ACEScc, with no file read between them; a linear one as before; a Raw DPX
   shows its code values.
 
-## Phase C: one LUT engine (medium)
+## Phase C: one LUT engine (done 2026-12-10)
 
-**Problem.** The *LUT (.cube)* effect uses `ocio/cube.py` (numpy, trilinear); a board or
-image LUT uses OCIO's `FileTransform` (best interpolation). The same `.cube` looks slightly
-different in the two places. `cube.py` also ignores `LUT_IN_VIDEO_RANGE` and refuses
+**Problem.** The *LUT (.cube)* effect used `ocio/cube.py` (numpy, trilinear); a board or
+image LUT uses OCIO's `FileTransform` (best interpolation). The same `.cube` looked slightly
+different in the two places. `cube.py` also ignored `LUT_IN_VIDEO_RANGE` and refused
 Resolve's 1D shaper + 3D cubes.
 
-**Plan.**
-- The effect applies its LUT through OCIO when OCIO is installed (`FileTransform`,
-  tetrahedral, on the display pixels as today), with `cube.py` kept as the fallback without
-  it. Every format OCIO reads then works in the effect (`.3dl`, `.csp`, `.clf`…): widen its
-  file filter to `LUT_FILTER`.
-- Rename the effect *LUT* (its id `lut` stays, so saved boards load).
-- Tests: the effect and a board LUT give the same pixels for one `.cube`; a 1D + 3D cube
-  loads; the fallback path still works with OCIO hidden.
+**Checked before building.** OCIO 2.6 reads Resolve's shaper + 3D cubes, but *refuses*
+`.cube` files with `LUT_IN_VIDEO_RANGE` / `LUT_OUT_VIDEO_RANGE` (neither of its cube readers
+knows the tags). So the fallback can't only be for machines without OCIO.
 
-## Phase D: film and precision (small each; do when a show needs them)
+**Built.**
+- `ui.effect_lut`: the effect's LUT through OCIO (`config.file_lut_cpu`, a raw config, kept per
+  file stamp, tetrahedral), else `cube.py`: without OCIO, and for the files OCIO refuses. The
+  file picker already offered every format.
+- `cube.py` now reads shaper + 3D cubes (each part with its own input range) and the video
+  range tags (legal range 64…940 of 1023, mapped to and from full range: an assumption about
+  Resolve's meaning, which no spec pins down).
+- The effect is called *LUT* (*Add LUT Effect…*); its id `lut` is unchanged, so saved boards
+  load.
+- Tests: the effect equals OCIO for a `.spi1d` (an OCIO-only format) and a shaper cube; a video
+  cube falls back to `cube.py`; `cube.py`'s shaper, ranges and video tags on their own.
 
-- **Video-range DPX.** 10-bit video DPX is usually legal range (64–940) but is read as full
-  range. The image element header has reference low/high code values (offsets 784 and 792):
-  scale by them when set, else by the transfer (video → legal). Test with a written legal-range
-  DPX.
-- **16-bit linear through the bake.** For *linear* 16-bit input the 65³ LUT is off by up to
-  1.3 8-bit levels in the shadows (**checked**: 337 16-bit levels; encoded input stays within
-  about a quarter of a level). Skip the bake when the input space is linear
-  (`isColorSpaceLinear`) and run the exact processor at float precision: rare enough that
-  the speed doesn't matter.
-- **Wide-gamut ICC profiles.** A scene image whose embedded profile isn't in
-  `PROFILE_SPACES` is converted to sRGB by Qt before OCIO, clipping out-of-sRGB colours.
-  Convert it to a linear wide space as float instead (Qt can target linear Rec.2020 in
-  `RGBA32FPx4`), then OCIO from *Linear Rec.2020*.
-- **Banding in the EXR path.** It quantises to 8 bits without dither; dark gradients through
-  ACES 2.0 band. Add a small ordered dither (±0.5 level) before quantising. Check it doesn't
-  show at 1:1 on flat colours, and that pixel tests allow ±1.
+## Phase D: film and precision (done 2026-12-10, except dither)
+
+- **Video-range DPX (done).** Video DPX was read as full range. Now the header's reference
+  low/high data codes (offsets 784 and 792) set its black and white when they're plausible
+  (spanning at least half the code range); else video is legal range (16…235 scaled to the bit
+  depth: 64…940 at 10 bits) and sRGB full range. Log and linear frames are untouched (the
+  Cineon curve has its own black and white). Applied before the curve, so it holds for code
+  values sent to OCIO too. The format line says *legal range*.
+- **8/16-bit linear input (done).** A scene image tagged with a linear space skips the 65³ LUT
+  and runs the exact transform. **Checked:** on a 16-bit shadow ramp the LUT was 413 16-bit
+  levels off, the exact transform 0.5.
+- **Wide-gamut ICC profiles (done).** A scene image whose profile no OCIO space matches is
+  converted by Qt to linear Rec.2020 as float (`RGBA32FPx4`; **checked**: a ProPhoto green
+  outside sRGB keeps its value, slightly negative channels included, where 8-bit sRGB crushed
+  it to 0, 255, 0), then OCIO from *Linear Rec.2020*. The picker shows the stored value under
+  the profile's name and its linear value through the same route.
+- **Dither in the EXR path: tried, backed out.** An ordered 4×4 dither before the 8-bit
+  quantise did remove the bands in dark gradients, but it also patterns every *flat* colour
+  that falls between two levels (0.18 grey at 46.3 became a 46/47 mix). Nine tests caught it:
+  they check that pixelRef shows exactly the value OCIO computes, rounded. For a reference
+  board, predictable displayed values (the picker's *As shown*, matching OCIO and Nuke) matter
+  more than smooth dark gradients. If banding ever matters more, make it a preference, off
+  by default, or keep the EXR path at 16 bits on 10-bit displays.
 
 ## Not planned (recorded so they aren't re-discovered)
 
@@ -180,5 +192,5 @@ Resolve's 1D shaper + 3D cubes.
 | --- | --- | --- | --- |
 | A | A1 HDR displays, A2 bake speed, A3 luma | done | low |
 | B | exposure in linear light | done | low (simpler than planned) |
-| C | one LUT engine | ~1 day | low |
-| D | video range, 16-bit linear, ICC, dither | ½ day each | low |
+| C | one LUT engine | done | low |
+| D | video range, 16-bit linear, ICC (dither backed out) | done | low |

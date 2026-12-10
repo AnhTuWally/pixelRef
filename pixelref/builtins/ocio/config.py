@@ -146,6 +146,7 @@ def forget_configs() -> None:
     _conversions.clear()
     with _luts_lock:
         _luts.clear()
+        _file_luts.clear()
     _generation[0] += 1
     clear_ocio_caches()
 
@@ -342,6 +343,10 @@ def view_colorspace(config: Any, display: str, view: str) -> str:
 # Qt colour spaces (primaries, transfer, gamma, as Qt's enum names) of OCIO display colour spaces,
 # so a profile converts straight to the display; and the OCIO input spaces (names, aliases) of profiles.
 QT_SRGB = ("SRgb", "SRgb", 0.0)
+# Scene images with a profile no OCIO space matches: Qt converts them to this, as float (wide
+# enough for any profile's colours), and OCIO takes them on from the config's linear Rec.2020.
+QT_LINEAR_2020 = ("Bt2020", "Linear", 0.0)
+LINEAR_2020_NAMES = ("Linear Rec.2020", "lin_rec2020", "Utility - Linear - Rec.2020")
 QT_DISPLAYS = {
     "sRGB - Display": QT_SRGB,
     "Display P3 - Display": ("DciP3D65", "SRgb", 0.0),
@@ -389,6 +394,8 @@ def describe_source(reason: str) -> str:
         return "the board's default input"
     if reason.startswith("profile:"):
         return f"embedded profile {reason[8:]}"
+    if reason.startswith("profile_wide:"):
+        return f"embedded profile {reason[13:]}, made linear Rec.2020 (as float) by Qt first"
     if reason == "texture":
         return "sRGB, the default for 8/16-bit images"
     if reason == "format":
@@ -520,6 +527,47 @@ def clear_ocio_caches() -> None:
         ocio.ClearAllCaches()
     except Exception:  # noqa: BLE001
         log.debug("OCIO ClearAllCaches failed", exc_info=True)
+
+
+_file_luts: OrderedDict[tuple, Any] = OrderedDict()  # (path, stamp) -> CPU processor | error text
+FILE_LUTS = 16  # LUT effect processors kept
+
+
+def file_lut_cpu(path: str) -> Any:
+    """A CPU processor (float RGB) of the LUT file at ``path`` alone, read by OCIO (every format
+    it reads, best interpolation: tetrahedral for 3D), as a board or image LUT is: the *LUT*
+    effect. Kept per (path, file stamp); an edited file is read again. Raises ``ValueError``
+    (missing, or a file OCIO can't read) and ``ImportError`` (no OCIO)."""
+    import PyOpenColorIO as ocio
+
+    resolved = expand_path(path)
+    stamp = file_stamp(resolved) if resolved else None
+    if stamp is None:
+        raise ValueError(f"LUT not found: {path}")
+    key = (resolved, stamp)
+    with _luts_lock:
+        found = _file_luts.get(key)
+        if found is not None:
+            _file_luts.move_to_end(key)
+        edited = _lut_stamps.get(resolved, stamp) != stamp
+        _lut_stamps[resolved] = stamp
+    if edited:
+        clear_ocio_caches()  # else OCIO goes on using the file as it was
+    if found is None:
+        try:
+            raw = ocio.Config.CreateRaw()
+            found = raw.getProcessor(ocio.FileTransform(src=resolved, interpolation=ocio.INTERP_BEST)
+                                     ).getDefaultCPUProcessor()
+        except Exception as exc:  # noqa: BLE001
+            first = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+            found = f"Couldn't read the LUT {os.path.basename(resolved)}: {first}"
+        with _luts_lock:
+            _file_luts[key] = found
+            while len(_file_luts) > FILE_LUTS:
+                _file_luts.popitem(last=False)
+    if isinstance(found, str):
+        raise ValueError(found)
+    return found
 
 
 def make_lut(config: Any, path: str, mode: str = AFTER_VIEW, space: str = "", variables: Any = ()) -> Lut:
@@ -962,6 +1010,11 @@ class Display:
             space = profile_space(config, icc)
             if space:
                 return space, f"profile:{icc.get('name', '')}"
+            # A profile no OCIO space matches (ProPhoto, a camera's…): Qt makes it linear Rec.2020
+            # as float, which holds its colours, instead of 8-bit sRGB, which clips them.
+            wide = first_space(config, LINEAR_2020_NAMES, False)
+            if wide:
+                return wide, f"profile_wide:{icc.get('name', '')}"
         name, reason = rule_source(config, path)
         if reason.startswith("rule:") and not is_display_referred(config, name):
             return name, reason
@@ -1033,7 +1086,10 @@ class Display:
         icc_key = ("icc", str(icc.get("digest", ""))) if usable else ()
         if role == SCENE:
             space, reason = self.image_input(colorspace, path, info)
-            qt_to = QT_SRGB if usable and not reason.startswith(("profile:", "image")) else ()
+            if reason.startswith("profile_wide:"):
+                qt_to = QT_LINEAR_2020
+            else:
+                qt_to = QT_SRGB if usable and not reason.startswith(("profile:", "image")) else ()
             key = ("scene", self.key, space, image_lut.key if image_lut is not None else (), depth) + grade_key
             if qt_to:
                 key += icc_key + (qt_to,)
@@ -1288,4 +1344,8 @@ def processor(display: Display, input_space: str, lut: Lut | None = None, depth:
     else:
         transform = ocio.DisplayViewTransform(src=input_space, display=display.display, view=display.view)
         proc = get_processor(config, transform, display.context)
-    return _keep(key, cpu_for(with_cdl(config, proc, input_space, cdl, display.context), depth, config))
+    # A 3D LUT over 0…1 is accurate for encoded input (sRGB, log) but loses the shadows of linear
+    # input (up to 1.3 8-bit levels): those run the exact transform, slower but rare (an 8/16-bit
+    # image someone tagged linear).
+    bake_with = config if display.space_kind(input_space) != "linear" else None
+    return _keep(key, cpu_for(with_cdl(config, proc, input_space, cdl, display.context), depth, bake_with))

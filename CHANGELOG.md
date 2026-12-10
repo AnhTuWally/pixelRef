@@ -90,6 +90,21 @@ All notable changes to pixelRef are documented here.
   Switching between log spaces doesn't read the file again.
 - A DPX or Cineon frame set to *Raw* shows its code values untouched (it went
   through the view).
+- **The LUT effect reads LUTs as board LUTs do:** through OCIO (tetrahedral),
+  so a `.cube` gives the same pixels as an effect and as a board or image LUT,
+  and every format OCIO reads works (`.3dl`, `.csp`, `.clf`, `.spi1d`…, and
+  Resolve's 1D shaper + 3D cubes). Renamed *LUT* (*Add LUT Effect…*); saved
+  boards load unchanged. pixelRef's own `.cube` reader stays as the fallback
+  without OCIO and for cubes OCIO refuses; it now reads shaper cubes and
+  `LUT_IN_VIDEO_RANGE` / `LUT_OUT_VIDEO_RANGE` too.
+- **Video DPX levels:** video-coded DPX is legal range (64–940 at 10 bits)
+  unless the header's reference black and white codes say otherwise; it was
+  read as full range (lifted blacks, dull whites).
+- **Wide-gamut profiles aren't clipped:** a scene picture whose embedded
+  profile has no matching OCIO space (ProPhoto, a camera's) is made linear
+  Rec.2020 as float by Qt, then OCIO, instead of 8-bit sRGB first.
+- **8/16-bit images tagged linear** run the exact colour transform instead of
+  a 3D LUT, which lost up to 1.3 levels in the shadows.
 - 8/16-bit images get their colour transform's 3D LUT about 2.5× faster
   (720 → 290 ms after a view change).
 

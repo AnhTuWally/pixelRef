@@ -45,13 +45,18 @@ def qt_space(spec: tuple) -> Any:
 
 def convert_profile(image: Any, spec: tuple) -> Any:
     """``image`` (tagged with its embedded profile by Qt's reader) converted to ``spec``'s colour
-    space; as it is when it has no usable profile."""
+    space; as it is when it has no usable profile. A linear target is made float (RGBA32FPx4):
+    linear light in 8 bits would band, and float keeps colours outside the target's gamut."""
+    from PySide6.QtGui import QImage
+
     source = image.colorSpace()
     if not source.isValid():
         return image
     target = qt_space(spec)
     if source == target:
         return image
+    if spec[1] == "Linear":
+        return image.convertedToColorSpace(target, QImage.Format_RGBA32FPx4)
     return image.convertedToColorSpace(target)
 
 

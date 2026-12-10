@@ -146,7 +146,8 @@ def pixel_type_label(info: ExrInfo) -> str:
     if found is not None:
         coding = {"log": "log", "video": "video", "srgb": "sRGB"}.get(found.transfer, "linear")
         depth = "float" if found.bits == 32 else f"{found.bits}-bit"
-        return f"{found.label} · {depth} {coding}"
+        levels = " (legal range)" if getattr(found, "levels", ()) else ""
+        return f"{found.label} · {depth} {coding}{levels}"
     types = {t for part in info.parts for t in part.pixel_types}
     return " + ".join(label for t, label in ((1, "half"), (2, "float"), (0, "uint")) if t in types)
 

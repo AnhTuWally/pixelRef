@@ -104,10 +104,11 @@ class LutEffectType(EffectType):
         return values
 
 
-LUT_EFFECT = LutEffectType("lut", "LUT (.cube)", (
+LUT_EFFECT = LutEffectType("lut", "LUT", (
     Attr("path", "path", "", label="LUT file",
-         doc="A .cube LUT (Resolve / Adobe format); ~ and $VARS work. Applied to the picture's display colours"),
-), category="Color", doc="Grade the picture through a .cube LUT file")
+         doc="A LUT file (.cube, .3dl, .csp, .clf… every format OCIO reads; .cube without OCIO); ~ and $VARS "
+             "work. Applied to the picture's display colours, as a board or image LUT is"),
+), category="Color", doc="Grade the picture through a LUT file")
 
 
 def default_settings() -> dict[str, str]:
@@ -448,15 +449,26 @@ class ColorApi:
             result["value"] = [color.redF(), color.greenF(), color.blueF(), color.alphaF()]
             icc = self.info_of(attrs).get("icc") or {}
             profile = str(icc.get("name", "")) if icc and not icc.get("srgb") else ""
-            if found["role"] == cfg.SCENE and display is not None:
+            wide = str(found["input_reason"]).startswith("profile_wide:")
+            if found["role"] == cfg.SCENE and display is not None and not wide:
                 result["space"] = found["input"]
             else:
                 result["space"] = profile or "sRGB"
+            if wide and display is not None:  # Qt takes the stored value to linear Rec.2020, as drawn
+                from .imaging import convert_profile
+
+                color = convert_profile(image.copy(int(x), int(y), 1, 1), cfg.QT_LINEAR_2020).pixelColor(0, 0)
+                result["_wide"] = [color.redF(), color.greenF(), color.blueF()]
         if display is None:
+            result.pop("_wide", None)
             return result
         config = display.config
         linear = cfg.scene_linear(config)
         source = result["space"]
+        values = result["value"]
+        if "_wide" in result:  # from Qt's linear Rec.2020 values instead of the stored ones
+            source = found["input"]
+            values = result.pop("_wide")
         if not cfg.has_colorspace(config, source):
             icc = self.info_of(attrs).get("icc") or {}
             source = cfg.profile_space(config, icc) if icc and not icc.get("srgb") else ""
@@ -465,7 +477,7 @@ class ColorApi:
         if linear and source:
             try:
                 rgb = list(config.getProcessor(source, linear).getDefaultCPUProcessor().applyRGB(
-                    [float(v) for v in result["value"][:3]]))
+                    [float(v) for v in values[:3]]))
                 result.update(linear_space=linear, linear=[float(v) for v in rgb])
             except Exception:  # noqa: BLE001  (a colour space OCIO can't convert from)
                 log.debug("OCIO sample conversion failed", exc_info=True)
@@ -555,7 +567,7 @@ class ColorApi:
         if lut_name and found.get("lut_from"):
             lut_name += f" (from {found['lut_from']})"
         profile = found.get("profile", "")
-        if profile and not str(found["input_reason"]).startswith("profile:"):
+        if profile and not str(found["input_reason"]).startswith(("profile:", "profile_wide:")):
             parts.append(f"embedded profile {profile}" + (" (made sRGB first)" if found["role"] == cfg.SCENE
                                                           and found.get("qt") else ""))
         if found.get("grade_text"):

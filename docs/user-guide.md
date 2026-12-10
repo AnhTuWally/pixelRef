@@ -284,7 +284,9 @@ and the colour-managed view:
 - **DPX** (`.dpx`: 8, 10, 12 or 16-bit) and **Cineon** (`.cin`, 10-bit): film
   scans and plates. Log (printing density) frames are turned into linear light
   with the standard Cineon curve (code 685 is white, 95 black); linear DPX stays
-  as it is, and video or sRGB-coded DPX has its curve undone.
+  as it is, and video or sRGB-coded DPX has its curve undone. Video DPX is
+  taken as legal range (64–940 at 10 bits) unless its header's reference
+  black and white codes say otherwise; its format line says *legal range*.
 - With colour management on, their input colour space is *Linear Rec.709
   (sRGB)* unless the image, a board rule, the config's file rules or the
   board's *Default input* say otherwise. When that colour space is itself an
@@ -391,11 +393,14 @@ when you switch views:
   Each image can use the board's LUT, *None* or one of its own (its *Colour*
   section's *LUT*, or *Image → LUT* for the selection). LUT paths can use `~` and
   `$VARS`. *Reload OCIO Config and LUTs* picks up an edited LUT file.
-- **LUT on any image:** *Effects → Add → Add LUT Effect (.cube)…* grades PNGs,
-  JPEGs and every other image (EXRs too) through a `.cube` file, on their
+- **LUT on any image:** *Effects → Add → Add LUT Effect…* grades PNGs,
+  JPEGs and every other image (EXRs too) through a LUT file, on their
   display colours, as an effect in the image's stack (with *mix*, mute and
-  the rest). Editing the `.cube` file shows up after *Reload OCIO Config and
-  LUTs*.
+  the rest). It reads LUTs as board and image LUTs do, through OCIO: every
+  format OCIO reads (`.cube`, `.3dl`, `.csp`, `.clf`, `.spi1d`…), Resolve's
+  1D shaper + 3D cubes, the same pixels. Without OCIO, and for the cubes OCIO
+  refuses (`LUT_IN_VIDEO_RANGE`), pixelRef's own `.cube` reader takes over.
+  Editing the file shows up after *Reload OCIO Config and LUTs*.
 - **Grades (ASC CDL):** an image's *Colour* section has a **Grade**: slope,
   offset and power per channel, and saturation (*Import…* reads them from a
   `.cdl`, `.cc` or `.ccc` file; *Reset* removes the grade). Scene images are

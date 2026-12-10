@@ -721,7 +721,7 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
-| `ocio.add_lut_effect()` |  |  | Add a LUT (.cube) effect to the selected images: pick the LUT file. |
+| `ocio.add_lut_effect()` |  |  | Add a LUT effect to the selected images: pick the LUT file (.cube, .3dl, .csp, .clf…). |
 | `ocio.clear_grade(nodes: Any = None)` |  | yes | Remove the CDL grade of images or backdrops (default: the selection). |
 | `ocio.colorspaces()` |  |  | The colour spaces of the OCIO config in effect. |
 | `ocio.context(nodes: Any = None)` | `color_context` |  | The OCIO context variables in effect: the board's, or with nodes (one image or backdrop) |

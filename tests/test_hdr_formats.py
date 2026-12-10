@@ -74,3 +74,36 @@ def test_damaged_files():
         raise AssertionError("not an image must not read")
     except ValueError:
         pass
+
+
+def test_video_dpx_levels():
+    """Video DPX is legal range unless the header's reference codes say otherwise; log and
+    linear frames are left alone."""
+    if not HAVE_NUMPY:
+        skip("needs numpy")
+    import numpy as np
+
+    from pixelref.builtins.exr import decode, formats
+
+    code = np.zeros((2, 3, 3), np.int64)
+    code[:, 0], code[:, 1], code[:, 2] = 64, 502, 940  # legal black, middle, white at 10 bits
+    legal = formats.write_dpx(code, transfer=6)  # SMPTE 274M video, no reference codes
+    found = formats.info(legal)
+    assert found.levels == (64 / 1023, 940 / 1023), found
+    assert "legal range" in decode.pixel_type_label(decode.info_of(legal))
+    codes = formats.read(legal, encoded=True)[0, :, 0]
+    assert np.allclose(codes, [0.0, 0.5, 1.0], atol=1e-6), codes
+    linear = formats.read(legal)[0, :, 0]
+    middle = ((0.5 + 0.099) / 1.099) ** (1 / 0.45)  # the Rec.709 curve undone
+    assert abs(linear[0]) < 1e-6 and abs(linear[2] - 1.0) < 1e-6 and abs(linear[1] - middle) < 1e-4
+    # Reference codes in the header win: full range said so, or the studio's own black and white.
+    full = formats.write_dpx(code, transfer=6, reference=(0, 1023))
+    assert formats.info(full).levels == ()
+    assert np.allclose(formats.read(full, encoded=True)[0, :, 0], code[0, :, 0] / 1023)
+    own = formats.write_dpx(code, transfer=6, reference=(100, 900))
+    assert np.allclose(formats.read(own, encoded=True)[0, :, 0], (code[0, :, 0] - 100) / 800, atol=1e-6)
+    # Implausible reference codes (a narrow span) are ignored: legal range.
+    assert formats.info(formats.write_dpx(code, transfer=6, reference=(400, 500))).levels == (64 / 1023, 940 / 1023)
+    # Log frames keep their Cineon black and white; linear ones are full range.
+    assert formats.info(formats.write_dpx(code, transfer=1)).levels == ()
+    assert formats.info(formats.write_dpx(code, transfer=2)).levels == ()

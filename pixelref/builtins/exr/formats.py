@@ -53,6 +53,7 @@ class FormatInfo:
     channels: str = "RGB"  # "RGB", "RGBA" or "Y"
     transfer: str = "linear"  # "linear", "log" (Cineon printing density) or "video"
     bits: int = 32
+    levels: tuple = ()  # video / sRGB DPX: (black, white) as 0…1 of the code range; () = full range
 
     @property
     def size(self) -> tuple[int, int]:
@@ -265,8 +266,26 @@ def _dpx_header(data: bytes) -> tuple[FormatInfo, dict[str, Any]]:
     if width <= 0 or height <= 0:
         raise ValueError("DPX has no pixels")
     kind = DPX_TRANSFERS.get(transfer, "linear" if bits >= 16 else "log")
-    return (FormatInfo(DPX_MIME, width, height, channels, kind, bits),
+    levels = _dpx_levels(kind, bits, *struct.unpack(order + "I", data[784:788]),
+                         *struct.unpack(order + "I", data[792:796]))
+    return (FormatInfo(DPX_MIME, width, height, channels, kind, bits, levels),
             {"order": order, "offset": element_offset or offset, "packing": packing})
+
+
+def _dpx_levels(kind: str, bits: int, low: int, high: int) -> tuple:
+    """(black, white) of a video or sRGB DPX as 0…1 of its code range, () for full range: the
+    header's reference low / high data codes when set and plausible (they span at least half the
+    range), else legal range for video (64…940 at 10 bits) and full range for sRGB. Log frames
+    have their own black and white (the Cineon curve); linear ones are full range."""
+    if kind not in ("video", "srgb"):
+        return ()
+    top = float(2 ** bits - 1)
+    if 0 <= low < high <= top and high - low >= top / 2:
+        return () if (low, high) == (0, top) else (low / top, high / top)
+    if kind == "video":
+        scale = 2 ** (bits - 8)
+        return (16 * scale / top, 235 * scale / top)
+    return ()
 
 
 def _read_dpx(data: bytes, encoded: bool = False) -> Any:
@@ -303,6 +322,11 @@ def _read_dpx(data: bytes, encoded: bool = False) -> Any:
         raise ValueError(f"{bits}-bit DPX with packing {packing} isn't read")
     pixels = values.reshape(found.height, found.width, channels)
     code = code.reshape(found.height, found.width, channels)
+    if found.levels:  # legal (video) range to full: black 0, white 1 (alpha stays full range)
+        black, white = found.levels
+        color = slice(0, 3) if channels >= 3 else slice(0, 1)
+        pixels = pixels.astype(np.float32, copy=True)
+        pixels[..., color] = (pixels[..., color] - black) / (white - black)
     if encoded:
         return pixels.astype(np.float32, copy=False)
     return _linearize(pixels, code, found.transfer, channels)
@@ -419,8 +443,9 @@ def write_hdr(rgb: Any, rle: bool = True) -> bytes:
     return out.getvalue()
 
 
-def write_dpx(code: Any, transfer: int = 1, big_endian: bool = True) -> bytes:
-    """H×W×3 10-bit code values (0..1023) as a DPX (method A packing)."""
+def write_dpx(code: Any, transfer: int = 1, big_endian: bool = True, reference: tuple = ()) -> bytes:
+    """H×W×3 10-bit code values (0..1023) as a DPX (method A packing); ``reference``: the
+    header's (low, high) reference data codes (unset: 0, 0)."""
     import numpy as np
 
     code = np.asarray(code, dtype=np.uint32)
@@ -432,6 +457,9 @@ def write_dpx(code: Any, transfer: int = 1, big_endian: bool = True) -> bytes:
     struct.pack_into(order + "HH", header, 768, 0, 1)
     struct.pack_into(order + "II", header, 772, width, height)
     header[800], header[801], header[802], header[803] = 50, transfer, transfer, 10
+    if reference:
+        struct.pack_into(order + "I", header, 784, int(reference[0]))
+        struct.pack_into(order + "I", header, 792, int(reference[1]))
     struct.pack_into(order + "HHI", header, 804, 1, 0, 2048)
     flat = code.reshape(height, width * 3)
     words = (flat[:, 0::3] << 22) | (flat[:, 1::3] << 12) | (flat[:, 2::3] << 2)
