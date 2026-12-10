@@ -6,6 +6,8 @@ import time
 
 from harness import APP, make, raises, tmp_dir
 
+from pixelref.builtins.hood import plugs as P
+from pixelref.builtins.hood.graph import GraphState
 from pixelref.plugin_api import CommandError, SceneError
 
 
@@ -689,5 +691,98 @@ def test_g_keeps_meaning_group_in_the_node_editor():
         h.select(["B"])
         h.run("hood.add_selected")
         assert {a, b} <= set(editor.model.state.members)
+    finally:
+        h.close()
+
+
+def _rows(item):
+    return [r.plug.path for r in item.rows if r.plug is not None]
+
+
+def test_compound_plugs_expand_into_components():
+    h = make()
+    try:
+        _two(h)
+        editor = _editor(h)
+        h.select(["B"])
+        editor.graph_selected()
+        b = _ids(h, "B")[0]
+        editor.expand_level([b], 3)
+        editor.rebuild()
+        item = editor.items[b]
+        translate = item.row_for("translate")
+        assert translate.expander is False, "a compound starts closed"
+        assert "translate.x" not in _rows(item)
+        editor.toggle_compound(item, "translate")
+        editor.rebuild()
+        item = editor.items[b]
+        assert item.row_for("translate").expander is True
+        rows = _rows(item)
+        assert rows.index("translate.x") == rows.index("translate") + 1, rows
+        assert item.row_for("translate.y").depth == 1 and item.row_for("translate.x").plug.nice_name == "X"
+        assert "color.r" not in rows, "only the clicked compound opens"
+        # Alt+click: every compound on the node.
+        editor.toggle_compound(item, "translate", every=True)
+        editor.rebuild()
+        assert "translate.x" not in _rows(editor.items[b]), "closing with Alt closes them all"
+        editor.toggle_compound(editor.items[b], "scale", every=True)
+        editor.rebuild()
+        rows = _rows(editor.items[b])
+        assert "translate.x" in rows and "scale.y" in rows
+        # Saved with the board's view state, and survives a reload of it.
+        state = GraphState.from_dict(editor.model.state.to_dict())
+        assert "translate" in state.compounds[b] and "scale" in state.compounds[b]
+    finally:
+        h.close()
+
+
+def test_closed_compounds_take_their_components_wires():
+    h = make()
+    try:
+        _two(h)
+        h.run("hood.connect", "A.rotate", "B.translate.x")
+        editor = _editor(h)
+        h.select(["A", "B"])
+        editor.graph_selected()
+        b = _ids(h, "B")[0]
+        item = editor.items[b]
+        parent = item.row_for("translate")
+        assert parent is not None and parent.expander is False, "a wired part shows its compound"
+        assert parent.partial_in and not parent.connected_in, "drawn as partly wired"
+        assert item.row_for("translate.x") is None
+        assert item.port_pos("translate.x", "in") == item.port_pos("translate", "in"), "the wire ends on it"
+        editor.toggle_compound(item, "translate")
+        editor.rebuild()
+        item = editor.items[b]
+        assert item.row_for("translate.x") is not None and item.row_for("translate.y") is None, \
+            "at level 2 only the wired part shows"
+        assert item.port_pos("translate.x", "in") != item.port_pos("translate", "in")
+    finally:
+        h.close()
+
+
+def test_wiring_a_component_opens_it_and_says_what_it_replaces():
+    h = make()
+    try:
+        _two(h)
+        h.run("hood.connect", "A.translate", "B.translate")
+        editor = _editor(h)
+        h.select(["A", "B"])
+        editor.graph_selected()
+        a, b = _ids(h, "A", "B")
+        editor.expand_level([a, b], 3)
+        editor.rebuild()
+        target = editor.items[b]
+        replaced = editor._replaced_by(target, "translate.x", None)
+        assert replaced == ["A.translate → translate"], replaced
+        src = editor.items[a]
+        drag = {"node": a, "item": src, "plug": src.row_for("rotate").plug, "side": "out", "picked": None}
+        x = P.plug_spec(h.session, "B", "translate.x")
+        editor._connect(drag, target, x)
+        assert h.run("hood.driver_of", "B.translate.x") == "A.rotate"
+        assert h.run("hood.driver_of", "B.translate.y") is None, "the whole wire was replaced"
+        assert "translate" in editor.model.state.compounds[b], "wiring a part opens its compound"
+        editor.rebuild()
+        assert editor.items[b].row_for("translate.x") is not None
     finally:
         h.close()

@@ -88,12 +88,15 @@ class GraphState:
     follow: bool = False
     scope: str = ""
     bookmarks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Compound plugs (translate, color, crop…) shown expanded into components, per node key.
+    compounds: dict[str, list[str]] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {"members": list(self.members), "positions": {k: [round(v[0], 1), round(v[1], 1)]
                                                              for k, v in self.positions.items()},
                 "levels": dict(self.levels), "expanded": list(self.expanded), "filters": dict(self.filters),
-                "follow": self.follow, "scope": self.scope, "bookmarks": dict(self.bookmarks)}
+                "follow": self.follow, "scope": self.scope, "bookmarks": dict(self.bookmarks),
+                "compounds": {k: list(v) for k, v in self.compounds.items() if v}}
 
     @classmethod
     def from_dict(cls, data: Any) -> "GraphState":
@@ -110,17 +113,21 @@ class GraphState:
         state.follow = bool(data.get("follow", False))
         state.scope = str(data.get("scope") or "")
         state.bookmarks = dict(data.get("bookmarks") or {})
+        state.compounds = {str(k): [str(a) for a in v] for k, v in (data.get("compounds") or {}).items()
+                           if isinstance(v, list) and v}
         return state
 
     def snapshot(self) -> dict[str, Any]:
         """What a bookmark keeps."""
         return {"members": list(self.members), "positions": dict(self.positions), "levels": dict(self.levels),
-                "expanded": list(self.expanded), "scope": self.scope}
+                "expanded": list(self.expanded), "scope": self.scope,
+                "compounds": {k: list(v) for k, v in self.compounds.items() if v}}
 
     def restore(self, data: dict[str, Any]) -> None:
         other = GraphState.from_dict({**self.to_dict(), **data})
         self.members, self.positions, self.levels = other.members, other.positions, other.levels
         self.expanded, self.scope = other.expanded, other.scope
+        self.compounds = other.compounds
 
 
 def category_of(session: Any, node: Any) -> str:
@@ -268,6 +275,7 @@ class GraphModel:
         self.state.members = [m for m in self.state.members if scene.name_of_id(m)]
         alive = set(self.state.members)
         self.state.positions = {k: v for k, v in self.state.positions.items() if k.split("|", 1)[0] in alive}
+        self.state.compounds = {k: v for k, v in self.state.compounds.items() if k.split("|", 1)[0] in alive and v}
         if self.state.scope and not scene.name_of_id(self.state.scope):
             self.state.scope = ""
 

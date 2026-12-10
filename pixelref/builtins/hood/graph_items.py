@@ -21,6 +21,9 @@ ROW_H = 18.0
 GROUP_H = 14.0
 PORT_R = 4.5
 SNAP = 12.0
+NAME_X = 12.0     # where a plug's name starts
+EXPANDER_X = 11.0  # the ▸/▾ of a compound plug (translate, color, crop…)
+INDENT = 14.0     # components sit under their compound
 
 BG = QColor(30, 34, 42)
 BODY = QColor(40, 45, 56)
@@ -64,8 +67,9 @@ def port_color(attr: Any) -> QColor:
 
 
 def draw_port(painter: QPainter, center: QPointF, attr: Any, filled: bool, highlight: bool = False,
-              dim: bool = False) -> None:
-    """A port: shape and colour both say the kind (● number, ○ vector, ◆ colour, ■ reference, ▲ text)."""
+              dim: bool = False, partial: bool = False) -> None:
+    """A port: shape and colour both say the kind (● number, ○ vector, ◆ colour, ■ reference, ▲ text).
+    ``partial``: some of a compound's components are wired (a dot in an open port)."""
     color = QColor(port_color(attr))
     if dim:
         color.setAlpha(60)
@@ -90,6 +94,19 @@ def draw_port(painter: QPainter, center: QPointF, attr: Any, filled: bool, highl
             painter.drawEllipse(center, r * 0.45, r * 0.45)
     else:
         painter.drawEllipse(center, r, r)
+    if partial and not filled:
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        painter.drawEllipse(center, r * 0.38, r * 0.38)
+
+
+def is_component(path: str) -> bool:
+    """``translate.x``, ``color.r``: one part of a compound plug."""
+    return "." in path and "/" not in path
+
+
+def is_compound(plug: Any) -> bool:
+    return plug.attr.type in P.COMPONENTS and "." not in plug.path and "/" not in plug.path
 
 
 def format_value(attr: Any, value: Any) -> str:
@@ -119,7 +136,8 @@ def format_value(attr: Any, value: Any) -> str:
 
 
 class Row:
-    __slots__ = ("plug", "y", "group", "value", "driven", "connected_in", "connected_out")
+    __slots__ = ("plug", "y", "group", "value", "driven", "connected_in", "connected_out", "depth", "expander",
+                 "partial_in", "partial_out")
 
     def __init__(self, plug: Any, y: float, group: bool = False) -> None:
         self.plug = plug
@@ -129,6 +147,10 @@ class Row:
         self.driven = ""
         self.connected_in = False
         self.connected_out = False
+        self.depth = 0  # 1 for a component under its compound
+        self.expander: bool | None = None  # a compound: open (True) or closed (False)
+        self.partial_in = False  # some components wired in (or out)
+        self.partial_out = False
 
 
 class NodeItem(QGraphicsItem):
@@ -156,7 +178,11 @@ class NodeItem(QGraphicsItem):
     # ---- Content --------------------------------------------------------------------------
 
     def set_content(self, vnode: Any, level: int, connected: set[str], values: dict[str, Any],
-                    driven: dict[str, str], stubs: dict[tuple[str, str], int], ins: set[str], outs: set[str]) -> None:
+                    driven: dict[str, str], stubs: dict[tuple[str, str], int], ins: set[str], outs: set[str],
+                    open_compounds: set[str] | frozenset[str] = frozenset()) -> None:
+        """Lay out the rows. Compound plugs (translate, color, crop…) get an expander: open, their
+        components sit indented under them, each with its own ports; closed, wires to a component
+        end on the compound's port, which shows a dot."""
         self.prepareGeometryChange()
         self.vnode = vnode
         self.level = level
@@ -164,35 +190,59 @@ class NodeItem(QGraphicsItem):
         rows: list[Row] = []
         y = HEADER_H
         if level >= 2:
-            last_group = None
+            # Compounds some of whose components are wired.
+            wired_parts: dict[str, set[str]] = {}
+            for path in connected:
+                if is_component(path):
+                    wired_parts.setdefault(path.split(".", 1)[0], set()).add(path)
+
+            def shown(plug: Any) -> bool:
+                path = plug.path
+                if path == P.SELF:
+                    return level >= 3 or path in connected
+                if is_component(path):
+                    parent = path.split(".", 1)[0]
+                    if parent not in open_compounds:
+                        return False
+                    return level >= 3 or path in connected
+                if level >= 3:
+                    return True
+                return path in connected or path in wired_parts
+
+            visible = [plug for plug in vnode.plugs if shown(plug)]
             # A heading only for groups of two or more shown plugs: "TAGS" over a lone "Tags" row
-            # says nothing twice.
+            # says nothing twice. (Components count with their compound.)
             sizes: dict[str, int] = {}
             if level >= 3:
-                for plug in vnode.plugs:
-                    if plug.path != P.SELF and ("." not in plug.path or "/" in plug.path or plug.path in connected):
+                for plug in visible:
+                    if plug.path != P.SELF and not is_component(plug.path):
                         sizes[plug.group or ""] = sizes.get(plug.group or "", 0) + 1
-            for plug in vnode.plugs:
+            last_group = None
+            for plug in visible:
                 if plug.path == P.SELF:
-                    if level >= 3 or plug.path in connected:
-                        rows.append(Row(plug, y))
-                        y += ROW_H
+                    rows.append(Row(plug, y))
+                    y += ROW_H
                     continue
-                if level == 2 and plug.path not in connected:
-                    continue
-                if level >= 3 and "." in plug.path and "/" not in plug.path and plug.path not in connected:
-                    continue  # components only when wired (or at the editor's request)
+                component = is_component(plug.path)
                 group = plug.group or ""
-                if level >= 3 and group != last_group and group and sizes.get(group, 0) > 1:
+                if not component and level >= 3 and group != last_group and group and sizes.get(group, 0) > 1:
                     rows.append(Row(None, y, group=True))
                     rows[-1].value = group
                     y += GROUP_H
-                last_group = group
+                if not component:
+                    last_group = group
                 row = Row(plug, y)
                 row.value = values.get(plug.path)
                 row.driven = driven.get(plug.path, "")
                 row.connected_in = plug.path in ins
                 row.connected_out = plug.path in outs
+                if component:
+                    row.depth = 1
+                elif is_compound(plug):
+                    row.expander = plug.path in open_compounds
+                    parts = wired_parts.get(plug.path, set())
+                    row.partial_in = bool(parts & ins)
+                    row.partial_out = bool(parts & outs)
                 rows.append(row)
                 y += ROW_H
         self.rows = rows
@@ -216,6 +266,8 @@ class NodeItem(QGraphicsItem):
     def port_pos(self, path: str, side: str) -> QPointF:
         """Local position of a plug's port ("in" left, "out" right); the header for "" or a hidden plug."""
         row = self.row_for(path) if path else None
+        if row is None and path and is_component(path):  # a closed compound: its port stands in
+            row = self.row_for(path.split(".", 1)[0])
         y = row.y + ROW_H / 2 if row is not None else HEADER_H / 2
         return QPointF(0.0 if side == "in" else NODE_W, y)
 
@@ -243,6 +295,16 @@ class NodeItem(QGraphicsItem):
     def row_at(self, local: QPointF) -> Row | None:
         for row in self.rows:
             if row.plug is not None and row.y <= local.y() < row.y + ROW_H and 0 <= local.x() <= NODE_W:
+                return row
+        return None
+
+    def expander_rect(self, row: Row) -> QRectF:
+        return QRectF(EXPANDER_X - 3, row.y, 14, ROW_H)
+
+    def expander_at(self, local: QPointF) -> Row | None:
+        """The compound whose ▸/▾ is at ``local``."""
+        for row in self.rows:
+            if row.expander is not None and self.expander_rect(row).contains(local):
                 return row
         return None
 
@@ -344,10 +406,16 @@ class NodeItem(QGraphicsItem):
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor(255, 255, 255, 16))
                 painter.drawRect(QRectF(1, row.y, NODE_W - 2, ROW_H))
-            name_color = DRIVEN if row.driven else TEXT
+            name_color = DRIVEN if row.driven else (MUTED if row.depth else TEXT)
+            name_x = NAME_X + (INDENT if row.depth or row.expander is not None else 0.0)
+            if row.depth:  # a guide line ties components to their compound
+                painter.setPen(QPen(QColor(255, 255, 255, 28), 1.0))
+                painter.drawLine(QPointF(EXPANDER_X + 4, row.y), QPointF(EXPANDER_X + 4, row.y + ROW_H))
+            if row.expander is not None:
+                self._paint_expander(painter, row)
             painter.setPen(name_color)
-            name_width = NODE_W * (0.5 if show_values else 0.85) - 14
-            painter.drawText(QRectF(12, row.y, name_width, ROW_H), Qt.AlignVCenter | Qt.AlignLeft,
+            name_width = NODE_W * (0.5 if show_values else 0.85) - name_x - 2
+            painter.drawText(QRectF(name_x, row.y, name_width, ROW_H), Qt.AlignVCenter | Qt.AlignLeft,
                              row_metrics.elidedText(plug.nice_name, Qt.ElideRight, name_width))
             if show_values and plug.path != P.SELF:
                 rect = self.value_rect(row)
@@ -373,10 +441,25 @@ class NodeItem(QGraphicsItem):
                     ok = drag.get((plug.path, side))
                     dim = not ok
                     glow = glow or bool(ok)
-                draw_port(painter, self.port_pos(plug.path, side), plug.attr, connected, glow, dim)
+                partial = row.partial_in if side == "in" else row.partial_out
+                draw_port(painter, self.port_pos(plug.path, side), plug.attr, connected, glow, dim, partial)
                 count = self.stubs.get((plug.path, side))
                 if count:
                     self._paint_stub(painter, self.port_pos(plug.path, side), side, count)
+
+    def _paint_expander(self, painter: QPainter, row: Row) -> None:
+        """▸ closed, ▾ open: a small filled triangle, brighter on hover."""
+        rect = self.expander_rect(row)
+        c = rect.center()
+        s = 3.2
+        hover = self.hover_port is not None and self.hover_port == (row.plug.path, "expander")
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(TEXT if hover else MUTED)
+        if row.expander:
+            points = [c + QPointF(-s, -s * 0.6), c + QPointF(s, -s * 0.6), c + QPointF(0, s * 0.7)]
+        else:
+            points = [c + QPointF(-s * 0.6, -s), c + QPointF(-s * 0.6, s), c + QPointF(s * 0.7, 0)]
+        painter.drawPolygon(QPolygonF(points))
 
     def _paint_stub(self, painter: QPainter, port: QPointF, side: str, count: int) -> None:
         direction = -1.0 if side == "in" else 1.0
@@ -411,6 +494,9 @@ class NodeItem(QGraphicsItem):
     def hoverMoveEvent(self, event: Any) -> None:  # noqa: N802
         found = self.port_at(event.pos(), 9.0)
         hover = (found[0].path, found[1]) if found else None
+        compound = self.expander_at(event.pos()) if found is None else None
+        if compound is not None:
+            hover = (compound.plug.path, "expander")
         if hover is None:
             row = self.row_at(event.pos())
             hover = (row.plug.path, "") if row is not None else None
@@ -418,7 +504,11 @@ class NodeItem(QGraphicsItem):
             self.hover_port = hover
             self.update()
         row = self.row_at(event.pos())
-        if row is not None and row.plug is not None:
+        if compound is not None:
+            names = ", ".join(c.upper() for c in P.COMPONENTS[compound.plug.attr.type])
+            self.setToolTip(f"{'Hide' if compound.expander else 'Show'} {compound.plug.nice_name}'s parts "
+                            f"({names}) to wire them one by one\nAlt+click: every compound on this node")
+        elif row is not None and row.plug is not None:
             tip = f"{self.vnode.name}.{row.plug.path}  ({row.plug.attr.type}, {row.plug.direction})"
             if row.driven:
                 tip += f"\nDriven by {row.driven}"

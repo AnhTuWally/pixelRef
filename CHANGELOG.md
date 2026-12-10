@@ -28,6 +28,12 @@ All notable changes to pixelRef are documented here.
 - **Driven attributes** are gold in the Attribute Editor, with *Break
   connection and set*; driven items stay put on the board while free ones
   in the same selection move; a *Connections* section lists a node's wires.
+- **Parts of a plug** (Maya style): a ▸ arrow on Translate, Scale, colours and
+  Crop shows their X / Y, R / G / B / A or X / Y / W / H parts with their own
+  ports, so one channel can be driven alone. Alt+click opens every compound
+  on the node; closed compounds take their parts' wires with a "partly wired"
+  dot; a wire into the whole replaces those into its parts, and the drag
+  tooltip says so.
 - Connections are saved as `attr_connection` nodes and work in scripts and
   batch runs (`hood.connect`, `hood.insert_node`, `hood.list_plugs`…). A board
   opened without the plugin keeps them and says so.

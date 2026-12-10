@@ -75,8 +75,24 @@ Port shapes say what a plug holds, so colour is never the only cue:
 | ■ | a node reference (the `self` plug sends the node itself) |
 | ▲ | text or a path |
 
-`float2` and colour plugs split into components (`translate.x`,
-`color.r`), so one number can drive one channel.
+### Parts of a plug
+
+Compound plugs (Translate, Scale, Pivot, colours, Crop) have a ▸ arrow.
+Click it to show their parts (X and Y; R, G, B and A; X, Y, W and H)
+indented under them, each with its own ports, so one number can drive one
+channel: wire *Rotate* into *Translate › X* and Y stays free. Alt+click an
+arrow to open or close every compound on the node.
+
+- Wiring a part opens its compound, so the wire ends on the part's own row.
+- When a compound is closed, wires to its parts end on its port, which shows
+  a dot: some parts are wired.
+- A wire into the whole plug replaces the wires into its parts, and the
+  reverse. The drag tooltip says what it will replace ("Replaces A.translate →
+  translate"), and one undo brings them back.
+- Which compounds are open is saved with the board, like node positions.
+
+Colour channels are 0–255. To drive one from a 0–1 value such as opacity,
+put a Remap node in between.
 
 To break a wire, Alt+click it, select it and press `Delete`, or drag its
 input end into empty space. Right-click a wire and choose *Switch off* to keep

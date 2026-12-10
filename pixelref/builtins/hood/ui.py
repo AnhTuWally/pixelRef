@@ -44,6 +44,7 @@ from . import plugs as P
 from .evaluate import CONNECTION
 from .graph import KEY, LARGE, GraphModel, GraphState
 from .graph_items import (
+    is_component,
     BG,
     GRID,
     HEADER_H,
@@ -511,7 +512,10 @@ class NodeEditor(QWidget):
                 level = 3
             values: dict[str, Any] = {}
             driven: dict[str, str] = {}
-            plugs_shown = vnode.plugs if level >= 3 else [p for p in vnode.plugs if p.path in connected.get(key, set())]
+            wired = connected.get(key, set())
+            # Level 2 shows wired plugs, and the compound of a wired component.
+            wired_or_parent = wired | {path.split(".", 1)[0] for path in wired if is_component(path)}
+            plugs_shown = vnode.plugs if level >= 3 else [p for p in vnode.plugs if p.path in wired_or_parent]
             for plug in plugs_shown:
                 if plug.path == P.SELF:
                     continue
@@ -522,8 +526,8 @@ class NodeEditor(QWidget):
                 conn = evaluator.driver(vnode.name, plug.path) if plug.direction != "out" else None
                 if conn is not None:
                     driven[plug.path] = self.hood.label(scene.name_of_id(conn.source), conn.source_plug)
-            item.set_content(vnode, level, connected.get(key, set()), values, driven, stubs.get(key, {}),
-                             ins.get(key, set()), outs.get(key, set()))
+            item.set_content(vnode, level, wired, values, driven, stubs.get(key, {}),
+                             ins.get(key, set()), outs.get(key, set()), set(model.state.compounds.get(key, ())))
             pos = positions.get(key)
             item.setFlag(QGraphicsItem.ItemSendsGeometryChanges, False)
             if pos is not None:
@@ -799,12 +803,46 @@ class NodeEditor(QWidget):
             plug, side = found
             self.begin_drag(item, plug, side, event)
             return True
+        compound = item.expander_at(local)
+        if compound is not None:
+            self.toggle_compound(item, compound.plug.path, every=bool(event.modifiers() & Qt.AltModifier))
+            return True
         row = item.row_at(local)
         if row is not None and row.plug is not None and item.value_rect(row).contains(local) \
                 and not (event.modifiers() & (Qt.ShiftModifier | Qt.ControlModifier)):
             if self.edit_value(item, row):
                 return True
         return False
+
+    # ---- Compound plugs ---------------------------------------------------------------------
+
+    def toggle_compound(self, item: NodeItem, path: str, every: bool = False) -> None:
+        """Open or close a compound plug (translate → X, Y; color → R, G, B). ``every``: all the
+        node's compounds follow this one, like Alt+click on Maya's arrows."""
+        compounds = self.model.state.compounds
+        current = set(compounds.get(item.key, ()))
+        opening = path not in current
+        if every:
+            paths = {row.plug.path for row in item.rows if row.expander is not None}
+            current = current | paths if opening else current - paths
+        elif opening:
+            current.add(path)
+        else:
+            current.discard(path)
+        if current:
+            compounds[item.key] = sorted(current)
+        else:
+            compounds.pop(item.key, None)
+        self.controller.changed_state()
+
+    def open_compound_of(self, key: str, path: str) -> None:
+        """Wiring a component opens its compound, so the new wire ends on its own row."""
+        if not is_component(path):
+            return
+        parent = path.split(".", 1)[0]
+        current = self.model.state.compounds.setdefault(key, [])
+        if parent not in current:
+            current.append(parent)
 
     def begin_drag(self, item: NodeItem, plug: PlugSpec, side: str, event: Any) -> None:
         """Start dragging a wire from a port. From a driven input: pick the existing wire up instead
@@ -877,11 +915,31 @@ class NodeEditor(QWidget):
             end = titem.scene_port(tplug.path, tside)
             src_plug, dst_plug = (drag["plug"], tplug) if drag["side"] == "out" else (tplug, drag["plug"])
             _fn, tip = P.converter(src_plug.attr, dst_plug.attr)
+            replaced = self._replaced_by(titem if drag["side"] == "out" else item, dst_plug.path, drag.get("picked"))
+            if replaced:
+                tip = (tip + "\n" if tip else "") + "Replaces " + ", ".join(replaced)
         drag["line"].set_ends(start, end) if drag["side"] == "out" else drag["line"].set_ends(end, start)
         drag["target"] = target
         if tip:
             self.view.setToolTip(tip)
         return True
+
+    def _replaced_by(self, target: NodeItem, path: str, picked: str | None) -> list[str]:
+        """The wires a connection into ``path`` would replace: the one already into it, and those
+        into its whole or its parts (``translate`` replaces ``translate.x``, and the reverse)."""
+        out = []
+        evaluator = self.hood.evaluator
+        node = self.session.scene.nodes.get(target.vnode.name)
+        if node is None:
+            return out
+        key, sub = P.split(path)
+        for conn in evaluator.index().by_target.get((node.id, key), ()):
+            if conn.name == picked or not (not conn.tsub or not sub or conn.tsub == sub):
+                continue
+            plug = key + ("." + ".".join(conn.tsub) if conn.tsub else "")
+            source = self.session.scene.name_of_id(conn.source) or "?"
+            out.append(f"{source}.{conn.source_plug} → {plug}")
+        return out
 
     def _port_near(self, scene_pos: QPointF) -> tuple[NodeItem, PlugSpec, str] | None:
         drag = self.drag
@@ -950,6 +1008,10 @@ class NodeEditor(QWidget):
             self.app.toast(str(exc), QColor("#e06060"))
             return
         canvas.end_interaction("Connect plugs")
+        # A wired component shows on its own row (its compound opens).
+        self.open_compound_of(src_item.key, src_plug.path)
+        self.open_compound_of(dst_item.key, dst_plug.path)
+        self.controller.changed_state()
 
     def plug_popup(self, drag: dict[str, Any], over: NodeItem, event: Any) -> None:
         """Dropped on a node's body: pick one of its plugs that fits."""
