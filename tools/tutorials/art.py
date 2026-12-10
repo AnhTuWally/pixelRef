@@ -448,14 +448,25 @@ def render_title_card(
     text_rect = QRectF(card_rect.left() + 84, card_rect.top() + 175, card_rect.width() - 440, 260)
     p.setFont(_font(52, bold=True))
     p.setPen(_c(theme, "charcoal"))
-    p.drawText(text_rect, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, heading)
+    wrap = Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap
+    p.drawText(text_rect, wrap, heading)
+    heading_bottom = text_rect.top() + QFontMetrics(p.font()).boundingRect(text_rect.toRect(), int(wrap), heading).height()
 
-    # Subheading
+    # Subheading: sits low on the card, but grows upward (then shrinks its font) so long text never clips.
     if subheading:
-        sub_rect = QRectF(card_rect.left() + 84, card_rect.bottom() - 210, card_rect.width() - 440, 160)
-        p.setFont(_font(27, bold=False))
+        left, width_avail = card_rect.left() + 84, card_rect.width() - 440
+        bottom = card_rect.bottom() - 50
+        top_limit = heading_bottom + 28
+        for size in (27, 25, 23, 21, 19):
+            font = _font(size, bold=False)
+            need = QFontMetrics(font).boundingRect(QRectF(0, 0, width_avail, 10000).toRect(), int(wrap), subheading).height()
+            top = min(card_rect.bottom() - 210, bottom - need)
+            if top >= top_limit:
+                break
+        sub_rect = QRectF(left, max(top, top_limit), width_avail, bottom - max(top, top_limit))
+        p.setFont(font)
         p.setPen(_c(theme, "charcoal_soft"))
-        p.drawText(sub_rect, Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, subheading)
+        p.drawText(sub_rect, wrap, subheading)
 
     # Mascot cat on the right side
     _draw_mascot_cat(p, card_rect.right() - 205, card_rect.center().y() + 10, 320, theme)

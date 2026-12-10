@@ -94,8 +94,13 @@ class TutorialRecorder:
         if str(ROOT) not in sys.path:
             sys.path.insert(0, str(ROOT))
 
+        from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QGraphicsView
         from harness import APP, Harness
+
+        # The test harness turns the magnet off so unrelated test drags move freely; a recording shows the
+        # app as an artist first meets it, magnet on.
+        QSettings().setValue("plugins/magnet/enabled", True)
 
         self.APP = APP
         self.h = Harness()
@@ -862,13 +867,16 @@ class TutorialRecorder:
                     for step in params.get("path", []):
                         mods = Qt.ControlModifier if step.get("ctrl") else Qt.NoModifier
                         if "beside" in step:
-                            # Put the dragged item next to another item's side, `gap` px apart on screen,
-                            # so the magnet has a real gap to catch whatever the zoom.
+                            # Put the dragged item next to another item's side, `gap` px apart on screen, or
+                            # `world_gap` canvas px apart (what the magnet's 0/10/20 px gaps are measured in).
                             other = self._find_node_rect(step["beside"])
                             mine = self._find_node_rect(params["node"]) if params.get("node") else None
                             hw = mine.width() / 2 if mine is not None else 0.0
                             hh = mine.height() / 2 if mine is not None else 0.0
-                            gap = float(step.get("gap", 30.0))
+                            if "world_gap" in step:
+                                gap = float(step["world_gap"]) * float(self.view().zoom_level())
+                            else:
+                                gap = float(step.get("gap", 30.0))
                             cx, cy = other.center().x(), other.center().y()
                             dest = {
                                 "right": (other.right() + gap + hw, cy),
@@ -876,8 +884,8 @@ class TutorialRecorder:
                                 "below": (cx, other.bottom() + gap + hh),
                                 "above": (cx, other.top() - gap - hh),
                             }[str(step.get("side", "right"))]
-                            if mine is not None:  # keep the grab point's offset from the item's centre
-                                dest = (dest[0] + start[0] - mine.center().x(), dest[1] + start[1] - mine.center().y())
+                            if mine is not None:  # keep the grab point's offset from the item's (current) centre
+                                dest = (dest[0] + pos[0] - mine.center().x(), dest[1] + pos[1] - mine.center().y())
                         elif "node" in step:
                             dest = self._resolve_point(None, None, step["node"])
                             off = step.get("offset", [0.0, 0.0])
