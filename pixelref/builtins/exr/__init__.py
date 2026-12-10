@@ -95,15 +95,24 @@ class ExrApi:
         return list(decode.layer_table(info)) if info is not None else []
 
     def pixel(self, node: Any, x: int, y: int) -> list[float] | None:
-        """The stored linear RGBA of one pixel (the layer shown; alpha unpremultiplied, before the
-        exposure), or None outside the image or when it can't be read (needs numpy)."""
+        """The stored RGBA of one pixel (the layer shown; alpha unpremultiplied, before the
+        exposure): linear, or the file's code values for a film frame whose input colour space is
+        an encoding (LogC, ACEScct…; see ``ExrReader.encoded``). None outside the image or when it
+        can't be read (needs numpy)."""
+        from .reader import ExrReader
+
         source = self.source(node)
-        info = decode.info_of(source) if source is not None else None
-        layer = decode.resolve_layer(info, str(node.attrs.get("exr_layer", "") or "")) if info is not None else None
-        if layer is None:
+        if source is None:
             return None
+        color = self.session.services.get("color")
+        attrs = color.effective_attrs(node.name, node.attrs) if color is not None else node.attrs
         try:
-            array = decode.FLOATS.get(source, layer)
+            reader = ExrReader(source, attrs, color.display_for(attrs) if color is not None else None)
+            info = reader.info
+            layer = decode.resolve_layer(info, str(node.attrs.get("exr_layer", "") or "")) if info else None
+            if layer is None:
+                return None
+            array = reader.floats(layer)
         except Exception:  # noqa: BLE001  (no OpenEXR / numpy, a damaged file)
             return None
         height, width = array.shape[:2]
@@ -112,6 +121,15 @@ class ExrApi:
         r, g, b, a = (float(v) for v in array[y, x])
         if a > 1e-6:
             r, g, b = r / a, g / a, b / a
+        if reader.encoded:  # back to the code values the file stores
+            import PyOpenColorIO as ocio
+
+            from pixelref.builtins.ocio.config import get_processor
+
+            display = reader.display
+            proc = get_processor(display.config, ocio.ColorSpaceTransform(src=reader.input_space,
+                                                                          dst=reader.file_space), display.context)
+            r, g, b = (float(v) for v in proc.getDefaultCPUProcessor().applyRGB([r, g, b]))
         return [r, g, b, a]
 
 
@@ -148,7 +166,7 @@ def activate(ctx: Any) -> None:
                  layer: str | None = None, channel: str | None = None, colorspace: str | None = None,
                  lut: str | None = None, lut_mode: str | None = None, lut_space: str | None = None) -> list[str]:
         """Change how EXR images are shown: exposure (stops), gamma, layer ("" = beauty), channel,
-        OCIO input colorspace ("" = the board default / the config's file rules), and LUT ("" = the
+        OCIO input colorspace ("" = the board rules, the config's file rules, then the board default), and LUT ("" = the
         board's, "none" = no LUT, or a LUT file) with lut_mode ("after_view" / "replace_view") and
         lut_space (the colour space a replace_view LUT expects)."""
         if channel is not None and channel not in decode.CHANNELS:

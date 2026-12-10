@@ -298,7 +298,7 @@ def scene_xyz(source: Any, attrs: dict[str, Any], display: Any, crop: tuple[floa
         reader = ExrReader(source, attrs, display)  # resolves the input colour space and grade as drawn
         layer = decode.resolve_layer(reader.info, layer_name) if reader.info is not None else None
         if layer is not None:
-            found = _layer_xyz(decode.FLOATS.get(source, layer), crop, exposure, display, reader)
+            found = _layer_xyz(reader.floats(layer), crop, exposure, display, reader)
     except Exception:  # noqa: BLE001  (no OpenEXR / OCIO, a damaged file, a space OCIO can't convert)
         found = None
     if cache is not None:

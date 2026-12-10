@@ -476,15 +476,135 @@ def test_where_the_input_colour_space_comes_from():
     from pixelref.builtins.ocio import config as cfg
 
     display = cfg.make_display(cfg.BUILTIN)
-    assert display.input_source("ACEScg", "a.exr") == ("ACEScg", "image")
-    name, reason = display.input_source("", "shot.exr")
-    assert name == "ACES2065-1" and reason == "rule:EXR", "the built-in config's file rule for .exr"
+    assert display.input_source("ACES2065-1", "a.exr") == ("ACES2065-1", "image")
+    # The built-in configs' rule maps every .exr to ACES2065-1; renders are ACEScg, so it's skipped.
+    assert display.input_source("", "shot.exr") == ("ACEScg", "render")
+    assert "scene_linear" in cfg.describe_source("render")
     assert display.input_source("", "")[1] == "scene_linear"
-    boarded = cfg.make_display(cfg.BUILTIN, input="ACEScg")
-    assert boarded.input_source("", "shot.exr") == ("ACEScg", "board")
+    boarded = cfg.make_display(cfg.BUILTIN, input="Linear Rec.709 (sRGB)")
+    assert boarded.input_source("", "shot.exr") == ("Linear Rec.709 (sRGB)", "board")
+    ruled = cfg.make_display(cfg.BUILTIN, input="Linear Rec.709 (sRGB)",
+                             rules=[{"pattern": "*.exr", "colorspace": "ACES2065-1"}])
+    assert ruled.input_source("", "shot.exr") == ("ACES2065-1", "board_rule:*.exr"), "a board rule brings AP0 back"
     assert "EXR" in cfg.describe_source("rule:EXR") and "board" in cfg.describe_source("board")
     groups = cfg.colorspaces_by_family(display.config)
     assert sum(len(v) for v in groups.values()) == len(cfg.colorspaces(display.config))
+
+
+STUDIO_CONFIG = """ocio_profile_version: 2
+roles: {default: lin, scene_linear: lin}
+file_rules:
+  - !<Rule> {name: Plates, colorspace: plog, pattern: "*_plog*", extension: "*"}
+  - !<Rule> {name: Renders, colorspace: lin2, pattern: "*", extension: "exr"}
+  - !<Rule> {name: Default, colorspace: lin}
+displays:
+  srgb:
+    - !<View> {name: show, colorspace: out, looks: showlook}
+    - !<View> {name: plain, colorspace: out}
+    - !<View> {name: either, colorspace: out, looks: "showlook | other"}
+looks:
+  - !<Look> {name: showlook, process_space: lin, transform: !<ExponentTransform> {value: [2, 2, 2, 1]}}
+  - !<Look> {name: other, process_space: lin, transform: !<MatrixTransform> {matrix: [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1]}}
+colorspaces:
+  - !<ColorSpace> {name: lin}
+  - !<ColorSpace> {name: lin2, to_scene_reference: !<MatrixTransform> {matrix: [0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, 1]}}
+  - !<ColorSpace> {name: plog, to_scene_reference: !<LogAffineTransform> {base: 2, log_side_slope: [0.1, 0.1, 0.1], log_side_offset: [0.5, 0.5, 0.5], direction: inverse}}
+  - !<ColorSpace> {name: out}
+"""
+
+
+def _studio_config() -> str:
+    """A small studio config (a file, so its rules are always followed): file rules for plates
+    (``*_plog*`` → a log space) and EXRs (→ ``lin2``), and a view that carries a show look."""
+    path = TMP / "ocio" / "studio.ocio"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(STUDIO_CONFIG, encoding="utf-8")
+    return path.as_posix()
+
+
+def test_config_file_rules_beat_the_board_default_for_every_format():
+    """One order for EXRs and the images Qt reads: own, board rule, config file rule, board
+    default. A studio config's .exr rule is followed (only the built-in configs' is skipped)."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio import config as cfg
+
+    spec = _studio_config()
+    display = cfg.make_display(spec, input="lin")
+    assert display.input_source("", "/s/beauty.exr") == ("lin2", "rule:Renders"), "a studio .exr rule is followed"
+    assert display.input_source("", "/s/a_plog.dpx") == ("plog", "rule:Plates")
+    assert display.image_input("", "/s/a_plog.tif", {"float": True}) == ("plog", "rule:Plates")
+    # Only the catch-all Default rule matches: the board default.
+    assert display.input_source("", "/s/a.dpx") == ("lin", "board")
+    assert display.image_input("", "/s/a.tif", {"float": True}) == ("lin", "board")
+    ruled = cfg.make_display(spec, input="lin", rules=[{"pattern": "*.exr", "colorspace": "plog"}])
+    assert ruled.input_source("", "/s/beauty.exr") == ("plog", "board_rule:*.exr"), "board rules come first"
+    assert display.input_source("lin", "/s/beauty.exr") == ("lin", "image"), "the image's own wins"
+
+
+def test_a_look_goes_on_top_of_the_views_own_looks():
+    """OCIO's looks override replaces a view's looks; the board's look is added after them."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio import config as cfg
+
+    spec = _studio_config()
+    config = cfg.load_config(spec)
+    assert cfg.combined_looks(config, "srgb", "show", "other") == "showlook, other"
+    assert cfg.combined_looks(config, "srgb", "show", "showlook") == "showlook", "not twice"
+    assert cfg.combined_looks(config, "srgb", "plain", "other") == "other"
+    assert cfg.combined_looks(config, "srgb", "either", "other") == "showlook, other | other"
+
+    def shown(view: str, look: str = "") -> float:
+        return cfg.make_display(spec, "srgb", view, look=look).processor("lin", None).applyRGB([0.25] * 3)[0]
+
+    assert abs(shown("show") - 0.0625) < 1e-4, "the view's show look squares"
+    assert abs(shown("show", "other") - 0.125) < 1e-4, "show look, then the board's look (×2)"
+    assert abs(shown("plain", "other") - 0.5) < 1e-4
+
+
+def test_log_plates_reach_ocio_as_code_values():
+    """A DPX whose input colour space is an encoding (ACEScct here) goes to OCIO as its code
+    values, not through the Cineon curve first; a linear input space still gets the curve."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+
+    from pixelref.builtins.exr import formats
+
+    code = np.zeros((24, 48, 3), np.int64)
+    code[...] = np.linspace(95, 900, 48).astype(int)[None, :, None]
+    path = TMP / "hdr" / "plate_cct.dpx"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(formats.write_dpx(code))
+    raw = formats.read(path.read_bytes(), encoded=True)
+    assert np.allclose(raw[..., :3], code / 1023.0, atol=1e-6) and np.all(raw[..., 3] == 1.0)
+    h = make()
+    try:
+        api = _fresh(h)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.refresh()
+        found = h.run("ocio.image_color", name)
+        assert found["input"] == "Linear Rec.709 (sRGB)" and "Cineon curve undone first" in found["text"], found
+        h.run("exr.set_view", [name], colorspace="ACEScct")
+        found = h.run("ocio.image_color", name)
+        assert found["input"] == "ACEScct" and "code values to OCIO" in found["text"], found["text"]
+        # What OCIO itself makes of the code values, straight from ACEScct through the view.
+        want = np.ascontiguousarray(raw.copy())
+        api.display().processor("ACEScct", None).applyRGBA(want)
+        want = np.clip(want * 255.0 + 0.5, 0, 255).astype(np.int16)
+        want[..., 3] = 255
+        got = _pixels(_shown(h, name).pixmap().toImage())
+        assert _opaque_diff(got, want) <= 1, _opaque_diff(got, want)
+        # The picker reads the stored code value; its linear value is OCIO's.
+        sample = h.run("ocio.sample", name, 47, 0)
+        assert sample["space"] == "ACEScct" and abs(sample["value"][0] - 900 / 1023) < 1e-4, sample
+        # A linear input space: the Cineon curve first, as before.
+        h.run("exr.set_view", [name], colorspace="ACEScg")
+        assert "Cineon curve undone first" in h.run("ocio.image_color", name)["text"]
+    finally:
+        _fresh(h)
+        h.close()
 
 
 def test_colour_button_lut_effect_and_tags():
@@ -539,9 +659,9 @@ def test_colour_button_lut_effect_and_tags():
                     if isinstance(getattr(fn, "__self__", None), ColorTags))
         assert tags.text_for(name) == "", "off by default"
         assert h.run("ocio.toggle_tags") is True
-        assert tags.text_for(name).startswith("ACES2065-1"), tags.text_for(name)
-        h.run("exr.set_view", [name], colorspace="ACEScg")
-        assert tags.text_for(name).startswith("ACEScg"), "follows the image's settings"
+        assert tags.text_for(name).startswith("ACEScg"), tags.text_for(name)
+        h.run("exr.set_view", [name], colorspace="ACES2065-1")
+        assert tags.text_for(name).startswith("ACES2065-1"), "follows the image's settings"
         h.run("ocio.toggle_tags")
     finally:
         _fresh(h)

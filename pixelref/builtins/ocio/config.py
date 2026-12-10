@@ -246,6 +246,23 @@ def srgb_texture(config: Any) -> str:
     return first_space(config, SRGB_TEXTURE_NAMES, False)
 
 
+def combined_looks(config: Any, display: str, view: str, look: str) -> str:
+    """The looks string of ``view`` (its own looks, ``"showlook, +grade"``) with ``look`` after
+    them, unless the view applies it already. ``|`` separates alternatives (the first that
+    resolves is used), so ``look`` goes after each of them."""
+    try:
+        own = str(config.getDisplayViewLooks(display, view) or "").strip()
+    except Exception:  # noqa: BLE001
+        own = ""
+    if not own:
+        return look
+    options = []
+    for option in own.split("|"):
+        names = {part.strip().lstrip("+-") for part in option.split(",")}
+        options.append(option.strip() if look in names else f"{option.strip()}, {look}")
+    return " | ".join(options)
+
+
 def view_colorspace(config: Any, display: str, view: str) -> str:
     """The colour space a display/view ends in (the display's own for ``<USE_DISPLAY_NAME>``)."""
     name = str(config.getDisplayViewColorSpaceName(display, view) or "")
@@ -309,6 +326,9 @@ def describe_source(reason: str) -> str:
         return "sRGB, the default for 8/16-bit images"
     if reason == "format":
         return "linear Rec.709, the default for HDR, PFM, DPX and Cineon"
+    if reason == "render":
+        return ("the config's scene_linear role, what renders are usually in (the built-in config's "
+                "rule for .exr, ACES2065-1, is skipped)")
     if reason.startswith("rule:"):
         name = reason[5:]
         return f"file rule \u201c{name}\u201d" if name else "the config's file rules"
@@ -743,23 +763,68 @@ class Display:
         return None
 
     def input_source(self, colorspace: str, path: str = "") -> tuple[str, str]:
-        """(input colour space, reason) of an image: its own (``"image"``), else the board default
-        (``"board"``), else the config's file rules (``"rule:<name>"`` / ``"scene_linear"``); for
-        the HDR formats no rule names, linear Rec.709 (``"format"``)."""
-        if colorspace and has_colorspace(self.config, colorspace):
+        """(input colour space, reason) of an EXR (or HDR, PFM, DPX, Cineon), first found: its own
+        (``"image"``), a board rule (``"board_rule:<pattern>"``), a config file rule naming a
+        scene-referred space (``"rule:<name>"``), the board default (``"board"``), for the formats
+        no rule names linear Rec.709 (``"format"``), else the config's scene_linear role
+        (``"scene_linear"``; ``"render"`` for an EXR whose only rule is the built-in config's).
+        The same order as :meth:`image_input`: the config's rules belong to the pipeline, so
+        they beat a board-wide default."""
+        config = self.config
+        if colorspace and has_colorspace(config, colorspace):
             return colorspace, "image"
         rule = self.board_rule(path)
         if rule is not None:
             return rule.colorspace, f"board_rule:{rule.pattern}"
-        if self.input and has_colorspace(self.config, self.input):
+        ext = os.path.splitext(path)[1].lower()
+        name, reason = rule_source(config, path)
+        skipped = reason.startswith("rule:") and ext == ".exr" and self.config_spec.startswith("ocio://")
+        if reason.startswith("rule:") and not skipped and not is_display_referred(config, name):
+            return name, reason
+        if self.input and has_colorspace(config, self.input):
             return self.input, "board"
-        name, reason = rule_source(self.config, path)
-        if os.path.splitext(path)[1].lower() in LINEAR_709_EXTS and (
-                reason == "scene_linear" or is_display_referred(self.config, name)):
-            linear = first_space(self.config, LINEAR_709_NAMES, False)
+        if ext in LINEAR_709_EXTS:
+            linear = first_space(config, LINEAR_709_NAMES, False)
             if linear:  # Radiance HDR, PFM and (linearised) DPX / Cineon hold linear Rec.709
                 return linear, "format"
-        return name, reason
+        # The built-in ACES configs say ACES2065-1 for every .exr; renders are almost always
+        # ACEScg (scene_linear), and a lin-sRGB EXR read as AP0 is wildly oversaturated.
+        return scene_linear(config), "render" if skipped else "scene_linear"
+
+    def hdr_input(self, colorspace: str, path: str = "", transfer: str = "linear") -> tuple[str, str, bool]:
+        """(input colour space, reason, encoded) of an HDR or film image whose file stores
+        ``transfer`` ("linear", "log", "video", "srgb": see ``exr.formats``). ``encoded``: the
+        pixels must reach OCIO as the file's code values (0…1), not linearised by pixelRef's own
+        curve, because the space chosen for them (``ARRI LogC3``, ``ACEScct``, ``ADX10``, Raw…) is
+        itself an encoding. A linear space, or the ``"format"`` default, gets the linearised ones."""
+        space, reason = self.input_source(colorspace, path)
+        if transfer == "linear" or reason == "format" or not space:
+            return space, reason, False
+        found = self.config.getColorSpace(space)
+        if found is not None and found.isData():
+            return space, reason, True
+        try:
+            import PyOpenColorIO as ocio
+
+            linear = bool(self.config.isColorSpaceLinear(space, ocio.REFERENCE_SPACE_SCENE))
+        except Exception:  # noqa: BLE001  (OCIO before 2.2, or a space it can't judge)
+            linear = True  # as before: linearised pixels
+        return space, reason, not linear
+
+    def to_scene_linear(self, rgba: Any, space: str) -> Any:
+        """``rgba`` (H×W×4 float32) from ``space`` to the config's scene_linear role, in place
+        (alpha kept); returns it."""
+        import numpy as np
+        import PyOpenColorIO as ocio
+
+        rgba = np.ascontiguousarray(rgba, dtype=np.float32)
+        target = scene_linear(self.config)
+        if target and space and target != space:
+            alpha = rgba[..., 3].copy()
+            proc = get_processor(self.config, ocio.ColorSpaceTransform(src=space, dst=target), self.context)
+            proc.getDefaultCPUProcessor().applyRGBA(rgba)
+            rgba[..., 3] = alpha
+        return rgba
 
     def input_for(self, colorspace: str, path: str = "") -> str:
         """The input colour space of an image: its own, else the board default, else the file rules."""
@@ -1125,8 +1190,9 @@ def processor(display: Display, input_space: str, lut: Lut | None = None, depth:
         viewing = ocio.LegacyViewingPipeline()
         viewing.setDisplayViewTransform(transform)
         if display.look:
-            # The look goes on top of the view (what the "looks" override of a viewer does).
-            viewing.setLooksOverride(display.look)
+            # The look goes on top of the view. OCIO's looks override *replaces* the looks the view
+            # has (a show config's "Film (show look)"), so they're named first, then this one.
+            viewing.setLooksOverride(combined_looks(config, display.display, display.view, display.look))
             viewing.setLooksOverrideEnabled(True)
         if lut is not None:
             # After the view, on the display-referred picture.

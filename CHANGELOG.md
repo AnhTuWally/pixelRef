@@ -48,7 +48,7 @@ All notable changes to pixelRef are documented here.
   it; an image's own wins, the nearest backdrop wins among nested ones, and
   moving an image in or out recolours it at once.
 - **Board rules:** file-name patterns → input colour space or role, tried after
-  an image's own setting and before the board default (*Colour Rules…*,
+  an image's own setting and before the config's rules and the board default (*Colour Rules…*,
   `ocio.set_rules`, `ocio.rules`).
 - **OCIO context variables** (`$SHOT`, `$SEQ`…) for the board and per backdrop,
   so per-shot LUT paths resolve (*Colour Context…*, `ocio.set_context`,
@@ -57,6 +57,24 @@ All notable changes to pixelRef are documented here.
 - **Instant view changes:** a view, look, LUT, grade or rule change re-applies
   colour to kept pixels instead of decoding files again (perf span
   `color.reapply`).
+
+### Fixed — Colour management (from a pipeline review)
+
+- **Log plates show right:** a DPX or Cineon frame whose input colour space is
+  itself an encoding (*ARRI LogC3*, *ACEScct*, *ADX10*, *Raw*…) goes to OCIO
+  as its code values. It used to get the Cineon curve first and then OCIO's,
+  so LogC and S-Log plates were impossible to show correctly. The *Why this?*
+  line says which way a frame was decoded.
+- **EXRs default to ACEScg with the built-in configs:** their file rule maps
+  every `.exr` to ACES2065-1, which made lin-sRGB EXRs look wildly
+  oversaturated; renders are almost always ACEScg. A studio config's rules are
+  still followed; a board rule `*.exr` → *ACES2065-1* brings AP0 back.
+- **One input colour space order for every format:** the image's own, a board
+  rule, the config's file rules, the board's *Default input*, the format's
+  default. For EXRs the board default used to beat the config's file rules
+  (for PNG / TIFF it didn't).
+- **A look goes on top of the view's own looks:** picking one used to replace
+  a show config's look (*Film (show look)*) instead of adding to it.
 
 ### Fixed
 

@@ -151,7 +151,8 @@ class ColorPanel(QWidget):
 
         self.input = ColorSpaceCombo(self)
         self.input.setToolTip("The colour space of EXRs and other float images that don't pick their own "
-                              "(Auto: the config's file rules); type to search")
+                              "and that no board rule or config file rule names (Auto: scene_linear); "
+                              "type to search")
         self.input.chosen.connect(lambda name: self._set(input=name))
         form.addRow("Default input", self.input)
 

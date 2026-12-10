@@ -285,7 +285,12 @@ and the colour-managed view:
   with the standard Cineon curve (code 685 is white, 95 black); linear DPX stays
   as it is, and video or sRGB-coded DPX has its curve undone.
 - With colour management on, their input colour space is *Linear Rec.709
-  (sRGB)* unless the config's file rules or the image say otherwise. They're
+  (sRGB)* unless the image, a board rule, the config's file rules or the
+  board's *Default input* say otherwise. When that colour space is itself an
+  encoding (*ARRI LogC3*, *ACEScct*, *ADX10*, *Raw*…), the frame's code values
+  go to OCIO as they are, with no Cineon curve first: set a LogC plate's input
+  to *ARRI LogC3* and it's shown right. The *Why this?* line says which
+  (*code values to OCIO* or *Cineon curve undone first*). They're
   linked like EXRs when numbered (`plate.1001.dpx`), and play as sequences.
 
 ### Colour management (OCIO)
@@ -348,12 +353,16 @@ when you switch views:
   script: `pxcmd.ocio.set(config="/path/to/config.ocio", mode="ocio")`.
   *Reload OCIO Config* reads an edited config again.
 - **Input colour space:** each scene image picks its own in its *Colour*
-  section (*Input*). For EXRs, *Auto* uses the board's *Default input*, else
-  the config's file rules (the built-in ACES configs map `.exr` to ACES2065-1),
-  else its `scene_linear` role; 8/16-bit scene images default to sRGB.
-  Renders in ACEScg: set *Default input* to `ACEScg`. The grey line in the
-  Colour section says which one is used and why (*input ACES2065-1 — file rule
-  “EXR”*). For many images at once: select them, right-click → *Image → Input
+  section (*Input*). *Auto* tries, in order: a board rule, the config's file
+  rules (they belong to the pipeline, so they beat a board-wide default), the
+  board's *Default input*, then the format's default: `scene_linear` (ACEScg)
+  for EXRs, linear Rec.709 for HDR, PFM, DPX and Cineon, sRGB for 8/16-bit
+  images. The built-in ACES configs have a rule mapping every `.exr` to
+  ACES2065-1; pixelRef skips it, since renders are almost always ACEScg (set an
+  EXR's input, or a board rule `*.exr` → *ACES2065-1*, for real AP0 files). A
+  studio config's (`$OCIO`) rules are always followed. The grey line in the
+  Colour section says which one is used and why (*input ARRI LogC3 — board
+  rule “*_logc3.*”*). For many images at once: select them, right-click → *Image → Input
   Colour Space*. *File → Preferences → Colour Management → Show Colour Tags*
   labels the board's images with their input colour space and LUT (display
   images only when something is done to them).
@@ -398,8 +407,8 @@ when you switch views:
 - **Board rules:** *File → Preferences → Colour Management → Colour Rules…*
   (or *Rules → Edit…* in the Colour panel) maps file names to an input colour
   space or a role, e.g. `*_logc4.*` → *ARRI LogC4*, `plates/*` → *scene*. Rules
-  are tried in order, after an image's own setting and before the board's
-  default input and the config's file rules; they're saved with the colour
+  are tried in order, after an image's own setting and before the config's
+  file rules and the board's default input; they're saved with the colour
   settings (`ocio.set_rules`).
 - **Context variables:** *Colour Context…* (or *Context → Edit…* in the Colour
   panel) sets OCIO context variables such as `SHOT=010, SEQ=ab`. LUT paths and

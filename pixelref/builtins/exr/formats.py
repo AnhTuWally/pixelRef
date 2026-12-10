@@ -12,6 +12,9 @@ DPX and Cineon frames are usually *log* (printing density): they are turned
 into linear light with the standard Cineon curve (reference black 95, white 685,
 0.002 density per code value, negative gamma 0.6), so 685 is 1.0 and 95 is 0.
 Linear DPX stays as it is; video and sRGB-coded DPX have their curve undone.
+Under colour management, a frame whose input colour space is itself an encoding
+(``ARRI LogC3``, ``ACEScct``, ``ADX10``…) is read as code values instead
+(``read(…, encoded=True)``) and OCIO undoes the curve: no Cineon curve first.
 Radiance HDR and PFM are linear already. Pure Python and numpy, any thread.
 """
 
@@ -98,9 +101,12 @@ def info(source: Any) -> FormatInfo | None:
     return None
 
 
-def read(source: Any) -> Any:
+def read(source: Any, encoded: bool = False) -> Any:
     """The pixels as H×W×4 float32 linear RGBA (premultiplied, alpha 1 when absent).
-    Raises ``ValueError`` for a file it can't read."""
+    ``encoded``: DPX and Cineon as their code values (0…1) instead, the log, video or sRGB curve
+    left for OCIO to undo (the image's input colour space names it), alpha *not* premultiplied
+    (premultiply once linear). Raises ``ValueError`` for a
+    file it can't read."""
     data = _bytes(source)
     mime = mime_of(data)
     try:
@@ -109,16 +115,17 @@ def read(source: Any) -> Any:
         if mime == PFM_MIME:
             return _rgba(_read_pfm(data))
         if mime == DPX_MIME:
-            return _rgba(_read_dpx(data))
+            return _rgba(_read_dpx(data, encoded), not encoded)
         if mime == CINEON_MIME:
-            return _rgba(_read_cineon(data))
+            return _rgba(_read_cineon(data, encoded), not encoded)
     except (struct.error, IndexError) as exc:
         raise ValueError(f"damaged {LABELS.get(mime, 'image')} file: {exc}") from exc
     raise ValueError("not a Radiance HDR, PFM, DPX or Cineon file")
 
 
-def _rgba(array: Any) -> Any:
-    """H×W×(1|3|4) float to H×W×4 float32, alpha premultiplied (as an EXR's)."""
+def _rgba(array: Any, premultiply: bool = True) -> Any:
+    """H×W×(1|3|4) float to H×W×4 float32, alpha premultiplied (as an EXR's) unless not
+    ``premultiply`` (code values: whoever linearises them premultiplies)."""
     import numpy as np
 
     height, width, channels = array.shape
@@ -129,7 +136,7 @@ def _rgba(array: Any) -> Any:
     else:
         out[..., :3] = array[..., :3]
         out[..., 3] = array[..., 3] if channels == 4 else 1.0
-        if channels == 4:
+        if channels == 4 and premultiply:
             out[..., :3] *= out[..., 3:4]
     return out
 
@@ -262,7 +269,7 @@ def _dpx_header(data: bytes) -> tuple[FormatInfo, dict[str, Any]]:
             {"order": order, "offset": element_offset or offset, "packing": packing})
 
 
-def _read_dpx(data: bytes) -> Any:
+def _read_dpx(data: bytes, encoded: bool = False) -> Any:
     import numpy as np
 
     found, extra = _dpx_header(data)
@@ -296,6 +303,8 @@ def _read_dpx(data: bytes) -> Any:
         raise ValueError(f"{bits}-bit DPX with packing {packing} isn't read")
     pixels = values.reshape(found.height, found.width, channels)
     code = code.reshape(found.height, found.width, channels)
+    if encoded:
+        return pixels.astype(np.float32, copy=False)
     return _linearize(pixels, code, found.transfer, channels)
 
 
@@ -342,7 +351,7 @@ def _cineon_header(data: bytes) -> tuple[FormatInfo, dict[str, Any]]:
             {"order": order, "offset": offset})
 
 
-def _read_cineon(data: bytes) -> Any:
+def _read_cineon(data: bytes, encoded: bool = False) -> Any:
     import numpy as np
 
     found, extra = _cineon_header(data)
@@ -353,6 +362,8 @@ def _read_cineon(data: bytes) -> Any:
                           offset=extra["offset"]).reshape(found.height, words_per_row)
     unpacked = np.stack([(words >> s) & 0x3FF for s in (22, 12, 2)], axis=-1).reshape(found.height, -1)
     code = unpacked[:, :samples].astype(np.float32).reshape(found.height, found.width, channels)
+    if encoded:
+        return code / 1023.0
     return _linearize(code / 1023.0, code, "log", channels)
 
 

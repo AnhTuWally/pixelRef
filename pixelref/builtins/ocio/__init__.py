@@ -24,8 +24,10 @@ else OCIO's built-in ACES config (``ocio://default``).
 The mode starts as OCIO (``$OCIO``'s config, else the built-in ACES one); the
 built-in sRGB view is one switch away. Without the OCIO packages EXRs fall back
 to the built-in view. Each image can pick its own input colour
-space (the EXR plugin's ``colorspace`` attribute); the board has a default
-(``input``); left empty, the config's file rules decide (else its scene_linear role).
+space (the EXR plugin's ``colorspace`` attribute); else a board rule, else the
+config's file rules (the pipeline's), else the board's default (``input``), else
+the format's default (scene_linear for EXRs: the built-in configs' ACES2065-1 rule
+for ``.exr`` is skipped). See ``Display.input_source`` and ``Display.image_input``.
 
 Needs the ``opencolorio`` and ``numpy`` Python packages (``plugin.toml``). They
 ship with pixelRef; a source install missing them can add them with
@@ -514,7 +516,12 @@ class ColorApi:
         if is_exr:
             found = getattr(exr.info(node), "format", None)
             result["kind"] = found.label if found is not None else "EXR"
-            space, reason = display.input_source(str(attrs.get("colorspace", "") or ""), self.image_name(attrs))
+            transfer = found.transfer if found is not None else "linear"
+            space, reason, encoded = display.hdr_input(str(attrs.get("colorspace", "") or ""),
+                                                       self.image_name(attrs), transfer)
+            if transfer != "linear":  # a film frame: who undoes its curve
+                curve = {"log": "Cineon curve", "video": "video curve", "srgb": "sRGB curve"}.get(transfer, transfer)
+                result["decode"] = "code values to OCIO" if encoded else f"{curve} undone first"
             lut, error = display.resolve_lut(str(attrs.get("lut", "") or ""), str(attrs.get("lut_mode", "") or ""),
                                              str(attrs.get("lut_space", "") or ""))
             result.update(input=space, input_reason=reason, lut=lut.path if lut is not None else "", managed=True,
@@ -557,7 +564,8 @@ class ColorApi:
             source = f" from {found['grade_from']}" if found.get("grade_from") else ""
             parts.append(f"{found['grade_text']}{where}{source}")
         if found["role"] == cfg.SCENE:
-            parts.append(f"input {found['input']} — {cfg.describe_source(found['input_reason'])}")
+            decode = f" ({found['decode']})" if found.get("decode") else ""
+            parts.append(f"input {found['input']}{decode} — {cfg.describe_source(found['input_reason'])}")
             shown = display.view + (f" + {display.look}" if display.look else "")
             parts.append(f"{shown} + {lut_name}" if lut_name else shown)
         elif found["output"]:
@@ -688,7 +696,8 @@ def activate(ctx: Any) -> None:
                   apply_view_to: str | None = None, lut_on_display: bool | None = None) -> dict[str, str]:
         """Change how EXRs are shown: mode ("builtin" sRGB or "ocio"), config (a path, "ocio://…",
         or "" for $OCIO / the built-in ACES config), display, view, look ("" = none), the board's
-        default input colour space ("" = from the config's file rules), and the board's LUT: lut (a
+        default input colour space (for images no board rule or config file rule names; "" =
+        none), and the board's LUT: lut (a
         .cube or other LUT file, "" = none), lut_mode ("after_view": on top of the view;
         "replace_view": from lut_space through the LUT, no view) and lut_space. apply_view_to:
         "scene" (EXRs and other scene images) or "all" (every image, JPEGs and PNGs too);

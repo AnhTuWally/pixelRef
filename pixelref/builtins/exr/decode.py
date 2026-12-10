@@ -166,12 +166,13 @@ def source_id(source: Any) -> tuple:
         return ("file", str(source), 0, 0)
 
 
-def read_layer(source: Any, layer: Layer) -> Any:
-    """The layer's pixels as an H×W×4 array (RGBA; grey layers repeat Y; A is 1 when absent)."""
+def read_layer(source: Any, layer: Layer, encoded: bool = False) -> Any:
+    """The layer's pixels as an H×W×4 array (RGBA; grey layers repeat Y; A is 1 when absent).
+    ``encoded``: DPX and Cineon as their code values (see ``formats.read``)."""
     import numpy as np
 
     if not is_openexr(source):
-        return formats.read(source)
+        return formats.read(source, encoded)
     import OpenEXR
 
     stream: Any = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source)
@@ -207,8 +208,11 @@ class FloatCache:
         self._lock = threading.Lock()
         self._loading: dict[tuple, threading.Event] = {}
 
-    def get(self, source: Any, layer: Layer) -> Any:
-        key = (source_id(source), layer)
+    def get(self, source: Any, layer: Layer, convert: tuple = ()) -> Any:
+        """The layer's float pixels. ``convert``: (key, function) for a film frame read as its
+        code values (``read_layer(…, encoded=True)``) and turned into linear light by OCIO
+        (the function); kept converted, under ``key``."""
+        key = (source_id(source), layer, convert[0] if convert else ())
         while True:
             with self._lock:
                 array = self.entries.get(key)
@@ -221,7 +225,9 @@ class FloatCache:
                     break
             event.wait()  # another thread is reading it; take its result (or read it after a failure)
         try:
-            array = read_layer(source, layer)
+            array = read_layer(source, layer, bool(convert))
+            if convert:
+                array = convert[1](array)
             self.reads += 1
             with self._lock:
                 self.entries[key] = array
