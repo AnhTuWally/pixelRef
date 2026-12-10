@@ -1,0 +1,23 @@
+{
+  "episode": "ep04",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b02_first_step": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b03_outro_card": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    }
+  }
+}
