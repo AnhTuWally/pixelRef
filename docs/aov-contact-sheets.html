@@ -142,7 +142,7 @@
             <button type="button" class="active" id="aov-btn-guide">Artist Guide</button>
             <button type="button" id="aov-btn-sb">Video Storyboard</button>
           </div>
-          <span style="color: var(--text-muted); font-size: 0.88rem;">15 GIF steps · Est. runtime ~4:16</span>
+          <span style="color: var(--text-muted); font-size: 0.88rem;">15 GIF steps · Est. runtime ~4:22</span>
           <button type="button" class="aov-copy-notes aov-sb-only" id="aov-copy-notes">Copy Review Notes</button>
         </div>
 
@@ -332,7 +332,7 @@
               <p>Tuck the side panels away (<code>Tab</code>) for a spacious canvas and build <strong>one simple contact sheet</strong> inside <code>Lookdev_AOV_Sheet</code> (starting with <a href="../assets/downloads/aov-contact-sheets/wf01_basic.pxref" target="_blank" rel="noopener">wf01_basic.pxref</a>):</p>
 <ol>
 <li>Drag <code>orb_copper_v003.exr</code> onto the left hero slot (<code>992 × 558</code>).</li>
-<li>Add a clean review header (<code>LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin</code>) at the top.</li>
+<li>Press <strong><code>T</code></strong> to add a clean review header (<code>LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin</code>) at the top.</li>
 <li>Both automatically settle into your Render Area for export (<code>Ctrl + Alt + E</code>).</li>
 </ol>
               
@@ -347,7 +347,7 @@
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Side panels tucked -&gt; drag copper_v003 EXR into left hero slot -&gt; type review header -&gt; settle into Lookdev_AOV_Sheet.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Side panels tucked -&gt; drag copper_v003 EXR into left hero slot -&gt; press T to create &amp; type review header -&gt; settle into Lookdev_AOV_Sheet.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
                   <p>Awesome! Now let&#x27;s tuck those side panels away and build a simple contact sheet inside! Drag our lathed copper orb EXR into the left half of the frame, then type a clean review header at the top — they join your Render Area automatically!</p>
@@ -357,7 +357,7 @@
               </div>
             </div>
             <div class="aov-beat" id="beat-b06_simple_make_template">
-              <h3><span class="aov-step-tag">Step 06</span> Step 5 · Right-Click Border → Make Template (2 Fields)</h3>
+              <h3><span class="aov-step-tag">Step 06</span> Step 5 · Right-Click Render Area → Make Template (2 Fields)</h3>
               
                 <figure class="docs-figure aov-figure">
                   <div class="aov-media-bar">
@@ -365,11 +365,11 @@
                     
                     <button type="button" class="aov-media-toggle" data-gif="../assets/img/aov-contact-sheets/05_simple_make_template.gif" data-still="../assets/img/aov-contact-sheets/05_simple_make_template.webp" data-showing="gif">Show Still</button>
                   </div>
-                  <img src="../assets/img/aov-contact-sheets/05_simple_make_template.gif" alt="Step 5 · Right-Click Border → Make Template (2 Fields)" data-zoomable loading="lazy" />
+                  <img src="../assets/img/aov-contact-sheets/05_simple_make_template.gif" alt="Step 5 · Right-Click Render Area → Make Template (2 Fields)" data-zoomable loading="lazy" />
                 </figure>
               <ol>
-<li><strong>Right-click</strong> the <code>Lookdev_AOV_Sheet</code> border (or right-click search <code>make template</code>) → <strong>Make Template…</strong>.</li>
-<li>Tick the header text and name it <strong><code>Asset</code></strong>, tick the EXR render and name it <strong><code>Beauty</code></strong>.</li>
+<li><strong>Right-click</strong> inside <code>Lookdev_AOV_Sheet</code> (or search <code>make template</code>) → <strong>Make Template…</strong>.</li>
+<li><strong>Untick</strong> the elements you want to keep static (<code>Badge_OCIO</code>, labels), keep <strong><code>Slate_Header</code></strong> (<code>Asset</code>) and <strong><code>slot_beauty</code></strong> (<code>Beauty</code>) ticked.</li>
 <li>Click <strong>Make Template</strong>—purple dashed field badges (<code>T Asset</code> and <code>▣ Beauty</code>) show your sheet is ready to reuse!</li>
 </ol>
               
@@ -377,17 +377,17 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b06_simple_make_template">
                 <div class="aov-sb-meta">
                   <code>b06_simple_make_template</code>
-                  <span class="aov-sb-time">1:18 – 1:34 (15.5s)</span>
+                  <span class="aov-sb-time">1:18 – 1:37 (18.5s)</span>
                   <select class="aov-sb-status" data-beat="b06_simple_make_template" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;make template&#x27; on Lookdev_AOV_Sheet -&gt; MakeTemplateDialog ticking Asset &amp; Beauty -&gt; purple dashed outlines.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu inside Lookdev_AOV_Sheet searching &#x27;make template&#x27; -&gt; MakeTemplateDialog unticking static elements &amp; naming Asset + Beauty -&gt; purple dashed outlines.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Here&#x27;s the best part — turn it into a reusable template! Right-click the border, pick Make Template, tick both slots as Asset and Beauty, and confirm! Those purple dashed outlines mean your sheet is officially ready to reuse!</p>
+                  <p>Here&#x27;s the best part — turn it into a reusable template! Right-click inside the Render Area, pick Make Template, untick the elements you want to keep static, name your Asset and Beauty slots, and confirm! Those purple dashed outlines mean your sheet is officially ready to reuse!</p>
                 </div>
                 <input class="aov-sb-comment" type="text" data-beat="b06_simple_make_template"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
@@ -414,7 +414,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b07_simple_fill_template">
                 <div class="aov-sb-meta">
                   <code>b07_simple_fill_template</code>
-                  <span class="aov-sb-time">1:34 – 1:51 (17.8s)</span>
+                  <span class="aov-sb-time">1:37 – 1:54 (17.8s)</span>
                   <select class="aov-sb-status" data-beat="b07_simple_fill_template" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -455,7 +455,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b08_add_macbeth">
                 <div class="aov-sb-meta">
                   <code>b08_add_macbeth</code>
-                  <span class="aov-sb-time">1:51 – 2:06 (14.6s)</span>
+                  <span class="aov-sb-time">1:54 – 2:09 (14.6s)</span>
                   <select class="aov-sb-status" data-beat="b08_add_macbeth" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -494,7 +494,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b09_board_ocio">
                 <div class="aov-sb-meta">
                   <code>b09_board_ocio</code>
-                  <span class="aov-sb-time">2:06 – 2:22 (15.6s)</span>
+                  <span class="aov-sb-time">2:09 – 2:25 (15.6s)</span>
                   <select class="aov-sb-status" data-beat="b09_board_ocio" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -521,7 +521,7 @@
                   </div>
                   <img src="../assets/img/aov-contact-sheets/09_pick_aov_passes.gif" alt="Step 9 · Pick Each AOV Pass in EXR View &amp; Lock Normal to Raw" data-zoomable loading="lazy" />
                 </figure>
-              <p>Duplicate your EXR into four right-side tiles (<a href="../assets/downloads/aov-contact-sheets/wf01_template.pxref" target="_blank" rel="noopener">wf01_template.pxref</a>) and pick each pass in <strong>EXR View</strong>:</p>
+              <p>Duplicate your EXR into four right-side tiles (<a href="../assets/downloads/aov-contact-sheets/wf01_template.pxref" target="_blank" rel="noopener">wf01_template.pxref</a>), press <strong><code>Tab</code></strong> to open the Attribute Editor, and pick each pass in <strong>EXR View</strong>:</p>
 <ol>
 <li>Select <strong>Diffuse</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>diffuse</code></strong> <em>(keeps <strong>Auto (ACEScg)</strong>)</em>.</li>
 <li>Select <strong>Specular</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>specular</code></strong> <em>(keeps <strong>Auto (ACEScg)</strong>)</em>.</li>
@@ -532,17 +532,17 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b10_pick_aov_passes">
                 <div class="aov-sb-meta">
                   <code>b10_pick_aov_passes</code>
-                  <span class="aov-sb-time">2:22 – 2:43 (21.2s)</span>
+                  <span class="aov-sb-time">2:25 – 2:49 (23.9s)</span>
                   <select class="aov-sb-status" data-beat="b10_pick_aov_passes" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
                     <option value="tweak">Needs Tweak</option>
                   </select>
                 </div>
-                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Reset right-side EXR passes to Beauty, select each tile, open EXR View Layer dropdown live to pick diffuse, specular, normal, and Input dropdown for Utility / Raw.</p>
+                <p class="aov-director"><strong>Visual / Camera Cue:</strong> Duplicate and resize Beauty into 4 right-side tiles -&gt; press Tab to open Attribute Editor on EXR View -&gt; open Layer dropdown live to pick diffuse, specular, normal, and Input dropdown for Utility / Raw.</p>
                 <div class="aov-narration">
                   <span class="aov-narration-label">Voiceover Script</span>
-                  <p>Now let&#x27;s duplicate the EXR into four tiles on the right and pick each render pass right in EXR View! Open Layer and switch the first tile to diffuse, and the next to specular — both keep Auto ACEScg. Then pick the normal layer, and open Input to lock Normal to Utility Raw so vectors never tone-map!</p>
+                  <p>Now let&#x27;s duplicate the EXR into four tiles on the right, press Tab to open the Attribute Editor, and pick each render pass right in EXR View! Open Layer and switch the first tile to diffuse, and the next to specular — both keep Auto ACEScg. Then pick the normal layer, and open Input to lock Normal to Utility Raw so vectors never tone-map!</p>
                 </div>
                 <input class="aov-sb-comment" type="text" data-beat="b10_pick_aov_passes"
                        placeholder="Add storyboard review note (saved locally in browser)..." />
@@ -570,7 +570,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b11_zdepth_exposure">
                 <div class="aov-sb-meta">
                   <code>b11_zdepth_exposure</code>
-                  <span class="aov-sb-time">2:43 – 3:01 (18.6s)</span>
+                  <span class="aov-sb-time">2:49 – 3:07 (18.6s)</span>
                   <select class="aov-sb-status" data-beat="b11_zdepth_exposure" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -607,7 +607,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b12_update_template">
                 <div class="aov-sb-meta">
                   <code>b12_update_template</code>
-                  <span class="aov-sb-time">3:01 – 3:17 (15.9s)</span>
+                  <span class="aov-sb-time">3:07 – 3:23 (15.9s)</span>
                   <select class="aov-sb-status" data-beat="b12_update_template" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -644,7 +644,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b13_fill_all_aovs">
                 <div class="aov-sb-meta">
                   <code>b13_fill_all_aovs</code>
-                  <span class="aov-sb-time">3:17 – 3:43 (25.9s)</span>
+                  <span class="aov-sb-time">3:23 – 3:49 (25.9s)</span>
                   <select class="aov-sb-status" data-beat="b13_fill_all_aovs" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -682,7 +682,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b14_batch_multi_exr">
                 <div class="aov-sb-meta">
                   <code>b14_batch_multi_exr</code>
-                  <span class="aov-sb-time">3:43 – 4:02 (18.9s)</span>
+                  <span class="aov-sb-time">3:49 – 4:08 (18.9s)</span>
                   <select class="aov-sb-status" data-beat="b14_batch_multi_exr" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
@@ -712,7 +712,7 @@
               <div class="aov-sb-only aov-sb-drawer" data-beat="b15_outro_card">
                 <div class="aov-sb-meta">
                   <code>b15_outro_card</code>
-                  <span class="aov-sb-time">4:02 – 4:16 (13.7s)</span>
+                  <span class="aov-sb-time">4:08 – 4:22 (13.7s)</span>
                   <select class="aov-sb-status" data-beat="b15_outro_card" aria-label="Shot status">
                     <option value="draft">Draft</option>
                     <option value="approved">Approved</option>
