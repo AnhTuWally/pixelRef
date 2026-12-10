@@ -102,6 +102,9 @@ def main(argv: list[str] | None = None) -> int:
     p_notes.add_argument("--reopen", nargs="+", metavar="NOTE", help="Mark note id(s) open again")
     p_notes.add_argument("--fix", default="", help="With --fixed: what was changed (shown to the reviewer)")
 
+    p_chk = sub.add_parser("check", help="Upload check: is the final cut ready for YouTube? (format, loudness, lead-ins, re-encode)")
+    p_chk.add_argument("episode", help="Episode ID or slug")
+
     p_tl = sub.add_parser("timeline", help="Show action times against narration words; suggest phrase anchors")
     p_tl.add_argument("episode", help="Episode ID or slug")
     p_tl.add_argument("--beat", action="append", dest="beats", help="Only these beat ID(s)")
@@ -265,6 +268,13 @@ def main(argv: list[str] | None = None) -> int:
         if not (args.fixed or args.done or args.reopen):
             print(open_notes_report(ep.id, stage=args.stage))
         return 0
+
+    if args.cmd == "check":
+        from .upload_check import report_text, run_upload_check
+
+        result = run_upload_check(load_episode(args.episode))
+        print(report_text(result))
+        return 1 if result["overall"] == "fail" else 0
 
     if args.cmd == "timeline":
         import json

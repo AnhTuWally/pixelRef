@@ -227,10 +227,19 @@ def mark_rebuilt(ep: EpisodeSpec, beat_ids: list[str], stage: str) -> dict[str, 
     return out
 
 
-def set_publish_status(ep: EpisodeSpec, status: str) -> str:
+def set_publish_status(ep: EpisodeSpec, status: str, out_root: Path | None = None) -> str:
     """M6: approve (or reopen) the episode's publishing text."""
     if status not in VALID_STATUSES:
         raise ValueError(f"Invalid status {status!r}")
+    if status == "approved":  # the file YouTube will get must have passed a check made on it
+        from .upload_check import load_upload_check
+
+        check = load_upload_check(ep, out_root)
+        if check is None or check["stale"]:
+            raise ValueError("Run the upload check on the final cut first")
+        if check["overall"] == "fail":
+            failed = ", ".join(c["label"] for c in check["checks"] if c["status"] == "fail")
+            raise ValueError(f"The upload check failed: {failed}")
     data = load_review(ep)
     data["publish"]["status"] = status
     save_review(ep, data)
@@ -395,6 +404,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
     final_url = f"/media/{ep.id}_final.mp4?v={int(final_p.stat().st_mtime)}" if final_p.exists() else ""
 
     from .publish import default_description, publish_fields
+    from .upload_check import load_upload_check
 
     thumb_p = ep_build / f"{ep.id}_thumbnail.png"
     publish = {
@@ -403,6 +413,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         "status": review["publish"]["status"],
         "thumbnail_url": _url(thumb_p) if thumb_p.exists() else "",
         "youtube_md": str(ep.path.parent / "youtube.md"),
+        "check": load_upload_check(ep, out_root),
     }
 
     return {
@@ -562,6 +573,17 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
     border:1px solid var(--border); cursor:pointer; }
   .fullcut canvas.wave, .pub canvas.wave { height:80px; }
   .pub canvas.wave { margin:-4px 0 10px; }
+  .cp { background:none; border:1px solid var(--border); color:var(--muted); border-radius:6px; font-size:.72rem;
+    padding:0 6px; line-height:1.6; cursor:pointer; margin-left:6px; vertical-align:middle; font-family:var(--sans); }
+  .cp:hover { color:#fff; border-color:var(--blue); } .cp.ok { color:var(--green); border-color:var(--green); }
+  .cphead { display:flex; justify-content:space-between; align-items:center; }
+  .check { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-top:12px; }
+  .check h4 { margin:0; font-size:.9rem; }
+  .check ul { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  .check li { font-size:.8rem; display:grid; grid-template-columns:18px 1fr; gap:6px; }
+  .check li .ic { font-weight:700; } .check li.pass .ic { color:var(--green); } .check li.warn .ic { color:var(--amber); }
+  .check li.fail .ic { color:var(--red); } .check li.info .ic { color:var(--muted); }
+  .check li .dt { color:var(--muted); font-size:.76rem; } .check .seek { color:var(--blue); cursor:pointer; font-family:var(--mono); }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#3b1d1d; border:1px solid var(--red);
     color:#fecaca; padding:8px 14px; border-radius:8px; font-size:.85rem; display:none; z-index:99; }
 </style>
@@ -692,6 +714,9 @@ function render(force) {
   const root = document.getElementById("root");
   if (stage === "publish") {
     if (!force && root.dataset.stage === "publish" && (pubDirty || root.contains(document.activeElement))) return; // keep edits
+    const job = checkJob(), sig = JSON.stringify([S.publish, S.final_url, job && [job.id, job.state]]);
+    if (!force && root.dataset.stage === "publish" && sig === pubSig) return;   // don't restart the video for nothing
+    pubSig = sig;
     root.dataset.stage = "publish"; for (const k in cardSig) delete cardSig[k];
     root.innerHTML = ""; root.appendChild(buildPublish(S.publish));
     return;
@@ -724,6 +749,7 @@ function buildCard(b, idx, job) {
   const card = document.createElement("section");
   card.className = `card st-${st}`;
   card.dataset.card = b.id;
+  card.dataset.cpScope = "";
   const kinds = S.note_kinds[stage];
   const isVoice = stage === "voice";
   const mediaUrl = isVoice ? b.audio_url : b.media_url;
@@ -734,14 +760,15 @@ function buildCard(b, idx, job) {
               : `<video class="media" controls preload="metadata" src="${mediaUrl}"></video>`;
   const words = b.words.map((w, i) => `<span data-w="${i}" data-t="${w.t}">${esc(w.w)}</span>`).join(" ");
   const jobHtml = job ? `<div class="job ${job.state === "failed" ? "failed" : ""}">${job.state === "running" ? "⟳ running…" :
-      job.state === "queued" ? "… queued" : job.state === "failed" ? "✗ failed\n" + esc(job.log) : "✓ rebuilt"}</div>` : "";
+      job.state === "queued" ? "… queued" : job.state === "failed" ? "✗ failed" + cpText(job.log || "", "Copy the log") + "\n" + esc(job.log) : "✓ rebuilt"}</div>` : "";
   const quality = b.quality === "draft" ? "DRAFT" : b.quality === "hq" ? "HQ" : "—";
 
   card.innerHTML = `
     <div>
       ${media}
       ${mediaUrl ? '<canvas class="wave" data-wave title="Click to seek"></canvas>' : ""}
-      ${isVoice ? `<textarea class="narr" spellcheck="true">${esc(b.narration)}</textarea>
+      ${isVoice ? `<div class="cphead" style="margin-top:8px"><span class="hint">Narration</span>${cpBtn("textarea.narr", "Copy narration")}</div>
+        <textarea class="narr" spellcheck="true" style="margin-top:2px">${esc(b.narration)}</textarea>
         <div class="row" style="margin-top:6px">
           <button class="btn btn-accent" data-revoice disabled>Save &amp; re-voice</button>
           ${b.voice_stale ? '<span class="pill warn">narration edited, not re-voiced yet</span>' : ""}
@@ -756,12 +783,12 @@ function buildCard(b, idx, job) {
     </div>
     <div>
       <div class="head">
-        <h3 class="title">${String(b.index).padStart(2, "0")}. ${esc(b.title)}</h3>
+        <h3 class="title">${String(b.index).padStart(2, "0")}. ${esc(b.title)}${cpText(b.id, "Copy beat id")}</h3>
         <div class="row"><span class="pill">${esc(b.id)}</span><span class="pill">${b.duration.toFixed(1)}s</span>
           ${isVoice ? "" : `<span class="pill">${quality}</span>`}<span class="pill ${st}">${st.toUpperCase()}</span></div>
       </div>
-      ${!isVoice && b.director_note ? `<p class="director">🎬 ${esc(b.director_note)}</p>` : ""}
-      ${!isVoice ? `<div class="narration">${esc(b.narration)}</div>` : ""}
+      ${!isVoice && b.director_note ? `<p class="director">🎬 <span data-director>${esc(b.director_note)}</span>${cpBtn("[data-director]", "Copy director note")}</p>` : ""}
+      ${!isVoice ? `<div class="narration"><div class="cphead"><span data-narr>${esc(b.narration)}</span>${cpBtn("[data-narr]", "Copy narration")}</div></div>` : ""}
       <div class="row">
         <button class="btn btn-approve ${st === "approved" ? "active" : ""}" data-status="approved" ${open ? `disabled title="${open} open note(s)"` : ""}>✓ Approve</button>
         <button class="btn btn-changes ${st === "changes" ? "active" : ""}" data-status="changes">✎ Changes</button>
@@ -773,8 +800,8 @@ function buildCard(b, idx, job) {
         ${kinds.map((k, i) => `<button class="btn kind ${i === 0 ? "active" : ""}" data-kind="${k}">${k}</button>`).join("")}
         <input type="text" placeholder="Note… (Enter to add)" data-noteinput />
       </div>
-      <details class="more"><summary>Freeform notes${b.notes ? " ●" : ""}</summary><textarea data-free>${esc(b.notes)}</textarea></details>
-      ${!isVoice && b.actions.length ? `<details class="more"><summary>Action timeline (${b.actions.length})</summary><ul>${
+      <details class="more"><summary>Freeform notes${b.notes ? " ●" : ""}${cpBtn("[data-free]", "Copy freeform notes")}</summary><textarea data-free>${esc(b.notes)}</textarea></details>
+      ${!isVoice && b.actions.length ? `<details class="more"><summary>Action timeline (${b.actions.length})${cpBtn("[data-actions]", "Copy action timeline")}</summary><ul data-actions>${
         b.actions.map((a) => `<li>${a.start_s.toFixed(2)}–${a.end_s.toFixed(2)}s ${esc(a.type)} ${esc(a.detail || "")}</li>`).join("")}</ul></details>` : ""}
     </div>`;
 
@@ -848,6 +875,35 @@ function buildCard(b, idx, job) {
   if (rebuild) rebuild.addEventListener("click", async () => { rebuild.disabled = true; await api("/api/rebuild", {beat_id: b.id, stage}); pollNow(); });
   return card;
 }
+
+// ---- Copy buttons ------------------------------------------------------------------------------
+// <button class="cp" data-cp-text="…"> copies that text; data-cp="selector" copies the value/text of the
+// element it names, looked up inside the nearest [data-cp-scope] (a card, a note, the publish panel).
+const cpBtn = (sel, title = "Copy") => `<button class="cp" data-cp="${sel}" title="${esc(title)}">⧉</button>`;
+const cpText = (text, title = "Copy") => `<button class="cp" data-cp-text="${esc(text)}" title="${esc(title)}">⧉</button>`;
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand("copy"); ta.remove(); return ok;
+  }
+}
+
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest(".cp");
+  if (!btn) return;
+  ev.preventDefault(); ev.stopPropagation();
+  let text = btn.dataset.cpText;
+  if (text == null) {
+    const scope = btn.closest("[data-cp-scope]") || document;
+    const el = scope.querySelector(btn.dataset.cp);
+    text = !el ? "" : (el.tagName === "TEXTAREA" || el.tagName === "INPUT") ? el.value : el.innerText;
+  }
+  const ok = await copyText(String(text).trim());
+  btn.classList.toggle("ok", ok); btn.textContent = ok ? "✓" : "✗";
+  setTimeout(() => { btn.classList.remove("ok"); btn.textContent = "⧉"; }, 1100);
+});
 
 // Chapter starts as markers: where each chapter's first beat begins in the cut.
 function chapterMarks() {
@@ -941,6 +997,39 @@ function attachWave(canvas, media, url, opts = {}) {
 }
 
 let pubDirty = false;
+let pubSig = "";
+
+function checkJob() { return [...JOBS].reverse().find((j) => j.kind === "check"); }
+
+function checkBlocks(C) {
+  if (!S.final_url) return "No final cut yet";
+  if (!C) return "Run the upload check first";
+  if (C.stale) return "The final cut changed: run the upload check again";
+  if (C.overall === "fail") return "The upload check failed";
+  return "";
+}
+
+function checkHtml(C) {
+  const job = checkJob(), busy = job && (job.state === "queued" || job.state === "running");
+  const icon = {pass: "✓", warn: "!", fail: "✗", info: "·"};
+  const report = C ? [`Upload check ${S.episode.id}: ${C.overall.toUpperCase()} (${C.checked_at})`,
+    ...C.checks.map((c) => `  ${icon[c.status]} ${c.label}: ${c.detail}`)].join("\n") : "";
+  const head = !C ? '<span class="pill">not run yet</span>'
+    : `<span class="pill ${C.stale ? "warn" : C.overall === "pass" ? "approved" : C.overall === "fail" ? "bad" : "changes"}">${
+        C.stale ? "STALE: final cut changed" : C.overall.toUpperCase()}</span>`;
+  const rows = C ? C.checks.map((c) => `<li class="${c.status}"><span class="ic">${icon[c.status]}</span><span><b>${esc(c.label)}</b>
+      ${c.t != null ? `<span class="seek" data-seek="${c.t}" title="Play the final cut from here">▶ ${fmt(c.t)}</span>` : ""}
+      <div class="dt">${esc(c.detail)}</div></span></li>`).join("") : "";
+  return `<div class="check">
+    <div class="cphead"><h4>📡 Upload check ${head}</h4>
+      <span>${report ? cpText(report, "Copy the check report") : ""}
+      <button class="btn" data-run-check ${busy || !S.final_url ? "disabled" : ""}>${busy ? "⟳ checking… (~40 s)" : C ? "Run again" : "Run check"}</button></span></div>
+    ${job && job.state === "failed" && !C ? `<div class="job failed">✗ ${esc(job.log)}</div>` : ""}
+    <ul>${rows}</ul>
+    <p class="hint">Format, sync, loudness, lead-ins before each line, and every first word through a YouTube-style
+      Opus/AAC re-encode. Approve needs a passing check of the current final cut. Then upload as <b>Unlisted</b> and listen once on YouTube.</p>
+  </div>`;
+}
 
 function countClass(n, ideal, max) { return n > max ? "bad" : (ideal && n > ideal) ? "warn" : "ok"; }
 
@@ -948,6 +1037,7 @@ function buildPublish(P) {
   pubDirty = false;
   const el = document.createElement("section");
   el.className = `pub st-${P.status}`;
+  el.dataset.cpScope = "";
   const L = P.limits;
   el.innerHTML = `
     <div>
@@ -955,23 +1045,25 @@ function buildPublish(P) {
       ${S.final_url ? `<video controls preload="metadata" src="${S.final_url}"></video><canvas class="wave" data-pubwave title="Click to seek"></canvas>`
                     : '<div class="nomedia">No final cut yet: run render</div>'}
       <div class="row" style="margin-top:8px">
-        <button class="btn btn-approve ${P.status === "approved" ? "active" : ""}" data-pub-status="approved">✓ Approve</button>
+        <button class="btn btn-approve ${P.status === "approved" ? "active" : ""}" data-pub-status="approved"
+          ${checkBlocks(P.check) ? `disabled title="${esc(checkBlocks(P.check))}"` : ""}>✓ Approve</button>
         <button class="btn btn-changes ${P.status === "changes" ? "active" : ""}" data-pub-status="changes">✎ Changes</button>
         <button class="btn btn-pending ${P.status === "pending" ? "active" : ""}" data-pub-status="pending">○ Pending</button>
         <span class="pill ${P.status}">${P.status.toUpperCase()}</span>
       </div>
       <p class="hint">Length ${fmt(P.total_duration)} · saved to <code>youtube.md</code> too</p>
-      <label>Pinned comment</label>
+      ${checkHtml(P.check)}
+      <label>Pinned comment ${cpBtn('[data-f="pinned"]', "Copy pinned comment")}</label>
       <input type="text" data-f="pinned" value="${esc(P.pinned)}" />
       <label>Tags <span class="count" data-count="tags"></span></label>
       <input type="text" data-f="tags" value="${esc(P.tags.join(", "))}" />
       <div class="row" style="margin-top:8px"><button class="btn" data-copy="tags">Copy tags</button></div>
     </div>
     <div>
-      <label>Title <span class="count" data-count="title"></span></label>
+      <label><span>Title ${cpBtn('[data-f="title"]', "Copy title")}</span><span class="count" data-count="title"></span></label>
       <input type="text" class="big" data-f="title" value="${esc(P.title)}" />
-      <div class="chips" data-alts>${P.alternatives.map((t) => `<span class="chip" data-alt="${esc(t)}" title="Use this title">${esc(t)}</span>`).join("")}</div>
-      <label>Description template <span class="count" data-count="desc"></span></label>
+      <div class="chips" data-alts>${P.alternatives.map((t) => `<span><span class="chip" data-alt="${esc(t)}" title="Use this title">${esc(t)}</span>${cpText(t, "Copy this title")}</span>`).join("")}</div>
+      <label><span>Description template ${cpBtn('[data-f="description"]', "Copy the template (with {placeholders})")}</span><span class="count" data-count="desc"></span></label>
       <textarea class="desc" data-f="description" spellcheck="true">${esc(P.description_template)}</textarea>
       <p class="hint"><code>{chapters}</code>, <code>{shortcuts}</code> and <code>{pinned}</code> fill in by themselves, so
         timestamps stay right after a re-cut. ${P.description_custom ? "" : "This is the generated default; it follows the episode until you change it."}
@@ -981,7 +1073,8 @@ function buildPublish(P) {
         <button class="btn" data-copy="title">Copy title</button>
         <button class="btn" data-copy="description">Copy description</button>
       </div>
-      <label>Preview (what gets pasted)</label>
+      <label><span>Preview (what gets pasted) ${cpBtn("[data-preview]", "Copy description")}</span>
+        <span>Chapters ${cpText(P.chapters || "", "Copy just the chapter timestamps")}</span></label>
       <pre class="preview" data-preview></pre>
     </div>`;
   const f = (name) => el.querySelector(`[data-f="${name}"]`);
@@ -1005,13 +1098,14 @@ function buildPublish(P) {
   const dirty = () => { pubDirty = true; el.querySelector("[data-save]").disabled = false; update(); };
   el.querySelectorAll("[data-f]").forEach((x) => x.addEventListener("input", dirty));
   el.querySelectorAll("[data-alt]").forEach((chip) => chip.addEventListener("click", () => {
-    const old = f("title").value; f("title").value = chip.dataset.alt; chip.dataset.alt = old; chip.textContent = old; dirty();
+    const old = f("title").value; f("title").value = chip.dataset.alt; chip.dataset.alt = old; chip.textContent = old;
+    const cp = chip.parentElement.querySelector(".cp"); if (cp) cp.dataset.cpText = old; dirty();
   }));
   el.querySelector("[data-reset]").addEventListener("click", (ev) => { ev.preventDefault(); f("description").value = P.default_description; dirty(); });
   el.querySelectorAll("[data-copy]").forEach((btn) => btn.addEventListener("click", async () => {
     const what = btn.dataset.copy;
     const text = what === "title" ? f("title").value.trim() : what === "tags" ? tagsText() : filled();
-    await navigator.clipboard.writeText(text).catch(() => {});
+    await copyText(text);
     const label = btn.textContent; btn.textContent = "Copied!"; setTimeout(() => (btn.textContent = label), 1200);
   }));
   el.querySelector("[data-save]").addEventListener("click", async (ev) => {
@@ -1024,6 +1118,12 @@ function buildPublish(P) {
   el.querySelectorAll("[data-pub-status]").forEach((btn) => btn.addEventListener("click", async () => {
     if (pubDirty && !confirm("You have unsaved changes. Change the status anyway?")) return;
     await api("/api/publish_status", {status: btn.dataset.pubStatus}); pubDirty = false; fetchState(true);
+  }));
+  const runChk = el.querySelector("[data-run-check]");
+  if (runChk) runChk.addEventListener("click", async () => { runChk.disabled = true; await api("/api/upload_check", {}); pollNow(); });
+  el.querySelectorAll("[data-seek]").forEach((x) => x.addEventListener("click", () => {
+    const v = el.querySelector("video"); if (!v) return;
+    v.currentTime = Math.max(0, parseFloat(x.dataset.seek) - 1.0); v.play().catch(() => {}); v.scrollIntoView({behavior: "smooth", block: "center"});
   }));
   const pv = el.querySelector("video"), pw = el.querySelector("[data-pubwave]");
   if (pv && pw) attachWave(pw, pv, S.final_url, {marks: chapterMarks()});
@@ -1043,7 +1143,9 @@ function noteHtml(it) {
     : it.state === "fixed"
       ? `<button class="btn" data-note-state="done" data-id="${it.id}" title="The fix works">✓ ok</button><button class="btn" data-note-state="open" data-id="${it.id}" title="Not fixed yet">✗ reopen</button>`
       : `<button class="btn" data-note-state="done" data-id="${it.id}" title="Drop this note">dismiss</button>`;
-  return `<li class="note ${it.state}"><span class="acts">${acts}</span>
+  const line = `${it.id} [${fmt(it.t)}] ${it.stage}/${it.kind} (${it.state}): ${it.text}` +
+    (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    fix: ${it.fix}` : "");
+  return `<li class="note ${it.state}"><span class="acts">${cpText(line, "Copy this note")}${acts}</span>
     <span class="ts" data-ts="${it.t}">${fmt(it.t)}</span><span class="pill">${esc(it.kind)}</span>
     <span class="pill ${it.state === "open" ? "changes" : it.state === "fixed" ? "rebuilt" : ""}">${it.state}</span> ${esc(it.text)}
     ${it.said ? `<div class="ctx">“${esc(it.said)}”${it.doing ? " · " + esc(it.doing) : ""}</div>` : ""}
@@ -1068,7 +1170,7 @@ document.getElementById("copyNotes").addEventListener("click", async (ev) => {
   const lines = [];
   S.beats.forEach((b) => b.items.filter((it) => it.state !== "done").forEach((it) =>
     lines.push(`- ${b.id} ${it.id} [${fmt(it.t)}] ${it.stage}/${it.kind} (${it.state}): ${it.text}`)));
-  await navigator.clipboard.writeText(lines.length ? lines.join("\n") : "No open notes.").catch(() => {});
+  await copyText(lines.length ? lines.join("\n") : "No open notes.");
   ev.target.textContent = "Copied!"; setTimeout(() => (ev.target.textContent = "Copy open notes"), 1400);
 });
 
@@ -1315,7 +1417,9 @@ def make_review_handler(
                 elif route == "/api/publish":
                     result = save_publish(cur_ep, payload)
                 elif route == "/api/publish_status":
-                    result = {"status": set_publish_status(cur_ep, str(payload["status"]))}
+                    result = {"status": set_publish_status(cur_ep, str(payload["status"]), out_root)}
+                elif route == "/api/upload_check":
+                    result = {"job": jobs.submit("check", "", ["check", cur_ep.id])}
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return

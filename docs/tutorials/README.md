@@ -94,7 +94,13 @@ alignment of the audio if `faster-whisper` is installed (`pip install faster-whi
 | M3 Board | `boards ep04` (add a builder to `board_builder.py` first) | open the `.pxref` |
 | M4 Picture | **Rebuild draft** in the page (or `chunk ep04 <beat> --draft`) → **Picture** tab | watch; add notes; approve |
 | M5 Final | `edit ep04` | full cut at the top of the Picture tab |
-| M6 Publish | **Publish** tab | thumbnail, final cut, YouTube title, description, tags, pinned comment; edit, **Save**, copy, approve |
+| M6 Publish | **Publish** tab (or `check ep04`) | thumbnail, final cut, YouTube text; **Upload check** must pass on the current cut before Approve; upload as Unlisted and listen once |
+
+The **Upload check** (`python -m tools.tutorials check ep04`, or the button in the Publish tab) tests the
+file YouTube will get: format, audio/video sync, loudness (about −14 LUFS, true peak ≤ −1 dBTP), that every
+line starts at least 0.15 s after its cut, and every beat's first word through Opus and AAC re-encodes like
+YouTube's. Results with times you can click to play; a re-render makes them stale. Every text in the page
+has a ⧉ copy button.
 
 Every beat (and the full cut) has a **waveform** under its player: blue up to the playhead, ticks where
 words start, amber marks at notes, chapter lines on the full cut. Click to seek; hover for the time and word.

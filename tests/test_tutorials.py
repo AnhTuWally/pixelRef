@@ -651,6 +651,16 @@ def test_review_api_notes_narration_and_jobs() -> None:
         review_server.load_episode, review_server.JobQueue.submit = orig_load, orig_submit
 
 
+def _fake_passing_check(ep: EpisodeSpec, out_root: Path) -> Path:
+    """A final cut file and an upload check made on it, so the package may be approved."""
+    final = out_root / ep.id / f"{ep.id}_final.mp4"
+    final.parent.mkdir(parents=True, exist_ok=True)
+    final.write_bytes(b"not really a video")
+    (out_root / ep.id / "upload_check.json").write_text(json.dumps(
+        {"overall": "pass", "final_mtime": final.stat().st_mtime, "checks": []}), encoding="utf-8")
+    return final
+
+
 def test_publish_text_saves_to_yaml_block_and_fills_chapters() -> None:
     import dataclasses
 
@@ -669,7 +679,8 @@ def test_publish_text_saves_to_yaml_block_and_fills_chapters() -> None:
     assert fields["title"] == ep.title and fields["chapters"].startswith("00:00 ")
     assert fields["chapters"] in fields["description"] and "{chapters}" not in fields["description"]
 
-    set_publish_status(ep, "approved")
+    _fake_passing_check(ep, out_root)
+    set_publish_status(ep, "approved", out_root)
     result = save_publish(ep, {
         "title": "My title", "titles": [ep.title, "Alt one"], "tags": "a, b ,, c",
         "description": "Hi\n\n{chapters}\n\n{pinned}", "pinned": "Question?",
@@ -701,3 +712,32 @@ def test_loud_narration_onset_gets_a_lead_in_and_review_shows_waveforms() -> Non
     assert lead_in(0.35, 0.3) == 0.35
     assert lead_in(0.0, 0.001) == 0.0
     assert "attachWave" in _REVIEW_HTML and "data-wave" in _REVIEW_HTML and 'id="fullWave"' in _REVIEW_HTML
+
+
+def test_upload_check_gates_approval_and_flags_narration_on_a_cut() -> None:
+    import os
+
+    from tools.tutorials.review_server import set_publish_status
+    from tools.tutorials.upload_check import check_lead_ins, load_upload_check
+
+    ep = _tmp_episode()
+    out_root = tmp_dir()
+    for expected in ("Run the upload check", None, "changed"):
+        if expected is None:
+            final = _fake_passing_check(ep, out_root)
+        elif expected == "changed":  # a re-render after the check makes it stale
+            os.utime(final, (final.stat().st_atime, final.stat().st_mtime + 10))
+        try:
+            set_publish_status(ep, "approved", out_root)
+        except ValueError as exc:
+            assert expected is not None, exc
+            assert (expected == "changed" and load_upload_check(ep, out_root)["stale"]) or expected in str(exc)
+        else:
+            assert expected is None
+
+    # ep04's outro before the fix: "Your" on the cut's first sample.
+    rows = [({"id": "b11", "words": [{"word": "Select", "start": 0.3}]}, 140.0),
+            ({"id": "b12", "words": [{"word": "Your", "start": 0.0}]}, 157.2)]
+    res = check_lead_ins(rows)
+    assert res["status"] == "fail" and res["t"] == 157.2 and "b12" in res["detail"]
+    assert check_lead_ins(rows[:1])["status"] == "pass"
