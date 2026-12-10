@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ship Log — pixelRef releases</title>
+  <meta name="description" content="Every pixelRef release and what it shipped: an interactive timeline from v1.0.0 to now." />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+  <link rel="stylesheet" href="releases.css" />
+</head>
+<body class="shiplog">
+  <div class="scroll-meter" aria-hidden="true"><span></span></div>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a href="../tutorials/">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a class="active" href="./">Releases</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="sl-hero">
+      <div class="container">
+        <div class="sl-eyebrow">// release timeline · newest first</div>
+        <h1 class="glitch" data-text="SHIP LOG">SHIP LOG</h1>
+        <p class="sl-sub"><span id="typed"></span><span class="caret">▌</span></p>
+        <div class="sl-stats" id="stats"></div>
+      </div>
+    </section>
+
+    <section class="sl-controls container" aria-label="Filter releases">
+      <div class="sl-search">
+        <span aria-hidden="true">⌕</span>
+        <input id="q" type="search" placeholder="grep the changelog… (try “EXR”, “snap”, “LUT”)" autocomplete="off" />
+        <kbd>/</kbd>
+      </div>
+      <div class="sl-chips" id="chips" role="group" aria-label="Kinds of change"></div>
+      <div class="sl-actions">
+        <button class="sl-btn" id="roll" title="Jump to a random feature (R)">🎲 Surprise me</button>
+        <button class="sl-btn ghost" id="toggleAll" title="Expand or collapse every release (E)">⤢ Expand all</button>
+      </div>
+      <p class="sl-hint">keys: <kbd>J</kbd>/<kbd>K</kbd> next/prev · <kbd>E</kbd> expand all · <kbd>R</kbd> random · <kbd>/</kbd> search · and a certain <em>legendary</em> code 👀</p>
+      <p class="sl-empty" id="empty" hidden>Nothing matches. Either it never shipped or it's in the next one. 🤷</p>
+    </section>
+
+    <div class="container sl-layout">
+      <nav class="sl-rail" id="rail" aria-label="Versions"></nav>
+      <ol class="sl-timeline" id="timeline"></ol>
+    </div>
+
+    <section class="container sl-outro">
+      <p>🛠️ Generated from <a href="https://github.com/AnhTuWally/pixelRef/blob/main/CHANGELOG.md" target="_blank" rel="noopener">CHANGELOG.md</a>.
+        Want the next one sooner? <a href="https://github.com/AnhTuWally/pixelRef/issues" target="_blank" rel="noopener">Bribe us with an issue.</a></p>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <script src="../assets/js/main.js"></script>
+  <script src="data.js"></script>
+  <script src="releases.js"></script>
+</body>
+</html>
