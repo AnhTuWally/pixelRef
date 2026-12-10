@@ -907,10 +907,40 @@ def _build_wf01(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     return start_path, basic_path, template_path, grid_path
 
 
+def _build_ep04(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 4: a deliberately messy moodboard (scattered, overlapping, mixed sizes) to tidy with Arrange."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    messy_path = out_dir / "ep04_messy.pxref"
+
+    h.run("file.new")
+    h.refresh()
+    # (asset, x, y, width, tilt): clumped and overlapping on purpose, with one straggler far out.
+    layout = [
+        ("study_pastel_clouds", 80, 140, 620, -4.0),
+        ("poodle", 520, 40, 360, 6.0),
+        ("study_cosy_teacup", 430, 420, 300, -7.0),
+        ("fennec", 980, 260, 520, 3.0),
+        ("study_starry_frog", 150, 640, 380, 5.0),
+        ("brown_poodle", 1300, 20, 260, -5.0),
+        ("mascot_pixel_cat", 760, 700, 420, -3.0),
+        ("red_poodle", 1420, 560, 330, 8.0),
+        ("tiger", 2050, 980, 560, -2.0),
+    ]
+    for key, x, y, width, tilt in layout:
+        _add_picture(h, assets[key], x, y, width, rotate=tilt)
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(messy_path))
+    return (messy_path,)
+
+
 BUILDERS = {
     "ep01": _build_ep01,
     "ep02": _build_ep02,
     "ep03": _build_ep03,
+    "ep04": _build_ep04,
     "wf01": _build_wf01,
 }
 
