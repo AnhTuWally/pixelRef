@@ -560,7 +560,8 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .hint { font-size:.76rem; color:var(--muted); margin-top:4px; } .hint code { font-family:var(--mono); color:#cbd5e1; }
   canvas.wave { width:100%; height:64px; display:block; margin-top:6px; border-radius:8px; background:#12151d;
     border:1px solid var(--border); cursor:pointer; }
-  .fullcut canvas.wave { height:80px; }
+  .fullcut canvas.wave, .pub canvas.wave { height:80px; }
+  .pub canvas.wave { margin:-4px 0 10px; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#3b1d1d; border:1px solid var(--red);
     color:#fecaca; padding:8px 14px; border-radius:8px; font-size:.85rem; display:none; z-index:99; }
 </style>
@@ -669,10 +670,7 @@ function header() {
   if (S.final_url && document.getElementById("fullVid").getAttribute("src") !== S.final_url) {
     const fv = document.getElementById("fullVid");
     fv.setAttribute("src", S.final_url);
-    // Chapter starts as markers: where each chapter's first beat begins in the cut.
-    let t = 0; const marks = []; let last = null;
-    S.beats.forEach((b) => { if (b.chapter !== last) { marks.push({t, label: b.chapter_title}); last = b.chapter; } t += b.duration; });
-    attachWave(document.getElementById("fullWave"), fv, S.final_url, {marks});
+    attachWave(document.getElementById("fullWave"), fv, S.final_url, {marks: chapterMarks()});
   }
 }
 
@@ -851,6 +849,13 @@ function buildCard(b, idx, job) {
   return card;
 }
 
+// Chapter starts as markers: where each chapter's first beat begins in the cut.
+function chapterMarks() {
+  let t = 0, last = null; const marks = [];
+  S.beats.forEach((b) => { if (b.chapter !== last) { marks.push({t, label: b.chapter_title}); last = b.chapter; } t += b.duration; });
+  return marks;
+}
+
 // ---- Waveforms -------------------------------------------------------------------------------
 // Decoded once per media URL (the ?v= in it changes when the file is rebuilt) and kept as peaks.
 const PEAKS = new Map();
@@ -947,7 +952,8 @@ function buildPublish(P) {
   el.innerHTML = `
     <div>
       ${P.thumbnail_url ? `<img class="thumb" src="${P.thumbnail_url}" alt="Thumbnail" />` : '<div class="nomedia">No thumbnail yet: run render</div>'}
-      ${S.final_url ? `<video controls preload="metadata" src="${S.final_url}"></video>` : '<div class="nomedia">No final cut yet: run render</div>'}
+      ${S.final_url ? `<video controls preload="metadata" src="${S.final_url}"></video><canvas class="wave" data-pubwave title="Click to seek"></canvas>`
+                    : '<div class="nomedia">No final cut yet: run render</div>'}
       <div class="row" style="margin-top:8px">
         <button class="btn btn-approve ${P.status === "approved" ? "active" : ""}" data-pub-status="approved">✓ Approve</button>
         <button class="btn btn-changes ${P.status === "changes" ? "active" : ""}" data-pub-status="changes">✎ Changes</button>
@@ -1019,6 +1025,8 @@ function buildPublish(P) {
     if (pubDirty && !confirm("You have unsaved changes. Change the status anyway?")) return;
     await api("/api/publish_status", {status: btn.dataset.pubStatus}); pubDirty = false; fetchState(true);
   }));
+  const pv = el.querySelector("video"), pw = el.querySelector("[data-pubwave]");
+  if (pv && pw) attachWave(pw, pv, S.final_url, {marks: chapterMarks()});
   update();
   return el;
 }
