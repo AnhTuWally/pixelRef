@@ -12,9 +12,10 @@ A panel (floating over the canvas the first time, dockable like any other) with 
 - **Hue**: how much of each hue there is (weighted by saturation), the dominant colours with
   their shares (click one to copy its hex code), and the shadows / midtones / highlights split.
 - **CIE xy**: the chromaticity diagram, with the spectral locus, the sRGB gamut (and Display P3
-  and Rec.2020), the D65 white point and the image's colours where they fall. EXR / HDR images
-  plot their stored colours, from their input colour space (and grade), so wide-gamut colours
-  show outside sRGB; other images plot their display pixels.
+  and Rec.2020), the D65 white point and the image's colours where they fall. Its *Stored /
+  As shown* switch picks what it plots: the colours EXR / HDR images, the frame an
+  EXR / HDR sequence shows and movie frames store, in their own colour space (so wide-gamut
+  colours show outside sRGB; other pictures as shown), or the display pixels as sRGB.
 
 **Scope nodes** (``scope``, Image → Add Scope Node) put a scope on the board itself: it shows
 the images, image sequences and movies linked to it with ordinary links (a sequence or movie:
@@ -102,7 +103,7 @@ def activate_ui(ui: Any) -> None:
             if rgba is not None:
                 names.append(name)
                 images.append(rgba)
-                xyz.append(source.xyz(name, item, session.scene.nodes.get(name)))
+                xyz.append(source.stored(name, item, session.scene.nodes.get(name)))
         active_name = session.selection.active
         active = names.index(active_name) if active_name in names else 0
         return Samples(images=images, names=names, active=active, coefs=analysis.REC709, xyz=xyz)
@@ -127,7 +128,7 @@ def activate_ui(ui: Any) -> None:
         data = samples()
         # The cache returns the same arrays for unchanged images: nothing to recompute then.
         signature = (tuple(data.names), data.active, tuple(id(image) for image in data.images),
-                     tuple(id(found) for found in data.xyz))
+                     tuple(source.stored_key(canvas.item(name), session.scene.nodes.get(name)) for name in data.names))
         if not force and signature == last["signature"]:
             return
         last["signature"] = signature

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QSizePolicy,
@@ -36,6 +37,9 @@ MODES = (("histogram", "Histogram"), ("waveform", "Waveform"), ("vector", "Vecto
 HISTOGRAM_STYLES = (("overlay", "RGB Overlay"), ("parade", "RGB Parade"), ("luma", "Luma"))
 WAVEFORM_STYLES = (("luma", "Luma"), ("parade", "RGB Parade"))
 ZOOMS = (("1", "1×"), ("2", "2× (low saturation)"))
+# CIE xy: what is plotted. "stored": the colours an HDR image / sequence frame or a video frame really
+# holds, in its own colour space (others: what is shown); "shown": the pixels on screen, as sRGB.
+XY_SOURCES = (("stored", "Stored"), ("shown", "As shown"))
 HUE_SAMPLE_LIMIT = 65536  # colours the hue and palette statistics look at
 
 BG = QColor("#0e1116")
@@ -57,9 +61,10 @@ class Samples:
     names: list[str] = field(default_factory=list)
     active: int = 0  # index of the active image (the waveform shows that one)
     coefs: tuple[float, float, float] = an.REC709
-    # CIE XYZ (N×3, unclipped) of each image's stored colours where known (HDR images), else None:
-    # the chromaticity diagram plots these instead of the display pixels (see ``source.PixelSource.xyz``).
-    xyz: list[np.ndarray | None] = field(default_factory=list)
+    # Each image's stored colours, for the chromaticity diagram: a function giving them as N×3 CIE XYZ
+    # (unclipped; None when there are none to give) or None. Called only when the diagram plots stored
+    # colours, so other scopes and playback don't pay for them (see ``source.PixelSource.stored``).
+    xyz: list[Any] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -104,11 +109,11 @@ def compute(mode: str, samples: Samples, options: dict[str, str]) -> dict[str, A
         counts, colour = an.vectorscope(rgb, size=256, zoom=zoom)
         return {"picture": to_qimage(an.density_rgba(counts, an.vivid(colour))), "zoom": zoom}
     if mode == "chromaticity":
-        counts, colour = chromaticity(samples)
+        counts, colour, stored = chromaticity(samples, options.get("xy_source", "stored") != "shown")
         # Paler than the backdrop's own colours, and never faint, so they stand out on it.
         tint = an.vivid(colour) * 0.45 + 0.55
         return {"picture": to_qimage(an.density_rgba(counts, tint, floor=0.55)), "plotted": int(counts.sum()),
-                "count": len(rgb)}
+                "count": len(rgb), "stored": stored}
     if mode == "hue":
         few = an.subsample(rgb, HUE_SAMPLE_LIMIT)
         return {"hue": an.hue_histogram(few, bins=180), "palette": an.palette(few, count=8),
@@ -116,20 +121,27 @@ def compute(mode: str, samples: Samples, options: dict[str, str]) -> dict[str, A
     return {}
 
 
-def chromaticity(samples: Samples) -> tuple[np.ndarray, np.ndarray]:
-    """The xy diagram's (counts, colour) of every sampled image: its stored colours (``xyz``) when
-    known, else its display pixels taken as sRGB."""
+def chromaticity(samples: Samples, use_stored: bool = True) -> tuple[np.ndarray, np.ndarray, int]:
+    """The xy diagram's (counts, colour, how many images plotted stored colours) of every sampled
+    image: its stored colours (``xyz``) when ``use_stored`` and it has some, else its display pixels
+    taken as sRGB."""
     stored = list(samples.xyz) + [None] * (len(samples.images) - len(samples.xyz))
     found = []
+    used = 0
     for image, xyz in zip(samples.images, stored):
+        if callable(xyz):
+            xyz = xyz() if use_stored else None
+        elif not use_stored:
+            xyz = None
         if xyz is None:
             rgb = an.pixels(image)
             found.append((an.srgb_to_xyz(rgb), rgb))
         else:
+            used += 1
             found.append((np.asarray(xyz, dtype=np.float64), an.xyz_colours(xyz)))
     xyz = np.concatenate([f[0] for f in found]) if found else np.zeros((0, 3))
     colours = np.concatenate([f[1] for f in found]) if found else np.zeros((0, 3))
-    return an.chromaticity(colours, width=256, xyz=xyz)
+    return (*an.chromaticity(colours, width=256, xyz=xyz), used)
 
 
 class ScopePainter:
@@ -482,6 +494,7 @@ class ScopesPanel(QWidget):
             "zoom": str(settings.value("zoom", "1") or "1"),
             "skin": "1" if settings.value("skin", True, type=bool) else "0",
             "gamuts": "1" if settings.value("gamuts", True, type=bool) else "0",
+            "xy_source": str(settings.value("xy_source", "stored") or "stored"),
         }
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -520,16 +533,26 @@ class ScopesPanel(QWidget):
         self.skin_check = QCheckBox("Skin tone line")
         self.skin_check.setChecked(self.options["skin"] == "1")
         self.skin_check.toggled.connect(lambda on: self._set_option("skin", "1" if on else "0", recompute=False))
-        self.gamut_check = QCheckBox("Display P3 and Rec.2020 outlines")
+        self.gamut_check = QCheckBox("P3 and Rec.2020 outlines")
         self.gamut_check.setChecked(self.options["gamuts"] == "1")
+        self.gamut_check.setToolTip("Outline the Display P3 and Rec.2020 gamuts as well as sRGB")
         self.gamut_check.toggled.connect(lambda on: self._set_option("gamuts", "1" if on else "0", recompute=False))
+        self.xy_source_combo = widgets.make_combo(XY_SOURCES)
+        self.xy_source_combo.setToolTip(
+            "Stored colours: what HDR images, EXR sequences and videos really hold, in their own colour "
+            "space (colours outside the display show where they are)\n"
+            "As shown: the pixels on screen, after the view, taken as sRGB")
+        widgets.set_combo(self.xy_source_combo, self.options["xy_source"])
+        self.xy_source_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.xy_source_combo.currentIndexChanged.connect(lambda: self._set_option(
+            "xy_source", self.xy_source_combo.currentData()))
         hue_hint = QLabel("Hue weighted by saturation · click a swatch to copy it")
         hue_hint.setStyleSheet(f"color: {theme.MUTED.name()};")
         self.option_pages = {
             "histogram": widgets.hrow(None, self.histogram_combo),
             "waveform": widgets.hrow(None, self.waveform_combo),
             "vector": widgets.hrow(None, self.zoom_combo, None, self.skin_check),
-            "chromaticity": widgets.hrow(None, self.gamut_check),
+            "chromaticity": widgets.hrow(None, self.xy_source_combo, None, self.gamut_check),
             "hue": widgets.hrow(None, hue_hint),
         }
         for page in self.option_pages.values():
@@ -599,4 +622,15 @@ class ScopesPanel(QWidget):
         pixels = sum(image.shape[0] * image.shape[1] for image in samples.images)
         count = len(samples.images)
         noun = "image" if count == 1 else "images"
-        return f"{count} {noun} · {pixels / 1e6:.2f} MP sampled"
+        text = f"{count} {noun} · {pixels / 1e6:.2f} MP sampled"
+        if self.mode == "chromaticity":
+            stored = int(self.data().get("stored", 0))
+            if self.options.get("xy_source") == "shown":
+                text += " · as shown"
+            elif stored == count:
+                text += " · stored colours"
+            elif stored:
+                text += f" · stored colours of {stored}, the rest as shown"
+            else:
+                text += " · as shown (no stored colours)"
+        return text

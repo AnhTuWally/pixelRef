@@ -145,6 +145,12 @@ class MovieItem(NodeItemMixin, QGraphicsItem):
             self._size = image.size()
         self._missing = False
         self._frame = image
+        try:
+            found = frame.surfaceFormat()
+            self._frame_colour = (found.colorSpace().name.removeprefix("ColorSpace_"),
+                                  found.colorTransfer().name.removeprefix("ColorTransfer_"))
+        except (AttributeError, RuntimeError):
+            self._frame_colour = ("Undefined", "Unknown")
         self.update()
         self._notify_frame()
 
@@ -161,6 +167,12 @@ class MovieItem(NodeItemMixin, QGraphicsItem):
     def frame_image(self) -> QImage | None:
         """The frame on screen (None while missing or before the first frame arrives)."""
         return None if self._missing or self._frame.isNull() else self._frame
+
+    def frame_colour(self) -> tuple[str, str]:
+        """(primaries, transfer) the video stream tags its frames with, as Qt names them without
+        their prefix: ``BT709`` / ``BT601`` / ``BT2020`` / ``AdobeRgb`` / ``Undefined`` and
+        ``BT709`` / ``ST2084`` / ``STD_B67`` / ``Linear`` / ``Gamma22`` / ``Unknown``…"""
+        return getattr(self, "_frame_colour", ("Undefined", "Unknown"))
 
     def add_frame_listener(self, callback: Any) -> None:
         """``callback(item)`` after every position change (playing or seeking)."""

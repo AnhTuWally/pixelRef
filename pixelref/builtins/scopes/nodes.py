@@ -22,6 +22,7 @@ MODE_CHOICES = ("histogram", "waveform", "vector", "hue", "chromaticity")
 HISTOGRAM_CHOICES = ("overlay", "parade", "luma")
 WAVEFORM_CHOICES = ("luma", "parade")
 ZOOM_CHOICES = ("1x", "2x")
+XY_SOURCE_CHOICES = ("stored", "shown")
 DEFAULT_SIZE = [360.0, 240.0]
 MIN_SIZE = (160.0, 110.0)
 PLACE_GAP = 60.0
@@ -48,6 +49,9 @@ SCOPE_TYPE = NodeType(
         Attr("skin_line", "bool", True, group="Scope", doc="Vectorscope: show the skin-tone line"),
         Attr("wide_gamuts", "bool", True, group="Scope",
              doc="Chromaticity: outline Display P3 and Rec.2020 as well as sRGB"),
+        Attr("xy_source", "enum", "stored", choices=XY_SOURCE_CHOICES, group="Scope", label="xy Colours",
+             doc="Chromaticity: the colours HDR images, EXR sequences and videos store, in their own colour "
+                 "space (stored), or the pixels on screen taken as sRGB (shown)"),
         Attr("title", "string", "", group="Scope", doc="Shown in the header (empty: the linked images' names)"),
     ),
     doc="A colour scope (histogram, waveform, vectorscope, hue or chromaticity) of the images, "
@@ -61,7 +65,8 @@ def options(attrs: dict[str, Any]) -> dict[str, str]:
             "waveform": str(attrs.get("waveform_style", "luma")),
             "zoom": "2" if attrs.get("zoom") == "2x" else "1",
             "skin": "1" if attrs.get("skin_line", True) else "0",
-            "gamuts": "1" if attrs.get("wide_gamuts", True) else "0"}
+            "gamuts": "1" if attrs.get("wide_gamuts", True) else "0",
+            "xy_source": "shown" if attrs.get("xy_source") == "shown" else "stored"}
 
 
 def images_under(scene: Any, name: str) -> list[str]:

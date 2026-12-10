@@ -483,7 +483,18 @@ panel has five modes:
   highlights split.
 - **CIE xy**: the CIE 1931 chromaticity diagram with the spectral locus,
   the sRGB, Display P3 and Rec.2020 gamuts (the wide ones can be hidden) and
-  the D65 white point. Pixels darker than 0.2% luminance are left out.
+  the D65 white point. Pixels darker than 0.2% luminance are left out. Its
+  *Stored / As shown* switch picks what it plots. **Stored**
+  (the default): EXR / HDR images and the frame an EXR / HDR sequence shows
+  from their float pixels, unclipped, in their input colour space and through
+  their grade (with their exposure, without the view or a LUT); movie frames
+  in the primaries their video stream is tagged with (Rec.709, Rec.601,
+  Rec.2020, Adobe RGB; untagged: Rec.709), decoded with gamma 2.4 (PQ and HLG
+  video: Qt tone-maps it to sRGB first). Other pictures, ones showing a
+  single channel and ones with an effect stack plot their display pixels.
+  **As shown**: the display pixels of all of them, as sRGB. The status line
+  says which the diagram shows. Points that fall off the diagram (near-black
+  values with a negative channel) are left out.
 
 Images are sampled at about 512 px across their crop, with their effect
 stack applied unless it is muted or *Show Effects* is off. Luma uses Rec.709
@@ -498,7 +509,7 @@ link; a linked group brings what it holds), and `scopes.sources(node)` lists
 them. Sequences and movies show the frame on screen, and the scope follows
 it as they play or are stepped (at most 15 updates a second). Its
 attributes are `size`, `mode`, `histogram_style`, `waveform_style`, `zoom`
-(`1x` / `2x`), `skin_line`, `wide_gamuts` and `title`. Double-clicking a scope node cycles its mode,
+(`1x` / `2x`), `skin_line`, `wide_gamuts`, `xy_source` (`stored` / `shown`) and `title`. Double-clicking a scope node cycles its mode,
 and its handles resize it.
 
 ### Automation (`console`, `macros`, `help`, `tool_palette`)

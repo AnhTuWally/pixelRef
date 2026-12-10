@@ -123,6 +123,12 @@ class SequenceItem(PixmapItem):
             if handle is not None:
                 handle.request(min(self._level, handle.max_level))
 
+    def file_frame(self) -> int | None:
+        """The frame number of the file on screen (a missing frame: the one held), None for black."""
+        if self._size is None:
+            return None
+        return self._source_frame(self._first + self._index)
+
     def frame_label(self, frame: int) -> str:
         """The file's frame number for playback frame ``frame`` (1 = ``first``)."""
         return str(self._first + int(frame) - 1)

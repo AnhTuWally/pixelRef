@@ -57,10 +57,14 @@ All notable changes to pixelRef are documented here.
 - Saving a board on Windows no longer fails (and hangs the tests) when another
   process briefly holds the file: the final rename is retried.
 - The docs no longer say embedded ICC profiles aren't read.
-- The CIE xy scope plots EXR / HDR images from their stored float pixels, in
-  their input colour space (and grade), so wide-gamut colours show outside
-  sRGB instead of being clipped to it. Other images still plot their display
-  pixels.
+- The CIE xy scope plots the colours pictures store, not only what the
+  screen shows: EXR / HDR images and the frame an EXR / HDR sequence shows
+  from their float pixels, in their input colour space (and grade), and movie
+  frames in the primaries their video stream is tagged with (Rec.709,
+  Rec.601, Rec.2020, Adobe RGB). Wide-gamut colours now land outside sRGB
+  instead of being clipped to it. A **Stored / As shown** switch (the
+  panel's chromaticity options, a scope node's `xy_source`) plots either one,
+  and the status line says which the diagram shows.
 
 ### Added — Colour scopes
 

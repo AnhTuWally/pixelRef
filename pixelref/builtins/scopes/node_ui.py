@@ -27,7 +27,7 @@ ACCENT = QColor("#e07bd0")
 HEADER_BG = QColor("#1b2029")
 HEADER_TEXT = QColor("#d5e8ff")
 FRAME_RATE = 15  # scope refreshes a second at most, while linked sequences and movies play
-LIVE_ATTRS = frozenset({"size", "mode", "histogram_style", "waveform_style", "zoom", "skin_line", "wide_gamuts", "title"})
+LIVE_ATTRS = frozenset({"size", "mode", "histogram_style", "waveform_style", "zoom", "skin_line", "wide_gamuts", "xy_source", "title"})
 EMPTY_MESSAGE = "Link an image, sequence or movie\nto this scope (the link tool, W)"
 CORNERS = ("tl", "tr", "br", "bl")
 EDGES = ("tm", "mr", "bm", "ml")
@@ -244,10 +244,10 @@ def activate_scope_nodes(ui: Any, source: Any) -> Any:
             if rgba is not None:
                 names.append(image)
                 images.append(rgba)
-                xyz.append(source.xyz(image, image_item, session.scene.nodes.get(image)))
+                xyz.append(source.stored(image, image_item, session.scene.nodes.get(image)))
         header = header_for(attrs, mode, linked)
         signature = (mode, tuple(sorted(opts.items())), tuple(names), tuple(id(a) for a in images),
-                     tuple(id(a) for a in xyz), header)
+                     tuple(source.stored_key(canvas.item(n), session.scene.nodes.get(n)) for n in names), header)
         entry = cache.get(name)
         if entry is None or entry[0] != signature:
             data = compute(mode, Samples(images=images, names=names, coefs=analysis.REC709, xyz=xyz), opts)

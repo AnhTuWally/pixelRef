@@ -381,8 +381,11 @@ def test_chromaticity_of_xyz_plots_colours_outside_srgb():
     x, y, mask = an.xy_of_xyz(green)
     assert mask[0] and abs(x[0] - 0.170) < 2e-3 and abs(y[0] - 0.797) < 2e-3
     samples = Samples(images=[_solid(0, 255, 0, size=2), _solid(0, 255, 0, size=2)], names=["Hdr", "Png"],
-                      xyz=[np.repeat(green, 4, axis=0), None])
-    counts, _colour = chromaticity(samples)
+                      xyz=[lambda: np.repeat(green, 4, axis=0), None])
+    shown, _colour, used = chromaticity(samples, use_stored=False)
+    assert used == 0 and len(np.nonzero(shown)[0]) == 1, "as shown: both at the sRGB green corner"
+    counts, _colour, used = chromaticity(samples)
+    assert used == 1
     height, width = counts.shape
     rows, cols = np.nonzero(counts)
     spots = sorted(((c + 0.5) / width * an.XY_WIDTH, (1 - (r + 0.5) / height) * an.XY_HEIGHT) for r, c in zip(rows, cols))
@@ -423,20 +426,27 @@ def test_hdr_images_plot_their_stored_colours_in_their_input_space():
         h.select([name])
         _settle(h)
         panel = _panel(h)
-        stored = panel.samples.xyz[0]
+        stored = panel.samples.xyz[0]()
         assert stored is not None and stored.shape == (256, 3)
         x, y, _mask = an.xy_of_xyz(stored[:1])
         assert abs(x[0] - 0.159) < 3e-3 and abs(y[0] - 0.839) < 3e-3, (x, y)
         panel.set_mode("chromaticity")
-        assert panel.data()["plotted"] == 256
+        assert panel.data()["plotted"] == 256 and panel.data()["stored"] == 1
+        assert panel.status.text().endswith("· stored colours")
+        panel.xy_source_combo.setCurrentIndex(1)  # As shown
+        assert panel.options["xy_source"] == "shown" and panel.data()["stored"] == 0
+        assert panel.status.text().endswith("· as shown")
+        panel.xy_source_combo.setCurrentIndex(0)
+        assert panel.data()["stored"] == 1
         h.run("exr.set_view", [name], channel="luma")
         _settle(h)
-        assert panel.samples.xyz[0] is None, "one channel as grey: the display pixels"
+        assert panel.samples.xyz[0]() is None, "one channel as grey: the display pixels"
+        assert panel.status.text().endswith("as shown (no stored colours)")
         h.run("ocio.set", mode="builtin")
         h.run("exr.set_view", [name], channel="rgb")
         h.refresh()
         _settle(h)
-        x, y, _mask = an.xy_of_xyz(panel.samples.xyz[0][:1])
+        x, y, _mask = an.xy_of_xyz(panel.samples.xyz[0]()[:1])
         assert abs(x[0] - 0.300) < 3e-3 and abs(y[0] - 0.600) < 3e-3, "colour management off: linear Rec.709"
         panel.set_mode("histogram")  # the mode is a setting: leave it as the other tests expect
     finally:
@@ -589,5 +599,122 @@ def test_panel_follows_a_selected_sequence_and_movie():
         before = id(panel.samples.images[0])
         h.run("playback.go_to_frame", 4)
         assert _wait_until(lambda: id(panel.samples.images[0]) != before), "the panel follows the frame"
+    finally:
+        h.close()
+
+
+# ---- Stored colours of sequences and movies -----------------------------------------------------------
+
+
+def test_video_frames_are_read_in_their_stream_primaries():
+    _need_numpy()
+    from PySide6.QtGui import QColor, QImage
+
+    from pixelref.builtins.scopes import analysis as an
+    from pixelref.builtins.scopes.source import PixelSource, video_xyz
+
+    green = np.array([[0, 255, 0]], np.uint8)
+    for primaries, corner in (("BT709", (0.300, 0.600)), ("BT2020", (0.170, 0.797)), ("Undefined", (0.300, 0.600))):
+        x, y, _mask = an.xy_of_xyz(video_xyz(green, primaries, "BT709"))
+        assert abs(x[0] - corner[0]) < 1e-3 and abs(y[0] - corner[1]) < 1e-3, primaries
+    x, y, _mask = an.xy_of_xyz(video_xyz(np.array([[200, 200, 200]], np.uint8), "BT2020", "ST2084"))
+    assert abs(x[0] - 0.3127) < 1e-3 and abs(y[0] - 0.3290) < 1e-3, "greys stay on the white point"
+
+    class Movie(_FakeMovie):
+        tags = ("BT2020", "BT709")
+
+        def frame_colour(self):
+            return self.tags
+
+    image = QImage(32, 16, QImage.Format_RGB32)
+    image.fill(QColor("#00ff00"))
+    movie = Movie(image)
+    source = PixelSource()
+
+    class Node:
+        node_type = "movie"
+        attrs: dict = {}
+
+    stored = source.stored("Clip", movie, Node())
+    assert callable(stored)
+    x, y, _mask = an.xy_of_xyz(stored()[:1])
+    assert abs(y[0] - 0.797) < 1e-3, "a Rec.2020 video's green is Rec.2020 green"
+    movie.tags = ("BT709", "BT709")
+    x, y, _mask = an.xy_of_xyz(stored()[:1])
+    assert abs(y[0] - 0.600) < 1e-3, "retagged: read again"
+
+
+def test_real_movie_frames_carry_their_colour_tags():
+    _need_numpy()
+    from test_movie import _tiny_real_video, _wait_until
+
+    h = make()
+    try:
+        clip = h.create("movie", "Clip", path=_tiny_real_video("TagClip.mp4").as_posix(), translate=[0.0, 0.0])
+        movie = h.item(clip)
+        assert _wait_until(lambda: movie.frame_image() is not None), "the clip should decode"
+        primaries, transfer = movie.frame_colour()
+        assert isinstance(primaries, str) and isinstance(transfer, str) and "_" not in primaries
+        h.run("scopes.toggle")
+        h.select([clip])
+        assert _wait_until(lambda: h.app.panels.mains["scopes"].samples.names == [clip])
+        panel = _panel(h)
+        stored = panel.samples.xyz[0]()
+        assert stored is not None and len(stored) == 32 * 24
+    finally:
+        h.close()
+
+
+def test_exr_sequences_plot_the_stored_colours_of_the_frame_shown():
+    _need_numpy()
+    import importlib.util
+
+    if not all(importlib.util.find_spec(m) for m in ("PyOpenColorIO", "OpenEXR")):
+        skip("needs PyOpenColorIO and OpenEXR")
+    import OpenEXR
+
+    from harness import tmp_dir
+    from pixelref.builtins.scopes import analysis as an
+
+    folder = tmp_dir()
+    for frame, channel in ((1, 1), (2, 0)):  # frame 1: Rec.2020 green, frame 2: Rec.2020 red
+        rgba = np.zeros((8, 16, 4), "f")
+        rgba[..., channel] = 1.0
+        rgba[..., 3] = 1.0
+        OpenEXR.File({"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.scanlineimage},
+                     {"RGBA": rgba}).write(str(folder / f"plate.{frame:04d}.exr"))
+    h = make()
+    try:
+        api = h.service("color")
+        for pref in ("mode", "config", "display", "view", "look", "input", "lut", "rules", "context"):
+            api.prefs.remove(pref)
+        api._prefs = None
+        api.changed()
+        h.run("ocio.set", mode="ocio")
+        seq = h.run("sequence.import_sequence", str(folder / "plate.####.exr"), [0.0, 0.0])
+        h.run("exr.set_view", [seq], colorspace="Linear Rec.2020")
+        h.refresh()
+        h.run("scopes.toggle")
+        h.select([seq])
+        _settle(h)
+        panel = _panel(h)
+        panel.set_mode("chromaticity")
+
+        def corner() -> tuple[float, float]:
+            x, y, _mask = an.xy_of_xyz(panel.samples.xyz[0]()[:1])
+            return round(float(x[0]), 3), round(float(y[0]), 3)
+
+        assert corner() == (0.170, 0.797), corner()
+        assert panel.data()["stored"] == 1
+        h.item(seq).go_to_frame(2)
+        _settle(h)
+        assert corner() == (0.708, 0.292), "the scope follows the frame's file"
+        scope = h.run("scopes.add", seq, mode="chromaticity")
+        _wait_nodes(h)
+        assert h.item(scope).scope.data["stored"] == 1
+        h.run("set_attr", scope, "xy_source", "shown")
+        _wait_nodes(h)
+        assert h.item(scope).scope.data["stored"] == 0, "the scope node's switch"
+        panel.set_mode("histogram")
     finally:
         h.close()

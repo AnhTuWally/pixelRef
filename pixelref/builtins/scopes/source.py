@@ -62,26 +62,101 @@ class PixelSource:
         self._cache.clear()
         self._xyz.clear()
 
-    def xyz(self, name: str, item: Any, node: Any) -> np.ndarray | None:
-        """N×3 CIE XYZ (D65, unclipped) of the stored pixels of an EXR / HDR image's crop (at most
-        about ``MAX_SIDE`` across, transparent pixels left out), from its input colour space and
-        through its grade, with its exposure. None when the image isn't one, shows a single
-        channel, has an effect stack drawn, or its colours can't be converted."""
-        service = self.services if callable(self.services) else (lambda _name: None)
-        exr = service("exr")
-        if exr is None or node is None or node.node_type != "image" or not exr.is_exr(node):
+    def _service(self, name: str) -> Any:
+        return self.services(name) if callable(self.services) else None
+
+    def _float_file(self, node: Any, item: Any) -> Any:
+        """The HDR file (path or embedded bytes) an image shows, or the file of the frame a
+        sequence shows; None when it isn't an EXR / HDR picture."""
+        exr = self._service("exr")
+        if exr is None or node is None:
             return None
-        if self.effects is not None and self.effects(name):
-            return None  # the effects run on the display picture: the scopes plot that
-        color = service("color")
+        if node.node_type == "image":
+            return exr.source(node) if exr.is_exr(node) else None
+        if node.node_type != "sequence":
+            return None
+        from pixelref.builtins.exr import FLOAT_EXTS
+
+        frame = getattr(item, "file_frame", None)
+        sequences = self._service("sequences")
+        try:
+            number = frame() if frame is not None else None
+        except RuntimeError:
+            return None
+        found = sequences.frame_file(node.attrs, number) if sequences is not None and number is not None else None
+        return str(found) if found is not None and found.suffix.lower() in FLOAT_EXTS and found.is_file() else None
+
+    def stored(self, name: str, item: Any, node: Any) -> Any:
+        """A function giving the stored colours of a picture as N×3 CIE XYZ (see :meth:`xyz`), or None
+        when it has none to give (an 8-bit image or sequence). Nothing is read until it is called."""
+        if node is None:
+            return None
+        if node.node_type == "movie" or not hasattr(item, "crop_rect"):
+            if not hasattr(item, "frame_image"):
+                return None
+        elif self._float_file(node, item) is None:
+            return None
+        return lambda: self.xyz(name, item, node)
+
+    def stored_key(self, item: Any, node: Any) -> tuple:
+        """What the stored colours of a picture depend on beyond its display pixels (its colour
+        attributes, the colour settings, the frame shown), cheaply, for the scopes' signatures."""
+        color = self._service("color")
+        attrs = node.attrs if node is not None else {}
+        frame = getattr(item, "file_frame", None) or getattr(item, "frame_colour", None)
+        try:
+            shown = frame() if frame is not None else None
+        except RuntimeError:
+            shown = None
+        display = color.display() if color is not None else None
+        return (shown, display.key if display is not None else (),
+                *(repr(attrs.get(key)) for key in ("colorspace", "cdl", "grade_space", "exposure", "exr_layer",
+                                                   "channel")))
+
+    def xyz(self, name: str, item: Any, node: Any) -> np.ndarray | None:
+        """N×3 CIE XYZ (D65, unclipped) of the colours a picture stores (at most about ``MAX_SIDE``
+        across, transparent pixels left out), or None when there are none to give:
+
+        - an EXR / HDR image, or the EXR / HDR frame a sequence shows: its float pixels (crop, exposure)
+          from its input colour space and through its grade (None when it shows a single channel);
+        - a movie: the frame shown, in the primaries and transfer its video stream is tagged with.
+
+        Pictures with an effect stack drawn have none: the effects run on the display picture."""
+        if node is None or (self.effects is not None and self.effects(name)):
+            return None
+        if node.node_type == "movie" or not hasattr(item, "crop_rect"):
+            return self._movie_xyz(item)
+        color = self._service("color")
         attrs = color.effective_attrs(name, node.attrs) if color is not None else node.attrs
         try:
+            source = self._float_file(node, item)
+            if source is None:
+                return None
             crop = item.crop_rect()
-            source = exr.source(node)
-            found = scene_xyz(source, attrs, color.display_for(attrs) if color is not None else None,
-                              (crop.x(), crop.y(), crop.width(), crop.height()), self._xyz)
+            return scene_xyz(source, attrs, color.display_for(attrs) if color is not None else None,
+                             (crop.x(), crop.y(), crop.width(), crop.height()), self._xyz)
         except RuntimeError:  # the item was deleted meanwhile
             return None
+
+    def _movie_xyz(self, item: Any) -> np.ndarray | None:
+        frame = getattr(item, "frame_image", None)
+        tags = getattr(item, "frame_colour", None)
+        try:
+            image = frame() if frame is not None else None
+            primaries, transfer = tags() if tags is not None else ("Undefined", "Unknown")
+        except RuntimeError:  # the item was deleted meanwhile
+            return None
+        if image is None or image.isNull():
+            return None
+        key = ("movie", image.cacheKey(), primaries, transfer)
+        if key in self._xyz:
+            self._xyz.move_to_end(key)
+            return self._xyz[key]
+        rgba = _rgba_array(_shrunk(image))
+        found = video_xyz(rgba[..., :3][rgba[..., 3] > 0], primaries, transfer)
+        self._xyz[key] = found
+        while len(self._xyz) > CACHE_SIZE:
+            self._xyz.popitem(last=False)
         return found
 
     def _picture(self, item: Any, crop_long_side: float) -> tuple[QPixmap, float, Any]:
@@ -260,3 +335,42 @@ def _layer_xyz(array: Any, crop: tuple[float, float, float, float], exposure: fl
         proc.applyRGBA(rgba)
         rgb = rgba.reshape(-1, 4)[:, :3]
     return np.asarray(rgb, dtype=np.float64) @ LINEAR_709_TO_XYZ.T
+
+
+# ---- Video frames ---------------------------------------------------------------------------------
+
+# Primaries (R, G, B) of the colour spaces video streams are tagged with (Qt's QVideoFrameFormat names), D65.
+VIDEO_PRIMARIES = {
+    "BT709": ((0.640, 0.330), (0.300, 0.600), (0.150, 0.060)),
+    "BT601": ((0.630, 0.340), (0.310, 0.595), (0.155, 0.070)),  # SMPTE 170M (525-line)
+    "AdobeRgb": ((0.640, 0.330), (0.210, 0.710), (0.150, 0.060)),
+    "BT2020": ((0.708, 0.292), (0.170, 0.797), (0.131, 0.046)),
+}
+D65 = (0.3127, 0.3290)
+
+
+def rgb_to_xyz_matrix(primaries: tuple, white: tuple = D65) -> np.ndarray:
+    """The 3×3 matrix taking linear RGB with ``primaries`` ((x, y) of R, G, B) and ``white`` to XYZ."""
+    columns = np.array([[x / y, 1.0, (1.0 - x - y) / y] for x, y in primaries]).T
+    wx, wy = white
+    scale = np.linalg.solve(columns, np.array([wx / wy, 1.0, (1.0 - wx - wy) / wy]))
+    return columns * scale
+
+
+def video_xyz(rgb: np.ndarray, primaries: str, transfer: str) -> np.ndarray:
+    """N×3 CIE XYZ of N×3 uint8 video RGB (as Qt decodes a frame) in the stream's ``primaries``.
+
+    Qt converts the stream's YUV to RGB with its matrix but keeps its primaries, so those decide
+    where the colours fall. The values are decoded with the display curve of SDR video (BT.1886,
+    gamma 2.4; or the gamma the stream names); Qt tone-maps HDR video (PQ, HLG) to sRGB-encoded
+    SDR when it makes the frame, so those decode with the sRGB curve."""
+    values = np.asarray(rgb, dtype=np.float64) / 255.0
+    if transfer == "Linear":
+        linear = values
+    elif transfer in ("ST2084", "STD_B67"):
+        linear = np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
+    else:
+        gamma = {"Gamma22": 2.2, "Gamma28": 2.8}.get(transfer, 2.4)
+        linear = values ** gamma
+    matrix = rgb_to_xyz_matrix(VIDEO_PRIMARIES.get(primaries, VIDEO_PRIMARIES["BT709"]))
+    return linear @ matrix.T

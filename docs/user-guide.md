@@ -1035,10 +1035,20 @@ while it plays).
   point. The image's colours fall where they sit in that space, so you can
   see how far a grade pushes toward the edge of the gamut, or compare how
   wide two palettes really are. Pure blacks are left out (they have no
-  colour to plot). The scopes read the board's pixels as sRGB, so the colours
-  always land inside the sRGB triangle (with a wider *Display* picked in
-  Colour management, such as Display P3, the pixels hold that display's
-  values and the diagram plots them as if they were sRGB).
+  colour to plot). Above the diagram, choose what it plots:
+  - **Stored** (the default) shows what the pictures really hold.
+    EXR and HDR images, and the frame an EXR sequence is showing, are read
+    from their float pixels in their input colour space (set it in the EXR
+    View or Colour sections), so a Rec.2020 or ACEScg plate spreads past the
+    sRGB triangle. Videos are read in the colour space their file is tagged
+    with (Rec.709, Rec.2020…). Other images, and pictures with effects, show
+    as on screen.
+  - **As shown** plots the pixels on screen, after the view, as sRGB. They
+    always land inside the sRGB triangle (with a wider *Display* picked in
+    Colour management, such as Display P3, the pixels hold that display's
+    values and the diagram plots them as if they were sRGB).
+
+  The status line under the diagram says which you are looking at.
 
 The scopes read the pixels as the board shows them, inside each image's
 crop: EXRs through the colour-managed view, and with each image's effects
@@ -1065,7 +1075,8 @@ one by a dashed link.
 - Choose what it shows in the Attribute Editor or the quick bar: *mode*
   (histogram, waveform, vector, hue or chromaticity), the histogram and
   waveform styles, the vectorscope zoom and skin-tone line, the wide-gamut
-  outlines of the chromaticity diagram, and a *title* for its header.
+  outlines of the chromaticity diagram and whether it plots stored colours
+  or the colours as shown (*xy Colours*), and a *title* for its header.
   **Double-click** a scope node to cycle through the modes.
 - Drag its corner and edge handles to resize it. It is saved with the board
   and exported like any other element.
