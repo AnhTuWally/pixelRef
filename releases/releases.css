@@ -1,15 +1,19 @@
 /* Ship Log: the release timeline. Builds on ../assets/css/style.css (its palette and header). */
 
 .shiplog {
-  --neon: #ff3d81;
-  --neon-soft: rgba(255, 61, 129, 0.16);
-  --cyan: #22d3ee;
-  --lime: #a3e635;
-  --k-added: #34d399;
-  --k-changed: #60a5fa;
-  --k-fixed: #f87171;
-  --k-perf: #f5d061;
-  --k-tests: #c084fc;
+  --neon: #ff8fb7; /* bubblegum */
+  --neon-soft: rgba(255, 143, 183, 0.16);
+  --cyan: #7ee0c3; /* mint */
+  --lime: #c5f08a;
+  --k-added: #7ee0c3;
+  --k-changed: #a5b8ff;
+  --k-fixed: #ffab9e;
+  --k-perf: #ffd970;
+  --k-tests: #d4b0ff;
+  --cream: #fdf3e6;
+  --cream-ink: #2b2433;
+  --butter: #ffd970;
+  --font-cute: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", var(--font-sans);
 }
 
 .scroll-meter {
@@ -417,4 +421,166 @@ mark { background: rgba(255, 61, 129, 0.35); color: var(--text); border-radius: 
   .glitch::before, .glitch::after, .caret, .rel.latest .rel-dot, .chaos .rel-card { animation: none; }
   .rel { transition: none; }
   .rel.open .rel-body { animation: none; }
+}
+
+/* ================= cute layer (matches the tutorial thumbnails) ================= */
+.shiplog .glitch,
+.shiplog .rel-name,
+.shiplog .stat b,
+.shiplog .sl-btn,
+.shiplog .chip,
+.shiplog .rel-more,
+.shiplog .bubble { font-family: var(--font-cute); }
+.shiplog .glitch { color: var(--cream); text-shadow: 0 4px 0 rgba(255, 143, 183, 0.55), 0 0 30px rgba(255, 217, 112, 0.25); }
+.sl-hero::before {
+  background: radial-gradient(closest-side, rgba(255, 143, 183, 0.2), transparent),
+    radial-gradient(closest-side at 70% 60%, rgba(126, 224, 195, 0.16), transparent),
+    radial-gradient(closest-side at 30% 70%, rgba(255, 217, 112, 0.12), transparent);
+}
+.sl-eyebrow { color: var(--neon); }
+
+/* the crew: the logo's poodles host the page */
+.crew { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 18px auto 30px; flex-wrap: wrap; }
+.crew-pic {
+  padding: 0;
+  border: 3px solid var(--cream-ink);
+  border-radius: 26px;
+  background: var(--butter);
+  box-shadow: 0 6px 0 var(--cream-ink), 0 14px 30px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  animation: bob 3.2s ease-in-out infinite;
+  transition: transform 0.15s;
+}
+.crew-pic img { display: block; width: 112px; height: 112px; border-radius: 22px; }
+.crew-pic:hover { transform: rotate(-4deg) scale(1.05); animation-play-state: paused; }
+.crew-pic:active { transform: scale(0.94); }
+.crew-pic.boop { animation: boop 0.45s ease; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-8px) rotate(2deg); } }
+@keyframes boop { 30% { transform: scale(1.15, 0.85); } 60% { transform: scale(0.92, 1.1); } }
+.bubble {
+  position: relative;
+  margin: 0;
+  max-width: 380px;
+  min-height: 1.6em;
+  padding: 14px 20px;
+  background: var(--cream);
+  color: var(--cream-ink);
+  border: 3px solid var(--cream-ink);
+  border-radius: 22px;
+  font-weight: 700;
+  font-size: 1.05rem;
+  text-align: left;
+  box-shadow: 0 5px 0 var(--cream-ink);
+}
+.bubble::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  background: var(--cream);
+  border-left: 3px solid var(--cream-ink);
+  border-bottom: 3px solid var(--cream-ink);
+  transform: translateY(-50%) rotate(45deg);
+}
+.bubble .caret { color: var(--neon); }
+.sparkle { position: absolute; color: var(--neon); font-size: 1.6rem; animation: twinkle 2.4s ease-in-out infinite; pointer-events: none; }
+.sparkle.s1 { top: 22%; left: 16%; }
+.sparkle.s2 { top: 30%; right: 18%; color: var(--butter); animation-delay: 0.6s; font-size: 1.2rem; }
+.sparkle.s3 { top: 62%; left: 24%; color: var(--cyan); animation-delay: 1.1s; }
+.sparkle.s4 { top: 58%; right: 26%; animation-delay: 1.7s; font-size: 1rem; }
+@keyframes twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.7) rotate(0); } 50% { opacity: 1; transform: scale(1.15) rotate(20deg); } }
+
+.stat { border-radius: 18px; border-top: 4px solid var(--c, var(--neon)); }
+.stat:nth-child(1) { --c: var(--neon); }
+.stat:nth-child(2) { --c: var(--cyan); }
+.stat:nth-child(3) { --c: var(--k-fixed); }
+.stat:nth-child(4) { --c: var(--butter); }
+.stat b { color: var(--c); }
+
+.sl-controls { border-radius: 20px; }
+.chip { border-width: 2px; font-weight: 700; }
+.sl-btn { border-radius: 999px; border-width: 2px; font-weight: 700; color: var(--cream-ink); background: var(--neon); box-shadow: 0 3px 0 #c45a83; }
+.sl-btn:hover { box-shadow: 0 3px 0 #c45a83, 0 0 18px rgba(255, 143, 183, 0.5); }
+.sl-btn.ghost { color: var(--text); background: transparent; box-shadow: none; }
+
+/* timeline: a dotted stitch, dots are little stickers */
+.sl-timeline::before { width: 0; background: none; border-left: 3px dotted rgba(255, 143, 183, 0.55); }
+.rel-dot { background: var(--butter); border: 3px solid var(--cream-ink); box-shadow: 0 3px 0 var(--cream-ink); }
+.rel-dot:hover { border-color: var(--cream-ink); box-shadow: 0 3px 0 var(--cream-ink), 0 0 18px rgba(255, 217, 112, 0.6); }
+.rel.latest .rel-dot { border-color: var(--cream-ink); }
+
+/* cards: a cream sticker header like the episode thumbnails, the receipts below on dark */
+.rel-card { padding: 0; border-radius: 20px; overflow: hidden; border-width: 2px; }
+.rel-sticker {
+  position: relative;
+  background:
+    radial-gradient(circle at 100% 100%, rgba(255, 143, 183, 0.22) 0 80px, transparent 81px),
+    radial-gradient(circle at 8% 110%, rgba(126, 224, 195, 0.25) 0 70px, transparent 71px),
+    var(--cream);
+  color: var(--cream-ink);
+  padding: 16px 20px 14px;
+}
+.rel-sticker::after { content: "✦"; position: absolute; right: 22px; bottom: 34px; color: var(--neon); font-size: 1.3rem; }
+.rel-sticker > * { position: relative; z-index: 1; }
+.rel-ver {
+  font-family: var(--font-cute);
+  font-size: 0.95rem;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: var(--butter);
+  border: 2px solid var(--cream-ink);
+  color: var(--cream-ink);
+}
+.rel-name { color: var(--cream-ink); font-size: 1.45rem; font-weight: 800; }
+.rel-badge { background: var(--neon); color: var(--cream-ink); border: 2px solid var(--cream-ink); }
+.rel-date, .rel-date a { color: #7a6f80; }
+.rel-tagline {
+  display: inline-block;
+  margin: 10px 0 12px;
+  padding: 6px 12px;
+  background: #c9f2e3;
+  border: 2px solid #2f6b5a;
+  border-radius: 12px;
+  color: #1f4a3e;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+.rel-heads span {
+  background: var(--c, #ffe3ee);
+  border: 0;
+  color: var(--cream-ink);
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 4px;
+  box-shadow: 0 2px 0 rgba(43, 36, 51, 0.15);
+  transform: rotate(var(--r, -1deg));
+}
+.rel-heads span:nth-child(4n + 1) { --c: #ffe3ee; --r: -1.5deg; }
+.rel-heads span:nth-child(4n + 2) { --c: #d9f6ec; --r: 1deg; }
+.rel-heads span:nth-child(4n + 3) { --c: #fff0c2; --r: -0.5deg; }
+.rel-heads span:nth-child(4n + 4) { --c: #e9e0ff; --r: 1.5deg; }
+.hype { color: #7a6f80; }
+.hype-bar { background: rgba(43, 36, 51, 0.12); height: 8px; }
+.rel-foot { padding: 4px 20px 16px; }
+.rel-more { border-radius: 999px; border-style: solid; border-width: 2px; font-weight: 700; }
+.rel.focus .rel-card { border-color: var(--neon); box-shadow: 0 0 0 2px var(--neon), 0 10px 40px rgba(255, 143, 183, 0.18); }
+.grp li::marker { content: "♡  "; color: var(--neon); }
+.kind { border-radius: 999px; border-width: 2px; }
+
+.toast { border: 2px solid var(--cream-ink); background: var(--cream); color: var(--cream-ink); font-weight: 700; font-family: var(--font-cute); box-shadow: 0 4px 0 var(--cream-ink), 0 10px 30px rgba(0, 0, 0, 0.5); }
+.scroll-meter span { background: linear-gradient(90deg, var(--cyan), var(--neon), var(--butter)); box-shadow: none; }
+.paws { font-size: 1.3rem; letter-spacing: 0.6em; opacity: 0.6; margin-bottom: 4px; }
+.sl-rail a.on { color: var(--neon); }
+
+@media (prefers-reduced-motion: reduce) {
+  .crew-pic, .sparkle { animation: none; }
+}
+
+@media (max-width: 560px) {
+  .crew { flex-direction: column; gap: 22px; }
+  .bubble { text-align: center; }
+  .bubble::before { left: 50%; top: -14px; transform: translateX(-50%) rotate(135deg); }
+  .sparkle.s3, .sparkle.s4 { display: none; }
 }

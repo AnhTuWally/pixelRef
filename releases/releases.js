@@ -14,11 +14,12 @@
     tests: { emoji: "🧪", label: "Tests" },
   };
   const QUIPS = [
-    "shipped it. no regrets. some regrets.",
-    "every release, a little less broken.",
-    "changelog > vibes. here are the receipts.",
-    "built by artists who got tired of waiting.",
-    "PRs merged. coffee consumed. pixels referenced.",
+    "we shipped stuff! good dogs get treats 🦴",
+    "every release, a little less broken. a little more fluffy.",
+    "changelog > vibes. here are the receipts ✨",
+    "built by artists who got tired of waiting 🎨",
+    "PRs merged. coffee consumed. pixels referenced ☕",
+    "psst… the newest one is at the top 👇",
   ];
   const DOT_QUIPS = [
     "🎉 confetti deployed",
@@ -27,6 +28,16 @@
     "🍾 pop that tag",
     "🤖 CI said green. we believe CI.",
     "👾 achievement unlocked: clicked an emoji",
+    "🌸 so shiny. so new.",
+    "🐾 the poodles approve this release",
+  ];
+  const WOOFS = [
+    "🐩 woof! (that means “ship it”)",
+    "🦴 *happy tail wags*",
+    "🔍 brown poodle is inspecting the changelog…",
+    "🎨 black poodle adjusts beret, unimpressed",
+    "🐾 boop received. morale +10",
+    "💛 they like you. go try a feature.",
   ];
 
   const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -81,17 +92,21 @@
     li.innerHTML = `
       <button class="rel-dot" type="button" aria-label="Celebrate ${r.version}">${r.emoji}</button>
       <article class="rel-card">
-        <div class="rel-top">
-          <span class="rel-ver">v${r.version}</span>
-          <span class="rel-name">“${r.codename}”</span>
-          ${i === 0 ? '<span class="rel-badge">LATEST</span>' : ""}
-          <span class="rel-date">${tagLink}</span>
+        <div class="rel-sticker">
+          <div class="rel-top">
+            <span class="rel-ver">v${r.version}</span>
+            ${i === 0 ? '<span class="rel-badge">NEW!</span>' : ""}
+            <span class="rel-date">${tagLink}</span>
+          </div>
+          <div class="rel-name">${r.codename}</div>
+          <p class="rel-tagline">${r.tagline}</p>
+          ${heads ? `<div class="rel-heads">${heads}</div>` : ""}
+          <div class="hype"><span>hype</span><div class="hype-bar">${bar}</div><span>${total} change${total === 1 ? "" : "s"}</span></div>
         </div>
-        <p class="rel-tagline">${r.tagline}</p>
-        ${heads ? `<div class="rel-heads">${heads}</div>` : ""}
-        <div class="hype"><span>hype</span><div class="hype-bar">${bar}</div><span>${total} change${total === 1 ? "" : "s"}</span></div>
-        <button class="rel-more" type="button" aria-expanded="false">🧾 Show the receipts</button>
-        <div class="rel-body"><div>${groups}</div></div>
+        <div class="rel-foot">
+          <button class="rel-more" type="button" aria-expanded="false">🧾 Show the receipts</button>
+          <div class="rel-body"><div>${groups}</div></div>
+        </div>
       </article>`;
     timeline.appendChild(li);
 
@@ -334,8 +349,8 @@
       konami = 0;
       document.body.classList.toggle("chaos");
       const on = document.body.classList.contains("chaos");
-      toast(on ? "🌀 CHAOS MODE. this is how the code feels at 2am." : "😮‍💨 chaos contained");
-      if (on) for (let i = 0; i < 4; i++) setTimeout(() => confetti(innerWidth * Math.random(), innerHeight * 0.3, "🎨"), i * 180);
+      toast(on ? "🐩🐩 POODLE PARTY. this is how the code feels at 2am." : "😴 the poodles are napping again");
+      if (on) for (let i = 0; i < 4; i++) setTimeout(() => confetti(innerWidth * Math.random(), innerHeight * 0.3, "🐩"), i * 180);
       return;
     }
     const typing = e.target instanceof Element && e.target.matches("input, textarea");
@@ -367,7 +382,7 @@
   const ctx = canvas.getContext("2d");
   let bits = [];
   let running = false;
-  const COLORS = ["#ff3d81", "#22d3ee", "#f5d061", "#a3e635", "#60a5fa", "#c084fc"];
+  const COLORS = ["#ff8fb7", "#7ee0c3", "#ffd970", "#c5f08a", "#a5b8ff", "#d4b0ff", "#fdf3e6"];
   function resize() {
     canvas.width = innerWidth * devicePixelRatio;
     canvas.height = innerHeight * devicePixelRatio;
@@ -425,6 +440,18 @@
       ctx.clearRect(0, 0, innerWidth, innerHeight);
     }
   }
+
+  /* ---------- the crew ---------- */
+  const crew = $("#crew");
+  let pats = 0;
+  crew.addEventListener("click", () => {
+    const r = crew.getBoundingClientRect();
+    confetti(r.left + r.width / 2, r.top + r.height / 3, ++pats % 2 ? "🐾" : "🦴");
+    crew.classList.remove("boop");
+    void crew.offsetWidth;
+    crew.classList.add("boop");
+    toast(pats === 12 ? "🏆 Certified Good Human. the poodles will remember this." : WOOFS[(pats - 1) % WOOFS.length]);
+  });
 
   // A deep link (#v1-5-5) opens that release.
   if (location.hash) {
