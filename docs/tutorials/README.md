@@ -96,6 +96,13 @@ alignment of the audio if `faster-whisper` is installed (`pip install faster-whi
 | M5 Final | `edit ep04` | full cut at the top of the Picture tab |
 | M6 Publish | **Publish** tab | thumbnail, final cut, YouTube title, description, tags, pinned comment; edit, **Save**, copy, approve |
 
+Every beat (and the full cut) has a **waveform** under its player: blue up to the playhead, ticks where
+words start, amber marks at notes, chapter lines on the full cut. Click to seek; hover for the time and word.
+
+Narration never starts on a cut: a beat whose TTS audio is loud from its first sample gets at least 0.2 s of
+silence first, whatever its `pause_before` (`tts` prints which), and every narration fades in over 5 ms.
+Without that, YouTube's re-encode can clip the first syllable even though the local file sounds fine.
+
 Notes in the review page are typed (`script`, `voice`, `timing`, `motion`, `glitch`) and stamped with the
 playback time when you click into the note box. A beat can't be approved while it has **open** notes.
 `python -m tools.tutorials notes ep04` lists them with the words being said and the action running at

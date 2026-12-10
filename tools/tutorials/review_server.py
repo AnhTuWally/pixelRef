@@ -558,6 +558,9 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .chip { font-size:.78rem; padding:3px 9px; border-radius:99px; background:var(--card); border:1px solid var(--border);
     cursor:pointer; color:#cbd5e1; } .chip:hover { border-color:var(--blue); }
   .hint { font-size:.76rem; color:var(--muted); margin-top:4px; } .hint code { font-family:var(--mono); color:#cbd5e1; }
+  canvas.wave { width:100%; height:64px; display:block; margin-top:6px; border-radius:8px; background:#12151d;
+    border:1px solid var(--border); cursor:pointer; }
+  .fullcut canvas.wave { height:80px; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#3b1d1d; border:1px solid var(--red);
     color:#fecaca; padding:8px 14px; border-radius:8px; font-size:.85rem; display:none; z-index:99; }
 </style>
@@ -587,7 +590,7 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
 </div></header>
 <main>
   <p class="help" id="help"></p>
-  <details class="fullcut" id="fullcut" style="display:none"><summary>Full assembled video</summary><video id="fullVid" controls preload="metadata"></video></details>
+  <details class="fullcut" id="fullcut" style="display:none"><summary>Full assembled video</summary><video id="fullVid" controls preload="metadata"></video><canvas class="wave" id="fullWave"></canvas></details>
   <div id="root"></div>
 </main>
 <div class="toast" id="toast"></div>
@@ -663,8 +666,14 @@ function header() {
   const fc = document.getElementById("fullcut");
   fc.style.display = stage === "picture" && S.final_url ? "" : "none";
   if (stage === "publish") fc.style.display = "none";
-  if (S.final_url && document.getElementById("fullVid").getAttribute("src") !== S.final_url)
-    document.getElementById("fullVid").setAttribute("src", S.final_url);
+  if (S.final_url && document.getElementById("fullVid").getAttribute("src") !== S.final_url) {
+    const fv = document.getElementById("fullVid");
+    fv.setAttribute("src", S.final_url);
+    // Chapter starts as markers: where each chapter's first beat begins in the cut.
+    let t = 0; const marks = []; let last = null;
+    S.beats.forEach((b) => { if (b.chapter !== last) { marks.push({t, label: b.chapter_title}); last = b.chapter; } t += b.duration; });
+    attachWave(document.getElementById("fullWave"), fv, S.final_url, {marks});
+  }
 }
 
 function visible(b) {
@@ -733,6 +742,7 @@ function buildCard(b, idx, job) {
   card.innerHTML = `
     <div>
       ${media}
+      ${mediaUrl ? '<canvas class="wave" data-wave title="Click to seek"></canvas>' : ""}
       ${isVoice ? `<textarea class="narr" spellcheck="true">${esc(b.narration)}</textarea>
         <div class="row" style="margin-top:6px">
           <button class="btn btn-accent" data-revoice disabled>Save &amp; re-voice</button>
@@ -776,6 +786,10 @@ function buildCard(b, idx, job) {
   const seek = (t) => { if (m) { m.currentTime = Math.max(0, t - offset); m.play().catch(() => {}); } };
 
   card.querySelectorAll("[data-w]").forEach((el) => el.addEventListener("click", () => seek(parseFloat(el.dataset.t))));
+  const wave = card.querySelector("[data-wave]");
+  if (wave && m) attachWave(wave, m, mediaUrl, {
+    offset, words: b.words, notes: items.filter((it) => it.state !== "done").map((it) => ({t: it.t, label: `${it.id} ${it.kind}: ${it.text}`})),
+  });
   if (m) {
     const spans = [...card.querySelectorAll("[data-w]")];
     m.addEventListener("timeupdate", () => {
@@ -835,6 +849,90 @@ function buildCard(b, idx, job) {
   const rebuild = card.querySelector("[data-rebuild]");
   if (rebuild) rebuild.addEventListener("click", async () => { rebuild.disabled = true; await api("/api/rebuild", {beat_id: b.id, stage}); pollNow(); });
   return card;
+}
+
+// ---- Waveforms -------------------------------------------------------------------------------
+// Decoded once per media URL (the ?v= in it changes when the file is rebuilt) and kept as peaks.
+const PEAKS = new Map();
+const WAVE_BINS = 3000;
+
+function peaksFor(url) {
+  if (PEAKS.has(url)) return PEAKS.get(url);
+  const job = (async () => {
+    const buf = await (await fetch(url)).arrayBuffer();
+    const Ctx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const audio = await new Ctx(1, 1, 22050).decodeAudioData(buf);
+    const chans = [...Array(audio.numberOfChannels).keys()].map((c) => audio.getChannelData(c));
+    const len = chans[0].length, step = Math.max(1, Math.floor(len / WAVE_BINS));
+    const peaks = new Float32Array(Math.ceil(len / step));
+    for (let i = 0; i < peaks.length; i++) {
+      let mx = 0;
+      for (const ch of chans) for (let j = i * step, e = Math.min(len, j + step); j < e; j++) { const v = Math.abs(ch[j]); if (v > mx) mx = v; }
+      peaks[i] = mx;
+    }
+    let top = 0; peaks.forEach((v) => { if (v > top) top = v; });
+    return {peaks, top: top || 1, duration: audio.duration};
+  })();
+  PEAKS.set(url, job);
+  job.catch(() => PEAKS.delete(url));
+  return job;
+}
+
+// opts: offset (media time = beat time - offset), words [{w,t}], notes [{t,label}], marks [{t,label}] (media time)
+function attachWave(canvas, media, url, opts = {}) {
+  const offset = opts.offset || 0, words = opts.words || [], notes = opts.notes || [], marks = opts.marks || [];
+  let data = null, raf = 0, hoverX = -1;
+  const g = canvas.getContext("2d");
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1, W = Math.max(1, canvas.clientWidth * dpr), H = Math.max(1, canvas.clientHeight * dpr);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    g.clearRect(0, 0, W, H);
+    if (!data) { g.fillStyle = "#64748b"; g.font = `${11 * dpr}px sans-serif`; g.fillText("loading waveform…", 8 * dpr, H / 2); return; }
+    const {peaks, top, duration} = data, mid = H / 2, played = (media.currentTime / duration) * W;
+    for (let x = 0; x < W; x++) {
+      const a = Math.floor((x / W) * peaks.length), b = Math.max(a + 1, Math.floor(((x + 1) / W) * peaks.length));
+      let v = 0; for (let i = a; i < b && i < peaks.length; i++) if (peaks[i] > v) v = peaks[i];
+      const h = Math.max(1, (v / top) * (mid - 3 * dpr));
+      g.fillStyle = x < played ? "#60a5fa" : "#3b4a66";
+      g.fillRect(x, mid - h, 1, h * 2);
+    }
+    const X = (t) => (t / duration) * W;
+    g.fillStyle = "rgba(203,213,225,.55)";   // word starts
+    words.forEach((w) => { const x = X(w.t - offset); if (x >= 0 && x <= W) g.fillRect(x, H - 6 * dpr, Math.max(1, dpr), 6 * dpr); });
+    g.fillStyle = "#fbbf24";                // notes
+    notes.forEach((n) => { const x = X(n.t - offset); g.beginPath(); g.moveTo(x - 5 * dpr, 0); g.lineTo(x + 5 * dpr, 0); g.lineTo(x, 7 * dpr); g.fill(); });
+    g.font = `${10 * dpr}px sans-serif`;    // chapter marks
+    marks.forEach((mk) => { const x = X(mk.t); g.fillStyle = "rgba(249,115,22,.85)"; g.fillRect(x, 0, Math.max(1, dpr), H);
+      g.fillStyle = "#fed7aa"; g.fillText(mk.label, x + 3 * dpr, 11 * dpr); });
+    g.fillStyle = "#ffffff"; g.fillRect(played, 0, Math.max(1, dpr), H);   // playhead
+    if (hoverX >= 0) { g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(hoverX * dpr, 0, Math.max(1, dpr), H); }
+  };
+  const loop = () => { draw(); if (!media.paused) raf = requestAnimationFrame(loop); };
+  media.addEventListener("play", () => { cancelAnimationFrame(raf); loop(); });
+  ["pause", "seeked", "timeupdate"].forEach((ev) => media.addEventListener(ev, () => { if (media.paused) draw(); }));
+  const at = (ev) => { const r = canvas.getBoundingClientRect(); return Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)); };
+  canvas.addEventListener("click", (ev) => {
+    if (!data) return;
+    media.currentTime = at(ev) * data.duration; media.play().catch(() => {});
+  });
+  canvas.addEventListener("mousemove", (ev) => {
+    hoverX = ev.clientX - canvas.getBoundingClientRect().left;
+    if (data) {
+      const t = at(ev) * data.duration, bt = t + offset;
+      let word = ""; words.forEach((w) => { if (w.t <= bt) word = w.w; });
+      const note = notes.find((n) => Math.abs(n.t - offset - t) < data.duration * 0.01);
+      const mark = [...marks].reverse().find((mk) => mk.t <= t);
+      canvas.title = `${fmt(bt)}${word ? ` · “${word}”` : ""}${mark ? ` · ${mark.label}` : ""}${note ? `\n${note.label}` : ""}`;
+    }
+    if (media.paused) draw();
+  });
+  canvas.addEventListener("mouseleave", () => { hoverX = -1; if (media.paused) draw(); });
+  if (window.ResizeObserver) new ResizeObserver(() => draw()).observe(canvas);
+  draw();
+  peaksFor(url).then((d) => { data = d; draw(); }).catch(() => {
+    g.clearRect(0, 0, canvas.width, canvas.height); g.fillStyle = "#64748b";
+    g.fillText("no waveform (couldn't decode audio)", 8, canvas.height / 2);
+  });
 }
 
 let pubDirty = false;

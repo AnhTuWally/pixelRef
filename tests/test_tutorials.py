@@ -690,3 +690,14 @@ def test_publish_text_saves_to_yaml_block_and_fills_chapters() -> None:
     ep3 = dataclasses.replace(ep, youtube={})
     save_publish(ep3, {"description": default_description(ep3)})
     assert "description" not in yaml.safe_load(ep.path.read_bytes().decode())["youtube"]
+
+
+def test_loud_narration_onset_gets_a_lead_in_and_review_shows_waveforms() -> None:
+    from tools.tutorials.review_server import _REVIEW_HTML
+    from tools.tutorials.tts import MIN_LEAD_S, lead_in
+
+    # Speech that starts on its first sample never starts on the cut; quiet starts keep their pause.
+    assert lead_in(0.0, 0.3) == MIN_LEAD_S
+    assert lead_in(0.35, 0.3) == 0.35
+    assert lead_in(0.0, 0.001) == 0.0
+    assert "attachWave" in _REVIEW_HTML and "data-wave" in _REVIEW_HTML and 'id="fullWave"' in _REVIEW_HTML
