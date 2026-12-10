@@ -11,7 +11,9 @@ A panel (floating over the canvas the first time, dockable like any other) with 
 - **Hue**: how much of each hue there is (weighted by saturation), the dominant colours with
   their shares (click one to copy its hex code), and the shadows / midtones / highlights split.
 - **CIE xy**: the chromaticity diagram, with the spectral locus, the sRGB gamut (and Display P3
-  and Rec.2020), the D65 white point and the image's colours where they fall.
+  and Rec.2020), the D65 white point and the image's colours where they fall. EXR / HDR images
+  plot their stored colours, from their input colour space (and grade), so wide-gamut colours
+  show outside sRGB; other images plot their display pixels.
 
 **Scope nodes** (``scope``, Image → Add Scope Node) put a scope on the board itself: it shows
 the images linked to it with ordinary links, and stays with the board when it is saved (see
@@ -71,7 +73,7 @@ def activate_ui(ui: Any) -> None:
 
         return engine.key("scopes", steps, None), apply
 
-    source = PixelSource(effects=effects_for)
+    source = PixelSource(effects=effects_for, services=session.services.get)
     panels: list[ScopesPanel] = []
     last: dict[str, Any] = {"signature": None}
 
@@ -86,15 +88,16 @@ def activate_ui(ui: Any) -> None:
         return found
 
     def samples() -> Samples:
-        names, images = [], []
+        names, images, xyz = [], [], []
         for name, item in image_items():
             rgba = source.rgba(name, item)
             if rgba is not None:
                 names.append(name)
                 images.append(rgba)
+                xyz.append(source.xyz(name, item, session.scene.nodes.get(name)))
         active_name = session.selection.active
         active = names.index(active_name) if active_name in names else 0
-        return Samples(images=images, names=names, active=active, coefs=analysis.REC709)
+        return Samples(images=images, names=names, active=active, coefs=analysis.REC709, xyz=xyz)
 
     def visible_panels() -> list[ScopesPanel]:
         alive = []
@@ -115,7 +118,8 @@ def activate_ui(ui: Any) -> None:
             return
         data = samples()
         # The cache returns the same arrays for unchanged images: nothing to recompute then.
-        signature = (tuple(data.names), data.active, tuple(id(image) for image in data.images))
+        signature = (tuple(data.names), data.active, tuple(id(image) for image in data.images),
+                     tuple(id(found) for found in data.xyz))
         if not force and signature == last["signature"]:
             return
         last["signature"] = signature

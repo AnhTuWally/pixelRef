@@ -57,6 +57,10 @@ All notable changes to pixelRef are documented here.
 - Saving a board on Windows no longer fails (and hangs the tests) when another
   process briefly holds the file: the final rename is retried.
 - The docs no longer say embedded ICC profiles aren't read.
+- The CIE xy scope plots EXR / HDR images from their stored float pixels, in
+  their input colour space (and grade), so wide-gamut colours show outside
+  sRGB instead of being clipped to it. Other images still plot their display
+  pixels.
 
 ### Added — Colour scopes
 

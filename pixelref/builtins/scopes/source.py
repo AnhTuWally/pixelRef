@@ -8,6 +8,12 @@ decoded for drawing is used when it is sharp enough; otherwise that level is dec
 EXR images are decoded through the colour-managed display (the OCIO plugin), so their
 pixels here are already display-referred, exactly like any other image's. An image's effect
 stack is run on the sample (see ``PixelSource``), so a grade or a grayscale shows in the scopes.
+
+The CIE xy diagram also wants the colours an HDR image really holds, which the 8-bit display
+picture can't give (it is clipped to the display's gamut): ``PixelSource.xyz`` reads the
+stored float pixels of EXR / HDR images and takes them, unclipped, from the image's own input
+colour space (and its grade) to CIE XYZ. Images Qt reads, and images with an effect stack,
+have none: the diagram plots their display pixels.
 """
 
 from __future__ import annotations
@@ -46,12 +52,37 @@ class PixelSource:
     else None; ``apply(image, pixels_per_unit)`` runs that stack on the sample (sizes such as a
     blur radius are scaled to the sample's resolution), so the scopes see what the board shows."""
 
-    def __init__(self, effects: Any = None) -> None:
+    def __init__(self, effects: Any = None, services: Any = None) -> None:
         self._cache: OrderedDict[tuple, np.ndarray] = OrderedDict()
+        self._xyz: OrderedDict[tuple, np.ndarray | None] = OrderedDict()
         self.effects = effects
+        self.services = services  # name -> service (the session's), for the exr and color plugins
 
     def clear(self) -> None:
         self._cache.clear()
+        self._xyz.clear()
+
+    def xyz(self, name: str, item: Any, node: Any) -> np.ndarray | None:
+        """N×3 CIE XYZ (D65, unclipped) of the stored pixels of an EXR / HDR image's crop (at most
+        about ``MAX_SIDE`` across, transparent pixels left out), from its input colour space and
+        through its grade, with its exposure. None when the image isn't one, shows a single
+        channel, has an effect stack drawn, or its colours can't be converted."""
+        service = self.services if callable(self.services) else (lambda _name: None)
+        exr = service("exr")
+        if exr is None or node is None or node.node_type != "image" or not exr.is_exr(node):
+            return None
+        if self.effects is not None and self.effects(name):
+            return None  # the effects run on the display picture: the scopes plot that
+        color = service("color")
+        attrs = color.effective_attrs(name, node.attrs) if color is not None else node.attrs
+        try:
+            crop = item.crop_rect()
+            source = exr.source(node)
+            found = scene_xyz(source, attrs, color.display_for(attrs) if color is not None else None,
+                              (crop.x(), crop.y(), crop.width(), crop.height()), self._xyz)
+        except RuntimeError:  # the item was deleted meanwhile
+            return None
+        return found
 
     def _picture(self, item: Any, crop_long_side: float) -> tuple[QPixmap, float, Any]:
         """(pixmap, its scale relative to the image's full size, identity) of a level of the
@@ -102,3 +133,88 @@ class PixelSource:
         while len(self._cache) > CACHE_SIZE:
             self._cache.popitem(last=False)
         return array
+
+
+# ---- Scene colours (CIE XYZ of HDR images) --------------------------------------------------------
+
+# Linear Rec.709 / sRGB primaries, D65 white, to CIE XYZ (Y of white = 1).
+LINEAR_709_TO_XYZ = np.array([[0.4124564, 0.3575761, 0.1804375],
+                              [0.2126729, 0.7151522, 0.0721750],
+                              [0.0193339, 0.1191920, 0.9503041]])
+
+
+def _to_linear_709(display: Any, input_space: str, cdl: Any) -> Any:
+    """The OCIO CPU processor from ``input_space`` (``cdl`` graded first) to the config's linear
+    Rec.709, or None when the config has no such space."""
+    from pixelref.builtins.ocio import config as cfg
+
+    config = display.config
+    target = cfg.first_space(config, cfg.LINEAR_709_NAMES, False)
+    if not target or not input_space:
+        return None
+    import PyOpenColorIO as ocio
+
+    proc = cfg.get_processor(config, ocio.ColorSpaceTransform(src=input_space, dst=target), display.context)
+    return cfg.with_cdl(config, proc, input_space, cdl, display.context).getDefaultCPUProcessor()
+
+
+def scene_xyz(source: Any, attrs: dict[str, Any], display: Any, crop: tuple[float, float, float, float],
+              cache: OrderedDict | None = None) -> np.ndarray | None:
+    """N×3 CIE XYZ of the stored pixels of HDR image ``source`` (see ``PixelSource.xyz``): ``attrs``
+    its (effective) attributes, ``display`` the OCIO display it is shown through (None: colour
+    management off, the pixels are linear Rec.709) and ``crop`` (x, y, w, h) in image pixels."""
+    from pixelref.builtins.exr import decode
+    from pixelref.builtins.exr.reader import ExrReader, cdl_of, colorspace_of, context_of, view_of
+
+    if source is None:
+        return None
+    layer_name, exposure, _gamma, channel = view_of(attrs)
+    if channel != "rgb":
+        return None  # one channel as grey: no colour to plot
+    key = (decode.source_id(source), layer_name, exposure, colorspace_of(attrs), cdl_of(attrs), context_of(attrs),
+           display.key if display is not None else (), tuple(round(v) for v in crop))
+    if cache is not None and key in cache:
+        cache.move_to_end(key)
+        return cache[key]
+    found = None
+    try:
+        reader = ExrReader(source, attrs, display)  # resolves the input colour space and grade as drawn
+        layer = decode.resolve_layer(reader.info, layer_name) if reader.info is not None else None
+        if layer is not None:
+            found = _layer_xyz(decode.FLOATS.get(source, layer), crop, exposure, display, reader)
+    except Exception:  # noqa: BLE001  (no OpenEXR / OCIO, a damaged file, a space OCIO can't convert)
+        found = None
+    if cache is not None:
+        cache[key] = found
+        while len(cache) > CACHE_SIZE:
+            cache.popitem(last=False)
+    return found
+
+
+def _layer_xyz(array: Any, crop: tuple[float, float, float, float], exposure: float, display: Any,
+               reader: Any) -> np.ndarray | None:
+    from pixelref.builtins.exr import decode
+
+    height, width = array.shape[:2]
+    x, y, w, h = crop
+    left, top = max(0, math.floor(x)), max(0, math.floor(y))
+    right, bottom = min(width, math.ceil(x + w)), min(height, math.ceil(y + h))
+    if right <= left or bottom <= top:
+        return None
+    part = array[top:bottom, left:right]
+    part = decode.box_reduce(part, MAX_SIDE, MAX_SIDE) if max(part.shape[:2]) > MAX_SIDE else part
+    data = np.nan_to_num(np.asarray(part, dtype=np.float32), nan=0.0, posinf=65504.0, neginf=-65504.0)
+    alpha = data[..., 3]
+    covered = alpha > 1e-6
+    rgb = data[..., :3][covered] / alpha[covered][:, None]  # EXR colour is premultiplied
+    rgb *= float(2.0 ** exposure)
+    if display is not None:
+        proc = _to_linear_709(display, reader.input_space, reader.cdl)
+        if proc is None:
+            return None
+        rgba = np.ones((len(rgb), 4), dtype=np.float32)
+        rgba[:, :3] = rgb
+        rgba = np.ascontiguousarray(rgba.reshape(1, -1, 4))
+        proc.applyRGBA(rgba)
+        rgb = rgba.reshape(-1, 4)[:, :3]
+    return np.asarray(rgb, dtype=np.float64) @ LINEAR_709_TO_XYZ.T

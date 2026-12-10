@@ -243,22 +243,50 @@ LOCUS = (
 MIN_LUMINANCE = 0.002  # darker pixels have no meaningful chromaticity (noise in the blacks): left out
 
 
-def xy(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(x, y, mask) of sRGB colours: CIE 1931 chromaticities; ``mask`` marks the colours bright
-    enough to have one (pure black has none)."""
-    xyz = srgb_to_xyz(rgb)
+def xy_of_xyz(xyz: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(x, y, mask) of N×3 CIE XYZ colours: their chromaticities; ``mask`` marks the colours bright
+    enough to have one (pure black has none, nor has a negative luminance)."""
+    xyz = np.asarray(xyz, dtype=np.float64)
     total = xyz.sum(axis=-1)
-    mask = xyz[..., 1] >= MIN_LUMINANCE
+    mask = (xyz[..., 1] >= MIN_LUMINANCE) & (total > 0)
     safe = np.where(total > 0, total, 1.0)
     return xyz[..., 0] / safe, xyz[..., 1] / safe, mask
 
 
-def chromaticity(rgb: np.ndarray, width: int = 256) -> tuple[np.ndarray, np.ndarray]:
+def xy(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(x, y, mask) of sRGB colours: CIE 1931 chromaticities; ``mask`` marks the colours bright
+    enough to have one (pure black has none)."""
+    return xy_of_xyz(srgb_to_xyz(rgb))
+
+
+def xyz_colours(xyz: np.ndarray) -> np.ndarray:
+    """N×3 sRGB colours (0..1) to draw XYZ colours with: their hue and saturation within sRGB,
+    at full brightness (a colour outside sRGB shows as the nearest one inside)."""
+    lin = np.asarray(xyz, dtype=np.float64) @ np.linalg.inv(_SRGB_TO_XYZ).T
+    lin = np.clip(lin, 0.0, None)
+    lin = lin / np.maximum(lin.max(axis=-1, keepdims=True), 1e-9)
+    return np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(lin, 1.0 / 2.4) - 0.055)
+
+
+def chromaticity(rgb: np.ndarray, width: int = 256, xyz: np.ndarray | None = None
+                 ) -> tuple[np.ndarray, np.ndarray]:
     """(counts, mean colour) of colours plotted on the xy diagram: x from 0 to ``XY_WIDTH`` left to
-    right, y from ``XY_HEIGHT`` (row 0) down to 0. The grid is square in xy units."""
+    right, y from ``XY_HEIGHT`` (row 0) down to 0. The grid is square in xy units.
+
+    ``rgb`` are sRGB colours (0..1); ``xyz`` (N×3 CIE XYZ, any range) plots those instead, so
+    colours outside sRGB land where they really are (``rgb`` then only colours them, may be None).
+    Colours whose xy falls off the diagram (near-black values with a negative channel can land
+    anywhere) are left out rather than piled up on its edges."""
     height = round(width * XY_HEIGHT / XY_WIDTH)
-    x, y, mask = xy(rgb)
-    x, y, colours = x[mask], y[mask], rgb[mask]
+    if xyz is None:
+        x, y, mask = xy(rgb)
+        colours = rgb[mask]
+    else:
+        x, y, mask = xy_of_xyz(xyz)
+        colours = xyz_colours(np.asarray(xyz)[mask]) if rgb is None else rgb[mask]
+    shown = (x >= 0.0) & (x < XY_WIDTH) & (y >= 0.0) & (y < XY_HEIGHT)
+    colours = colours[shown[mask]]
+    x, y = x[mask & shown], y[mask & shown]
     col = np.clip(np.floor(x / XY_WIDTH * width).astype(np.int64), 0, width - 1)
     row = np.clip(np.floor((1.0 - y / XY_HEIGHT) * height).astype(np.int64), 0, height - 1)
     flat = row * width + col
