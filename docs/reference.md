@@ -549,6 +549,7 @@ shows the actual bindings.
 | Arrange | `Ctrl+P` pack · `Ctrl+Alt+H` / `V` / `G` row / column / grid · `Ctrl+Left` / `Right` / `Up` / `Down` align left / right / top / bottom · `Alt+S` swap mode · `]` `}` `{` `[` stacking |
 | Organise | `G` group · `Ctrl+Shift+G` ungroup or separate a drawing · `Ctrl+Shift+N` new group · `Ctrl+J` combine strokes · `F2` rename · `Alt+H` show all |
 | Links | `Ctrl+L` link the selection · `Ctrl+Shift+L` select linked |
+| Node Editor | `Alt+N` open under the hood · `Shift+Alt+N` add selection · in the editor: `I` `O` `B` inputs / outputs / both · `L` layout · `Q` focus · `Tab` create node · `1`–`3` plug display · `Alt+W` wire style |
 | Look | `Shift+G` grayscale effect · `Alt+V` value check · `Alt+I` image info · `Ctrl+Shift+H` colour scopes · `Shift+I` isolate in view · `Ctrl+'` background pattern · `[` / `]` EXR exposure down / up |
 | Animation | `K` play/pause · `,` / `.` step · `Ctrl+,` / `Ctrl+.` first / last frame · `Shift+F5` refresh image sequence frames |
 | Interactions | `Ctrl+Enter` finish demonstrating a click action |

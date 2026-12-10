@@ -61,6 +61,15 @@ of times in seconds, rounded to 0.01; left out when empty), its `title`, its
 `aspect` and whether it may be played on other sites (`embeddable`); its
 `poster` is an embedded asset, like an image's.
 
+An attribute connection made in the Node Editor is an `attr_connection` node:
+`source` and `target` are node ids, `source_plug` and `target_plug` are plug
+paths (`opacity`, `translate.x`, `effects/<id>/radius`, `self`) and `enabled`
+is 0 or 1. Utility nodes (`math`, `remap`, `condition`, `compose2`, `split2`,
+`compose_color`, `split_color`, `time`) are ordinary data nodes. Driven
+attributes are saved with their last value, so a pixelRef without the Node
+Editor shows the board as it was. The editor's graph set, node positions,
+filters and bookmarks are view state in `plugins.hood`.
+
 ## Linked files
 
 Every attribute of type `path` (an image's or 3D object's `path`, a 3D

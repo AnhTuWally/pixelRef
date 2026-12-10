@@ -858,6 +858,16 @@ invert, brightness/contrast, threshold, posterize, blur, edge detect, and more
 from plugins. Add them in the Attribute Editor's *Effects* section or the
 canvas menu's *Effects*. See [effects.md](effects.md).
 
+## Under the hood: the Node Editor
+
+The Node Editor (*Window → Node Editor*, or select items and press `Alt+N`)
+shows the board as nodes, the way Maya's does. Every element, data node,
+effect and colour transform is a node with its attributes as plugs. Wire an
+output plug to an input plug and the input follows it live, through Math,
+Remap, Condition or Time nodes when you want. Driven attributes are tinted in
+the Attribute Editor, and driven items stay put on the board until you break
+the connection. See [node-editor.md](node-editor.md).
+
 ## Views and window management
 
 Any number of canvas views can show the same board, each with its own camera,

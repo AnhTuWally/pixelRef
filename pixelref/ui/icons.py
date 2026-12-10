@@ -256,6 +256,12 @@ def _draw(name: str, painter: QPainter, color: QColor) -> None:
         painter.setPen(_pen(QColor(30, 33, 40), 1.6))
         painter.drawLine(QPointF(8.4, 4.8), QPointF(8.4, 11.4))
         painter.drawLine(QPointF(8.4, 4.8), QPointF(6.4, 6.4))
+    elif name == "nodes":  # under the hood: two nodes and a wire (the Node Editor)
+        painter.drawRoundedRect(QRectF(1.0, 2.0, 6.0, 5.0), 1.2, 1.2)
+        painter.drawRoundedRect(QRectF(9.0, 9.0, 6.0, 5.0), 1.2, 1.2)
+        path = QPainterPath(QPointF(7.0, 4.5))
+        path.cubicTo(QPointF(11.5, 4.5), QPointF(4.5, 11.5), QPointF(9.0, 11.5))
+        painter.drawPath(path)
     elif name == "link":
         painter.drawRoundedRect(QRectF(1.5, 2, 5, 4), 1, 1)
         painter.drawRoundedRect(QRectF(9.5, 10, 5, 4), 1, 1)

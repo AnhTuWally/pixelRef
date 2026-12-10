@@ -99,6 +99,11 @@ class SceneGraph:
         # Bumped only when node names go away (delete, rename, clear, replace), so the
         # selection checks its names only then instead of after every command.
         self.removals = 0
+        # Callables guard(node, attr_name, canonical_value) consulted before a checked
+        # (strict) write; one raises SceneError to refuse it. The Node Editor uses this so
+        # an attribute driven by a connection can't be set by hand. Loads and undo
+        # restores are not checked.
+        self.attr_guards: list[Any] = []
 
     def touch(self) -> None:
         """Mark the document as changed (e.g. the node types it is saved with changed)."""
@@ -331,7 +336,10 @@ class SceneGraph:
                 raise SceneError(f"Attribute '{node.name}.{spec.name}' is computed (read-only)")
             return spec.name, value
         if strict:
-            return spec.name, spec.validate(value)
+            value = spec.validate(value)
+            for guard in self.attr_guards:
+                guard(node, spec.name, value)
+            return spec.name, value
         # Loading a file or an undo snapshot: the data was valid when saved and
         # was just parsed (nothing else references it), so store it as-is.
         return spec.name, value

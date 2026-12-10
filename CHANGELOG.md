@@ -4,6 +4,34 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added — Under the hood: the Node Editor
+
+- **Node Editor** (*Window → Node Editor*, `Alt+N` on selected items): the
+  board as nodes, Maya style. Elements, data nodes, each effect and each
+  image's colour transform are nodes; their attributes are plugs. Wire an
+  output to an input and it drives it live, while you drag, in the same undo
+  step. Components (`translate.x`, `color.r`) and conversions (float → int)
+  are plugs too; loops are refused with their path.
+- **Shows what you ask for**: graph the selection (`Alt+N`, `Shift+Alt+N` adds), add inputs and
+  outputs (`I`/`O`/`B`), or follow the board selection. Wires to nodes
+  outside the graph are stubs with a count; groups collapse and dive in with
+  breadcrumbs; filters for node and wire kinds (references and hierarchy as
+  dashed wires); focus mode (`Q`), auto layout (`L`), minimap, bookmarks.
+  Layout is saved with the board but is never an undo step.
+- **Connecting**: drag port to port, drop on a node for its fitting plugs,
+  drop on empty space to create a connected node, drop a node on a wire to
+  insert it, or use the two-column Connection Editor.
+- **Utility nodes**: Math, Remap, Condition, Compose/Split 2 and colour, and
+  **Time**, a clock that drives values while it plays (no undo steps, no
+  unsaved flag). Sequences and movies have a `current_frame` plug.
+  `pixelref render --frame N`.
+- **Driven attributes** are gold in the Attribute Editor, with *Break
+  connection and set*; driven items stay put on the board while free ones
+  in the same selection move; a *Connections* section lists a node's wires.
+- Connections are saved as `attr_connection` nodes and work in scripts and
+  batch runs (`hood.connect`, `hood.insert_node`, `hood.list_plugs`…). A board
+  opened without the plugin keeps them and says so.
+
 ### Added — Colour scopes
 
 - **Scopes panel** (`Ctrl+Shift+H`, *Image → Colour Scopes*): the colour

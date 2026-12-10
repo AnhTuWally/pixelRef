@@ -52,6 +52,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", metavar="PATTERN",
                    help="file names for sheets without one: {{Field}} words, {{#}} the sheet's number")
     p.add_argument("--check", action="store_true", help="only check the inputs; render nothing")
+    p.add_argument("--frame", type=int, default=None, metavar="N",
+                   help="the frame Time nodes (Node Editor) are evaluated at (default: each one's start frame)")
     color = p.add_argument_group("colour (EXR images; this run only)")
     color.add_argument("--ocio", metavar="CONFIG",
                        help="render EXRs through this OCIO config (a path or ocio://…; \"\" = $OCIO or the built-in one)")
@@ -136,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
 
     app = create_app([sys.argv[0]], persist_layout=False, load_user_files=False, settings=snapshot())
     session = app.session
+    hood = session.services.get("hood")
+    if hood is not None and args.frame is not None:
+        hood.frame_override = args.frame  # applied whenever the board is (re)opened
     try:
         try:
             app.run_command("open_scene", str(board.resolve()))

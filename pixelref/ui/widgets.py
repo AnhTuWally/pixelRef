@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
 
 from . import fields  # noqa: F401  (plugins: widgets.fields.option_editor…)
 from .fields import (  # noqa: F401
-    NumberField, bind_edits, drag_factor, editor_for, install_context_menu, pick_color_live,
+    NumberField, attr_states, bind_edits, drag_factor, editor_for, install_context_menu, pick_color_live,
+    show_attr_state,
 )
 from .icons import icon
 

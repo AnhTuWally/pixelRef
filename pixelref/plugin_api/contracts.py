@@ -24,6 +24,8 @@ Extension point             Declared by        Contribution
 ``color.pickers``           kernel (UI)        :class:`ColorPickerProvider`
 ``interactions.steps``      interactions       :class:`StepKind`
 ``interactions.verbs``      interactions       :class:`ClickVerb`
+``hood.facets``             hood               :class:`HoodFacet`
+``attr.state``              kernel (UI)        :class:`AttrStateProvider`
 ==========================  =================  =====================================
 """
 
@@ -305,3 +307,85 @@ class ClickVerb:
     build: Callable[[Any, str], tuple[list, list]]
     prepare: Callable[[Any, str], None] | None = None
     order: float = 50.0
+
+
+# ---- Node Editor ("under the hood") ------------------------------------------------------------
+
+
+@dataclass
+class PlugSpec:
+    """One connectable plug of a node in the Node Editor.
+
+    ``path`` addresses the value: an attribute (``"opacity"``), a component of one
+    (``"translate.x"``, ``"color.r"``) or a sub-value a facet resolves (``"effects/fx_1a2b/radius"``).
+    ``attr`` describes the value at that path (its type, range and default). ``direction`` is
+    ``"in"``, ``"out"`` or ``"both"``.
+    """
+
+    path: str
+    attr: Attr
+    direction: str = "both"
+    group: str = ""
+    label: str = ""
+
+    @property
+    def nice_name(self) -> str:
+        return self.label or self.attr.nice_name
+
+
+@dataclass
+class FacetNode:
+    """A virtual node the Node Editor shows for part of a real node: one effect of its stack, its
+    colour transform. Its plugs read and write the owning node. ``key`` is unique within the owner;
+    ``chain_into`` names the owner plug it feeds (drawn as a chain wire); ``order`` sorts siblings."""
+
+    key: str
+    title: str
+    plugs: list[PlugSpec]
+    kind: str = ""
+    icon: str = ""
+    chain_into: str = ""
+    order: float = 0.0
+
+
+@dataclass
+class HoodFacet:
+    """Contributed to ``hood.facets``: split nodes into virtual sub-nodes in the Node Editor.
+
+    ``nodes(session, node_name)`` returns the facet nodes for a node (empty: none). When the facet's
+    plugs address sub-values of an attribute (``"effects/<id>/radius"``), ``attr_key`` names that
+    attribute and ``read(session, node_name, value, sub)`` / ``write(session, node_name, value, sub,
+    new)`` get or replace the part ``sub`` (the path after the key, split on ``/``) of the attribute's
+    whole ``value``; ``write`` returns the new whole value. ``chain`` (optional) handles a chain wire
+    being reordered: ``chain(session, node_name, keys_in_order)``."""
+
+    id: str
+    title: str
+    nodes: Callable[[Any, str], list[FacetNode]]
+    attr_key: str = ""
+    read: Callable[[Any, str, Any, tuple[str, ...]], Any] | None = None
+    write: Callable[[Any, str, Any, tuple[str, ...], Any], Any] | None = None
+    chain: Callable[[Any, str, list[str]], None] | None = None
+    order: float = 50.0
+
+
+@dataclass
+class AttrState:
+    """Why an attribute shows differently in the Attribute Editor: ``kind`` ``"driven"`` (set by a
+    connection: ``source`` names it), ``"locked"``… ``text`` is shown beside the field; ``actions``
+    are (label, callable) offered with it; ``read_only`` disables typing (an edit then offers the
+    actions instead)."""
+
+    kind: str
+    text: str = ""
+    source: str = ""
+    read_only: bool = True
+    actions: list[tuple[str, Callable[[], None]]] = field(default_factory=list)
+
+
+@dataclass
+class AttrStateProvider:
+    """Contributed to ``attr.state``: ``state(session, node_name, attr_name)`` -> AttrState or None."""
+
+    id: str
+    state: Callable[[Any, str, str], AttrState | None]

@@ -110,6 +110,9 @@ class CanvasDocument:
         self._refresh_timer.setSingleShot(True)
         self._refresh_timer.timeout.connect(self._flush_refresh)
         self._flush_handlers: list[Callable[[], None]] = []
+        # Callables veto(node_name) -> True when the gizmo and drags must not move that node (the
+        # Node Editor: its position is driven by a connection).
+        self._transform_vetoes: list[Callable[[str], bool]] = []
         self._interaction_handlers: list[Callable[[str, list[str]], None]] = []
         self._disposables = [
             self.session.add_geometry_provider(self._geometry),
@@ -176,6 +179,19 @@ class CanvasDocument:
         if ui is not None and ui.label:
             return ui.label
         return self.session.types.label(type_name) if type_name in self.session.types else type_name
+
+    def add_transform_veto(self, veto: Callable[[str], bool]) -> Disposable:
+        """``veto(name)`` -> True keeps that node out of ``transform_targets`` (call ``touch`` when
+        its answer changes)."""
+        self._transform_vetoes.append(veto)
+        self.touch()
+
+        def remove() -> None:
+            if veto in self._transform_vetoes:
+                self._transform_vetoes.remove(veto)
+                self.touch()
+
+        return Disposable(remove)
 
     def add_flush_handler(self, handler: Callable[[], None]) -> Disposable:
         """Called before any command runs (e.g. commit a text edit in progress)."""
@@ -689,6 +705,8 @@ class CanvasDocument:
         for name in names:
             item = self.items.get(name)
             if item is None or not item.is_content or item.locked or not item.isVisible():
+                continue
+            if self._transform_vetoes and any(veto(name) for veto in self._transform_vetoes):
                 continue
             ancestor = item.parentItem()
             covered = False
