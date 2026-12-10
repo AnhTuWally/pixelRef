@@ -914,20 +914,21 @@ def _build_ep04(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
 
     h.run("file.new")
     h.refresh()
-    # (asset, x, y, width, tilt): clumped and overlapping on purpose, with one straggler far out.
+    # (node name, x, y, width, tilt): clumped, overlapping and mixed sizes, one straggler far out.
+    # Tilts stay small: Arrange keeps rotation and there is no straighten-only reset.
     layout = [
-        ("study_pastel_clouds", 80, 140, 620, -4.0),
-        ("poodle", 520, 40, 360, 6.0),
-        ("study_cosy_teacup", 430, 420, 300, -7.0),
-        ("fennec", 980, 260, 520, 3.0),
-        ("study_starry_frog", 150, 640, 380, 5.0),
-        ("brown_poodle", 1300, 20, 260, -5.0),
-        ("mascot_pixel_cat", 760, 700, 420, -3.0),
-        ("red_poodle", 1420, 560, 330, 8.0),
-        ("tiger", 2050, 980, 560, -2.0),
+        ("study_pastel_clouds", 80, 140, 620, -1.5),
+        ("photo_poodle", 520, 40, 360, 1.5),
+        ("study_cosy_teacup", 430, 420, 300, -1.0),
+        ("photo_fennec", 980, 260, 520, 1.0),
+        ("study_starry_frog", 150, 640, 380, 1.2),
+        ("photo_brown_poodle", 1300, 20, 260, -1.2),
+        ("mascot_pixel_cat", 760, 700, 420, -0.8),
+        ("photo_red_poodle", 1420, 560, 330, 1.5),
+        ("photo_tiger", 2050, 980, 560, -1.0),
     ]
     for key, x, y, width, tilt in layout:
-        _add_picture(h, assets[key], x, y, width, rotate=tilt)
+        _add_picture(h, assets[key.removeprefix("photo_")], x, y, width, rotate=tilt)
     h.refresh()
     h.run("select", clear=True)
     h.run("navigation.frame_all")

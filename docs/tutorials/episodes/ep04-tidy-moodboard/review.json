@@ -7,13 +7,67 @@
       "notes": "",
       "items": []
     },
-    "b02_first_step": {
+    "b02_messy_board": {
       "status": "pending",
       "voice_status": "pending",
       "notes": "",
       "items": []
     },
-    "b03_outro_card": {
+    "b03_pack_optimal": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b04_rows_columns": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b05_grid": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b06_normalize_size": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b07_match_height": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b08_align_distribute": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b09_magnet": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b10_swap_mode": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b11_layers": {
+      "status": "pending",
+      "voice_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b12_outro_card": {
       "status": "pending",
       "voice_status": "pending",
       "notes": "",

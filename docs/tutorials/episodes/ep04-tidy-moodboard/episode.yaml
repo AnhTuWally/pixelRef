@@ -3,47 +3,57 @@ track: 1
 number: 4
 title: "Tidying a Messy Moodboard in Seconds"
 short_title: "Tidy in Seconds"
-subtitle: "Pack, align and even out a messy board in one click"
+subtitle: "Pack, line up and even out a messy board in one click"
 board: "ep04_messy.pxref"
 summary: >
-  Turn a messy moodboard into a tidy one in seconds with Arrange: select everything,
-  right-click search "arrange", and let pixelRef pack every picture together.
+  Turn a messy moodboard into a tidy one in seconds: Arrange Optimally packs every
+  picture with one shortcut, rows, columns and grids line them up, Normalize and
+  Match make them the same size, align and distribute even them out, and the
+  Magnet, Swap Mode and layer shortcuts help you tidy by hand.
 tags:
   - pixelRef
   - pixelRef tutorial
+  - moodboard
+  - reference board workflow
+  - arrange
+  - digital art beginner
 
 chapters:
   - id: intro
-    title: "Welcome!"
-  - id: main
-    title: "One-Click Arrange"
+    title: "Welcome Back!"
+  - id: one_click
+    title: "One-Click Tidy"
+  - id: rows_grids
+    title: "Rows, Columns & Grids"
+  - id: same_size
+    title: "Same Size & Lined Up"
+  - id: hands_on
+    title: "Tidying by Hand: Magnet, Swap & Layers"
   - id: outro
     title: "Your Turn!"
 
 # Narration lives in script.md (one `## <beat id>` section per beat).
-# Time actions by what the narrator says:  at: "drag across"   or   {at: "drag across", offset: -0.2}
-# `python -m tools.tutorials timeline ep04 --words` shows every word's time once `tts` has run.
+# Actions are timed by what the narrator says (`at:` phrases); see `timeline ep04 --words`.
+# Every beat sets itself up from ep04_messy.pxref so any beat can be re-recorded on its own.
 beats:
   - id: b01_intro_card
     chapter: intro
-    title: "Tidying a Messy Moodboard in Seconds"
+    title: "Tidy in Seconds"
     director_note: "Title card."
     pause_before: 0.25
     pause_after: 0.9
     actions:
       - type: title_card
         badge: "EPISODE 04  ·  ABSOLUTE BASICS"
-        heading: "Tidy in Seconds"
-        subheading: "Pack, align and even out a messy board in one click"
+        heading: "Tidy in Seconds!"
+        subheading: "Pack, line up and even out a messy board in one click"
 
-  - id: b02_first_step
-    chapter: main
-    title: "Step 1 · Select Everything & Arrange"
-    director_note: "Messy mood board -> Ctrl+A -> right-click search 'arrange' -> Optimal packs everything -> frame result."
-    step_md: |
-      Press **`Ctrl + A`** to select everything, **right-click** the canvas and type **`arrange`**, then pick **Optimal**.
+  - id: b02_messy_board
+    chapter: intro
+    title: "We've All Made This Board"
+    director_note: "Messy board fills the screen; spotlight the straggler tiger off in the corner."
     pause_before: 0.3
-    pause_after: 0.8
+    pause_after: 0.7
     actions:
       - type: open_board
         board: "ep04_messy.pxref"
@@ -51,27 +61,331 @@ beats:
       - type: frame
         all: true
       - type: cursor_wiggle
-        at: "gotten a bit wild"
-      - type: select
+        at: "piling on top"
+      - type: highlight_node
+        node: "photo_tiger"
+        label: "Wandered off!"
+        at: "sneaky tiger"
+      - type: highlight_node
+        clear: true
+        at: "let's fix it"
+
+  - id: b03_pack_optimal
+    chapter: one_click
+    title: "Step 1 · Select Everything & Arrange Optimally"
+    director_note: "Ctrl+A -> right-click search 'arrange' -> Arrange Optimally packs the whole board; Ctrl+P keycap."
+    step_md: |
+      Press **`Ctrl + A`** to select everything, **right-click** the canvas, type **`arrange`** and pick
+      **Arrange Optimally**. Every picture packs together with even gaps. Next time just press **`Ctrl + P`**.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: frame
         all: true
-        at: "select everything"
+      - type: command
+        name: "select.all"
+        keycap: "Ctrl+A"
+        at: "Ctrl+A"
       - type: context_menu_search
         at: "right click"
-        to: [960, 560]
-        open_hold: 0.5
+        to: [960, 540]
+        open_hold: 0.4
         query: "arrange"
         type_duration: 0.8
-        result_hold: 0.8
+        result_hold: 0.9
+        match_text: "arrange optimally"
+        click_first: true
+        execute_action: "arrange.optimal"
+      - type: set_keycap
+        text: "Ctrl+P"
+        pulse: true
+        at: "just press"
+
+  - id: b04_rows_columns
+    chapter: rows_grids
+    title: "Step 2 · Rows & Columns"
+    director_note: "Clean stage: just the three scattered poodles -> Ctrl+Alt+H row -> Ctrl+Alt+V column."
+    step_md: |
+      Select a few pictures and press **`Ctrl + Alt + H`** to line them up in a row, or
+      **`Ctrl + Alt + V`** to stack them in a column.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: command
+        name: "delete"
+        args: [["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog", "mascot_pixel_cat", "photo_fennec", "photo_tiger"]]
+      - type: frame
+        all: true
+      - type: select
+        nodes: ["photo_poodle", "photo_brown_poodle", "photo_red_poodle"]
+        at: "three poodles"
       - type: command
         name: "arrange.arrange"
-        args: ["optimal"]
-        at: "packs every picture"
+        args: ["horizontal"]
+        keycap: "Ctrl+Alt+H"
+        at: {at: "Ctrl+Alt+H", edge: end}
       - type: smooth_frame
         all: true
-        duration: 1.2
-        at: {at: "one click", offset: 0.2}
+        duration: 0.8
+        at: {at: "Ctrl+Alt+H", edge: end, offset: 0.1}
+      - type: command
+        name: "arrange.arrange"
+        args: ["vertical"]
+        keycap: "Ctrl+Alt+V"
+        at: {at: "Ctrl+Alt+V", edge: end}
+      - type: smooth_frame
+        all: true
+        duration: 0.8
+        at: {at: "Ctrl+Alt+V", edge: end, offset: 0.1}
 
-  - id: b03_outro_card
+  - id: b05_grid
+    chapter: rows_grids
+    title: "Step 3 · A Grid of Everything"
+    director_note: "Whole messy board, nothing selected -> Ctrl+Alt+G grids every picture."
+    step_md: |
+      **`Ctrl + Alt + G`** lays pictures out in a grid. With **nothing selected**, every Arrange
+      command tidies the **whole board**.
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+      - type: select
+        clear: true
+      - type: command
+        name: "arrange.grid"
+        keycap: "Ctrl+Alt+G"
+        at: {at: "Ctrl+Alt+G", edge: end}
+      - type: smooth_frame
+        all: true
+        duration: 0.9
+        at: "little secret"
+
+  - id: b06_normalize_size
+    chapter: same_size
+    title: "Step 4 · Normalize Size"
+    director_note: "Clean stage: three cards in a row at different sizes -> right-click search 'normalize' -> Normalize Size."
+    step_md: |
+      Select pictures of different sizes, **right-click**, type **`normalize`** and pick **Normalize Size**:
+      they all get the same (average) size, each about its own centre.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: command
+        name: "delete"
+        args: [["photo_poodle", "photo_brown_poodle", "photo_red_poodle", "photo_fennec", "photo_tiger", "mascot_pixel_cat"]]
+      - type: command
+        name: "arrange.arrange"
+        args: ["horizontal"]
+        kwargs: {nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"], gap: 90}
+      - type: select
+        clear: true
+      - type: frame
+        all: true
+      - type: select
+        nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"]
+        at: "select a few"
+      - type: context_menu_search
+        at: "right click"
+        node: "study_cosy_teacup"
+        open_hold: 0.4
+        query: "normalize"
+        type_duration: 0.8
+        result_hold: 0.8
+        match_text: "normalize size"
+        click_first: true
+        execute_action: "arrange.normalize_size"
+      - type: smooth_frame
+        all: true
+        duration: 0.9
+        at: "sit together"
+  - id: b07_match_height
+    chapter: same_size
+    title: "Step 5 · Match Height to Last Picked"
+    director_note: "Clean stage: three cards in a row; select, Shift-click the frog last (spotlight) -> Match Height to Last Picked."
+    step_md: |
+      Select your pictures, **Shift-click** the one to copy **last**, then right-click and choose
+      **Match Height to Last Picked**. Width and Size work the same way.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: command
+        name: "delete"
+        args: [["photo_poodle", "photo_brown_poodle", "photo_red_poodle", "photo_fennec", "photo_tiger", "mascot_pixel_cat"]]
+      - type: command
+        name: "arrange.arrange"
+        args: ["horizontal"]
+        kwargs: {nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"], gap: 90}
+      - type: select
+        clear: true
+      - type: frame
+        all: true
+      - type: select
+        nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"]
+        at: "select your pictures"
+      - type: highlight_node
+        node: "study_starry_frog"
+        label: "Picked last"
+        at: "shift click"
+      - type: context_menu_search
+        at: "then choose"
+        node: "study_starry_frog"
+        open_hold: 0.3
+        query: "match height"
+        type_duration: 0.7
+        result_hold: 0.6
+        match_text: "match height"
+        click_first: true
+        execute_action: "arrange.match_height"
+      - type: smooth_frame
+        all: true
+        duration: 0.9
+        at: {at: "now they're", offset: 0.2}
+      - type: highlight_node
+        clear: true
+        at: {at: "exactly as tall", offset: 0.4}
+  - id: b08_align_distribute
+    chapter: same_size
+    title: "Step 6 · Line Up Edges & Even Out Gaps"
+    director_note: "Clouds, white poodle, brown poodle along the top -> Ctrl+Up aligns tops -> Distribute Horizontally."
+    step_md: |
+      **`Ctrl + ↑ / ↓ / ← / →`** lines up top, bottom, left or right edges. With three or more pictures
+      selected, right-click **Distribute Horizontally** (or Vertically) to even out the gaps; the outer
+      pictures stay put.
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["study_pastel_clouds", "photo_poodle", "photo_brown_poodle"]
+      - type: select
+        nodes: ["study_pastel_clouds", "photo_poodle", "photo_brown_poodle"]
+        at: "line them up"
+      - type: command
+        name: "arrange.align_top"
+        keycap: "Ctrl+Up"
+        at: {at: "Ctrl+Up", edge: end}
+      - type: context_menu_search
+        at: "right click"
+        node: "photo_poodle"
+        open_hold: 0.3
+        query: "distribute"
+        type_duration: 0.8
+        result_hold: 0.7
+        match_text: "distribute horizontally"
+        click_first: true
+        execute_action: "arrange.distribute_horizontal"
+
+  - id: b09_magnet
+    chapter: hands_on
+    title: "Step 7 · The Magnet"
+    director_note: "Clean stage: drag the red poodle beside the fennec: it leans in and clicks to a gap; push on to the next gap; Ctrl-drag moves freely."
+    step_md: |
+      The **Magnet** is on from the start: drag a picture beside another and it clicks into place at a
+      neat gap (0, 10 or 20 px), or lines up with its edges. Push on to hop to the next gap, hold
+      **`Ctrl`** to move freely, and **`Alt + ;`** turns the magnet off and on.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: command
+        name: "delete"
+        args: [["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog", "photo_poodle", "photo_brown_poodle", "photo_tiger"]]
+      - type: frame
+        all: true
+      - type: canvas_drag
+        at: "drag a picture"
+        node: "photo_red_poodle"
+        path:
+          # press ~4.8s; lean in on "lean in" (~6.8s); push on at "keep pushing"; Ctrl at "hold Ctrl"
+          - {beside: "photo_fennec", side: right, gap: 70, duration: 2.0, hold: 3.7}
+          - {delta: [30, 0], duration: 0.6, hold: 1.4}
+          - {delta: [90, 60], duration: 1.0, hold: 0.5, ctrl: true}
+      - type: set_keycap
+        text: "Ctrl"
+        at: "hold Ctrl"
+
+  - id: b10_swap_mode
+    chapter: hands_on
+    title: "Step 8 · Swap Mode"
+    director_note: "Packed board -> Alt+S -> drag the tiger onto the fennec, rest on the socket until the ring fills -> release swaps -> Esc."
+    step_md: |
+      Press **`Alt + S`** for **Swap Mode**, drag a picture onto another and rest on the little **⇄**
+      circle until it fills, then let go: they trade places. **`Esc`** leaves Swap Mode.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: command
+        name: "arrange.optimal"
+      - type: frame
+        all: true
+      - type: command
+        name: "swap.mode"
+        keycap: "Alt+S"
+        at: "Alt+S"
+      - type: canvas_drag
+        at: "drag the tiger"
+        node: "photo_tiger"
+        path:
+          # press ~5.7s; rest on the socket while she explains; release on "let go" (~11s)
+          - {node: "photo_fennec", duration: 1.4, hold: 3.9}
+      - type: command
+        name: "swap.mode"
+        keycap: "Esc"
+        at: "Escape"
+
+  - id: b11_layers
+    chapter: hands_on
+    title: "Step 9 · Who's on Top?"
+    director_note: "Overlapping clouds, poodle and teacup -> ] brings the clouds to the front -> [ sends them to the back."
+    step_md: |
+      Select a picture and press **`]`** to bring it to the front or **`[`** to send it to the back
+      (**`}`** and **`{`** move it one step at a time).
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep04_messy.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["study_pastel_clouds", "photo_poodle", "study_cosy_teacup"]
+      - type: select
+        nodes: ["study_pastel_clouds"]
+        at: "select one"
+      - type: command
+        name: "reorder"
+        kwargs: {mode: "front"}
+        keycap: "]"
+        at: "bring it"
+      - type: command
+        name: "reorder"
+        kwargs: {mode: "back"}
+        keycap: "["
+        at: "send it"
+
+  - id: b12_outro_card
     chapter: outro
     title: "Your Turn!"
     director_note: "Outro card."
@@ -79,5 +393,5 @@ beats:
     actions:
       - type: outro_card
         heading: "Tidy in Seconds!"
-        try_it: "Try it: Ctrl+A, right-click, type arrange, pick Optimal."
+        try_it: "Try it: Ctrl+A, then Ctrl+P. Then a row, a grid, and Swap Mode with Alt+S."
         next_ep: "Up Next in Ep 05: Notes, Arrows, Freehand Sketching & Hiding Details"

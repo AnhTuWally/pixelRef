@@ -35,6 +35,8 @@ rules:
     replace: 'Control Shift E'
   - pattern: '\bCtrl\+Alt\+R\b'
     replace: 'Control Alt R'
+  - pattern: '\bCtrl\+(Up|Down|Left|Right)\b'
+    replace: 'Control \1'
   - pattern: '\bCtrl\+Alt\+H\b'
     replace: 'Control Alt H'
   - pattern: '\bCtrl\+Alt\+V\b'
