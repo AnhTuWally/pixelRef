@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -58,13 +59,21 @@ def _mux_beat(
     fps: int = 30,
     tempo: float = 1.0,
     pause_before: float = 0.0,
+    fade_in_s: float = 0.0,
+    fade_out_s: float = 0.0,
+    draft: bool = False,
 ) -> float:
     """Conform one beat clip (automated or manual) + audio into uniform 1080p/30fps/AAC MP4."""
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    fade_filters = ""
+    if fade_in_s > 0.0:
+        fade_filters += f",fade=t=in:st=0:d={fade_in_s:.3f}"
+    if fade_out_s > 0.0 and target_duration > fade_out_s:
+        fade_filters += f",fade=t=out:st={max(0.0, target_duration - fade_out_s):.3f}:d={fade_out_s:.3f}"
     vf = (
         f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
         f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=#1e1b24,"
-        f"fps={fps},format=yuv420p"
+        f"fps={fps}{fade_filters},format=yuv420p"
     )
     tempo_filter = f"atempo={tempo:.3f}," if abs(tempo - 1.0) > 0.005 else ""
     delay_ms = max(0, int(round(pause_before * 1000)))
@@ -86,9 +95,9 @@ def _mux_beat(
         "-c:v",
         "libx264",
         "-preset",
-        "medium",
+        "ultrafast" if draft else "medium",
         "-crf",
-        "18",
+        "24" if draft else "18",
         "-c:a",
         "aac",
         "-b:a",
@@ -195,7 +204,53 @@ def _write_youtube_package(
     chapters_block = "\n".join(f"{_fmt_yt_timestamp(ts)} {title}" for title, ts in chapter_starts)
     tags = ", ".join(ep.tags or ["pixelRef", "reference board", "digital art", "PureRef alternative", "art tutorial"])
 
-    content = f"""# YouTube Publishing Package — {ep.title}
+    is_wf = ep.id.startswith("wf")
+    if is_wf:
+        content = f"""# YouTube Publishing Package — {ep.title}
+
+**Length:** {_fmt_yt_timestamp(total_duration)}  
+**Video File:** `{final_mp4.as_posix()}`  
+**Captions:** `{srt_path.as_posix()}`  
+**Thumbnail:** `{thumb_path.as_posix()}`  
+
+---
+
+## Title Ideas (Pick One)
+1. **{ep.title}**
+2. **Asset Look Dev Contact Sheet — Multi-AOV EXR & OCIO Templates in pixelRef**
+3. **Stop Rebuilding Lookdev Contact Sheets — pixelRef Workflow Guide {ep.number:02d}**
+
+---
+
+## Video Description (Copy & Paste)
+
+{ep.summary or ep.subtitle}
+
+### Practice Along
+- Written guide & animated walkthrough: https://anhtuwally.github.io/pixelRef/docs/aov-contact-sheets.html
+- Local storyboard & practice pack: `docs/tutorials/site/{ep.slug}/index.html`
+- Practice boards: `docs/tutorials/boards/wf01_basic.pxref`, `docs/tutorials/boards/wf01_template.pxref`, `docs/tutorials/boards/wf01_aov_grid.pxref`
+
+### Chapters
+{chapters_block}
+
+### Helpful Shortcuts From Today
+- `Ctrl + Alt + E` — Export the active Render Area to PNG / JPEG / TIFF
+- `Right-click → Search` — Jump straight to Render Area, Make Template, Fill Template & Batch Export
+- `Tab` — Tuck side panels away for a clean full-board view
+- `Shift + F` — Frame every item on the board
+- `Ctrl + S` — Save your template board (including OCIO colour settings)
+
+---
+
+## Pinned Comment Idea
+> Which renderer do you output your EXR AOVs from — multi-layer EXR or one file per pass? Grab the starter pack and let me know what template workflows you want to see next!
+
+## Tags
+`{tags}`
+"""
+    else:
+        content = f"""# YouTube Publishing Package — {ep.title}
 
 **Length:** {_fmt_yt_timestamp(total_duration)}  
 **Video File:** `{final_mp4.as_posix()}`  
@@ -244,6 +299,97 @@ In this cosy, zero-jargon walkthrough, we take our first steps in **pixelRef** �
     return yt_path
 
 
+def _beat_fade_window(
+    beat_rows: list[dict[str, Any]],
+    beats_by_id: dict[str, Any],
+    b_idx: int,
+) -> tuple[float, float]:
+    """Compute gentle fade-in / fade-out durations around title and outro cards."""
+    n_beats = len(beat_rows)
+    first_acts = beats_by_id[beat_rows[0]["id"]].actions if (beat_rows and beat_rows[0]["id"] in beats_by_id) else []
+    last_acts = beats_by_id[beat_rows[-1]["id"]].actions if (beat_rows and beat_rows[-1]["id"] in beats_by_id) else []
+    has_title = any(a.type == "title_card" for a in first_acts)
+    has_outro = any(a.type == "outro_card" for a in last_acts)
+    f_in = 0.35 if b_idx == 0 else (0.25 if (b_idx == 1 and has_title) else (0.30 if (b_idx == n_beats - 1 and has_outro) else 0.0))
+    f_out = 0.25 if (b_idx == 0 and has_title) else (0.25 if (b_idx == n_beats - 2 and has_outro) else (0.45 if b_idx == n_beats - 1 else 0.0))
+    return f_in, f_out
+
+
+def mux_beats(
+    ep_id_or_slug: str,
+    *,
+    beats: list[str] | set[str] | None = None,
+    unapproved_only: bool = False,
+    force: bool = True,
+    draft: bool = False,
+    out_root: Path | None = None,
+) -> list[Path]:
+    """Fast-mux targeted or unapproved beat clips into ``muxed/<beat>.mp4``."""
+    manifest = load_manifest()
+    ep = load_episode(ep_id_or_slug)
+    ep_build = (out_root or BUILD_DIR) / ep.id
+    timings_path = ep_build / "audio" / "timings.json"
+    if not timings_path.exists():
+        raise FileNotFoundError(f"Missing {timings_path}; run `tts` first.")
+    timings = json.loads(timings_path.read_text(encoding="utf-8"))
+
+    clips_dir = ep_build / "clips"
+    manual_dir = ep_build / "manual_clips"
+    muxed_dir = ep_build / "muxed"
+    width = int(manifest.video.get("width", 1920))
+    height = int(manifest.video.get("height", 1080))
+    fps = 15 if draft else int(manifest.video.get("fps", 30))
+    tempo = float(manifest.tts.get("tempo", 1.0))
+
+    beats_by_id = {b.id: b for b in ep.beats}
+    selected: set[str] | None = None
+    if beats is not None:
+        selected = {str(b).strip() for b in beats if str(b).strip()}
+        unknown = sorted(selected - set(beats_by_id))
+        if unknown:
+            raise ValueError(f"Unknown beat id(s) for {ep.id!r}: {unknown}")
+    if unapproved_only:
+        from .review_server import unapproved_beats
+
+        unapp = set(unapproved_beats(ep))
+        selected = unapp if selected is None else (selected & unapp)
+
+    beat_rows = timings["beats"]
+    muxed_outputs: list[Path] = []
+    for b_idx, entry in enumerate(beat_rows):
+        bid = entry["id"]
+        if selected is not None and bid not in selected:
+            continue
+        manual_clip = manual_dir / f"{bid}.mp4"
+        auto_clip = clips_dir / f"{bid}.mp4"
+        video_src = manual_clip if manual_clip.exists() else auto_clip
+        if not video_src.exists():
+            continue
+        audio_src = Path(entry["audio_path"])
+        muxed_out = muxed_dir / f"{bid}.mp4"
+        src_mtime = max(video_src.stat().st_mtime, audio_src.stat().st_mtime)
+        if not force and muxed_out.exists() and muxed_out.stat().st_mtime >= src_mtime:
+            muxed_outputs.append(muxed_out)
+            continue
+        f_in, f_out = _beat_fade_window(beat_rows, beats_by_id, b_idx)
+        _mux_beat(
+            video_src,
+            audio_src,
+            float(entry["total_duration"]),
+            muxed_out,
+            width=width,
+            height=height,
+            fps=fps,
+            tempo=tempo,
+            pause_before=float(entry.get("pause_before", 0.0)),
+            fade_in_s=f_in,
+            fade_out_s=f_out,
+            draft=draft,
+        )
+        muxed_outputs.append(muxed_out)
+    return muxed_outputs
+
+
 def edit_episode(
     ep_id_or_slug: str,
     *,
@@ -251,8 +397,10 @@ def edit_episode(
     no_music: bool = False,
     out_root: Path | None = None,
     gif_dir: Path | None = None,
+    skip_gifs: bool = False,
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Assemble final 1080p MP4, thumbnail PNG and youtube.md with exact chapter timestamps."""
+    """Assemble final 1080p MP4, thumbnail PNG and youtube.md cleanly (reusing up-to-date muxed chunks)."""
     manifest = load_manifest()
     ep = load_episode(ep_id_or_slug)
     ep_build = (out_root or BUILD_DIR) / ep.id
@@ -268,6 +416,14 @@ def edit_episode(
     height = int(manifest.video.get("height", 1080))
     fps = int(manifest.video.get("fps", 30))
 
+    rec_manifest_path = ep_build / "recording_manifest.json"
+    beat_quality: dict[str, str] = {}
+    if rec_manifest_path.exists():
+        try:
+            beat_quality = dict(json.loads(rec_manifest_path.read_text(encoding="utf-8")).get("beat_quality", {}))
+        except Exception:
+            beat_quality = {}
+
     chapter_titles = {c.id: c.title for c in ep.chapters}
     beats_by_id = {b.id: b for b in ep.beats}
     gifs_out_dir = gif_dir or (IMAGES_DIR / ep.id)
@@ -277,7 +433,8 @@ def edit_episode(
     muxed_paths: list[Path] = []
     elapsed = 0.0
 
-    for entry in timings["beats"]:
+    beat_rows = timings["beats"]
+    for b_idx, entry in enumerate(beat_rows):
         bid = entry["id"]
         chap_id = entry["chapter"]
         if chap_id not in seen_chapters:
@@ -291,31 +448,40 @@ def edit_episode(
             raise FileNotFoundError(f"Missing video clip for beat {bid!r}: {auto_clip}")
 
         beat_spec = beats_by_id.get(bid)
-        if beat_spec is not None and beat_spec.gif:
+        if not skip_gifs and beat_spec is not None and beat_spec.gif:
             gif_path = gifs_out_dir / f"{beat_spec.gif}.gif"
-            clip_to_gif(
-                video_src,
-                gif_path,
-                start_s=beat_spec.gif_start,
-                duration_s=beat_spec.gif_duration,
-                fps=beat_spec.gif_fps,
-                width=beat_spec.gif_width,
-            )
+            if force or not gif_path.exists() or gif_path.stat().st_mtime < video_src.stat().st_mtime:
+                clip_to_gif(
+                    video_src,
+                    gif_path,
+                    start_s=beat_spec.gif_start,
+                    duration_s=beat_spec.gif_duration,
+                    fps=beat_spec.gif_fps,
+                    width=beat_spec.gif_width,
+                )
             generated_gifs.append(gif_path)
 
         muxed_out = muxed_dir / f"{bid}.mp4"
-        tempo = float(manifest.tts.get("tempo", 1.0))
-        actual_dur = _mux_beat(
-            video_src,
-            Path(entry["audio_path"]),
-            float(entry["total_duration"]),
-            muxed_out,
-            width=width,
-            height=height,
-            fps=fps,
-            tempo=tempo,
-            pause_before=float(entry.get("pause_before", 0.0)),
-        )
+        audio_src = Path(entry["audio_path"])
+        src_mtime = max(video_src.stat().st_mtime, audio_src.stat().st_mtime)
+        if not force and muxed_out.exists() and muxed_out.stat().st_mtime >= src_mtime and beat_quality.get(bid) != "draft":
+            actual_dur = probe_duration(muxed_out)
+        else:
+            tempo = float(manifest.tts.get("tempo", 1.0))
+            f_in, f_out = _beat_fade_window(beat_rows, beats_by_id, b_idx)
+            actual_dur = _mux_beat(
+                video_src,
+                audio_src,
+                float(entry["total_duration"]),
+                muxed_out,
+                width=width,
+                height=height,
+                fps=fps,
+                tempo=tempo,
+                pause_before=float(entry.get("pause_before", 0.0)),
+                fade_in_s=f_in,
+                fade_out_s=f_out,
+            )
         muxed_paths.append(muxed_out)
         elapsed += actual_dur
 
@@ -340,11 +506,16 @@ def edit_episode(
     if rec_manifest_path.exists():
         hero_path = json.loads(rec_manifest_path.read_text(encoding="utf-8")).get("hero_screenshot", "")
 
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
     from PySide6.QtGui import QImage
     from .art import render_thumbnail, render_title_card
 
+    is_wf = ep.id.startswith("wf")
+    card_badge = f"WORKFLOW {ep.number:02d}" if is_wf else f"EPISODE {ep.number:02d}"
     hero_img = QImage(hero_path) if hero_path and Path(hero_path).exists() else render_title_card(
-        width, height, f"EPISODE {ep.number:02d}", ep.title, ep.subtitle, manifest.theme
+        width, height, card_badge, ep.title, ep.subtitle, manifest.theme
     )
     render_thumbnail(
         hero_img,
@@ -353,6 +524,7 @@ def edit_episode(
         ep.subtitle or "Beginner Artist Guide",
         thumb_path,
         manifest.theme,
+        badge_text=f"WF {ep.number:02d}" if is_wf else None,
     )
 
     srt_path = ep_build / f"{ep.id}.srt"

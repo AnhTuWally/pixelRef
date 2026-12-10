@@ -13,6 +13,7 @@ from typing import Any
 
 from . import ASSETS_DIR, BOARDS_DIR, BUILD_DIR, IMAGES_DIR, ROOT
 from .board_builder import ensure_all_sample_assets
+from .exr_art import ensure_aov_pack
 from .schema import ActionSpec, BeatSpec, EpisodeSpec, load_episode, load_manifest
 
 
@@ -70,7 +71,15 @@ def _qimage_to_bgra_bytes(image: Any, expected_w: int, expected_h: int) -> bytes
 class TutorialRecorder:
     """Drives the real pixelRef Qt window and captures live 1920x1080 frames to FFmpeg."""
 
-    def __init__(self, *, mode: str = "offscreen", width: int = 1920, height: int = 1080, fps: int = 30) -> None:
+    def __init__(
+        self,
+        *,
+        mode: str = "offscreen",
+        width: int = 1920,
+        height: int = 1080,
+        fps: int = 30,
+        draft: bool = False,
+    ) -> None:
         if mode == "offscreen":
             os.environ["QT_QPA_PLATFORM"] = "offscreen"
         else:
@@ -93,6 +102,9 @@ class TutorialRecorder:
         self.width = width
         self.height = height
         self.fps = fps
+        self.draft = draft
+        self.preset = "ultrafast" if draft else "medium"
+        self.crf = 24 if draft else 18
         self.h.window.resize(width, height)
         self.h.app.set_status("")
         view = self.view()
@@ -102,6 +114,7 @@ class TutorialRecorder:
 
         self.cursor_pos: tuple[float, float] = (width * 0.52, height * 0.52)
         self.theme: dict[str, str] = {}
+        self.last_action_log: list[dict[str, Any]] = []
 
     def close(self) -> None:
         self.h.close()
@@ -139,13 +152,30 @@ class TutorialRecorder:
         )
         self.APP.sendEvent(target, ev)
 
+    def _has_animated_canvas_items(self) -> bool:
+        """Check whether the live scene holds animated QMovie items needing frame-time advancement."""
+        view = self.view()
+        scene_obj = view.scene() if view is not None else None
+        if scene_obj is None:
+            return False
+        for item in scene_obj.items():
+            movie = getattr(item, "_movie", None) or getattr(item, "movie", None)
+            if callable(movie):
+                try:
+                    movie = movie()
+                except Exception:
+                    movie = None
+            if movie is not None:
+                return True
+        return False
+
     def _grab_window_frame(self, *, live_tick: bool = True) -> Any:
         """Pump Qt events (advancing live GIFs/animations) and grab a fresh window frame."""
         from PySide6.QtCore import QPoint
         from PySide6.QtGui import QPainter
         from PySide6.QtWidgets import QWidget
 
-        if live_tick:
+        if live_tick and not self.draft and self._has_animated_canvas_items():
             # Let QMovie / QTimer animations (like dancing cat GIF) tick smoothly forward
             time.sleep(0.025)
         self.APP.processEvents()
@@ -207,6 +237,29 @@ class TutorialRecorder:
         top_left = self.h.window.mapFromGlobal(found.mapToGlobal(QPoint(0, 0)))
         return QRectF(top_left.x(), top_left.y(), found.width(), found.height())
 
+    def _widget_win_center(self, widget: Any) -> tuple[float, float]:
+        from PySide6.QtCore import QPoint
+
+        pt = self.h.window.mapFromGlobal(widget.mapToGlobal(widget.rect().center()))
+        return (float(pt.x()), float(pt.y()))
+
+    def _scene_to_win(self, sx: float, sy: float) -> tuple[float, float]:
+        from PySide6.QtCore import QPoint, QPointF
+
+        view = self.view()
+        vp = view.viewport()
+        vp_pt = view.to_viewport(QPointF(sx, sy))
+        wpt = self.h.window.mapFromGlobal(vp.mapToGlobal(QPoint(int(round(vp_pt.x())), int(round(vp_pt.y())))))
+        return (float(wpt.x()), float(wpt.y()))
+
+    def _win_to_vp(self, wx: float, wy: float) -> tuple[Any, Any]:
+        from PySide6.QtCore import QPoint, QPointF
+
+        vp = self.view().viewport()
+        g = self.h.window.mapToGlobal(QPoint(int(round(wx)), int(round(wy))))
+        l = vp.mapFromGlobal(g)
+        return QPointF(l), QPointF(g)
+
     def _find_node_rect(self, node_name: str) -> Any:
         from PySide6.QtCore import QPoint, QPointF, QRectF
 
@@ -224,6 +277,39 @@ class TutorialRecorder:
         tl = self.h.window.mapFromGlobal(vp.mapToGlobal(QPoint(int(min(xs)), int(min(ys)))))
         br = self.h.window.mapFromGlobal(vp.mapToGlobal(QPoint(int(max(xs)), int(max(ys)))))
         return QRectF(tl.x(), tl.y(), max(20.0, br.x() - tl.x()), max(20.0, br.y() - tl.y()))
+
+    def _frame_board(
+        self,
+        nodes: Any = None,
+        *,
+        zoom_scale: float = 1.0,
+        tab_padding: bool = False,
+    ) -> None:
+        from PySide6.QtCore import QRectF
+
+        view = self.view()
+        if tab_padding:
+            canvas = self.h.app.canvas
+            if nodes:
+                target_list = [nodes] if isinstance(nodes, str) else list(nodes)
+                items = [canvas.item(self.h.session.scene.resolve(n)) for n in target_list]
+                items = [i for i in items if i is not None]
+            else:
+                items = [i for i in canvas.visible_content_items() if view.display.shows(i.node_name)]
+            bounds = QRectF()
+            for item in items:
+                bounds = bounds.united(item.mapRectToScene(item.boundingRect()))
+            if not bounds.isNull():
+                bounds = bounds.adjusted(-24.0, -48.0, 24.0, 56.0)
+                view.fit_rect(bounds, margin=48.0)
+        elif nodes:
+            target_list = [nodes] if isinstance(nodes, str) else list(nodes)
+            self.run("navigation.frame", target_list)
+        else:
+            self.run("navigation.frame_all")
+        if abs(float(zoom_scale) - 1.0) > 1e-4:
+            view.set_zoom(view.zoom_level() * float(zoom_scale))
+        self.APP.processEvents()
 
     def _spawn_ffmpeg(self, out_mp4: Path) -> subprocess.Popen[bytes]:
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
@@ -244,9 +330,9 @@ class TutorialRecorder:
             "-c:v",
             "libx264",
             "-preset",
-            "medium",
+            self.preset,
             "-crf",
-            "18",
+            str(self.crf),
             "-pix_fmt",
             "yuv420p",
             "-movflags",
@@ -306,6 +392,27 @@ class TutorialRecorder:
         if not writer.write(image):
             raise RuntimeError(f"Failed to save screenshot {dest}: {writer.errorString()}")
 
+    def _load_preview_image(self, fpath: Path) -> tuple[Any, int, int]:
+        """Return (QImage_preview, source_width, source_height) for regular images or EXRs."""
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QImage
+
+        src_img = QImage(str(fpath))
+        if (src_img.isNull() or src_img.width() <= 1) and fpath.suffix.lower() == ".exr":
+            try:
+                from pixelref.builtins.exr.reader import ExrReader
+
+                reader = ExrReader(str(fpath), {})
+                sz = reader.size()
+                if sz.isValid():
+                    img_w, img_h = max(1, sz.width()), max(1, sz.height())
+                    reader.setScaledSize(QSize(320, max(1, int(round(320 * img_h / img_w)))))
+                    return reader.read(), img_w, img_h
+            except Exception:
+                pass
+            return QImage(), 1024, 576
+        return src_img, max(1, src_img.width()), max(1, src_img.height())
+
     def record_beat(
         self,
         beat: BeatSpec,
@@ -334,6 +441,24 @@ class TutorialRecorder:
         keycap_override_active = False
         keycap_pulse_start: int | None = None
         PULSE_FRAMES = 14
+        action_log: list[dict[str, Any]] = []
+
+        def wait_until_time(target_s: float, *, drift: bool = False) -> None:
+            target_frame = min(total_frames, max(frames_written, int(round(float(target_s) * self.fps))))
+            n_w = target_frame - frames_written
+            if n_w > 0:
+                cx0, cy0 = self.cursor_pos
+
+                def _hold_u(_i: int, t: float, d=drift, x0=cx0, y0=cy0) -> Any:
+                    if d:
+                        self.cursor_pos = (
+                            x0 + math.sin(t * math.pi * 2.0) * 8.0,
+                            y0 + math.cos(t * math.pi * 2.0) * 4.0,
+                        )
+                        self._dispatch_hover(*self.cursor_pos)
+                    return self._grab_window_frame(live_tick=True)
+
+                write_step_frames(n_w, render_fn=_hold_u)
 
         def keycap_envelope(frame_idx: int) -> float:
             if not active_keycap:
@@ -436,17 +561,19 @@ class TutorialRecorder:
 
             write_step_frames(n_frames, render_fn=_move)
 
-        def smooth_frame_camera(target_nodes: list[str] | None, dur_s: float) -> None:
+        def smooth_frame_camera(
+            target_nodes: list[str] | None,
+            dur_s: float,
+            *,
+            zoom_scale: float = 1.0,
+            tab_padding: bool = False,
+        ) -> None:
             view = self.view()
             cam0 = view.camera()
             c0 = list(cam0["center"])
             z0 = float(cam0["zoom"])
             rot0 = float(cam0["rotation"])
-            if target_nodes:
-                self.run("navigation.frame", target_nodes)
-            else:
-                self.run("navigation.frame_all")
-            self.APP.processEvents()
+            self._frame_board(target_nodes, zoom_scale=zoom_scale, tab_padding=tab_padding)
             cam1 = view.camera()
             c1 = list(cam1["center"])
             z1 = float(cam1["zoom"])
@@ -476,6 +603,7 @@ class TutorialRecorder:
                     break
                 atype = action.type
                 params = action.params
+                act_t0 = frames_written / float(self.fps)
 
                 if atype in ("title_card", "chapter_card", "outro_card"):
                     card_mode = action
@@ -517,6 +645,7 @@ class TutorialRecorder:
 
                 if atype == "new_empty_board":
                     self.h.app.set_status("")
+                    self.h.session.mark_saved()
                     self.run("file.clear_recent")
                     self.run("file.new")
                     self.h.refresh()
@@ -535,9 +664,7 @@ class TutorialRecorder:
                     pos = params.get("translate", [1120, 185])
                     w_target = float(params.get("width", 440))
                     rot = float(params.get("rotate", 0.0))
-                    src_img = QImage(str(fpath))
-                    img_w = max(1, src_img.width())
-                    img_h = max(1, src_img.height())
+                    src_img, img_w, img_h = self._load_preview_image(fpath)
                     h_target = w_target * (img_h / img_w)
 
                     view = self.view()
@@ -581,7 +708,7 @@ class TutorialRecorder:
                     else:
                         move_cursor_smooth(drop_pt, 0.55)
 
-                    name = self.run("image.import_image", str(fpath), translate=pos, centered=False)
+                    name = self.run("image.import_image", str(fpath), pos, params.get("name"), None, False)
                     self.run("set_attr", name, "scale", [w_target / img_w, w_target / img_w])
                     if rot:
                         self.run("set_attr", name, "rotate", rot)
@@ -622,17 +749,32 @@ class TutorialRecorder:
                     self.h.app.canvas.refresh(force=True)
                     self.APP.processEvents()
                 elif atype == "frame":
-                    if params.get("all"):
-                        self.run("navigation.frame_all")
-                    else:
-                        self.run("navigation.frame", list(params.get("nodes", [])))
+                    targets = None if params.get("all") else list(params.get("nodes", []))
+                    self._frame_board(
+                        targets,
+                        zoom_scale=float(params.get("zoom_scale", 1.0)),
+                        tab_padding=bool(params.get("tab_padding", False)),
+                    )
                     self.settle(0.15)
                 elif atype == "smooth_frame":
                     targets = None if params.get("all") else list(params.get("nodes", []))
-                    smooth_frame_camera(targets, float(params.get("duration", 0.8)))
+                    smooth_frame_camera(
+                        targets,
+                        float(params.get("duration", 0.8)),
+                        zoom_scale=float(params.get("zoom_scale", 1.0)),
+                        tab_padding=bool(params.get("tab_padding", False)),
+                    )
                 elif atype == "toggle_panel":
                     self.run("panels.toggle_all")
                     if params.get("clear_highlight"):
+                        spotlight_node = None
+                        spotlight_rect = None
+                        spotlight_label = ""
+                    self.APP.processEvents()
+                elif atype == "hide_panels":
+                    if not self.h.app.panels.hidden_all:
+                        self.run("panels.toggle_all")
+                    if params.get("clear_highlight", True):
                         spotlight_node = None
                         spotlight_rect = None
                         spotlight_label = ""
@@ -837,6 +979,18 @@ class TutorialRecorder:
                     active_menus.append(menu)
                     self.APP.processEvents()
 
+                    def _anchor_menu() -> None:
+                        mw = max(menu.width(), menu.sizeHint().width(), 280)
+                        mh = max(menu.height(), menu.sizeHint().height(), 160)
+                        lx = max(16, min(self.width - mw - 16, win_pt.x() + 4))
+                        ly = max(16, min(self.height - mh - 16, win_pt.y() + 4))
+                        if win_pt.y() + 4 + mh > self.height - 16:
+                            ly = max(16, win_pt.y() - mh - 4)
+                        menu.move(self.h.window.mapToGlobal(QPoint(lx, ly)))
+                        self.APP.processEvents()
+
+                    _anchor_menu()
+
                     open_hold = float(params.get("open_hold", 1.5))
                     n_open = min(max(4, int(round(open_hold * self.fps))), max(0, total_frames - frames_written))
                     if n_open > 0:
@@ -854,16 +1008,39 @@ class TutorialRecorder:
                                 last_len[0] = cnt
                                 m.field.setText(q[:cnt])
                                 m.adjustSize()
-                                self.APP.processEvents()
+                                _anchor_menu()
                             return self._grab_window_frame(live_tick=True)
 
                         write_step_frames(n_type, render_fn=_type_step)
 
+                    click_first = bool(params.get("click_first", False))
+                    match_text = str(params.get("match_text", "")).strip().lower()
+                    if click_first:
+                        visible_acts = [a for a in menu.actions() if a.isVisible() and a.isEnabled() and a.text().strip()]
+                        first_act = None
+                        if match_text:
+                            first_act = next((a for a in visible_acts if match_text in a.text().lower()), None)
+                        if first_act is None and visible_acts:
+                            first_act = visible_acts[0]
+                        if first_act is not None:
+                            ar = menu.actionGeometry(first_act)
+                            act_pt = self.h.window.mapFromGlobal(menu.mapToGlobal(ar.center()))
+                            move_cursor_smooth((float(act_pt.x()), float(act_pt.y())), 0.35)
+                            menu.setActiveAction(first_act)
+                            self.APP.processEvents()
+
                     result_hold = float(params.get("result_hold", 2.2))
                     n_res = min(max(4, int(round(result_hold * self.fps))), max(0, total_frames - frames_written))
                     if n_res > 0:
-                        write_step_frames(n_res, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        write_step_frames(
+                            n_res,
+                            render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True),
+                            ripple_frames=min(8, n_res) if click_first else 0,
+                        )
 
+                    if "keycap" in params:
+                        keycap_override_active = False
+                        active_keycap = ""
                     menu.close()
                     if menu in active_menus:
                         active_menus.remove(menu)
@@ -1138,6 +1315,82 @@ class TutorialRecorder:
                             )
                             self.h.app.canvas.refresh(force=True)
                             self.APP.processEvents()
+                elif atype == "duplicate_node":
+                    src = str(params["source"])
+                    target_name = str(params.get("name", ""))
+                    self.run("select", [src])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    if bool(params.get("move_cursor_to_source", True)):
+                        move_cursor_smooth(self._resolve_point(node=src), 0.25)
+                    key_label = str(params.get("keycap", "Ctrl + D"))
+                    if key_label:
+                        active_keycap = key_label
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    copies = self.run("clipboard.duplicate", [src])
+                    dup = copies[0] if copies else ""
+                    if dup and target_name and dup != target_name:
+                        self.run("rename", dup, target_name)
+                        dup = target_name
+                    if dup:
+                        self.run("select", [dup])
+                        self.h.refresh()
+                        self.APP.processEvents()
+                        n_pop = min(max(3, int(round(0.18 * self.fps))), max(0, total_frames - frames_written))
+                        if n_pop > 0:
+                            write_step_frames(
+                                n_pop,
+                                render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True),
+                                ripple_frames=min(6, n_pop),
+                            )
+                        move_to = params.get("move_to")
+                        if move_to is not None:
+                            t0 = list(self.h.session.scene.get_node(dup).attrs.get("translate", [0.0, 0.0]))
+                            tx, ty = float(move_to[0]), float(move_to[1])
+                            dx_m, dy_m = tx - float(t0[0]), ty - float(t0[1])
+                            m_dur = float(params.get("move_duration", 0.45))
+                            n_mv = min(max(6, int(round(m_dur * self.fps))), max(0, total_frames - frames_written))
+                            with self.h.session.undo.chunk("Move"):
+                                def _move_dup(_i: int, t: float, dn=dup, base=t0, ddx=dx_m, ddy=dy_m) -> Any:
+                                    e = _ease_in_out(t)
+                                    self.h.session.scene.set_attr(dn, "translate", [float(base[0]) + ddx * e, float(base[1]) + ddy * e])
+                                    self.h.app.canvas.refresh(force=True)
+                                    self.APP.processEvents()
+                                    self.cursor_pos = self._resolve_point(node=dn)
+                                    return self._grab_window_frame(live_tick=True)
+
+                                if n_mv > 0:
+                                    write_step_frames(n_mv, render_fn=_move_dup, cursor_style="grab")
+                        if key_label:
+                            keycap_override_active = False
+                            active_keycap = ""
+                        if "target_width" in params and params["target_width"] is not None:
+                            item_d = self.h.app.canvas.item(dup)
+                            s0 = list(self.h.session.scene.get_node(dup).attrs.get("scale", [1.0, 1.0]))
+                            cur_w = (item_d.content_rect().width() * float(s0[0])) if item_d is not None else float(params["target_width"])
+                            factor = float(params["target_width"]) / max(1.0, float(cur_w))
+                            move_cursor_smooth(node_corner_win(dup, "br", 0.0), 0.25)
+                            r_dur = float(params.get("resize_duration", 0.85))
+                            n_rz = min(max(8, int(round(r_dur * self.fps))), max(0, total_frames - frames_written))
+                            with self.h.session.undo.chunk("Scale"):
+                                def _resize_dup(_i: int, t: float, dn=dup, base_s=s0, f=factor) -> Any:
+                                    k = 1.0 + (f - 1.0) * _ease_in_out(t)
+                                    self.h.session.scene.set_attr(dn, "scale", [float(base_s[0]) * k, float(base_s[1]) * k])
+                                    self.h.app.canvas.refresh(force=True)
+                                    self.APP.processEvents()
+                                    self.cursor_pos = node_corner_win(dn, "br", 0.0)
+                                    return self._grab_window_frame(live_tick=True)
+
+                                if n_rz > 0:
+                                    write_step_frames(n_rz, render_fn=_resize_dup, cursor_style="grab")
+                        if bool(params.get("settle", True)):
+                            self.run("backdrops.settle", [dup])
+                            self.h.refresh()
+                            self.APP.processEvents()
+                    elif key_label:
+                        keycap_override_active = False
+                        active_keycap = ""
                 elif atype == "smooth_move":
                     nodes = list(params.get("nodes") or ([params["node"]] if "node" in params else []))
                     if nodes:
@@ -1339,6 +1592,927 @@ class TutorialRecorder:
                         return self._grab_window_frame(live_tick=True)
 
                     write_step_frames(n_try, render_fn=_tug, cursor_style="grab", lock_badge=badge)
+                elif atype == "ensure_inspector":
+                    if self.h.app.panels.hidden_all:
+                        self.h.app.panels.hidden_all = False
+                        self.h.app.panels.update()
+                    if params.get("solo", False):
+                        for pid in list(self.h.app.panels.types):
+                            if pid != "inspector":
+                                self.h.app.panels.set_mode(pid, "hidden")
+                    if "panel_width" in params:
+                        self.h.app.panels.set_width(int(params["panel_width"]))
+                    self.h.app.panels.set_mode("inspector", "docked")
+                    if "select" in params:
+                        sel = params["select"]
+                        if sel is None or sel == []:
+                            self.run("select", clear=True)
+                        else:
+                            nodes = [sel] if isinstance(sel, str) else list(sel)
+                            self.run("select", nodes)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    sec_key = str(params.get("section", ""))
+                    panel = self.h.app.panels.mains.get("inspector") if hasattr(self.h.app, "panels") else None
+                    if panel is not None:
+                        if sec_key and hasattr(panel, "section"):
+                            sec = panel.section(sec_key)
+                            self.APP.processEvents()
+                            if sec_key == "exr_view" and sec is not None:
+                                for fld in (getattr(sec, "exposure", None), getattr(sec, "gamma", None)):
+                                    if fld is not None and hasattr(fld, "setAlignment"):
+                                        fld.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                            if sec is not None and hasattr(panel, "scroll"):
+                                panel.scroll.ensureWidgetVisible(sec, 0, 16)
+                                panel.scroll.horizontalScrollBar().setValue(0)
+                                self.APP.processEvents()
+                    if bool(params.get("frame_all", False)):
+                        self._frame_board(
+                            None,
+                            zoom_scale=float(params.get("frame_zoom_scale", 1.0)),
+                            tab_padding=bool(params.get("tab_padding", False)),
+                        )
+                    hold_s = float(params.get("duration", 0.6))
+                    n_h = min(max(1, int(round(hold_s * self.fps))), max(0, total_frames - frames_written)) if hold_s > 0 else 0
+                    insp_key = str(params.get("keycap", "")).strip()
+                    if insp_key and n_h > 0:
+                        active_keycap = insp_key
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    if n_h > 0:
+                        write_step_frames(n_h, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    if insp_key and n_h > 0:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "set_exr_view":
+                    node = str(params["node"])
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    panel = self.h.app.panels.mains.get("inspector") if hasattr(self.h.app, "panels") else None
+                    exr_sec = panel.section("exr_view") if panel is not None and hasattr(panel, "section") else None
+                    exp_w = getattr(exr_sec, "exposure", None) if exr_sec is not None else None
+                    if params.get("move_to_inspector", False):
+                        if exp_w is not None:
+                            move_cursor_smooth(self._widget_win_center(exp_w), 0.30)
+                        else:
+                            sec_rect = self._find_widget_rect("inspector")
+                            if sec_rect is not None:
+                                move_cursor_smooth((sec_rect.center().x(), sec_rect.top() + 260.0), 0.35)
+                    elif params.get("move_to_node", False):
+                        rect = self._find_node_rect(node)
+                        if rect is not None:
+                            move_cursor_smooth((rect.center().x(), rect.center().y()), 0.45)
+                    if "keycap" in params:
+                        active_keycap = str(params["keycap"])
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    view_kwargs = {k: params[k] for k in ("layer", "channel", "colorspace", "exposure", "gamma") if k in params}
+                    if view_kwargs:
+                        self.run("exr.set_view", [node], **view_kwargs)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    if panel is not None and exr_sec is not None and hasattr(panel, "scroll"):
+                        if exp_w is not None:
+                            panel.scroll.ensureWidgetVisible(exp_w, 0, 20)
+                        else:
+                            panel.scroll.ensureWidgetVisible(exr_sec, 0, 16)
+                        panel.scroll.horizontalScrollBar().setValue(0)
+                    self.APP.processEvents()
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                    if "label" in params and exp_w is not None:
+                        wtl = self.h.window.mapFromGlobal(exp_w.mapToGlobal(QPoint(0, 0)))
+                        sw = min(float(exp_w.width()), max(40.0, self.width - wtl.x() - 18.0))
+                        spotlight_rect = QRectF(wtl.x(), wtl.y(), sw, exp_w.height())
+                        spotlight_label = str(params["label"])
+                    hold_s = float(params.get("duration", 1.2))
+                    n_h = min(max(4, int(round(hold_s * self.fps))), max(0, total_frames - frames_written))
+                    if n_h > 0:
+                        write_step_frames(n_h, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(6, n_h))
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                elif atype == "show_make_template":
+                    from pixelref.builtins.templates.ui import MakeTemplateDialog
+                    from PySide6.QtWidgets import QAbstractButton, QScrollArea
+
+                    area = str(params.get("area", ""))
+                    if not area:
+                        areas = [n.name for n in self.h.session.scene.iter_nodes() if n.node_type == "render_area"]
+                        area = areas[0] if areas else ""
+                    ui_ctx = self.h.app.session.plugins.records["templates"].ui_context
+                    if area and ui_ctx is not None:
+                        dlg = MakeTemplateDialog(ui_ctx, area)
+                        set_fields = params.get("set_fields") or {}
+                        animate_fields = bool(params.get("animate_fields", False))
+                        if isinstance(set_fields, dict) and set_fields and not animate_fields:
+                            for r in dlg.rows:
+                                node_id = r.get("node")
+                                if node_id in set_fields:
+                                    r["check"].setChecked(True)
+                                    r["field"].setText(str(set_fields[node_id]))
+                            dlg.validate()
+                        dlg.resize(int(params.get("width", 880)), int(params.get("height", 600)))
+                        win_tl = self.h.window.mapToGlobal(QPoint(0, 0))
+                        dx = int((self.width - dlg.width()) // 2)
+                        dy = int((self.height - dlg.height()) // 2)
+                        dlg.move(win_tl.x() + dx, win_tl.y() + dy)
+                        dlg.show()
+                        dlg.raise_()
+                        self.APP.processEvents()
+                        move_cursor_smooth((float(dx + 240), float(dy + 130)), 0.4)
+                        hold_1 = float(params.get("open_hold", 1.2 if animate_fields else 1.8))
+                        n_1 = min(max(4, int(round(hold_1 * self.fps))), max(0, total_frames - frames_written))
+                        if n_1 > 0:
+                            write_step_frames(n_1, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        if isinstance(set_fields, dict) and set_fields and animate_fields:
+                            scroller = dlg.findChild(QScrollArea)
+                            if bool(params.get("untick_others", False)):
+                                for r in dlg.rows:
+                                    if frames_written >= total_frames:
+                                        break
+                                    if r.get("node") in set_fields or r.get("check") is None or not r["check"].isChecked():
+                                        continue
+                                    if scroller is not None:
+                                        scroller.ensureWidgetVisible(r["check"])
+                                        self.APP.processEvents()
+                                    move_cursor_smooth(self._widget_win_center(r["check"]), 0.24)
+                                    r["check"].setChecked(False)
+                                    dlg.validate()
+                                    self.APP.processEvents()
+                                    n_un = min(5, max(0, total_frames - frames_written))
+                                    if n_un > 0:
+                                        write_step_frames(n_un, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(5, n_un))
+                            brisk = len(set_fields) >= 3
+                            move_dur = 0.24 if brisk else 0.30
+                            type_mult = 1 if brisk else 2
+                            min_type = 8 if brisk else 10
+                            for node_id, field_name in set_fields.items():
+                                if frames_written >= total_frames:
+                                    break
+                                row = next((r for r in dlg.rows if r.get("node") == node_id), None)
+                                if row is None:
+                                    continue
+                                if not row["check"].isChecked():
+                                    if scroller is not None:
+                                        scroller.ensureWidgetVisible(row["check"])
+                                        self.APP.processEvents()
+                                    move_cursor_smooth(self._widget_win_center(row["check"]), move_dur)
+                                    row["check"].setChecked(True)
+                                    dlg.validate()
+                                    self.APP.processEvents()
+                                    n_ck = min(6, max(0, total_frames - frames_written))
+                                    if n_ck > 0:
+                                        write_step_frames(n_ck, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(6, n_ck))
+                                if scroller is not None:
+                                    scroller.ensureWidgetVisible(row["field"])
+                                    self.APP.processEvents()
+                                move_cursor_smooth(self._widget_win_center(row["field"]), move_dur)
+                                text_val = str(field_name)
+                                n_tp = min(max(len(text_val) * type_mult, min_type), max(0, total_frames - frames_written))
+                                last_c = [-1]
+
+                                def _type_tmpl(_i: int, t: float, fw=row["field"], tv=text_val) -> Any:
+                                    cnt = max(1, min(len(tv), int(math.ceil(t * len(tv) + 1e-6))))
+                                    if cnt != last_c[0]:
+                                        last_c[0] = cnt
+                                        fw.setText(tv[:cnt])
+                                        dlg.validate()
+                                        self.APP.processEvents()
+                                    return self._grab_window_frame(live_tick=True)
+
+                                if n_tp > 0:
+                                    write_step_frames(n_tp, render_fn=_type_tmpl, cursor_style="ibeam")
+                        highlight_unticked = params.get("highlight_unticked") or []
+                        if highlight_unticked and frames_written < total_frames:
+                            scroller = dlg.findChild(QScrollArea)
+                            unticked_hold_s = float(params.get("unticked_hold", 1.2))
+                            for node_id in highlight_unticked:
+                                if frames_written >= total_frames:
+                                    break
+                                r_ut = next((r for r in dlg.rows if r.get("node") == node_id), None)
+                                if r_ut is None or r_ut.get("check") is None:
+                                    continue
+                                if scroller is not None:
+                                    scroller.ensureWidgetVisible(r_ut["check"])
+                                    self.APP.processEvents()
+                                move_cursor_smooth(self._widget_win_center(r_ut["check"]), 0.4)
+                                n_ut = min(max(4, int(round(unticked_hold_s * self.fps))), max(0, total_frames - frames_written))
+                                if n_ut > 0:
+                                    write_step_frames(n_ut, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        if bool(params.get("tour_rows", False)):
+                            scroller = dlg.findChild(QScrollArea)
+                            slot_rows = [r for r in dlg.rows if r.get("check") is not None and r["check"].isChecked()]
+                            static_rows = [r for r in dlg.rows if r.get("check") is not None and not r["check"].isChecked()]
+                            for idx_r, r in enumerate(slot_rows[:3]):
+                                if frames_written >= total_frames:
+                                    break
+                                if scroller is not None:
+                                    scroller.ensureWidgetVisible(r["field"])
+                                    self.APP.processEvents()
+                                move_cursor_smooth(self._widget_win_center(r["field"]), 0.45)
+                                if idx_r == 0:
+                                    spotlight_rect = self._find_widget_rect_obj(r["field"]) if False else None
+                                write_step_frames(min(18, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                            if static_rows and frames_written < total_frames:
+                                sr = static_rows[0]
+                                if scroller is not None:
+                                    scroller.ensureWidgetVisible(sr["check"])
+                                    self.APP.processEvents()
+                                move_cursor_smooth(self._widget_win_center(sr["check"]), 0.55)
+                                write_step_frames(min(30, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                            pick_btn = next(
+                                (b for b in dlg.findChildren(QAbstractButton) if "Pick Words" in b.text()),
+                                None,
+                            )
+                            if pick_btn is not None and frames_written < total_frames:
+                                if scroller is not None:
+                                    scroller.ensureWidgetVisible(pick_btn)
+                                    self.APP.processEvents()
+                                move_cursor_smooth(self._widget_win_center(pick_btn), 0.65)
+                                write_step_frames(min(48, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=10)
+                        ok_btn = getattr(dlg, "ok", None)
+                        ok_dest = self._widget_win_center(ok_btn) if ok_btn is not None else (float(dx + dlg.width() - 120), float(dy + dlg.height() - 32))
+                        move_cursor_smooth(ok_dest, 0.45)
+                        hold_2 = float(params.get("confirm_hold", 1.0))
+                        n_2 = min(max(4, int(round(hold_2 * self.fps))), max(0, total_frames - frames_written))
+                        if n_2 > 0:
+                            write_step_frames(n_2, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                        if bool(params.get("apply", False)):
+                            dlg._accept()
+                            self.h.refresh()
+                            self.APP.processEvents()
+                        dlg.close()
+                        dlg.deleteLater()
+                        self.APP.processEvents()
+                        if bool(params.get("apply", False)):
+                            after_hold = float(params.get("after_hold", 1.8))
+                            n_after = min(max(4, int(round(after_hold * self.fps))), max(0, total_frames - frames_written))
+                            if n_after > 0:
+                                write_step_frames(n_after, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                elif atype == "show_fill_template":
+                    self.run("templates.fill_form")
+                    self.APP.processEvents()
+                    from pixelref.builtins.templates.ui import FillForm
+
+                    dlg = next((w for w in self.APP.topLevelWidgets() if isinstance(w, FillForm) and w.isVisible()), None)
+                    if dlg is not None:
+                        dlg.resize(int(params.get("width", 660)), int(params.get("height", 680)))
+                        win_tl = self.h.window.mapToGlobal(QPoint(0, 0))
+                        dx = self.width - dlg.width() - 32
+                        dy = 84
+                        dlg.move(win_tl.x() + dx, win_tl.y() + dy)
+                        dlg.sync(force=True)
+                        self.APP.sendPostedEvents(None, 52)  # flush DeferredDelete from previous board's FillForm
+                        self.APP.processEvents()
+                        move_cursor_smooth((float(dx + 220), float(dy + 140)), 0.45)
+                        open_hold = float(params.get("open_hold", 1.2))
+                        n_open = min(max(4, int(round(open_hold * self.fps))), max(0, total_frames - frames_written))
+                        if n_open > 0:
+                            write_step_frames(n_open, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        for step in params.get("steps", []):
+                            if frames_written >= total_frames:
+                                break
+                            if "wait_until" in step:
+                                wait_until_time(float(step["wait_until"]))
+                            if "type_fields" in step:
+                                from PySide6.QtWidgets import QScrollArea
+
+                                scroller = dlg.findChild(QScrollArea)
+                                for fname, fval in step["type_fields"].items():
+                                    if frames_written >= total_frames:
+                                        break
+                                    row_w = dlg.rows.get(fname)
+                                    edit_w = row_w.get("edit") if row_w else None
+                                    if edit_w is not None:
+                                        if scroller is not None:
+                                            scroller.ensureWidgetVisible(edit_w)
+                                            self.APP.processEvents()
+                                        pt = self.h.window.mapFromGlobal(edit_w.mapToGlobal(edit_w.rect().center()))
+                                        move_cursor_smooth((float(pt.x()), float(pt.y())), 0.35)
+                                        edit_w.setFocus()
+                                        text_val = str(fval)
+                                        n_type = min(max(len(text_val) * 2, 8), max(0, total_frames - frames_written))
+                                        last_cnt = [-1]
+
+                                        def _type_field(_i: int, t: float, ew=edit_w, tv=text_val, fn=fname) -> Any:
+                                            cnt = max(1, min(len(tv), int(math.ceil(t * len(tv) + 1e-6))))
+                                            if cnt != last_cnt[0]:
+                                                last_cnt[0] = cnt
+                                                ew.setText(tv[:cnt])
+                                                self.APP.processEvents()
+                                            return self._grab_window_frame(live_tick=True)
+
+                                        if n_type > 0:
+                                            write_step_frames(n_type, render_fn=_type_field, cursor_style="ibeam")
+                                    self.run("templates.fill", {fname: str(fval)})
+                                    self.h.refresh()
+                                    dlg.sync(force=True)
+                                    self.APP.processEvents()
+                            if "drop_wells" in step:
+                                from PySide6.QtWidgets import QScrollArea
+
+                                scroller = dlg.findChild(QScrollArea)
+                                for drop in step["drop_wells"]:
+                                    if frames_written >= total_frames:
+                                        break
+                                    if "wait_until" in drop:
+                                        wait_until_time(float(drop["wait_until"]))
+                                    fname = str(drop["field"])
+                                    akey = str(drop["asset"])
+                                    fpath = assets.get(akey) or (ASSETS_DIR / akey)
+                                    src_img, img_w, img_h = self._load_preview_image(fpath)
+                                    row_w = dlg.rows.get(fname)
+                                    well = row_w.get("well") if row_w else None
+                                    if well is not None and scroller is not None:
+                                        scroller.ensureWidgetVisible(well)
+                                        self.APP.processEvents()
+                                    if well is not None:
+                                        wpt = self.h.window.mapFromGlobal(well.mapToGlobal(well.rect().center()))
+                                        drop_pt = (float(wpt.x()), float(wpt.y()))
+                                    else:
+                                        drop_pt = (float(dx + 160), float(dy + 260))
+                                    raw_from = drop.get("drag_from", [dx - 160, drop_pt[1] + 70])
+                                    start_pt = (float(raw_from[0]), float(raw_from[1]))
+                                    drag_dur = float(drop.get("duration", 1.2))
+                                    ghost_w = 136.0
+                                    ghost_h = ghost_w * (img_h / max(1, img_w))
+                                    ghost: dict[str, Any] = {
+                                        "image": src_img,
+                                        "pos": start_pt,
+                                        "width": ghost_w,
+                                        "height": ghost_h,
+                                        "label": str(drop.get("label") or fpath.name),
+                                        "opacity": 0.84,
+                                    }
+                                    n_drag = min(max(8, int(round(drag_dur * self.fps))), max(0, total_frames - frames_written))
+
+                                    def _drag_well(_i: int, t: float, s=start_pt, d=drop_pt, g=ghost) -> Any:
+                                        self.cursor_pos = _bezier_point(s, d, t, arc_ratio=0.08)
+                                        g["pos"] = self.cursor_pos
+                                        return self._grab_window_frame(live_tick=True)
+
+                                    if n_drag > 0:
+                                        write_step_frames(n_drag, render_fn=_drag_well, cursor_style="grab", drag_ghost=ghost)
+                                    dlg._set_image(fname, str(fpath))
+                                    self.h.refresh()
+                                    dlg.sync(force=True)
+                                    self.APP.processEvents()
+                                    self.cursor_pos = drop_pt
+                                    hold_after = float(drop.get("hold", 0.55))
+                                    n_after = min(max(4, int(round(hold_after * self.fps))), max(0, total_frames - frames_written))
+                                    if n_after > 0:
+                                        write_step_frames(
+                                            n_after,
+                                            render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True),
+                                            cursor_style="arrow",
+                                            drag_ghost=None,
+                                            ripple_frames=min(10, n_after),
+                                        )
+                            if "file" in step:
+                                fpath = assets.get(step["file"]) or (ROOT / str(step["file"]))
+                                self.run("templates.fill_file", str(fpath))
+                                self.h.refresh()
+                                dlg.sync(force=True)
+                                self.APP.processEvents()
+                            elif "inputs" in step:
+                                data = dict(step["inputs"])
+                                base_dir = str(assets["pack_dir"]) if "pack_dir" in assets else str(ASSETS_DIR)
+                                self.run("templates.fill", data, base_dir=base_dir)
+                                self.h.refresh()
+                                dlg.sync(force=True)
+                                self.APP.processEvents()
+                            if "cursor_y" in step and "drop_wells" not in step and "type_fields" not in step:
+                                move_cursor_smooth((float(dx + 280), float(dy + float(step["cursor_y"]))), 0.4)
+                            step_hold = float(step.get("hold", 0.8 if ("drop_wells" in step or "type_fields" in step) else 1.6))
+                            n_s = min(max(2, int(round(step_hold * self.fps))), max(0, total_frames - frames_written))
+                            if n_s > 0:
+                                write_step_frames(n_s, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8 if "drop_wells" not in step else 0)
+                        if bool(params.get("click_more", False)) and frames_written < total_frames:
+                            from PySide6.QtWidgets import QAbstractButton
+
+                            more_btn = next(
+                                (b for b in dlg.findChildren(QAbstractButton) if "More" in b.text()),
+                                None,
+                            )
+                            if more_btn is not None:
+                                move_cursor_smooth(self._widget_win_center(more_btn), 0.55)
+                                prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                                m_tl = self.h.window.mapFromGlobal(more_btn.mapToGlobal(QPoint(0, 0)))
+                                spotlight_rect = QRectF(m_tl.x(), m_tl.y(), more_btn.width(), more_btn.height())
+                                spotlight_label = str(params.get("more_label", "⋯ More → Load Inputs… (or any past PNG)"))
+                                n_more = min(max(8, int(round(float(params.get("more_hold", 2.2)) * self.fps))), max(0, total_frames - frames_written))
+                                if n_more > 0:
+                                    write_step_frames(n_more, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=10)
+                                spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                        if bool(params.get("click_batch", False)) and frames_written < total_frames:
+                            from PySide6.QtWidgets import QAbstractButton
+
+                            batch_btn = next(
+                                (b for b in dlg.findChildren(QAbstractButton) if "Batch" in b.text()),
+                                None,
+                            )
+                            if batch_btn is not None:
+                                move_cursor_smooth(self._widget_win_center(batch_btn), 0.55)
+                                prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                                b_tl = self.h.window.mapFromGlobal(batch_btn.mapToGlobal(QPoint(0, 0)))
+                                spotlight_rect = QRectF(b_tl.x(), b_tl.y(), batch_btn.width(), batch_btn.height())
+                                spotlight_label = str(params.get("batch_label", "Batch… (Multi-EXR Export)"))
+                                n_b = min(max(6, int(round(float(params.get("batch_hold", 1.2)) * self.fps))), max(0, total_frames - frames_written))
+                                if n_b > 0:
+                                    write_step_frames(n_b, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=10)
+                                spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                        dlg.close()
+                        self.APP.processEvents()
+                elif atype == "show_batch_dialog":
+                    from pixelref.builtins.templates.batch import BatchDialog
+                    from PySide6.QtWidgets import QAbstractButton
+
+                    ui_ctx = self.h.app.session.plugins.records["templates"].ui_context
+                    if ui_ctx is not None:
+                        dlg = BatchDialog(ui_ctx)
+                        dlg.resize(int(params.get("width", 960)), int(params.get("height", 500)))
+                        win_tl = self.h.window.mapToGlobal(QPoint(0, 0))
+                        dx = self.width - dlg.width() - 32
+                        dy = self.height - dlg.height() - 48
+                        dlg.move(win_tl.x() + dx, win_tl.y() + dy)
+                        if "sheets_file" in params:
+                            spath = assets.get(params["sheets_file"]) or (ROOT / str(params["sheets_file"]))
+                            sheets = self.run("templates.read_sheets", str(spath))
+                            dlg.base_dir = str(Path(spath).parent)
+                            dlg.set_sheets(sheets)
+                        elif "folder" in params:
+                            fpath = assets.get(params["folder"]) or (ROOT / str(params["folder"]))
+                            sheets = self.run("templates.folder_sheets", str(fpath))
+                            dlg.base_dir = str(fpath)
+                            dlg.set_sheets(sheets)
+                        if "pattern" in params and "type_pattern" not in params:
+                            dlg.pattern.setText(str(params["pattern"]))
+                        dlg.show()
+                        dlg.raise_()
+                        self.APP.processEvents()
+                        move_cursor_smooth((float(dx + 320), float(dy + 150)), 0.45)
+                        open_hold = float(params.get("open_hold", 1.4))
+                        n_open = min(max(4, int(round(open_hold * self.fps))), max(0, total_frames - frames_written))
+                        if n_open > 0:
+                            write_step_frames(n_open, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        for row_spec in params.get("show_rows", []):
+                            if frames_written >= total_frames:
+                                break
+                            if isinstance(row_spec, dict) and "wait_until" in row_spec:
+                                wait_until_time(float(row_spec["wait_until"]))
+                            r_idx = int(row_spec.get("row", 0)) if isinstance(row_spec, dict) else int(row_spec)
+                            r_hold = float(row_spec.get("hold", 1.8)) if isinstance(row_spec, dict) else 1.8
+                            if 0 <= r_idx < dlg.table.rowCount():
+                                dlg.table.setCurrentCell(r_idx, 0)
+                                row_y = dy + 115 + r_idx * 32
+                                move_cursor_smooth((float(dx + 220), float(row_y)), 0.35)
+                                dlg.show_row()
+                                self.h.refresh()
+                                self.APP.processEvents()
+                            n_r = min(max(4, int(round(r_hold * self.fps))), max(0, total_frames - frames_written))
+                            if n_r > 0:
+                                write_step_frames(n_r, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                        if "pattern_wait_until" in params and frames_written < total_frames:
+                            wait_until_time(float(params["pattern_wait_until"]))
+                        if "type_pattern" in params and frames_written < total_frames:
+                            pat_val = str(params["type_pattern"])
+                            move_cursor_smooth(self._widget_win_center(dlg.pattern), 0.4)
+                            dlg.pattern.setFocus()
+                            dlg.pattern.clear()
+                            n_pat = min(max(len(pat_val), 12), max(0, total_frames - frames_written))
+                            last_p = [-1]
+
+                            def _type_pat(_i: int, t: float, pw=dlg.pattern, pv=pat_val) -> Any:
+                                cnt = max(1, min(len(pv), int(math.ceil(t * len(pv) + 1e-6))))
+                                if cnt != last_p[0]:
+                                    last_p[0] = cnt
+                                    pw.setText(pv[:cnt])
+                                    self.APP.processEvents()
+                                return self._grab_window_frame(live_tick=True)
+
+                            if n_pat > 0:
+                                write_step_frames(n_pat, render_fn=_type_pat, cursor_style="ibeam")
+                            n_ph = min(15, max(0, total_frames - frames_written))
+                            if n_ph > 0:
+                                write_step_frames(n_ph, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        if "export_wait_until" in params and frames_written < total_frames:
+                            wait_until_time(float(params["export_wait_until"]))
+                        if bool(params.get("hover_export_all", False)) and frames_written < total_frames:
+                            exp_btn = getattr(dlg, "export_button", None) or next(
+                                (b for b in dlg.findChildren(QAbstractButton) if "Export All" in b.text()),
+                                None,
+                            )
+                            if exp_btn is not None:
+                                move_cursor_smooth(self._widget_win_center(exp_btn), 0.45)
+                                n_ex = min(20, max(0, total_frames - frames_written))
+                                if n_ex > 0:
+                                    write_step_frames(n_ex, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(10, n_ex))
+                        dlg.close()
+                        dlg.deleteLater()
+                        self.APP.processEvents()
+                elif atype == "show_render_preview":
+                    area = params.get("area")
+                    if bool(params.get("click_button", False)) and area:
+                        item = self.h.app.canvas.item(str(area))
+                        if item is not None:
+                            tr_scene = item.mapToScene(item.content_rect().topRight())
+                            wx, wy = self._scene_to_win(tr_scene.x(), tr_scene.y())
+                            move_cursor_smooth((wx - 145.0, wy - 16.0), 0.5)
+                            write_step_frames(min(8, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                    self.run("render_area.preview", area)
+                    self.APP.processEvents()
+                    from pixelref.builtins.render_area.ui import RenderPreview
+
+                    prev = next((w for w in self.APP.topLevelWidgets() if isinstance(w, RenderPreview) and w.isVisible()), None)
+                    if prev is not None:
+                        prev.resize(int(params.get("width", 1180)), int(params.get("height", 740)))
+                        win_tl = self.h.window.mapToGlobal(QPoint(0, 0))
+                        dx = int((self.width - prev.width()) // 2)
+                        dy = int((self.height - prev.height()) // 2)
+                        prev.move(win_tl.x() + dx, win_tl.y() + dy)
+                        prev.refresh(force=True)
+                        self.APP.processEvents()
+                        move_cursor_smooth((float(dx + prev.width() // 2), float(dy + prev.height() // 2)), 0.4)
+                    dur_s = float(params.get("duration", 2.2))
+                    n_p = min(max(6, int(round(dur_s * self.fps))), max(0, total_frames - frames_written))
+                    if n_p > 0:
+                        write_step_frames(n_p, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    if prev is not None:
+                        prev.close()
+                        self.APP.processEvents()
+                elif atype == "draw_render_area":
+                    from PySide6.QtCore import QEvent
+                    from PySide6.QtGui import QMouseEvent
+
+                    if bool(params.get("skip_tool_click", False)):
+                        if not self.h.app.tools.active or getattr(self.h.app.tools.active, "id", "") != "render_area":
+                            self.h.app.tools.activate("render_area")
+                            self.APP.processEvents()
+                    else:
+                        self.h.app.panels.hidden_all = False
+                        if bool(params.get("solo_tools", True)):
+                            for pid in list(self.h.app.panels.types):
+                                if pid != "tool_palette":
+                                    self.h.app.panels.set_mode(pid, "hidden")
+                        self.h.app.panels.set_mode("tool_palette", "docked")
+                        self.APP.processEvents()
+                        tp = self.h.app.panels.mains.get("tool_palette")
+                        btn = tp.buttons.get("render_area.make") if tp is not None and hasattr(tp, "buttons") else None
+                        if btn is not None:
+                            if hasattr(tp, "scroll"):
+                                tp.scroll.ensureWidgetVisible(btn, 0, 20)
+                                self.APP.processEvents()
+                            move_cursor_smooth(self._widget_win_center(btn), 0.5)
+                            prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                            btl = self.h.window.mapFromGlobal(btn.mapToGlobal(QPoint(0, 0)))
+                            spotlight_rect = QRectF(btl.x(), btl.y(), btn.width(), btn.height())
+                            spotlight_label = str(params.get("tool_label", "Tools → Render Area"))
+                            write_step_frames(min(8, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                            btn.click()
+                            self.APP.processEvents()
+                            if hasattr(tp, "scroll"):
+                                tp.scroll.ensureWidgetVisible(btn, 0, 20)
+                                self.APP.processEvents()
+                            move_cursor_smooth(self._widget_win_center(btn), 0.25)
+                            btl = self.h.window.mapFromGlobal(btn.mapToGlobal(QPoint(0, 0)))
+                            spotlight_rect = QRectF(btl.x(), btl.y(), btn.width(), btn.height())
+                            write_step_frames(min(12, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                            spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                        else:
+                            self.h.app.tools.activate("render_area")
+                            self.APP.processEvents()
+
+                    raw_s = params.get("start", [260, 210])
+                    raw_e = params.get("end", [1220, 750])
+                    win_s = (float(raw_s[0]), float(raw_s[1]))
+                    win_e = (float(raw_e[0]), float(raw_e[1]))
+                    move_cursor_smooth(win_s, 0.45)
+
+                    before_areas = {n.name for n in self.h.session.scene.iter_nodes() if n.node_type == "render_area"}
+                    vp = self.view().viewport()
+                    lp0, gp0 = self._win_to_vp(*win_s)
+                    self.APP.sendEvent(vp, QMouseEvent(QEvent.MouseButtonPress, lp0, gp0, Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+                    self.APP.processEvents()
+                    drag_dur = float(params.get("drag_duration", 2.2))
+                    n_drag = min(max(12, int(round(drag_dur * self.fps))), max(0, total_frames - frames_written))
+
+                    def _drag_ra(_i: int, t: float, s=win_s, e_pt=win_e) -> Any:
+                        e = _ease_in_out(t)
+                        cx_m = s[0] + (e_pt[0] - s[0]) * e
+                        cy_m = s[1] + (e_pt[1] - s[1]) * e
+                        self.cursor_pos = (cx_m, cy_m)
+                        lp_m, gp_m = self._win_to_vp(cx_m, cy_m)
+                        self.APP.sendEvent(vp, QMouseEvent(QEvent.MouseMove, lp_m, gp_m, Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+                        self.APP.processEvents()
+                        return self._grab_window_frame(live_tick=True)
+
+                    if n_drag > 0:
+                        write_step_frames(n_drag, render_fn=_drag_ra, cursor_style="arrow")
+                    lp1, gp1 = self._win_to_vp(*win_e)
+                    self.APP.sendEvent(vp, QMouseEvent(QEvent.MouseButtonRelease, lp1, gp1, Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
+                    self.APP.processEvents()
+                    self.h.app.tools.activate("select")
+                    self.h.refresh()
+
+                    after_areas = [n.name for n in self.h.session.scene.iter_nodes() if n.node_type == "render_area" and n.name not in before_areas]
+                    created_name = after_areas[0] if after_areas else ""
+                    if created_name and "title" in params:
+                        self.run("set_attr", created_name, "title", str(params["title"]))
+                    if created_name:
+                        self.run("select", [created_name])
+                    fa = params.get("frame_after", True)
+                    if fa == "smooth":
+                        smooth_frame_camera(None, 0.7, tab_padding=True)
+                    elif bool(fa):
+                        self._frame_board(None, tab_padding=bool(params.get("tab_padding", True)))
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    settle_s = float(params.get("release_hold", 0.3))
+                    n_rel = min(max(4, int(round(settle_s * self.fps))), max(0, total_frames - frames_written))
+                    if n_rel > 0:
+                        write_step_frames(n_rel, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+
+                    if bool(params.get("tab_highlight", False)) and created_name and frames_written < total_frames:
+                        if "tab_wait_until" in params:
+                            wait_until_time(float(params["tab_wait_until"]))
+                        item = self.h.app.canvas.item(created_name)
+                        if item is not None:
+                            tab_sc = item.mapToScene(item.tab_rect().center())
+                            tab_w = self._scene_to_win(tab_sc.x(), tab_sc.y())
+                            move_cursor_smooth(tab_w, 0.45)
+                            prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                            spotlight_rect = self._find_node_rect(created_name)
+                            spotlight_label = str(params.get("tab_label", "Render Area Tab · Name & Pixel Size"))
+                            n_th = min(max(6, int(round(float(params.get("tab_hold", 1.8)) * self.fps))), max(0, total_frames - frames_written))
+                            if n_th > 0:
+                                write_step_frames(n_th, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                            spotlight_rect, spotlight_label = prev_spot, prev_lbl
+
+                    if "resize_delta" in params and created_name and frames_written < total_frames:
+                        if "resize_wait_until" in params:
+                            wait_until_time(float(params["resize_wait_until"]))
+                        item = self.h.app.canvas.item(created_name)
+                        if item is not None:
+                            cr = item.content_rect()
+                            # Grab the middle-right resize handle (clear of minimap & top-right pills)
+                            mr_sc = item.mapToScene(QPointF(cr.right(), cr.center().y()))
+                            h_start = self._scene_to_win(mr_sc.x(), mr_sc.y())
+                            rd = params["resize_delta"]
+                            h_end = (h_start[0] + float(rd[0]), h_start[1] + float(rd[1]))
+                            move_cursor_smooth(h_start, 0.45)
+                            lp_s, gp_s = self._win_to_vp(*h_start)
+                            self.APP.sendEvent(vp, QMouseEvent(QEvent.MouseButtonPress, lp_s, gp_s, Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+                            self.APP.processEvents()
+                            r_dur = float(params.get("resize_duration", 2.0))
+                            n_res = min(max(10, int(round(r_dur * self.fps))), max(0, total_frames - frames_written))
+
+                            def _drag_resize(_i: int, t: float, s=h_start, e_pt=h_end) -> Any:
+                                e = _ease_in_out(t)
+                                cx_m = s[0] + (e_pt[0] - s[0]) * e
+                                cy_m = s[1] + (e_pt[1] - s[1]) * e
+                                self.cursor_pos = (cx_m, cy_m)
+                                lp_m, gp_m = self._win_to_vp(cx_m, cy_m)
+                                self.APP.sendEvent(vp, QMouseEvent(QEvent.MouseMove, lp_m, gp_m, Qt.NoButton, Qt.LeftButton, Qt.NoModifier))
+                                self.APP.processEvents()
+                                return self._grab_window_frame(live_tick=True)
+
+                            if n_res > 0:
+                                write_step_frames(n_res, render_fn=_drag_resize, cursor_style="grab")
+                            lp_e, gp_e = self._win_to_vp(*h_end)
+                            self.APP.sendEvent(vp, QMouseEvent(QEvent.MouseButtonRelease, lp_e, gp_e, Qt.LeftButton, Qt.NoButton, Qt.NoModifier))
+                            self.h.refresh()
+                            self.APP.processEvents()
+                            n_after_rz = min(max(12, int(round(0.8 * self.fps))), max(0, total_frames - frames_written))
+                            if n_after_rz > 0:
+                                write_step_frames(n_after_rz, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                elif atype == "rename_render_area_tab":
+                    node_name = str(params.get("node", ""))
+                    if not node_name:
+                        areas = [n.name for n in self.h.session.scene.iter_nodes() if n.node_type == "render_area"]
+                        node_name = areas[0] if areas else ""
+                    new_title = str(params["title"])
+                    item = self.h.app.canvas.item(node_name) if node_name else None
+                    if item is not None:
+                        tab_sc = item.mapToScene(item.tab_rect().center())
+                        move_cursor_smooth(self._scene_to_win(tab_sc.x(), tab_sc.y()), 0.4)
+                        active_keycap = str(params.get("keycap", "Double-Click"))
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                        write_step_frames(min(10, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=10)
+                        n_type = min(max(len(new_title) * 2, 16), max(0, total_frames - frames_written))
+                        last_t = [-1]
+
+                        def _type_tab(_i: int, t: float, nn=node_name, tv=new_title) -> Any:
+                            cnt = max(1, min(len(tv), int(math.ceil(t * len(tv) + 1e-6))))
+                            if cnt != last_t[0]:
+                                last_t[0] = cnt
+                                self.run("set_attr", nn, "title", tv[:cnt])
+                                self.h.refresh()
+                                self.APP.processEvents()
+                            return self._grab_window_frame(live_tick=True)
+
+                        if n_type > 0:
+                            write_step_frames(n_type, render_fn=_type_tab, cursor_style="ibeam")
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "click_inspector_control":
+                    from PySide6.QtWidgets import QAbstractButton, QComboBox, QFormLayout, QLabel
+
+                    if "select" in params:
+                        sel = params["select"]
+                        if sel is None or sel == []:
+                            self.run("select", clear=True)
+                        else:
+                            self.run("select", [sel] if isinstance(sel, str) else list(sel))
+                        self.h.refresh()
+                        self.APP.processEvents()
+                    insp = self.h.app.panels.mains.get("inspector")
+                    sec_key = str(params.get("section", "render_area"))
+                    ctrl_name = str(params.get("control", ""))
+                    target_w = None
+                    if insp is not None:
+                        if sec_key == "color":
+                            cp = next((p for p in getattr(insp, "empty_panels", []) if type(p).__name__ == "ColorPanel"), None)
+                            if cp is not None:
+                                target_w = getattr(cp, ctrl_name, None)
+                        elif sec_key == "render_area":
+                            sec = insp.section("render_area")
+                            if sec is not None:
+                                target_w = getattr(sec, ctrl_name.lower(), None)
+                                if target_w is None:
+                                    target_w = next((b for b in sec.findChildren(QAbstractButton) if ctrl_name.lower() in b.text().lower()), None)
+                        elif sec_key == "exr_view":
+                            sec = insp.section("exr_view")
+                            if sec is not None:
+                                exr_map = {
+                                    "layer": "layer",
+                                    "channel": "channel",
+                                    "input": "colorspace",
+                                    "colorspace": "colorspace",
+                                    "exposure": "exposure",
+                                    "gamma": "gamma",
+                                }
+                                target_w = getattr(sec, exr_map.get(ctrl_name.lower(), ctrl_name.lower()), None)
+                        else:
+                            sec = insp.section(sec_key)
+                            if sec is not None and hasattr(sec, "form") and isinstance(sec.form, QFormLayout):
+                                for r in range(sec.form.rowCount()):
+                                    li = sec.form.itemAt(r, QFormLayout.LabelRole)
+                                    fi = sec.form.itemAt(r, QFormLayout.FieldRole)
+                                    lw = li.widget() if li else None
+                                    if lw is None or fi is None:
+                                        continue
+                                    if isinstance(lw, QLabel):
+                                        ltxt = lw.text()
+                                    elif hasattr(lw, "label") and isinstance(lw.label, QLabel):
+                                        ltxt = lw.label.text()
+                                    else:
+                                        ltxt = " ".join(c.text() for c in lw.findChildren(QLabel))
+                                    if ctrl_name.lower() in ltxt.lower():
+                                        target_w = fi.widget()
+                                        break
+                        if target_w is not None:
+                            if hasattr(insp, "scroll"):
+                                insp.scroll.ensureWidgetVisible(target_w, 0, 24)
+                                insp.scroll.horizontalScrollBar().setValue(0)
+                                self.APP.processEvents()
+                            move_cursor_smooth(self._widget_win_center(target_w), float(params.get("move_duration", 0.4)))
+                    if bool(params.get("show_popup", False)) and isinstance(target_w, QComboBox) and frames_written < total_frames:
+                        write_step_frames(min(6, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=6)
+                        try:
+                            target_w.showPopup()
+                            self.APP.processEvents()
+                            popup_win = target_w.view().window() if target_w.view() is not None else None
+                            if popup_win is not None and popup_win is not self.h.window:
+                                wtl = self.h.window.mapToGlobal(self.h.window.mapFromGlobal(target_w.mapToGlobal(QPoint(0, 0))))
+                                max_px = self.h.window.mapToGlobal(QPoint(self.width - popup_win.width() - 12, 0)).x()
+                                px = min(wtl.x(), max_px)
+                                py = wtl.y() - popup_win.height() - 4
+                                win_top = self.h.window.mapToGlobal(QPoint(0, 12)).y()
+                                if py < win_top:
+                                    py = wtl.y() + target_w.height() + 4
+                                popup_win.move(px, py)
+                                self.APP.processEvents()
+                            popup_open_s = float(params.get("popup_open_hold", 0.45))
+                            n_po = min(max(3, int(round(popup_open_s * self.fps))), max(0, total_frames - frames_written))
+                            if n_po > 0:
+                                write_step_frames(n_po, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                            want = str(params.get("select_text", "")).strip()
+                            if not want and "exr_view" in params:
+                                ev_p = params["exr_view"]
+                                want = str(ev_p.get("layer") or ev_p.get("colorspace") or "")
+                            if want:
+                                match_idx = -1
+                                for idx_i in range(target_w.count()):
+                                    d_val = str(target_w.itemData(idx_i) or "")
+                                    t_val = target_w.itemText(idx_i)
+                                    if d_val == want or want.lower() == t_val.lower():
+                                        match_idx = idx_i
+                                        break
+                                if match_idx < 0:
+                                    for idx_i in range(target_w.count()):
+                                        d_val = str(target_w.itemData(idx_i) or "")
+                                        t_val = target_w.itemText(idx_i)
+                                        if want.lower() in d_val.lower() or want.lower() in t_val.lower():
+                                            match_idx = idx_i
+                                            break
+                                if match_idx >= 0 and frames_written < total_frames:
+                                    v = target_w.view()
+                                    if v is not None and v.model() is not None:
+                                        m_idx = v.model().index(match_idx, 0)
+                                        v.scrollTo(m_idx)
+                                        v.setCurrentIndex(m_idx)
+                                        self.APP.processEvents()
+                                        ir = v.visualRect(m_idx)
+                                        if ir.isValid():
+                                            ipt = self.h.window.mapFromGlobal(v.viewport().mapToGlobal(ir.center()))
+                                            move_cursor_smooth((float(ipt.x()), float(ipt.y())), 0.35)
+                                    popup_hold_s = float(params.get("popup_hold", 0.55))
+                                    n_ph = min(max(4, int(round(popup_hold_s * self.fps))), max(0, total_frames - frames_written))
+                                    if n_ph > 0:
+                                        write_step_frames(n_ph, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(8, n_ph))
+                        finally:
+                            target_w.hidePopup()
+                            self.APP.processEvents()
+                    if "keycap" in params:
+                        active_keycap = str(params["keycap"])
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    if "exr_view" in params:
+                        ev = dict(params["exr_view"])
+                        node = str(ev.pop("node"))
+                        self.run("exr.set_view", [node], **ev)
+                    if "command" in params:
+                        cmd = params["command"]
+                        self.run(str(cmd["name"]), *cmd.get("args", []), **cmd.get("kwargs", {}))
+                    if bool(params.get("frame_all", False)):
+                        self._frame_board(
+                            None,
+                            zoom_scale=float(params.get("frame_zoom_scale", 1.0)),
+                            tab_padding=bool(params.get("tab_padding", False)),
+                        )
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                    if target_w is not None and "label" in params:
+                        wtl = self.h.window.mapFromGlobal(target_w.mapToGlobal(QPoint(0, 0)))
+                        sw = min(float(target_w.width()), max(40.0, self.width - wtl.x() - 18.0))
+                        spotlight_rect = QRectF(wtl.x(), wtl.y(), sw, target_w.height())
+                        spotlight_label = str(params["label"])
+                    hold_s = float(params.get("hold", 1.2))
+                    n_ch = min(max(4, int(round(hold_s * self.fps))), max(0, total_frames - frames_written))
+                    if n_ch > 0:
+                        write_step_frames(n_ch, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(8, n_ch))
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                    if "keycap" in params:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "create_text_typed":
+                    node_name = str(params.get("node", "Text_Note"))
+                    attrs = dict(params.get("attrs", {}))
+                    full_text = str(params.get("text", attrs.pop("text", "")))
+                    pos = attrs.get("translate", [100.0, 100.0])
+                    wpt = self._scene_to_win(float(pos[0]), float(pos[1]))
+                    move_cursor_smooth(wpt, 0.4)
+                    show_caret = bool(params.get("show_caret", True))
+                    text_keycap = str(params.get("keycap", "")).strip()
+                    if text_keycap:
+                        active_keycap = text_keycap
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                        self.h.app.set_status("Add Text (T) · Type your note · Esc or click outside to finish")
+                        n_kh = min(max(4, int(round(float(params.get("keycap_hold", 0.65)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_kh > 0:
+                            write_step_frames(n_kh, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=min(10, n_kh))
+                    else:
+                        write_step_frames(min(6, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=6)
+                    attrs["text"] = "|" if show_caret else ""
+                    self.run("create_node", "annotation_text", node_name, attrs=attrs)
+                    self.run("select", [node_name])
+                    self.h.refresh()
+                    dur_s = float(params.get("duration", 1.6))
+                    n_tt = min(max(len(full_text) * 2, int(round(dur_s * self.fps))), max(0, total_frames - frames_written))
+                    last_tt = [-1]
+
+                    def _type_canvas(_i: int, t: float, nn=node_name, ft=full_text, caret=show_caret) -> Any:
+                        cnt = max(1, min(len(ft), int(math.ceil(t * len(ft) + 1e-6))))
+                        if cnt != last_tt[0]:
+                            last_tt[0] = cnt
+                            shown = (ft[:cnt] + "|") if (caret and cnt < len(ft)) else ft[:cnt]
+                            self.run("set_attr", nn, "text", shown)
+                            self.h.refresh()
+                            self.APP.processEvents()
+                        return self._grab_window_frame(live_tick=True)
+
+                    if n_tt > 0:
+                        write_step_frames(n_tt, render_fn=_type_canvas, cursor_style="ibeam")
+                    self.run("set_attr", node_name, "text", full_text)
+                    self.run("select", clear=True)
+                    if text_keycap:
+                        keycap_override_active = False
+                        active_keycap = ""
+                        self.h.app.set_status("")
+                    self.h.refresh()
+                    self.APP.processEvents()
                 elif atype == "wait":
                     rem = max(0, total_frames - frames_written)
                     dur_opt = params.get("duration")
@@ -1354,6 +2528,29 @@ class TutorialRecorder:
                             return self._grab_window_frame(live_tick=True)
 
                         write_step_frames(n_wait, render_fn=_hold)
+                elif atype == "wait_until":
+                    wait_until_time(float(params["time"]), drift=bool(params.get("drift", False)))
+
+                detail_val = (
+                    params.get("label")
+                    or params.get("control")
+                    or params.get("query")
+                    or params.get("asset")
+                    or params.get("node")
+                    or params.get("select")
+                    or params.get("section")
+                    or params.get("time")
+                    or params.get("name")
+                    or ""
+                )
+                action_log.append({
+                    "type": atype,
+                    "start_s": round(act_t0, 3),
+                    "end_s": round(frames_written / float(self.fps), 3),
+                    "detail": str(detail_val),
+                })
+
+            self.last_action_log = action_log
 
             # Fill any remaining beat frames live (keeping GIFs animating smoothly)
             if frames_written < total_frames and card_mode is None:
@@ -1421,8 +2618,12 @@ def record_episode(
     mode: str = "offscreen",
     out_root: Path | None = None,
     screenshot_dir: Path | None = None,
+    only_missing: bool = False,
+    beats: list[str] | set[str] | None = None,
+    unapproved_only: bool = False,
+    draft: bool = False,
 ) -> dict[str, Any]:
-    """Record every beat of an episode synchronized to timings.json."""
+    """Record selected or all beats of an episode synchronized to timings.json."""
     manifest = load_manifest()
     ep: EpisodeSpec = load_episode(ep_id_or_slug)
     ep_build = (out_root or BUILD_DIR) / ep.id
@@ -1432,6 +2633,7 @@ def record_episode(
     timings = json.loads(timings_path.read_text(encoding="utf-8"))
 
     assets = ensure_all_sample_assets()
+    assets.update(ensure_aov_pack())
     clips_dir = ep_build / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
     shots_out = screenshot_dir or (IMAGES_DIR / ep.id)
@@ -1439,19 +2641,65 @@ def record_episode(
     chapter_index_by_id = {c.id: idx + 1 for idx, c in enumerate(ep.chapters)}
     beats_by_id = {b.id: b for b in ep.beats}
 
+    selected_ids: set[str] | None = None
+    if beats is not None:
+        selected_ids = {str(b).strip() for b in beats if str(b).strip()}
+        unknown = sorted(selected_ids - set(beats_by_id))
+        if unknown:
+            raise ValueError(f"Unknown beat id(s) for {ep.id!r}: {unknown}")
+    if unapproved_only:
+        from .review_server import unapproved_beats
+
+        unapp = set(unapproved_beats(ep))
+        for bid in beats_by_id:
+            if not (clips_dir / f"{bid}.mp4").exists():
+                unapp.add(bid)
+        selected_ids = unapp if selected_ids is None else (selected_ids & unapp)
+
     width = int(manifest.video.get("width", 1920))
     height = int(manifest.video.get("height", 1080))
-    fps = int(manifest.video.get("fps", 30))
+    fps = 15 if draft else int(manifest.video.get("fps", 30))
 
-    recorder = TutorialRecorder(mode=mode, width=width, height=height, fps=fps)
+    prev_manifest_path = ep_build / "recording_manifest.json"
+    prev_manifest: dict[str, Any] = {}
+    if (only_missing or selected_ids is not None) and prev_manifest_path.exists():
+        try:
+            prev_manifest = json.loads(prev_manifest_path.read_text(encoding="utf-8"))
+        except Exception:
+            prev_manifest = {}
+    prev_timelines: dict[str, list[dict[str, Any]]] = dict(prev_manifest.get("action_timelines", {}))
+    prev_shots: dict[str, str] = dict(prev_manifest.get("screenshots", {}))
+    prev_quality: dict[str, str] = dict(prev_manifest.get("beat_quality", {}))
+
+    recorder = TutorialRecorder(mode=mode, width=width, height=height, fps=fps, draft=draft)
     recorder.theme = dict(manifest.theme)
     hero_shot: Path | None = None
     saved_shots: dict[str, str] = {}
+    action_timelines: dict[str, list[dict[str, Any]]] = {}
+    beat_quality: dict[str, str] = {}
+    recorded_ids: list[str] = []
     try:
         for t_entry in timings["beats"]:
             bid = t_entry["id"]
             beat = beats_by_id[bid]
             clip_path = clips_dir / f"{bid}.mp4"
+            expected_shot = (shots_out / f"{beat.screenshot}.webp") if beat.screenshot else None
+            skip_subset = selected_ids is not None and bid not in selected_ids
+            skip_existing = only_missing and clip_path.exists() and (expected_shot is None or expected_shot.exists())
+            if skip_subset or skip_existing:
+                if bid in prev_timelines:
+                    action_timelines[bid] = prev_timelines[bid]
+                if bid in prev_quality:
+                    beat_quality[bid] = prev_quality[bid]
+                elif clip_path.exists():
+                    beat_quality[bid] = "hq"
+                if expected_shot is not None and expected_shot.exists():
+                    saved_shots[beat.id] = str(expected_shot)
+                    if beat.hero_screenshot or hero_shot is None:
+                        hero_shot = expected_shot
+                elif bid in prev_shots:
+                    saved_shots[beat.id] = prev_shots[bid]
+                continue
             shot = recorder.record_beat(
                 beat,
                 float(t_entry["total_duration"]),
@@ -1460,6 +2708,9 @@ def record_episode(
                 screenshot_dir=shots_out,
                 chapter_index=chapter_index_by_id.get(beat.chapter, 1),
             )
+            recorded_ids.append(bid)
+            action_timelines[beat.id] = list(recorder.last_action_log)
+            beat_quality[beat.id] = "draft" if draft else "hq"
             if shot is not None:
                 saved_shots[beat.id] = str(shot)
                 if beat.hero_screenshot or hero_shot is None:
@@ -1469,8 +2720,11 @@ def record_episode(
 
     manifest_out = {
         "episode": ep.id,
-        "hero_screenshot": str(hero_shot) if hero_shot else "",
+        "hero_screenshot": str(hero_shot) if hero_shot else str(prev_manifest.get("hero_screenshot", "")),
         "screenshots": saved_shots,
+        "action_timelines": action_timelines,
+        "beat_quality": beat_quality,
+        "recorded_beats": recorded_ids,
     }
     (ep_build / "recording_manifest.json").write_text(json.dumps(manifest_out, indent=2), encoding="utf-8")
     return manifest_out

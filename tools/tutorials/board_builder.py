@@ -12,6 +12,7 @@ from typing import Any
 
 from . import ASSETS_DIR, BOARDS_DIR, ROOT
 from .art import ensure_tutorial_assets
+from .exr_art import ensure_aov_pack
 
 SAMPLE_ANIMALS = ROOT / "examples" / "scenes" / "animals.pxref"
 
@@ -402,10 +403,515 @@ def _build_ep03(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     return creatures_path, mood_path, wild_path
 
 
+def _add_exr(
+    h: Any,
+    path: Path,
+    x: float,
+    y: float,
+    width: float,
+    *,
+    name: str | None = None,
+    layer: str = "",
+    colorspace: str = "",
+    exposure: float = 0.0,
+    embed: bool = True,
+) -> str:
+    from PySide6.QtGui import QImage
+
+    node = h.run("image.import_image", str(path), [x, y], name, embed, False)
+    img_w = max(1, QImage(str(path)).width())
+    # Fall back to EXR header size when QImage doesn't decode EXR directly
+    if img_w <= 1:
+        from pixelref.core.imagesize import file_exr_info
+
+        info = file_exr_info(str(path))
+        img_w = max(1, info.size[0]) if info and info.size else 1024
+    factor = width / float(img_w)
+    h.run("set_attr", node, "scale", [factor, factor])
+    view_updates: dict[str, Any] = {}
+    if layer:
+        view_updates["layer"] = layer
+    if colorspace:
+        view_updates["colorspace"] = colorspace
+    if exposure != 0.0:
+        view_updates["exposure"] = exposure
+    if view_updates:
+        h.run("exr.set_view", [node], **view_updates)
+    return node
+
+
+def _setup_ocio_acescg(h: Any) -> None:
+    h.run(
+        "ocio.set",
+        mode="ocio",
+        config="ocio://default",
+        display="sRGB - Display",
+        view="ACES 2.0 - SDR 100 nits (Rec.709)",
+        look="",
+        input="ACEScg",
+    )
+    h.run("ocio.save_with_board", True)
+
+
+def _build_wf01(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path, Path, Path, Path]:
+    """Build wf01_start.pxref, wf01_basic.pxref, wf01_template.pxref, and wf01_aov_grid.pxref."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pack = ensure_aov_pack()
+    copper_exr = pack["copper_v003"]
+
+    start_path = out_dir / "wf01_start.pxref"
+    basic_path = out_dir / "wf01_basic.pxref"
+    template_path = out_dir / "wf01_template.pxref"
+    grid_path = out_dir / "wf01_aov_grid.pxref"
+
+    # --- 1. Starter board: clean OCIO workspace ready to draw a Render Area ---
+    h.run("file.new")
+    h.refresh()
+    _setup_ocio_acescg(h)
+
+    banner = h.run(
+        "create_node",
+        "annotation_rect",
+        "Starter_Banner",
+        attrs={
+            "translate": [40, 20],
+            "size": [1440, 120],
+            "fill_color": [36, 40, 52],
+            "fill_opacity": 0.92,
+            "stroke_color": [230, 120, 70],
+            "thickness": 3,
+            "corner_radius": 18,
+        },
+    )
+    h.run("set_attr", banner, "locked", 1)
+    _add_note(
+        h,
+        "Starter_Title",
+        "Asset Look Dev Contact Sheet  ·  Starter Workspace",
+        72,
+        40,
+        width=1340,
+        scale=1.55,
+        color=[255, 224, 138],
+        bold=True,
+    )
+    _add_note(
+        h,
+        "Starter_Hint",
+        "OCIO enabled (ACEScg → ACES 2.0)  ·  Draw a 1920×1080 Render Area below & drop orb_copper_v003.exr",
+        72,
+        90,
+        width=1360,
+        scale=1.1,
+        color=[220, 225, 236],
+    )
+    _add_exr(h, copper_exr, 44, 185, 640, name="Starter_Copper_EXR")
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(start_path))
+
+    # --- 1b. Simple Lookdev Render & Template Starter (1920x1080 Lookdev_AOV_Sheet left half) ---
+    h.run("file.new")
+    h.refresh()
+    _setup_ocio_acescg(h)
+
+    b_area = h.run("render_area.create", 0, 0, 1920, 1080, 1920, 1080, title="Lookdev_AOV_Sheet")
+    h.run("set_attr", b_area, "background", [22, 24, 30])
+    h.refresh()
+
+    b_header = h.run(
+        "create_node",
+        "annotation_text",
+        "Slate_Header",
+        attrs={
+            "text": "LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin",
+            "translate": [44.0, 32.0],
+            "scale": [1.0, 1.0],
+            "font_size": 28.0,
+            "bold": True,
+            "color": [248, 245, 240],
+        },
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Badge_OCIO",
+        attrs={
+            "text": "OCIO  ·  ACEScg → ACES 2.0 (sRGB Display)  ·  Data AOVs locked to Raw",
+            "translate": [44.0, 78.0],
+            "scale": [1.0, 1.0],
+            "font_size": 16.0,
+            "color": [168, 230, 207],
+        },
+    )
+    b_beauty = _add_exr(h, copper_exr, 44.0, 132.0, 992.0, name="slot_beauty", layer="", colorspace="")
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Label_Beauty",
+        attrs={
+            "text": "BEAUTY  ·  RGBA (ACEScg)",
+            "translate": [44.0, 704.0],
+            "scale": [1.0, 1.0],
+            "font_size": 18.0,
+            "bold": True,
+            "color": [228, 232, 240],
+        },
+    )
+    b_notes = h.run(
+        "create_node",
+        "annotation_text",
+        "Slate_Notes",
+        attrs={
+            "text": "Lathed copper + right Macbeth chart · brushed anisotropic specular & horizontal relief",
+            "translate": [44.0, 754.0],
+            "scale": [1.0, 1.0],
+            "text_width": 992.0,
+            "font_size": 19.0,
+            "color": [205, 210, 222],
+        },
+    )
+    h.refresh()
+    h.run("backdrops.settle", [b_header, "Badge_OCIO", b_beauty, "Label_Beauty", b_notes])
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(basic_path))
+
+    # --- 2. Main Reusable Multi-AOV Template Board (1920x1080) ---
+    h.run("file.new")
+    h.refresh()
+    _setup_ocio_acescg(h)
+
+    area = h.run("render_area.create", 0, 0, 1920, 1080, 1920, 1080, title="Lookdev_AOV_Sheet")
+    h.run("set_attr", area, "background", [22, 24, 30])
+    h.refresh()
+
+    header = h.run(
+        "create_node",
+        "annotation_text",
+        "Slate_Header",
+        attrs={
+            "text": "LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin",
+            "translate": [44.0, 32.0],
+            "scale": [1.0, 1.0],
+            "font_size": 28.0,
+            "bold": True,
+            "color": [248, 245, 240],
+        },
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Badge_OCIO",
+        attrs={
+            "text": "OCIO  ·  ACEScg → ACES 2.0 (sRGB Display)  ·  Data AOVs locked to Raw",
+            "translate": [44.0, 78.0],
+            "scale": [1.0, 1.0],
+            "font_size": 16.0,
+            "color": [168, 230, 207],
+        },
+    )
+
+    # Hero Beauty slot (992x558, <= 1024x576 source so zero LOW RES badge)
+    slot_beauty = _add_exr(h, copper_exr, 44.0, 132.0, 992.0, name="slot_beauty", layer="", colorspace="")
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Label_Beauty",
+        attrs={
+            "text": "BEAUTY  ·  RGBA (ACEScg)",
+            "translate": [44.0, 704.0],
+            "scale": [1.0, 1.0],
+            "font_size": 18.0,
+            "bold": True,
+            "color": [228, 232, 240],
+        },
+    )
+    notes = h.run(
+        "create_node",
+        "annotation_text",
+        "Slate_Notes",
+        attrs={
+            "text": "Lathed copper + right Macbeth chart · brushed anisotropic specular & horizontal relief",
+            "translate": [44.0, 754.0],
+            "scale": [1.0, 1.0],
+            "text_width": 992.0,
+            "font_size": 19.0,
+            "color": [205, 210, 222],
+        },
+    )
+
+    # Static sRGB 24-patch Macbeth ColorChecker reference for quick side-by-side colour checking
+    macbeth_node = _add_exr(h, pack["macbeth_chart"], 44.0, 824.0, 270.0, name="Macbeth_Ref")
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Macbeth_Label",
+        attrs={
+            "text": "MACBETH COLORCHECKER  ·  COLOUR CHECK\nCompare 3D studio chart (ACEScg → ACES 2.0) vs sRGB ref",
+            "translate": [332.0, 842.0],
+            "scale": [1.0, 1.0],
+            "text_width": 700.0,
+            "font_size": 16.0,
+            "color": [196, 204, 220],
+        },
+    )
+
+    # 2x2 AOV Tiles (384x216 each, right column)
+    slot_diffuse = _add_exr(h, copper_exr, 1076.0, 132.0, 384.0, name="slot_diffuse", layer="diffuse", colorspace="")
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Label_Diffuse",
+        attrs={
+            "text": "DIFFUSE  ·  diffuse (ACEScg)",
+            "translate": [1076.0, 358.0],
+            "scale": [1.0, 1.0],
+            "font_size": 15.0,
+            "bold": True,
+            "color": [215, 220, 230],
+        },
+    )
+
+    slot_specular = _add_exr(h, copper_exr, 1492.0, 132.0, 384.0, name="slot_specular", layer="specular", colorspace="")
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Label_Specular",
+        attrs={
+            "text": "SPECULAR  ·  specular (ACEScg)",
+            "translate": [1492.0, 358.0],
+            "scale": [1.0, 1.0],
+            "font_size": 15.0,
+            "bold": True,
+            "color": [215, 220, 230],
+        },
+    )
+
+    slot_normal = _add_exr(h, copper_exr, 1076.0, 422.0, 384.0, name="slot_normal", layer="normal", colorspace="Raw")
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Label_Normal",
+        attrs={
+            "text": "NORMAL  ·  normal (Raw)",
+            "translate": [1076.0, 648.0],
+            "scale": [1.0, 1.0],
+            "font_size": 15.0,
+            "bold": True,
+            "color": [168, 230, 207],
+        },
+    )
+
+    slot_depth = _add_exr(
+        h, copper_exr, 1492.0, 422.0, 384.0, name="slot_depth", layer="Z", colorspace="Raw", exposure=-2.5
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Label_Depth",
+        attrs={
+            "text": "Z-DEPTH  ·  Z (Raw · -2.5 EV)",
+            "translate": [1492.0, 648.0],
+            "scale": [1.0, 1.0],
+            "font_size": 15.0,
+            "bold": True,
+            "color": [168, 230, 207],
+        },
+    )
+
+    # Static lookdev pipeline checklist card (unticked)
+    h.run(
+        "create_node",
+        "annotation_rect",
+        "Checklist_Card",
+        attrs={
+            "translate": [1076.0, 720.0],
+            "size": [800.0, 250.0],
+            "fill_color": [30, 33, 42],
+            "fill_opacity": 0.95,
+            "stroke_color": [64, 70, 86],
+            "thickness": 2.0,
+            "corner_radius": 12.0,
+        },
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Checklist_Text",
+        attrs={
+            "text": (
+                "AOV COLOUR & TEMPLATE RULES\n"
+                "• Colour passes (Beauty, Diffuse, Specular): Input = Auto → ACEScg\n"
+                "• Data passes (Normal, Z-Depth): Input locked to Raw (no tone-map)\n"
+                "• Macbeth ColorChecker: verify neutral grey ramp & ACES 2.0 primaries\n"
+                "• Z-Depth slot pre-baked at -2.5 EV for vivid foreground-to-wall falloff"
+            ),
+            "translate": [1100.0, 742.0],
+            "scale": [1.0, 1.0],
+            "text_width": 752.0,
+            "font_size": 16.0,
+            "color": [186, 194, 210],
+        },
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Footer_Badge",
+        attrs={
+            "text": "pixelRef Asset Look Dev Contact Sheet  ·  Built with Render Areas + EXR View + OCIO",
+            "translate": [44.0, 1030.0],
+            "scale": [1.0, 1.0],
+            "font_size": 14.0,
+            "color": [132, 140, 158],
+        },
+    )
+
+    h.refresh()
+    # Settle all leaf nodes inside the render area
+    to_settle = [n for n in [
+        header, "Badge_OCIO", slot_beauty, "Label_Beauty", notes,
+        macbeth_node, "Macbeth_Label",
+        slot_diffuse, "Label_Diffuse", slot_specular, "Label_Specular",
+        slot_normal, "Label_Normal", slot_depth, "Label_Depth",
+        "Checklist_Card", "Checklist_Text", "Footer_Badge",
+    ]]
+    h.run("backdrops.settle", to_settle)
+    h.run("reorder", ["Checklist_Card"], "back")
+    h.refresh()
+
+    h.run(
+        "templates.make",
+        area,
+        {
+            slot_beauty: {"field": "Beauty", "fit": "contain", "anchor": "center", "upscale": "warn", "lock": False},
+            slot_diffuse: {"field": "Diffuse", "fit": "contain", "anchor": "center", "upscale": "warn", "lock": False},
+            slot_specular: {"field": "Specular", "fit": "contain", "anchor": "center", "upscale": "warn", "lock": False},
+            slot_normal: {"field": "Normal", "fit": "contain", "anchor": "center", "upscale": "warn", "lock": False},
+            slot_depth: {"field": "Depth", "fit": "contain", "anchor": "center", "upscale": "warn", "lock": False},
+        },
+        {
+            header: {
+                "text": "LOOKDEV REVIEW  ·  {{Asset}}  ·  {{Version}}  ·  {{Artist}}",
+                "samples": {"Asset": "Copper Orb", "Version": "v003", "Artist": "Maya Lin"},
+            },
+            notes: "Notes",
+        },
+        {},
+    )
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(template_path))
+
+    # --- 3. Bonus B: Dynamic AOV Grid Template Board (1920x760) ---
+    h.run("file.new")
+    h.refresh()
+    _setup_ocio_acescg(h)
+
+    g_area = h.run("render_area.create", 0, 0, 1920, 760, 1920, 760, title="AOV_Grid_Sheet")
+    h.run("set_attr", g_area, "background", [22, 24, 30])
+    h.refresh()
+
+    g_header = h.run(
+        "create_node",
+        "annotation_text",
+        "Grid_Header",
+        attrs={
+            "text": "AOV BREAKDOWN  ·  Copper Orb  ·  v003",
+            "translate": [44.0, 36.0],
+            "scale": [1.0, 1.0],
+            "font_size": 28.0,
+            "bold": True,
+            "color": [248, 245, 240],
+        },
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Grid_Sub",
+        attrs={
+            "text": "Dynamic AOV Grid  ·  Repeat as a grid accepts any number of AOVs with per-tile layer, colorspace & exposure",
+            "translate": [44.0, 82.0],
+            "scale": [1.0, 1.0],
+            "font_size": 16.0,
+            "color": [168, 230, 207],
+        },
+    )
+
+    grid_specs = [
+        ("Beauty (ACEScg)", "", "", 0.0),
+        ("Diffuse (ACEScg)", "diffuse", "", 0.0),
+        ("Specular (ACEScg)", "specular", "", 0.0),
+        ("Normal (Raw)", "normal", "Raw", 0.0),
+        ("Z-Depth (Raw -2.5 EV)", "Z", "Raw", -2.5),
+    ]
+    g_imgs: list[str] = []
+    g_caps: list[str] = []
+    for idx, (cap_text, layer, cs, exp) in enumerate(grid_specs):
+        gx = 44.0 + idx * 372.0
+        gy = 175.0
+        img_node = _add_exr(
+            h, copper_exr, gx, gy, 344.0, name=f"grid_aov_{idx + 1}", layer=layer, colorspace=cs, exposure=exp
+        )
+        cap_node = h.run(
+            "create_node",
+            "annotation_text",
+            f"grid_cap_{idx + 1}",
+            attrs={
+                "text": cap_text,
+                "translate": [gx, gy + 214.0],
+                "scale": [1.0, 1.0],
+                "font_size": 16.0,
+                "bold": True,
+                "color": [224, 228, 238],
+            },
+        )
+        g_imgs.append(img_node)
+        g_caps.append(cap_node)
+
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Grid_Footer",
+        attrs={
+            "text": "Fill from aov_grid_shot.json via Load Inputs… or `python -m pixelref render wf01_aov_grid.pxref --inputs aov_grid_shot.json`",
+            "translate": [44.0, 680.0],
+            "scale": [1.0, 1.0],
+            "font_size": 15.0,
+            "color": [140, 148, 165],
+        },
+    )
+
+    h.refresh()
+    h.run("backdrops.settle", [g_header, "Grid_Sub", "Grid_Footer", *g_imgs, *g_caps])
+    h.refresh()
+    h.run(
+        "templates.make",
+        g_area,
+        {},
+        {g_header: {"text": "AOV BREAKDOWN  ·  {{Shot}}", "samples": {"Shot": "Copper Orb  ·  v003"}}},
+        {"AOVs": {"nodes": g_imgs, "captions": g_caps, "fit": "contain", "anchor": "center", "upscale": "warn"}},
+    )
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(grid_path))
+
+    return start_path, basic_path, template_path, grid_path
+
+
 BUILDERS = {
     "ep01": _build_ep01,
     "ep02": _build_ep02,
     "ep03": _build_ep03,
+    "wf01": _build_wf01,
 }
 
 
@@ -431,6 +937,8 @@ def build_episode_boards(ep_id: str | None = None, force_assets: bool = False,
 
     h = Harness()
     assets = ensure_all_sample_assets(force=force_assets)
+    if ep_id in (None, "wf01"):
+        ensure_aov_pack(force=force_assets)
     outputs: list[Path] = []
     try:
         for tid in targets:

@@ -28,6 +28,7 @@ SUPPORTED_ACTIONS = frozenset({
     "smooth_scale",
     "smooth_rotate",
     "smooth_crop",
+    "duplicate_node",
     "context_menu_search",
     "show_shortcuts_dialog",
     "popup_panel",
@@ -47,9 +48,21 @@ SUPPORTED_ACTIONS = frozenset({
     "drag",
     "key",
     "toggle_panel",
+    "hide_panels",
     "highlight_widget",
     "highlight_node",
     "wait",
+    "wait_until",
+    "ensure_inspector",
+    "set_exr_view",
+    "show_make_template",
+    "show_fill_template",
+    "show_batch_dialog",
+    "show_render_preview",
+    "draw_render_area",
+    "rename_render_area_tab",
+    "click_inspector_control",
+    "create_text_typed",
 })
 
 # Mouse / pointer gestures that are not registered as QKeySequence shortcuts in Keymap.
@@ -95,6 +108,10 @@ class BeatSpec:
     gif_duration: float = 0.0
     gif_fps: int = 12
     gif_width: int = 960
+    title: str = ""
+    step_md: str = ""
+    director_note: str = ""
+    callout: str = ""
     actions: list[ActionSpec] = field(default_factory=list)
 
 
@@ -114,6 +131,7 @@ class EpisodeSpec:
     path: Path
     tags: list[str] = field(default_factory=list)
     summary: str = ""
+    tts_style: str = ""
 
 
 @dataclass
@@ -228,6 +246,10 @@ def load_episode(ep_id_or_slug: str) -> EpisodeSpec:
                 gif_duration=float(raw.get("gif_duration", 0.0)),
                 gif_fps=int(raw.get("gif_fps", 12)),
                 gif_width=int(raw.get("gif_width", 960)),
+                title=str(raw.get("title", "")).strip(),
+                step_md=str(raw.get("step_md", "")).strip(),
+                director_note=str(raw.get("director_note", "")).strip(),
+                callout=str(raw.get("callout", "")).strip(),
                 actions=actions,
             )
         )
@@ -246,6 +268,7 @@ def load_episode(ep_id_or_slug: str) -> EpisodeSpec:
         path=yaml_path,
         tags=list(data.get("tags", [])),
         summary=str(data.get("summary", "")).strip(),
+        tts_style=str(data.get("tts_style", "")).strip(),
     )
 
 

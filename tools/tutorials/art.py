@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 from typing import Any
+
+if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -530,6 +534,8 @@ def render_thumbnail(
     subtitle: str,
     out_path: Path,
     theme: dict[str, str] | None = None,
+    *,
+    badge_text: str | None = None,
 ) -> Path:
     """Create a bright, legible 1280x720 YouTube thumbnail."""
     theme = theme or DEFAULT_THEME
@@ -574,22 +580,41 @@ def render_thumbnail(
     p.drawRoundedRect(ep_rect, 31, 31)
     p.setFont(_font(28, bold=True))
     p.setPen(_c(theme, "charcoal"))
-    p.drawText(ep_rect, Qt.AlignCenter, f"EP {ep_num:02d}")
+    p.drawText(ep_rect, Qt.AlignCenter, badge_text or f"EP {ep_num:02d}")
 
     logo_path = ROOT / "pixelref" / "resources" / "logo_256.png"
     if logo_path.exists():
         p.drawImage(QRectF(255, 58, 70, 70), QImage(str(logo_path)))
 
-    p.setFont(_font(52, bold=True))
-    p.drawText(QRectF(56, 152, 430, 290), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, title)
+    title_font = _font(52, bold=True)
+    for tsize in range(52, 30, -2):
+        title_font = _font(tsize, bold=True)
+        p.setFont(title_font)
+        if (
+            p.boundingRect(QRectF(0, 0, 430, 400), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, title).height()
+            <= 285
+        ):
+            break
+    p.setFont(title_font)
+    p.drawText(QRectF(56, 152, 430, 295), Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap, title)
 
-    sub_rect = QRectF(56, 468, 430, 92)
+    sub_font = _font(20, bold=True)
+    text_h = 0.0
+    for fsize in range(20, 13, -1):
+        sub_font = _font(fsize, bold=True)
+        p.setFont(sub_font)
+        text_h = p.boundingRect(
+            QRectF(0, 0, 394, 400), Qt.AlignCenter | Qt.TextWordWrap, subtitle
+        ).height()
+        if text_h <= 108:
+            break
+    sub_rect = QRectF(56, 464, 430, max(92.0, min(144.0, text_h + 36.0)))
     p.setPen(QPen(_c(theme, "charcoal"), 4))
     p.setBrush(_c(theme, "mint"))
     p.drawRoundedRect(sub_rect, 24, 24)
-    p.setFont(_font(22, bold=True))
+    p.setFont(sub_font)
     p.setPen(_c(theme, "charcoal"))
-    p.drawText(sub_rect.adjusted(18, 6, -18, -6), Qt.AlignCenter | Qt.TextWordWrap, subtitle)
+    p.drawText(sub_rect.adjusted(18, 12, -18, -12), Qt.AlignCenter | Qt.TextWordWrap, subtitle)
 
     _draw_mascot_cat(p, 1145, 590, 190, theme)
     _draw_sparkle(p, 520, 82, 24, _c(theme, "berry"))

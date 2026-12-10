@@ -1,0 +1,12 @@
+{
+  "file": "jade_v002",
+  "Asset": "Jade Orb",
+  "Version": "v002",
+  "Artist": "Maya Lin",
+  "Notes": "Fluted emerald jade on plinth + left Macbeth chart \u00b7 clearcoat ribbons & subsurface",
+  "Beauty": "orb_jade_v002.exr",
+  "Diffuse": "orb_jade_v002.exr",
+  "Specular": "orb_jade_v002.exr",
+  "Normal": "orb_jade_v002.exr",
+  "Depth": "orb_jade_v002.exr"
+}

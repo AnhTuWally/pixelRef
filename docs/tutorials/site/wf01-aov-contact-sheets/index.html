@@ -1,0 +1,1328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Asset Look Dev Contact Sheet — pixelRef Storyboard &amp; Tutorial</title>
+  <style>
+    :root {
+      --bg: #12141a;
+      --panel: #191c25;
+      --card: #1f232e;
+      --border: #2e3445;
+      --text: #eef1f7;
+      --muted: #9aa4b8;
+      --peach: #ffb4a2;
+      --mint: #a8e6cf;
+      --butter: #ffe08a;
+      --lavender: #cdb4db;
+      --accent: #e67846;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    a { color: var(--mint); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: #141720;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0.1em 0.38em;
+      color: var(--butter);
+    }
+    pre {
+      background: #101218;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.84rem;
+      line-height: 1.5;
+    }
+    pre code { border: none; padding: 0; background: transparent; color: #dbe3f3; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 24px;
+      background: rgba(18, 20, 26, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .badge {
+      background: rgba(230, 120, 70, 0.18);
+      color: var(--peach);
+      border: 1px solid rgba(230, 120, 70, 0.45);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .brand-title { font-weight: 700; font-size: 0.98rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mode-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .segmented {
+      display: inline-flex;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.85rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+    .seg-btn.active { background: var(--accent); color: #fff; }
+    .btn-ghost {
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .btn-ghost:hover { border-color: var(--mint); }
+    .shell {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      max-width: 1460px;
+      margin: 0 auto;
+      gap: 28px;
+      padding: 24px;
+    }
+    .sidebar {
+      position: sticky;
+      top: 76px;
+      align-self: start;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      max-height: calc(100vh - 100px);
+      overflow-y: auto;
+    }
+    .side-head {
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin: 4px 0 10px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      color: var(--text);
+      font-size: 0.86rem;
+      margin-bottom: 3px;
+    }
+    .nav-link:hover { background: rgba(255, 255, 255, 0.05); text-decoration: none; }
+    .nav-link.bonus .nav-dot { background: rgba(205, 180, 219, 0.2); color: var(--lavender); }
+    .nav-dot {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      background: rgba(168, 230, 207, 0.14);
+      color: var(--mint);
+    }
+    .pack-box {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      font-size: 0.83rem;
+    }
+    .pack-box ul { margin: 6px 0 0; padding-left: 16px; }
+    .pack-box li { margin-bottom: 5px; }
+    .main { min-width: 0; }
+    .hero {
+      background: linear-gradient(145deg, #1b1f2b, #161821);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 26px;
+      margin-bottom: 28px;
+    }
+    .hero h1 { margin: 0 0 8px; font-size: 1.85rem; line-height: 1.25; }
+    .hero-sub { margin: 0 0 14px; color: var(--muted); font-size: 1.02rem; }
+    .hero-meta { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+    .meta-pill {
+      background: #12151d;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .hero-shot img {
+      width: 100%;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      display: block;
+    }
+    .chapter-block { margin-bottom: 36px; }
+    .chapter-title {
+      font-size: 1.35rem;
+      margin: 0 0 14px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      color: var(--butter);
+    }
+    .bonus-block .chapter-title { color: var(--lavender); }
+    .beat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 22px;
+    }
+    .beat-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 18px;
+      background: rgba(255, 255, 255, 0.02);
+      border-bottom: 1px solid var(--border);
+    }
+    .step-num {
+      background: rgba(255, 180, 162, 0.16);
+      color: var(--peach);
+      font-weight: 700;
+      font-size: 0.78rem;
+      padding: 3px 9px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .beat-head h3 { margin: 0; font-size: 1.06rem; }
+    .beat-media { background: #0f1117; border-bottom: 1px solid var(--border); }
+    .media-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      background: #141720;
+      border-bottom: 1px solid var(--border);
+    }
+    .media-pill {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(168, 230, 207, 0.15);
+      color: var(--mint);
+    }
+    .keycap {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: #232838;
+      border: 1px solid #3c435a;
+      color: var(--butter);
+    }
+    .media-toggle {
+      margin-left: auto;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 0.78rem;
+      padding: 3px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .media-toggle:hover { color: var(--text); border-color: var(--mint); }
+    .shot-img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: contain; margin: 0 auto; }
+    .zoomable { cursor: zoom-in; }
+    .beat-body { padding: 16px 20px; }
+    .beat-body p { margin: 0 0 10px; }
+    .beat-body ol, .beat-body ul { margin: 6px 0 12px; padding-left: 22px; }
+    .beat-body li { margin-bottom: 5px; }
+    .callout {
+      background: rgba(168, 230, 207, 0.08);
+      border-left: 3px solid var(--mint);
+      padding: 10px 14px;
+      border-radius: 0 8px 8px 0;
+      margin-top: 10px;
+      font-size: 0.92rem;
+    }
+    .sb-only { display: none; }
+    body.storyboard-mode .sb-only { display: block; }
+    .sb-drawer {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 10px;
+      background: #141720;
+      border: 1px dashed #3f4760;
+    }
+    .sb-meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+    .sb-id { font-family: var(--mono); font-size: 0.8rem; color: var(--lavender); font-weight: 700; }
+    .sb-time { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); }
+    .sb-status {
+      margin-left: auto;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font: inherit;
+      font-size: 0.82rem;
+    }
+    .director-note { font-size: 0.88rem; color: var(--peach); margin: 0 0 8px; }
+    .narration-box {
+      background: #191d28;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .narration-label {
+      display: block;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .narration-box p { margin: 0; font-size: 0.92rem; color: #e8ecf5; }
+    .sb-comment {
+      width: 100%;
+      background: #0f1117;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 10px;
+      color: var(--text);
+      font: inherit;
+      font-size: 0.85rem;
+    }
+    .section-lead { color: var(--muted); margin-top: 0; }
+    .gallery-grid, .compare-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 16px;
+      margin: 16px 0 24px;
+    }
+    .render-card {
+      margin: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .render-card img { width: 100%; display: block; }
+    .render-card figcaption { padding: 10px 12px; font-size: 0.86rem; color: var(--muted); }
+    .pill-ok { color: var(--mint); font-weight: 700; margin-right: 6px; }
+    .pill-warn { color: var(--peach); font-weight: 700; margin-right: 6px; }
+    .compare-panel, .cli-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-top: 20px;
+    }
+    .compare-panel h3, .cli-panel h3 { margin: 0 0 8px; }
+    .json-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: none;
+      place-items: center;
+      background: rgba(8, 10, 14, 0.92);
+      padding: 24px;
+    }
+    .lightbox.open { display: grid; }
+    .lightbox img { max-width: 94vw; max-height: 90vh; border-radius: 10px; border: 1px solid var(--border); }
+    @media (max-width: 920px) {
+      .shell { grid-template-columns: 1fr; }
+      .sidebar { position: static; max-height: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="badge">STAGE 1 STORYBOARD</span>
+      <span class="brand-title">Asset Look Dev Contact Sheet</span>
+    </div>
+    <div class="mode-controls">
+      <div class="segmented" role="group" aria-label="View mode">
+        <button type="button" class="seg-btn active" id="btn-artist">Artist Guide</button>
+        <button type="button" class="seg-btn" id="btn-storyboard">Video Storyboard</button>
+      </div>
+      <button type="button" class="btn-ghost sb-only" id="btn-export-notes">Copy Review Notes</button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="side-head">Chapters (15 Shots · ~4:22)</div>
+      <a class="nav-link" href="#ch-overview"><span class="nav-dot">1</span><span>Intro: Asset Look Dev Contact Sheet</span></a><a class="nav-link" href="#ch-render_area_basics"><span class="nav-dot">2</span><span>1. Create &amp; Configure a Render Area</span></a><a class="nav-link" href="#ch-simple_template"><span class="nav-dot">3</span><span>2. Simple Example: Build &amp; Fill a Basic Template</span></a><a class="nav-link" href="#ch-macbeth_aovs_batch"><span class="nav-dot">4</span><span>3. Expand Into Macbeth Chart, AOVs &amp; Batch Multi-EXR</span></a><a class="nav-link" href="#ch-outro"><span class="nav-dot">5</span><span>Wrap-Up: Happy Lookdeving!</span></a>
+      <a class="nav-link" href="#batch-gallery"><span class="nav-dot">★</span><span>Batch Outputs &amp; OCIO</span></a>
+      <div class="sb-only pack-box" id="sb-progress">Storyboard review: 0 / 15 approved</div>
+      <div class="pack-box">
+        <div class="side-head">Practice Pack Files</div>
+        <ul>
+          <li><a href="../../boards/wf01_basic.pxref">wf01_basic.pxref</a> (basic starter)</li>
+          <li><a href="../../boards/wf01_start.pxref">wf01_start.pxref</a> (AOV starter)</li>
+          <li><a href="../../boards/wf01_template.pxref">wf01_template.pxref</a> (template)</li>
+          <li><a href="../../boards/wf01_aov_grid.pxref">wf01_aov_grid.pxref</a> (dynamic grid)</li>
+          <li><a href="../../assets/aov_pack/lookdev_batch.json">lookdev_batch.json</a></li>
+          <li><a href="../../assets/aov_pack/lookdev_batch.csv">lookdev_batch.csv</a></li>
+          <li><a href="../../assets/aov_pack/aov_grid_shot.json">aov_grid_shot.json</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="main">
+      <section class="hero">
+        <h1>Asset Look Dev Contact Sheet</h1>
+        <p class="hero-sub">From a simple Render Area template to Macbeth checks &amp; multi-AOV batches</p>
+        <div class="hero-meta">
+          <span class="meta-pill">1920 × 1080 Contact Sheet</span>
+          <span class="meta-pill">OCIO ACEScg → ACES 2.0 + Raw AOVs</span>
+          <span class="meta-pill">15 Animated Storyboard Shots</span>
+          <span class="meta-pill">Est. Video Runtime: ~4:22</span>
+        </div>
+        <div class="hero-shot"><img class="zoomable" src="../../images/wf01/10_zdepth_exposure.webp" alt="Asset Look Dev Contact Sheet" /></div>
+      </section>
+
+      
+        <section class="chapter-block" id="ch-overview">
+          <h2 class="chapter-title">Intro: Asset Look Dev Contact Sheet</h2>
+          
+            <article class="beat-card" id="beat-b01_intro_card">
+              <div class="beat-head">
+                <span class="step-num">Step 01</span>
+                <h3>Asset Look Dev Contact Sheet</h3>
+              </div>
+              
+              <div class="beat-body">
+                <p>Welcome! Today you&#x27;ll start on a blank canvas, build one simple reusable <strong>Render Area Template</strong>, and then expand that exact sheet with a <strong>24-patch Macbeth ColorChecker</strong>, <strong>5 OCIO/Raw AOV passes</strong>, and <strong>Batch Multi-EXR</strong> rendering.</p>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b01_intro_card">
+                <div class="sb-meta">
+                  <span class="sb-id">b01_intro_card</span>
+                  <span class="sb-time">0:00 – 0:14 (13.6s)</span>
+                  <select class="sb-status" data-beat="b01_intro_card" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Bright pastel title slate introducing Asset Look Dev Contact Sheet.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Hey there! Want crisp, colour-managed Look Dev Contact Sheets in seconds? Let&#x27;s build one reusable template, add a Macbeth chart and AOV passes, and batch-render multiple EXRs!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b01_intro_card"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+        </section>
+        <section class="chapter-block" id="ch-render_area_basics">
+          <h2 class="chapter-title">1. Create &amp; Configure a Render Area</h2>
+          
+            <article class="beat-card" id="beat-b02_search_render_area">
+              <div class="beat-head">
+                <span class="step-num">Step 02</span>
+                <h3>Step 1 · Right-Click Search “render” &amp; Draw a Render Area</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/01_search_render_area.gif" data-still="../../images/wf01/01_search_render_area.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/01_search_render_area.gif"
+                       alt="Step 1 · Right-Click Search “render” &amp; Draw a Render Area" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>What is a <strong>Render Area</strong>? It is an export window on your infinite canvas—anything sitting inside the frame exports as one flat image at an exact pixel resolution, while the orange tab and border stay excluded.</p>
+<p><strong>Quickest way from a blank board (with side panels tucked via <code>Tab</code>):</strong></p>
+<ol>
+<li><strong>Right-click</strong> anywhere on the canvas to open the context menu with search focused.</li>
+<li>Type <strong><code>render</code></strong> and click <strong>Render Area</strong> from the filtered results.</li>
+<li><strong>Left-drag</strong> across the canvas to draw your frame (dragging a handle later resizes the frame visually without changing its export pixel dimensions).</li>
+</ol>
+                <div class="callout"><strong>Pipeline Note:</strong> Dragging a corner or edge handle only resizes the frame visually on your canvas—its output resolution in pixels stays whatever you configure in the Attribute Editor.</div>
+                
+              <div class="sb-only sb-drawer" data-beat="b02_search_render_area">
+                <div class="sb-meta">
+                  <span class="sb-id">b02_search_render_area</span>
+                  <span class="sb-time">0:14 – 0:29 (15.7s)</span>
+                  <select class="sb-status" data-beat="b02_search_render_area" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Blank board (right panels tucked) -&gt; right-click menu search typing &#x27;render&#x27; -&gt; click Render Area -&gt; drag out dashed orange frame -&gt; highlight tab -&gt; resize edge.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Let&#x27;s jump straight onto a blank canvas! Right-click anywhere, type &quot;render&quot;, and click Render Area. Now drag across your board to draw a frame — a Render Area is your magic export window, so anything inside exports at an exact pixel size!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b02_search_render_area"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b03_config_title_preset">
+              <div class="beat-head">
+                <span class="step-num">Step 03</span>
+                <h3>Step 2 · Name the Tab &amp; Set Output Resolution</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/02_config_title_preset.gif" data-still="../../images/wf01/02_config_title_preset.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/02_config_title_preset.gif"
+                       alt="Step 2 · Name the Tab &amp; Set Output Resolution" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Select the <strong>Render Area</strong> to open its settings in the <strong>Attribute Editor</strong> (<strong>Render</strong>):</p>
+<ul>
+<li><strong>Title:</strong> Double-click the orange tab (e.g. <code>Lookdev_AOV_Sheet</code>) to name both the frame on your board and its exported file.</li>
+<li><strong>Preset &amp; Width / Height:</strong> Choose <strong>Square 2048 × 2048</strong>, <strong>HD 1920 × 1080</strong>, <strong>4K</strong>, or enter custom pixel dimensions.</li>
+</ul>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b03_config_title_preset">
+                <div class="sb-meta">
+                  <span class="sb-id">b03_config_title_preset</span>
+                  <span class="sb-time">0:29 – 0:46 (16.3s)</span>
+                  <select class="sb-status" data-beat="b03_config_title_preset" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Attribute Editor soloed on Render Area -&gt; double-click orange tab -&gt; Lookdev_AOV_Sheet -&gt; switch Preset Square 2048x2048 -&gt; HD 1920x1080.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Click the Render Area to pop open its settings in the Attribute Editor, and double-click the orange tab to name your export! Under Render, you can pick a preset like Square or HD 1920 by 1080, or type in custom pixel dimensions.</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b03_config_title_preset"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b04_config_orient_bg">
+              <div class="beat-head">
+                <span class="step-num">Step 04</span>
+                <h3>Step 3 · Flip Orientation &amp; Set Background / Transparent</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/03_config_orient_bg.gif" data-still="../../images/wf01/03_config_orient_bg.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/03_config_orient_bg.gif"
+                       alt="Step 3 · Flip Orientation &amp; Set Background / Transparent" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Fine-tune the frame shape and backdrop in the <strong>Attribute Editor</strong>:</p>
+<ul>
+<li><strong>Orientation:</strong> Click between <strong>Horizontal</strong> (landscape sheets) and <strong>Vertical</strong> (turntable strips or portrait sheets).</li>
+<li><strong>Background &amp; Transparent:</strong> Toggle <strong>Transparent</strong> for clean alpha cutouts, or set a neutral dark slate <strong>Background</strong> (<code>#16181E</code>) so lookdev highlights shine.</li>
+</ul>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b04_config_orient_bg">
+                <div class="sb-meta">
+                  <span class="sb-id">b04_config_orient_bg</span>
+                  <span class="sb-time">0:46 – 1:02 (16.5s)</span>
+                  <select class="sb-status" data-beat="b04_config_orient_bg" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Attribute Editor soloed -&gt; flip Orientation Vertical -&gt; Horizontal -&gt; toggle Transparent -&gt; dark slate Background #16181E.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Love switching layouts? Flip Orientation between Vertical and Horizontal with a single click! And down in Attributes, toggle Transparent for crisp alpha exports, or pick a clean dark slate Background so your lookdev really shines!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b04_config_orient_bg"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+        </section>
+        <section class="chapter-block" id="ch-simple_template">
+          <h2 class="chapter-title">2. Simple Example: Build &amp; Fill a Basic Template</h2>
+          
+            <article class="beat-card" id="beat-b05_simple_drop_title">
+              <div class="beat-head">
+                <span class="step-num">Step 05</span>
+                <h3>Step 4 · Simple Example: Drop Hero Render &amp; Add Header</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    <span class="keycap">Drag &amp; Drop</span>
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/04_simple_drop_title.gif" data-still="../../images/wf01/04_simple_drop_title.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/04_simple_drop_title.gif"
+                       alt="Step 4 · Simple Example: Drop Hero Render &amp; Add Header" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Tuck the side panels away (<code>Tab</code>) for a spacious canvas and build <strong>one simple contact sheet</strong> inside <code>Lookdev_AOV_Sheet</code> (starting with <a href="../../boards/wf01_basic.pxref" target="_blank" rel="noopener">wf01_basic.pxref</a>):</p>
+<ol>
+<li>Drag <code>orb_copper_v003.exr</code> onto the left hero slot (<code>992 × 558</code>).</li>
+<li>Press <strong><code>T</code></strong> to add a clean review header (<code>LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin</code>) at the top.</li>
+<li>Both automatically settle into your Render Area for export (<code>Ctrl + Alt + E</code>).</li>
+</ol>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b05_simple_drop_title">
+                <div class="sb-meta">
+                  <span class="sb-id">b05_simple_drop_title</span>
+                  <span class="sb-time">1:02 – 1:18 (16.0s)</span>
+                  <select class="sb-status" data-beat="b05_simple_drop_title" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Side panels tucked -&gt; drag copper_v003 EXR into left hero slot -&gt; press T to create &amp; type review header -&gt; settle into Lookdev_AOV_Sheet.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Awesome! Now let&#x27;s tuck those side panels away and build a simple contact sheet inside! Drag our lathed copper orb EXR into the left half of the frame, then type a clean review header at the top — they join your Render Area automatically!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b05_simple_drop_title"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b06_simple_make_template">
+              <div class="beat-head">
+                <span class="step-num">Step 06</span>
+                <h3>Step 5 · Right-Click Render Area → Make Template (2 Fields)</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/05_simple_make_template.gif" data-still="../../images/wf01/05_simple_make_template.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/05_simple_make_template.gif"
+                       alt="Step 5 · Right-Click Render Area → Make Template (2 Fields)" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <ol>
+<li><strong>Right-click</strong> inside <code>Lookdev_AOV_Sheet</code> (or search <code>make template</code>) → <strong>Make Template…</strong>.</li>
+<li><strong>Untick</strong> the elements you want to keep static (<code>Badge_OCIO</code>, labels), keep <strong><code>Slate_Header</code></strong> (<code>Asset</code>) and <strong><code>slot_beauty</code></strong> (<code>Beauty</code>) ticked.</li>
+<li>Click <strong>Make Template</strong>—purple dashed field badges (<code>T Asset</code> and <code>▣ Beauty</code>) show your sheet is ready to reuse!</li>
+</ol>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b06_simple_make_template">
+                <div class="sb-meta">
+                  <span class="sb-id">b06_simple_make_template</span>
+                  <span class="sb-time">1:18 – 1:37 (18.5s)</span>
+                  <select class="sb-status" data-beat="b06_simple_make_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu inside Lookdev_AOV_Sheet searching &#x27;make template&#x27; -&gt; MakeTemplateDialog unticking static elements &amp; naming Asset + Beauty -&gt; purple dashed outlines.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Here&#x27;s the best part — turn it into a reusable template! Right-click inside the Render Area, pick Make Template, untick the elements you want to keep static, name your Asset and Beauty slots, and confirm! Those purple dashed outlines mean your sheet is officially ready to reuse!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b06_simple_make_template"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b07_simple_fill_template">
+              <div class="beat-head">
+                <span class="step-num">Step 07</span>
+                <h3>Step 6 · Right-Click Canvas → Fill Template Live Swap</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/06_simple_fill_template.gif" data-still="../../images/wf01/06_simple_fill_template.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/06_simple_fill_template.gif"
+                       alt="Step 6 · Right-Click Canvas → Fill Template Live Swap" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <ol>
+<li><strong>Right-click</strong> empty canvas (or border) → <strong>Fill Template…</strong>.</li>
+<li>Type a new Jade Orb title into <strong><code>Asset</code></strong>: <code>LOOKDEV REVIEW  ·  Jade Orb  ·  v002  ·  Maya Lin</code>.</li>
+<li>Drag <code>orb_jade_v002.exr</code> onto the <strong><code>Beauty</code></strong> drop well—everything updates live without shifting a single pixel!</li>
+</ol>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b07_simple_fill_template">
+                <div class="sb-meta">
+                  <span class="sb-id">b07_simple_fill_template</span>
+                  <span class="sb-time">1:37 – 1:54 (17.8s)</span>
+                  <select class="sb-status" data-beat="b07_simple_fill_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;fill template&#x27; -&gt; FillForm typing Jade Orb title -&gt; dragging orb_jade_v002.exr onto Beauty well.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Let&#x27;s test it right away! Right-click the canvas and open Fill Template. Type a fresh Jade Orb title into Asset, then drop orb_jade_v002 dot exr onto the Beauty well — boom, your sheet swaps live without shifting a single pixel!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b07_simple_fill_template"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+        </section>
+        <section class="chapter-block" id="ch-macbeth_aovs_batch">
+          <h2 class="chapter-title">3. Expand Into Macbeth Chart, AOVs &amp; Batch Multi-EXR</h2>
+          
+            <article class="beat-card" id="beat-b08_add_macbeth">
+              <div class="beat-head">
+                <span class="step-num">Step 08</span>
+                <h3>Step 7 · Expand the Same Sheet: Add a Macbeth ColorChecker</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    <span class="keycap">Drag &amp; Drop</span>
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/07_add_macbeth.gif" data-still="../../images/wf01/07_add_macbeth.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/07_add_macbeth.gif"
+                       alt="Step 7 · Expand the Same Sheet: Add a Macbeth ColorChecker" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Now build directly on that same <code>Lookdev_AOV_Sheet</code> for calibrated studio lookdev:</p>
+<ol>
+<li>Drag <a href="../../assets/aov_pack/macbeth_chart.png" target="_blank" rel="noopener">macbeth_chart.png</a> onto the bottom-left (<code>[44, 824]</code>) below <code>slot_beauty</code>.</li>
+<li>Compare your static 24-patch sRGB reference chart side by side with the 3D ColorChecker inside every EXR!</li>
+</ol>
+                <div class="callout"><strong>Pipeline Note:</strong> Comparing the 3D studio Macbeth chart inside each ACEScg EXR against your static sRGB Macbeth chart lets supervisors verify colour conversion at a glance.</div>
+                
+              <div class="sb-only sb-drawer" data-beat="b08_add_macbeth">
+                <div class="sb-meta">
+                  <span class="sb-id">b08_add_macbeth</span>
+                  <span class="sb-time">1:54 – 2:09 (14.6s)</span>
+                  <select class="sb-status" data-beat="b08_add_macbeth" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; drag macbeth_chart.png to bottom-left below Beauty -&gt; highlight reference chart and hover 3D chart inside EXR.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Now let&#x27;s supercharge that exact same sheet for full studio lookdev! Drag our 24-patch Macbeth ColorChecker chart right below Beauty so supervisors can compare it side by side with the 3D chart inside every EXR!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b08_add_macbeth"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b09_board_ocio">
+              <div class="beat-head">
+                <span class="step-num">Step 09</span>
+                <h3>Step 8 · Lock Board-Saved OCIO (ACEScg → ACES 2.0)</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/08_board_ocio.gif" data-still="../../images/wf01/08_board_ocio.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/08_board_ocio.gif"
+                       alt="Step 8 · Lock Board-Saved OCIO (ACEScg → ACES 2.0)" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Click empty canvas to open <strong>Canvas → Colour</strong> in the <strong>Attribute Editor</strong>:</p>
+<ul>
+<li><strong>EXR view:</strong> <code>OCIO</code></li>
+<li><strong>Default input:</strong> <code>ACEScg</code></li>
+<li><strong>View:</strong> <code>ACES 2.0 - SDR 100 nits (Rec.709)</code></li>
+<li>Tick <strong>Save with this board</strong> so every team render matches your studio pipeline automatically.</li>
+</ul>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b09_board_ocio">
+                <div class="sb-meta">
+                  <span class="sb-id">b09_board_ocio</span>
+                  <span class="sb-time">2:09 – 2:25 (15.6s)</span>
+                  <select class="sb-status" data-beat="b09_board_ocio" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Click empty canvas -&gt; Attribute Editor Canvas Colour -&gt; EXR view OCIO, ACEScg input, ACES 2.0 view, Save with this board.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Click empty canvas for Canvas Colour! Set EXR view to OCIO, choose ACEScg into ACES 2.0, and tick Save with this board — so every render looks rock-solid and matches your studio pipeline!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b09_board_ocio"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b10_pick_aov_passes">
+              <div class="beat-head">
+                <span class="step-num">Step 10</span>
+                <h3>Step 9 · Pick Each AOV Pass in EXR View &amp; Lock Normal to Raw</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/09_pick_aov_passes.gif" data-still="../../images/wf01/09_pick_aov_passes.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/09_pick_aov_passes.gif"
+                       alt="Step 9 · Pick Each AOV Pass in EXR View &amp; Lock Normal to Raw" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Duplicate your EXR into four right-side tiles (<a href="../../boards/wf01_template.pxref" target="_blank" rel="noopener">wf01_template.pxref</a>), press <strong><code>Tab</code></strong> to open the Attribute Editor, and pick each pass in <strong>EXR View</strong>:</p>
+<ol>
+<li>Select <strong>Diffuse</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>diffuse</code></strong> <em>(keeps <strong>Auto (ACEScg)</strong>)</em>.</li>
+<li>Select <strong>Specular</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>specular</code></strong> <em>(keeps <strong>Auto (ACEScg)</strong>)</em>.</li>
+<li>Select <strong>Normal</strong> → open <strong>Layer</strong> dropdown → pick <strong><code>normal</code></strong>, then open <strong>Input</strong> → lock to <strong><code>Utility / Raw</code></strong> <em>(prevents ACES tone-mapping from bending vectors)</em>.</li>
+</ol>
+                <div class="callout"><strong>Pipeline Note:</strong> Always set data passes (Normal, Z-Depth) to Input = Utility / Raw in EXR View so ACES colour conversion stays accurate on Beauty, Diffuse, and Specular without distorting vectors.</div>
+                
+              <div class="sb-only sb-drawer" data-beat="b10_pick_aov_passes">
+                <div class="sb-meta">
+                  <span class="sb-id">b10_pick_aov_passes</span>
+                  <span class="sb-time">2:25 – 2:49 (23.9s)</span>
+                  <select class="sb-status" data-beat="b10_pick_aov_passes" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Duplicate and resize Beauty into 4 right-side tiles -&gt; press Tab to open Attribute Editor on EXR View -&gt; open Layer dropdown live to pick diffuse, specular, normal, and Input dropdown for Utility / Raw.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Now let&#x27;s duplicate the EXR into four tiles on the right, press Tab to open the Attribute Editor, and pick each render pass right in EXR View! Open Layer and switch the first tile to diffuse, and the next to specular — both keep Auto ACEScg. Then pick the normal layer, and open Input to lock Normal to Utility Raw so vectors never tone-map!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b10_pick_aov_passes"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b11_zdepth_exposure">
+              <div class="beat-head">
+                <span class="step-num">Step 11</span>
+                <h3>Step 10 · Pick Z-Depth Pass, Set Raw &amp; Dial Exposure in EXR View</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/10_zdepth_exposure.gif" data-still="../../images/wf01/10_zdepth_exposure.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/10_zdepth_exposure.gif"
+                       alt="Step 10 · Pick Z-Depth Pass, Set Raw &amp; Dial Exposure in EXR View" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Select the <strong>Z-Depth</strong> tile and configure <strong>EXR View</strong>:</p>
+<ol>
+<li>Open <strong>Layer</strong> and pick <strong><code>Z</code></strong>.</li>
+<li>Open <strong>Input</strong> and switch to <strong><code>Utility / Raw</code></strong>.</li>
+<li>Adjust <strong>Exposure</strong> down to <strong><code>-2.5 EV</code></strong> right in the <strong>EXR View</strong> panel until foreground-to-background depth gradients read cleanly!</li>
+</ol>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b11_zdepth_exposure">
+                <div class="sb-meta">
+                  <span class="sb-id">b11_zdepth_exposure</span>
+                  <span class="sb-time">2:49 – 3:07 (18.6s)</span>
+                  <select class="sb-status" data-beat="b11_zdepth_exposure" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Select slot_depth -&gt; open EXR View Layer dropdown for Z -&gt; open Input dropdown for Utility / Raw -&gt; adjust Exposure control down to -2.5 EV in inspector (no bracket hotkey).</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>For the Z-Depth tile, pick the Z layer in EXR View and switch Input to Utility Raw too! Since linear depth starts bright white at zero stops, dial Exposure down to minus 2.5 right here in the Attribute Editor until the foreground and background depth gradient pops cleanly!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b11_zdepth_exposure"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b12_update_template">
+              <div class="beat-head">
+                <span class="step-num">Step 12</span>
+                <h3>Step 11 · Right-Click → Edit Template: Keep 5 AOVs &amp; Static Macbeth</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/11_update_template.gif" data-still="../../images/wf01/11_update_template.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/11_update_template.gif"
+                       alt="Step 11 · Right-Click → Edit Template: Keep 5 AOVs &amp; Static Macbeth" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <ol>
+<li><strong>Right-click</strong> the <code>Lookdev_AOV_Sheet</code> border → <strong>Edit Template…</strong>.</li>
+<li>Keep all 5 EXR slots ticked (<strong><code>Beauty</code></strong>, <strong><code>Diffuse</code></strong>, <strong><code>Specular</code></strong>, <strong><code>Normal</code></strong>, <strong><code>Depth</code></strong>) and tokenize header words with <strong>Pick Words…</strong>.</li>
+<li>Leave <strong><code>Macbeth_Ref</code></strong> and the pass labels <strong>unticked</strong> so they stay permanently locked on every contact sheet!</li>
+</ol>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b12_update_template">
+                <div class="sb-meta">
+                  <span class="sb-id">b12_update_template</span>
+                  <span class="sb-time">3:07 – 3:23 (15.9s)</span>
+                  <select class="sb-status" data-beat="b12_update_template" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;edit template&#x27; -&gt; Edit Template dialog touring ticked AOV slots, unticked Macbeth_Ref, and Pick Words.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Time to lock it all in! Right-click the frame, choose Edit Template, and keep all five AOV slots ticked — Beauty, Diffuse, Specular, Normal, and Depth — while leaving the Macbeth chart and labels unticked so they stay anchored forever!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b12_update_template"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b13_fill_all_aovs">
+              <div class="beat-head">
+                <span class="step-num">Step 13</span>
+                <h3>Step 12 · Right-Click → Fill All 5 AOV Slots &amp; Inspect Jade Lookdev</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/12_fill_all_aovs.gif" data-still="../../images/wf01/12_fill_all_aovs.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/12_fill_all_aovs.gif"
+                       alt="Step 12 · Right-Click → Fill All 5 AOV Slots &amp; Inspect Jade Lookdev" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <ol>
+<li><strong>Right-click</strong> the board → <strong>Fill Template…</strong>.</li>
+<li>Update <strong><code>Asset</code></strong> (<code>Jade Orb</code>) and <strong><code>Version</code></strong> (<code>v002</code>), then drag <code>orb_jade_v002.exr</code> into all 5 AOV wells.</li>
+<li>Every pass preserves its exact <strong>Layer</strong>, <strong><code>Utility / Raw</code></strong>, and <strong><code>-2.5 EV</code></strong> exposure—look how vividly the fluted Jade Orb&#x27;s Normals, Specular, and Depth update!</li>
+</ol>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b13_fill_all_aovs">
+                <div class="sb-meta">
+                  <span class="sb-id">b13_fill_all_aovs</span>
+                  <span class="sb-time">3:23 – 3:49 (25.9s)</span>
+                  <select class="sb-status" data-beat="b13_fill_all_aovs" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;fill template&#x27; -&gt; FillForm typing Jade Orb v002 + dropping orb_jade_v002.exr into all 5 wells -&gt; zoom onto fluted Normal/Specular/Depth.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>Let&#x27;s see the whole five-pass sheet in action! Right-click, open Fill Template, update Asset to Jade Orb version two, and drop orb_jade_v002 dot exr into all five wells. Every pass keeps its exact layer, Raw lock, and exposure — look how vividly those fluted normals and depth pop!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b13_fill_all_aovs"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+            <article class="beat-card" id="beat-b14_batch_multi_exr">
+              <div class="beat-head">
+                <span class="step-num">Step 14</span>
+                <h3>Step 13 · Right-Click → Batch Export Multiple EXRs (UI &amp; CLI)</h3>
+              </div>
+              
+                <div class="beat-media">
+                  <div class="media-bar">
+                    <span class="media-pill">GIF</span>
+                    
+                    <button type="button" class="media-toggle" data-gif="../../images/wf01/13_batch_multi_exr.gif" data-still="../../images/wf01/13_batch_multi_exr.webp" data-showing="gif">Show Still</button>
+                  </div>
+                  <img class="shot-img zoomable" src="../../images/wf01/13_batch_multi_exr.gif"
+                       alt="Step 13 · Right-Click → Batch Export Multiple EXRs (UI &amp; CLI)" loading="lazy" />
+                </div>
+              <div class="beat-body">
+                <p>Ready to render dozens of EXR lookdev sheets at once?</p>
+<ol>
+<li><strong>Right-click</strong> the board → <strong>Batch Export…</strong>, load <a href="../../assets/aov_pack/lookdev_batch.json" target="_blank" rel="noopener">lookdev_batch.json</a> (or <code>.csv</code>), spot-check <strong>Copper</strong>, <strong>Jade</strong>, and <strong>Obsidian</strong> live, set <strong>Name files</strong> to <code>{{Asset}}_{{Version}}_AOVs</code>, and click <strong>Export All…</strong>.</li>
+<li><strong>Separate per-AOV files?</strong> Click <strong>Fill from Folder…</strong> (or <code>--folder separate_aovs</code>).</li>
+<li><strong>Variable AOV counts?</strong> Open <a href="../../boards/wf01_aov_grid.pxref" target="_blank" rel="noopener">wf01_aov_grid.pxref</a> with <a href="../../assets/aov_pack/aov_grid_shot.json" target="_blank" rel="noopener">aov_grid_shot.json</a>.</li>
+</ol>
+                <div class="callout"><strong>Pipeline Note:</strong> Never put &#x27;colorspace&#x27; in batch &#x27;defaults&#x27;—leaving it unset lets Colour passes inherit your board&#x27;s ACEScg default input while Normal &amp; Z-Depth stay locked to Raw.</div>
+                
+              <div class="sb-only sb-drawer" data-beat="b14_batch_multi_exr">
+                <div class="sb-meta">
+                  <span class="sb-id">b14_batch_multi_exr</span>
+                  <span class="sb-time">3:49 – 4:08 (18.9s)</span>
+                  <select class="sb-status" data-beat="b14_batch_multi_exr" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Right panels tucked -&gt; real right-click context menu searching &#x27;batch&#x27; -&gt; BatchDialog cycling Copper, Jade, Obsidian live on board -&gt; output pattern -&gt; Export All -&gt; CLI toast.</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>And for the finale — batch magic! Right-click and open Batch Export to load a JSON or CSV list of EXRs. Spot-check Copper, Jade, and Obsidian live on your board, set your output naming pattern, and hit Export All — or fire the CLI for instant colour-managed sheets!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b14_batch_multi_exr"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+        </section>
+        <section class="chapter-block" id="ch-outro">
+          <h2 class="chapter-title">Wrap-Up: Happy Lookdeving!</h2>
+          
+            <article class="beat-card" id="beat-b15_outro_card">
+              <div class="beat-head">
+                <span class="step-num">Step 15</span>
+                <h3>Happy Lookdeving!</h3>
+              </div>
+              
+              <div class="beat-body">
+                <p>You&#x27;ve built a complete, studio-ready <strong>Asset Look Dev Contact Sheet</strong> template with a 24-patch Macbeth check, ACEScg → ACES 2.0 OCIO management, per-pass <code>Utility / Raw</code> &amp; Exposure settings, and one-click batch rendering.</p>
+<p>Grab the practice pack below, drop in your own EXRs — <strong>happy lookdeving, and let your creativity shine!</strong></p>
+                
+                
+              <div class="sb-only sb-drawer" data-beat="b15_outro_card">
+                <div class="sb-meta">
+                  <span class="sb-id">b15_outro_card</span>
+                  <span class="sb-time">4:08 – 4:22 (13.7s)</span>
+                  <select class="sb-status" data-beat="b15_outro_card" aria-label="Shot status">
+                    <option value="draft">Draft</option>
+                    <option value="approved">Approved</option>
+                    <option value="tweak">Needs Tweak</option>
+                  </select>
+                </div>
+                <p class="director-note"><strong>Visual / Camera Cue:</strong> Cute pastel outro slate: Happy Lookdeving! Let your creativity shine!</p>
+                <div class="narration-box">
+                  <span class="narration-label">Voiceover Script</span>
+                  <p>And that&#x27;s a wrap! One reusable template for crisp, colour-managed lookdev contact sheets in seconds. Grab the starter pack below, drop in your own EXRs — happy lookdeving, and let your creativity shine!</p>
+                </div>
+                <input class="sb-comment" type="text" data-beat="b15_outro_card"
+                       placeholder="Add storyboard revision note (saved locally)..." />
+              </div>
+              </div>
+            </article>
+        </section>
+      
+        <section class="chapter-block" id="batch-gallery">
+          <h2 class="chapter-title">Real Multi-EXR Batch Outputs &amp; OCIO Colour Conversion</h2>
+          <p class="section-lead">
+            Every contact sheet below was generated directly from <code>wf01_template.pxref</code> using
+            <code>python -m pixelref render</code>. Notice how <strong>Beauty</strong>, <strong>Diffuse</strong>, and
+            <strong>Specular</strong> convert cleanly from <code>ACEScg</code> through <strong>ACES 2.0</strong>,
+            while <strong>Normal</strong> and <strong>Z-Depth</strong> remain locked to <strong>Raw</strong>.
+          </p>
+          <div class="gallery-grid">
+            <figure class="render-card">
+              <img class="zoomable" src="../../images/wf01/renders/copper_v003.png" alt="Copper Orb v003 AOV Contact Sheet" loading="lazy" />
+              <figcaption><strong>Copper Orb · v003</strong> — Template sample · OCIO ACEScg → ACES 2.0</figcaption>
+            </figure>
+            <figure class="render-card">
+              <img class="zoomable" src="../../images/wf01/renders/jade_v002.png" alt="Jade Orb v002 AOV Contact Sheet" loading="lazy" />
+              <figcaption><strong>Jade Orb · v002</strong> — Batch slot fill · OCIO ACEScg → ACES 2.0</figcaption>
+            </figure>
+            <figure class="render-card">
+              <img class="zoomable" src="../../images/wf01/renders/obsidian_v004.png" alt="Obsidian Orb v004 AOV Contact Sheet" loading="lazy" />
+              <figcaption><strong>Obsidian Orb · v004</strong> — Batch slot fill · OCIO ACEScg → ACES 2.0</figcaption>
+            </figure>
+            <figure class="render-card">
+              <img class="zoomable" src="../../images/wf01/renders/aov_grid_shot.png" alt="Dynamic AOV Grid Contact Sheet" loading="lazy" />
+              <figcaption><strong>Dynamic AOV Grid</strong> — Variable pass count from <code>aov_grid_shot.json</code></figcaption>
+            </figure>
+          </div>
+
+          <div class="compare-panel">
+            <h3>Why OCIO Matters: ACES 2.0 vs Built-in Linear → sRGB</h3>
+            <p class="section-lead">
+              Without OCIO, bright HDR highlights clip hard and lookdev colours shift. With board-saved OCIO,
+              highlights roll off naturally while data passes (<code>Normal</code>, <code>Z-Depth</code>) stay <code>Raw</code>.
+            </p>
+            <div class="compare-grid">
+              <figure class="render-card">
+                <img class="zoomable" src="../../images/wf01/renders/copper_v003.png" alt="OCIO ACES 2.0 Render" loading="lazy" />
+                <figcaption><span class="pill-ok">OCIO · ACEScg → ACES 2.0</span> Preserves warm copper specular roll-off</figcaption>
+              </figure>
+              <figure class="render-card">
+                <img class="zoomable" src="../../images/wf01/renders/copper_v003_builtin_srgb.png" alt="Built-in sRGB Render" loading="lazy" />
+                <figcaption><span class="pill-warn">--builtin-color (Plain sRGB)</span> Hard highlight clipping &amp; un-managed primaries</figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="cli-panel">
+            <h3>Copy-Ready Multi-EXR Batch &amp; Colour Commands</h3>
+            <pre><code># 1. Batch render multiple multi-layer EXRs from JSON or CSV (uses board-saved OCIO)
+python -m pixelref render docs/tutorials/boards/wf01_template.pxref \
+  --sheets docs/tutorials/assets/aov_pack/lookdev_batch.json \
+  --out renders/
+
+# 2. Batch from separate per-AOV folders + explicit OCIO display/view/input overrides
+python -m pixelref render docs/tutorials/boards/wf01_template.pxref \
+  --folder docs/tutorials/assets/aov_pack/separate_aovs \
+  --name "{{Asset}}_{{Version}}_AOVs" \
+  --ocio ocio://default \
+  --display "sRGB - Display" \
+  --view "ACES 2.0 - SDR 100 nits (Rec.709)" \
+  --input-colorspace ACEScg \
+  --out renders/
+
+# 3. Variable-count Dynamic AOV Grid
+python -m pixelref render docs/tutorials/boards/wf01_aov_grid.pxref \
+  --inputs docs/tutorials/assets/aov_pack/aov_grid_shot.json \
+  --out renders/</code></pre>
+            <details class="json-details">
+              <summary>View <code>lookdev_batch.json</code> &amp; <code>aov_grid_shot.json</code></summary>
+              <div class="json-pair">
+                <div>
+                  <h4>lookdev_batch.json</h4>
+                  <pre><code>{
+  &quot;defaults&quot;: {
+    &quot;fit&quot;: &quot;contain&quot;
+  },
+  &quot;sheets&quot;: [
+    {
+      &quot;file&quot;: &quot;copper_v003&quot;,
+      &quot;Asset&quot;: &quot;Copper Orb&quot;,
+      &quot;Version&quot;: &quot;v003&quot;,
+      &quot;Artist&quot;: &quot;Maya Lin&quot;,
+      &quot;Notes&quot;: &quot;Lathed copper + right Macbeth chart \u00b7 brushed anisotropic specular &amp; horizontal relief&quot;,
+      &quot;Beauty&quot;: &quot;orb_copper_v003.exr&quot;,
+      &quot;Diffuse&quot;: &quot;orb_copper_v003.exr&quot;,
+      &quot;Specular&quot;: &quot;orb_copper_v003.exr&quot;,
+      &quot;Normal&quot;: &quot;orb_copper_v003.exr&quot;,
+      &quot;Depth&quot;: &quot;orb_copper_v003.exr&quot;
+    },
+    {
+      &quot;file&quot;: &quot;jade_v002&quot;,
+      &quot;Asset&quot;: &quot;Jade Orb&quot;,
+      &quot;Version&quot;: &quot;v002&quot;,
+      &quot;Artist&quot;: &quot;Maya Lin&quot;,
+      &quot;Notes&quot;: &quot;Fluted emerald jade on plinth + left Macbeth chart \u00b7 clearcoat ribbons &amp; subsurface&quot;,
+      &quot;Beauty&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;Diffuse&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;Specular&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;Normal&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;Depth&quot;: &quot;orb_jade_v002.exr&quot;
+    },
+    {
+      &quot;file&quot;: &quot;obsidian_v004&quot;,
+      &quot;Asset&quot;: &quot;Obsidian Orb&quot;,
+      &quot;Version&quot;: &quot;v004&quot;,
+      &quot;Artist&quot;: &quot;Devon Park&quot;,
+      &quot;Notes&quot;: &quot;Faceted obsidian crystal + monolith &amp; Macbeth chart \u00b7 razor-sharp gold vs cyan reflections&quot;,
+      &quot;Beauty&quot;: &quot;orb_obsidian_v004.exr&quot;,
+      &quot;Diffuse&quot;: &quot;orb_obsidian_v004.exr&quot;,
+      &quot;Specular&quot;: &quot;orb_obsidian_v004.exr&quot;,
+      &quot;Normal&quot;: &quot;orb_obsidian_v004.exr&quot;,
+      &quot;Depth&quot;: &quot;orb_obsidian_v004.exr&quot;
+    }
+  ]
+}
+</code></pre>
+                </div>
+                <div>
+                  <h4>aov_grid_shot.json</h4>
+                  <pre><code>{
+  &quot;Shot&quot;: &quot;Jade Orb  \u00b7  v002  (Dynamic AOV Grid)&quot;,
+  &quot;AOVs&quot;: [
+    {
+      &quot;image&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;name&quot;: &quot;Beauty (ACEScg)&quot;,
+      &quot;layer&quot;: &quot;&quot;
+    },
+    {
+      &quot;image&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;name&quot;: &quot;Diffuse (ACEScg)&quot;,
+      &quot;layer&quot;: &quot;diffuse&quot;
+    },
+    {
+      &quot;image&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;name&quot;: &quot;Specular (ACEScg)&quot;,
+      &quot;layer&quot;: &quot;specular&quot;
+    },
+    {
+      &quot;image&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;name&quot;: &quot;Normal (Raw)&quot;,
+      &quot;layer&quot;: &quot;normal&quot;,
+      &quot;colorspace&quot;: &quot;Raw&quot;
+    },
+    {
+      &quot;image&quot;: &quot;orb_jade_v002.exr&quot;,
+      &quot;name&quot;: &quot;Z-Depth (Raw -2.5 EV)&quot;,
+      &quot;layer&quot;: &quot;Z&quot;,
+      &quot;colorspace&quot;: &quot;Raw&quot;,
+      &quot;exposure&quot;: -2.5
+    }
+  ]
+}
+</code></pre>
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+    </main>
+  </div>
+
+  <div class="lightbox" id="lightbox">
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script>
+    (function () {
+      const KEY = "pixelref_storyboard_wf01";
+      const state = JSON.parse(localStorage.getItem(KEY) || "{}");
+      const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+      const btnArtist = document.getElementById("btn-artist");
+      const btnSB = document.getElementById("btn-storyboard");
+      const setMode = (sb) => {
+        document.body.classList.toggle("storyboard-mode", sb);
+        btnArtist.classList.toggle("active", !sb);
+        btnSB.classList.toggle("active", sb);
+      };
+      btnArtist.addEventListener("click", () => setMode(false));
+      btnSB.addEventListener("click", () => setMode(true));
+
+      const updateCount = () => {
+        const selects = document.querySelectorAll(".sb-status");
+        let ok = 0;
+        selects.forEach((s) => { if (s.value === "approved") ok += 1; });
+        const box = document.getElementById("sb-progress");
+        if (box) box.textContent = "Storyboard review: " + ok + " / " + selects.length + " approved";
+      };
+
+      document.querySelectorAll(".sb-status").forEach((sel) => {
+        const bid = sel.dataset.beat;
+        if (state[bid] && state[bid].status) sel.value = state[bid].status;
+        sel.addEventListener("change", () => {
+          state[bid] = state[bid] || {};
+          state[bid].status = sel.value;
+          save();
+          updateCount();
+        });
+      });
+      document.querySelectorAll(".sb-comment").forEach((inp) => {
+        const bid = inp.dataset.beat;
+        if (state[bid] && state[bid].comment) inp.value = state[bid].comment;
+        inp.addEventListener("input", () => {
+          state[bid] = state[bid] || {};
+          state[bid].comment = inp.value;
+          save();
+        });
+      });
+      updateCount();
+
+      document.querySelectorAll(".media-toggle").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const img = btn.closest(".beat-media").querySelector("img");
+          const showStill = btn.dataset.showing === "gif";
+          img.src = showStill ? btn.dataset.still : btn.dataset.gif;
+          btn.dataset.showing = showStill ? "still" : "gif";
+          btn.textContent = showStill ? "Play GIF" : "Show Still";
+        });
+      });
+
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lightbox-img");
+      document.querySelectorAll(".zoomable").forEach((img) => {
+        img.addEventListener("click", () => {
+          lbImg.src = img.src;
+          lbImg.alt = img.alt;
+          lb.classList.add("open");
+        });
+      });
+      lb.addEventListener("click", () => lb.classList.remove("open"));
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") lb.classList.remove("open");
+      });
+
+      const exportBtn = document.getElementById("btn-export-notes");
+      if (exportBtn) {
+        exportBtn.addEventListener("click", async () => {
+          const lines = ["# Storyboard Review: wf01"];
+          document.querySelectorAll(".sb-drawer").forEach((el) => {
+            const bid = el.dataset.beat;
+            const st = el.querySelector(".sb-status").value;
+            const note = el.querySelector(".sb-comment").value.trim();
+            lines.push("- **" + bid + "** [" + st + "]" + (note ? ": " + note : ""));
+          });
+          const text = lines.join("\n");
+          try {
+            await navigator.clipboard.writeText(text);
+            exportBtn.textContent = "Copied!";
+            setTimeout(() => (exportBtn.textContent = "Copy Review Notes"), 1800);
+          } catch (_err) {
+            prompt("Copy storyboard review notes:", text);
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

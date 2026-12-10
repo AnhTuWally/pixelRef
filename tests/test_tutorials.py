@@ -210,3 +210,175 @@ def test_gemini_tts_engine_registration_and_cache_key() -> None:
     styled = get_engine("gemini-tts")
     styled.style = "calm and quiet"  # type: ignore[attr-defined]
     assert styled.cache_key("Hello Pixel Ref!") != k1
+
+
+def test_wf01_aov_pack_boards_and_storyboard_html() -> None:
+    from pixelref.builtins.exr.decode import layer_table
+    from pixelref.core.imagesize import file_exr_info
+    from tools.tutorials.exr_art import ensure_aov_pack
+    from tools.tutorials.storyboard import render_gh_pages_html, render_storyboard_html
+
+    assert validate_episode("wf01", check_shortcuts=True) == []
+
+    pack_dir = tmp_dir()
+    pack = ensure_aov_pack(out_dir=pack_dir)
+    for key in ("copper_v003", "jade_v002", "obsidian_v004"):
+        info = file_exr_info(str(pack[key]))
+        assert info is not None and info.size == (1024, 576)
+        assert list(layer_table(info).keys()) == ["", "diffuse", "normal", "specular", "Z"]
+
+    boards_dir = tmp_dir()
+    built = build_episode_boards("wf01", out_dir=boards_dir)
+    assert len(built) == 4
+    assert (boards_dir / "wf01_basic.pxref").exists()
+    tmpl_board = boards_dir / "wf01_template.pxref"
+    assert tmpl_board.exists()
+
+    # Check multi-EXR batch sheet validation and OCIO colour preservation on the template board
+    check = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pixelref",
+            "render",
+            str(tmpl_board),
+            "--sheets",
+            str(pack["lookdev_batch_json"]),
+            "--check",
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "3 sheets OK" in check.stdout
+
+    # Verify OCIO board settings and slot-level Raw lock survive opening
+    h = Harness()
+    try:
+        assert h.open(tmpl_board)
+        ocio_info = h.run("ocio.info")
+        assert ocio_info["mode"] == "ocio"
+        assert ocio_info["input"] == "ACEScg"
+        assert ocio_info["source"] == "board"
+        assert h.attr("slot_normal", "colorspace") == "Raw"
+        assert h.attr("slot_depth", "colorspace") == "Raw"
+        assert h.attr("slot_depth", "exposure") == -2.5
+    finally:
+        h.close()
+
+    ep = load_episode("wf01")
+    timings = synthesize_episode(ep, engine_name="dry-run", force=True, out_root=tmp_dir())
+    site_out = tmp_dir()
+    html_file = render_storyboard_html(ep, timings, site_dir=site_out)
+    html_text = html_file.read_text(encoding="utf-8")
+    assert "Artist Guide" in html_text
+    assert "Video Storyboard" in html_text
+    assert "b02_search_render_area" in html_text
+    assert "b03_config_title_preset" in html_text
+    assert "b08_add_macbeth" in html_text
+    assert "b10_pick_aov_passes" in html_text
+    assert "b15_outro_card" in html_text
+
+    gh_dir = tmp_dir()
+    gh_html = render_gh_pages_html(ep, timings, gh_pages_dir=gh_dir)
+    gh_text = gh_html.read_text(encoding="utf-8")
+    assert gh_html.name == "aov-contact-sheets.html"
+    assert "../assets/css/style.css" in gh_text
+    assert "../tutorials/" in gh_text
+    assert "Video Storyboard" in gh_text
+
+
+def test_chunk_review_workflow_state_draft_mux_and_range_server() -> None:
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from tools.tutorials.editor import mux_beats
+    from tools.tutorials.recorder import record_episode
+    from tools.tutorials.review_server import (
+        load_review,
+        make_review_handler,
+        review_path_for,
+        save_review,
+        set_chunk_review,
+        unapproved_beats,
+    )
+
+    ep_real = load_episode("wf01")
+    work = tmp_dir()
+    # Point a shallow copy at tmp_dir so review.json stays isolated from repo files
+    ep_tmp = EpisodeSpec(
+        id=ep_real.id,
+        slug=ep_real.slug,
+        track=ep_real.track,
+        number=ep_real.number,
+        title=ep_real.title,
+        short_title=ep_real.short_title,
+        subtitle=ep_real.subtitle,
+        board=ep_real.board,
+        end_board=ep_real.end_board,
+        chapters=ep_real.chapters,
+        beats=ep_real.beats[:2],
+        path=work / "episode.yaml",
+    )
+
+    rev = load_review(ep_tmp)
+    assert len(rev["chunks"]) == 2
+    assert unapproved_beats(ep_tmp) == ["b01_intro_card", "b02_search_render_area"]
+    set_chunk_review(ep_tmp, "b01_intro_card", status="approved", notes="Looks sharp")
+    save_review(ep_tmp, load_review(ep_tmp))
+    assert review_path_for(ep_tmp).exists()
+    assert unapproved_beats(ep_tmp) == ["b02_search_render_area"]
+
+    # Selective draft recording + fast single-beat muxing in isolated out_root
+    out_root = tmp_dir()
+    mini = EpisodeSpec(
+        id="ep01",
+        slug="ep01-first-board",
+        track=1,
+        number=1,
+        title="Draft Chunk Test",
+        short_title="Draft Test",
+        subtitle="Fast draft test",
+        board="",
+        end_board="",
+        chapters=load_episode("ep01").chapters[:1],
+        beats=load_episode("ep01").beats[:1],
+        path=work / "ep01_episode.yaml",
+    )
+    synthesize_episode(mini, engine_name="dry-run", force=True, out_root=out_root)
+    rec = record_episode("ep01", beats=["b01_welcome"], draft=True, out_root=out_root)
+    assert rec["recorded_beats"] == ["b01_welcome"]
+    assert rec["beat_quality"]["b01_welcome"] == "draft"
+    muxed = mux_beats("ep01", beats=["b01_welcome"], draft=True, out_root=out_root)
+    assert len(muxed) == 1 and muxed[0].exists()
+
+    # HTTP server + 206 Byte-Range streaming check
+    handler = make_review_handler("ep01", out_root=out_root)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        html_body = urllib.request.urlopen(f"http://127.0.0.1:{port}/").read().decode("utf-8")
+        assert "Chunk Review Studio" in html_body
+
+        state = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state").read().decode("utf-8"))
+        assert state["total_beats"] >= 1
+        b01_row = next(r for r in state["beats"] if r["id"] == "b01_welcome")
+        assert b01_row["quality"] == "draft" and b01_row["media_url"]
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}{b01_row['media_url']}",
+            headers={"Range": "bytes=0-511"},
+        )
+        with urllib.request.urlopen(req) as resp:
+            assert resp.status == 206
+            assert resp.headers.get("Accept-Ranges") == "bytes"
+            assert len(resp.read()) == 512
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+

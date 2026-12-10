@@ -1,0 +1,33 @@
+{
+  "Shot": "Jade Orb  \u00b7  v002  (Dynamic AOV Grid)",
+  "AOVs": [
+    {
+      "image": "orb_jade_v002.exr",
+      "name": "Beauty (ACEScg)",
+      "layer": ""
+    },
+    {
+      "image": "orb_jade_v002.exr",
+      "name": "Diffuse (ACEScg)",
+      "layer": "diffuse"
+    },
+    {
+      "image": "orb_jade_v002.exr",
+      "name": "Specular (ACEScg)",
+      "layer": "specular"
+    },
+    {
+      "image": "orb_jade_v002.exr",
+      "name": "Normal (Raw)",
+      "layer": "normal",
+      "colorspace": "Raw"
+    },
+    {
+      "image": "orb_jade_v002.exr",
+      "name": "Z-Depth (Raw -2.5 EV)",
+      "layer": "Z",
+      "colorspace": "Raw",
+      "exposure": -2.5
+    }
+  ]
+}

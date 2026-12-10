@@ -1,0 +1,65 @@
+{
+  "episode": "wf01",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b02_search_render_area": {
+      "status": "approved",
+      "notes": "at 0:07 the drag and the way that render area appear look very abrupt. resize is also very abruptly reset to what it was before as well.  "
+    },
+    "b03_config_title_preset": {
+      "status": "approved",
+      "notes": "[0:00.0] the first frame seem to be a glitch"
+    },
+    "b04_config_orient_bg": {
+      "status": "approved",
+      "notes": "[0:00.0] the first frame seem to be a glitch"
+    },
+    "b05_simple_drop_title": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b06_simple_make_template": {
+      "status": "approved",
+      "notes": "[0:04.3]  right click inside the render area\n\n[0:11.6] say untick the element you want to keep static"
+    },
+    "b07_simple_fill_template": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b08_add_macbeth": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b09_board_ocio": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b10_pick_aov_passes": {
+      "status": "approved",
+      "notes": "[0:04.4] talk about tab to open the attribute editor\n "
+    },
+    "b11_zdepth_exposure": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b12_update_template": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b13_fill_all_aovs": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b14_batch_multi_exr": {
+      "status": "approved",
+      "notes": ""
+    },
+    "b15_outro_card": {
+      "status": "approved",
+      "notes": ""
+    }
+  }
+}

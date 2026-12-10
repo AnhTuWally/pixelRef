@@ -646,6 +646,8 @@ def synthesize_episode(
     manifest = load_manifest()
     rules = load_pronunciation()
     engine = get_engine(engine_name, manifest, voice)
+    if ep.tts_style and hasattr(engine, "style"):
+        engine.style = ep.tts_style  # type: ignore[attr-defined]
 
     ep_build_dir = (out_root or BUILD_DIR) / ep.id
     audio_dir = ep_build_dir / "audio"

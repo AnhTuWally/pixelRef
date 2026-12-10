@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 
 from . import EPISODES_DIR
 from .board_builder import BUILDERS, build_episode_boards
-from .editor import build_audio_preview, edit_episode
+from .editor import build_audio_preview, edit_episode, mux_beats
 from .recorder import record_episode
+from .review_server import serve_review_studio
 from .schema import collect_live_shortcuts, load_episode, validate_episode
+from .storyboard import generate_storyboard
 from .tts import audition_voices, select_audition_voice, synthesize_episode
 
 
@@ -52,11 +55,31 @@ def main(argv: list[str] | None = None) -> int:
     p_rec = sub.add_parser("record", help="Record 1920x1080 pixelRef UI clips & tutorial screenshots")
     p_rec.add_argument("episode", help="Episode ID or slug")
     p_rec.add_argument("--mode", choices=("offscreen", "window"), default="offscreen")
+    p_rec.add_argument("--only-missing", action="store_true", help="Record only beats whose MP4/screenshot is missing")
+    p_rec.add_argument("--beat", action="append", dest="beats", help="Record specific beat ID(s) (repeatable or comma-separated)")
+    p_rec.add_argument("--unapproved", action="store_true", help="Record only beats not marked approved in review.json")
+    p_rec.add_argument("--draft", action="store_true", help="Fast 15fps ultrafast preview encode")
 
     p_ed = sub.add_parser("edit", help="Assemble final MP4, thumbnail and youtube.md")
     p_ed.add_argument("episode", help="Episode ID or slug")
     p_ed.add_argument("--music", type=Path, help="Optional background music track")
     p_ed.add_argument("--no-music", action="store_true", help="Disable automatic background music")
+    p_ed.add_argument("--skip-gifs", action="store_true", help="Skip GIF extraction for faster final assembly")
+    p_ed.add_argument("--force", action="store_true", help="Force re-muxing all beats instead of reusing unchanged clips")
+
+    p_chunk = sub.add_parser("chunk", help="Fast rebuild of specific or unapproved chunk(s) for Chunk Review Studio")
+    p_chunk.add_argument("episode", help="Episode ID or slug")
+    p_chunk.add_argument("beats", nargs="*", help="Beat ID(s) to rebuild (or use --unapproved)")
+    p_chunk.add_argument("--unapproved", action="store_true", help="Rebuild all beats not yet marked approved in review.json")
+    p_chunk.add_argument("--draft", action="store_true", help="Fast 15fps ultrafast encode (~3-5x faster)")
+    p_chunk.add_argument("--skip-tts", action="store_true", help="Skip cached TTS synthesis step")
+    p_chunk.add_argument("--no-edit", action="store_true", help="Record clip only; skip muxing into Review Studio MP4")
+    p_chunk.add_argument("--mode", choices=("offscreen", "window"), default="offscreen")
+
+    p_rev = sub.add_parser("review", help="Launch local Chunk Review Studio browser server with HTTP Range seeking")
+    p_rev.add_argument("episode", help="Episode ID or slug")
+    p_rev.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_rev.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
 
     p_ren = sub.add_parser("render", help="Run validate -> boards -> tts -> record -> edit end-to-end")
     p_ren.add_argument("episode", help="Episode ID or slug")
@@ -66,6 +89,14 @@ def main(argv: list[str] | None = None) -> int:
     p_ren.add_argument("--force", action="store_true", help="Force regenerate cached TTS audio")
     p_ren.add_argument("--music", type=Path, help="Optional background music track")
     p_ren.add_argument("--no-music", action="store_true", help="Disable automatic background music")
+
+    p_sb = sub.add_parser("storyboard", help="Build Stage-1 GIF storyboard website (validate -> boards -> record -> GIFs -> HTML)")
+    p_sb.add_argument("episode", help="Episode ID or slug (e.g. wf01)")
+    p_sb.add_argument("--mode", choices=("offscreen", "window"), default="offscreen")
+    p_sb.add_argument("--force", action="store_true", help="Force regenerate EXRs, boards, and timings")
+    p_sb.add_argument("--skip-record", action="store_true", help="Reuse existing recorded beat clips if present")
+    p_sb.add_argument("--only-missing", action="store_true", help="Record only beats whose MP4/screenshot is missing")
+    p_sb.add_argument("--gh-pages", type=Path, help="Also export tutorial HTML + GIFs + pack into a gh-pages directory")
 
     args = parser.parse_args(argv)
 
@@ -113,14 +144,68 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "record":
-        out = record_episode(args.episode, mode=args.mode)
-        print(f"recorded {args.episode}: {len(out['screenshots'])} screenshots")
+        sel_beats = [b.strip() for raw in (args.beats or []) for b in raw.split(",") if b.strip()] or None
+        out = record_episode(
+            args.episode,
+            mode=args.mode,
+            only_missing=args.only_missing,
+            beats=sel_beats,
+            unapproved_only=args.unapproved,
+            draft=args.draft,
+        )
+        print(f"recorded {args.episode}: {len(out.get('recorded_beats', []))} beat(s) ({'draft' if args.draft else 'hq'})")
         return 0
 
     if args.cmd == "edit":
-        out = edit_episode(args.episode, music_path=args.music, no_music=args.no_music)
+        out = edit_episode(
+            args.episode,
+            music_path=args.music,
+            no_music=args.no_music,
+            skip_gifs=args.skip_gifs,
+            force=args.force,
+        )
         for k, v in out.items():
             print(f"{k}: {v}")
+        return 0
+
+    if args.cmd == "chunk":
+        t0 = time.time()
+        ep = load_episode(args.episode)
+        errs = validate_episode(ep.id, check_shortcuts=False)
+        if errs:
+            for e in errs:
+                print(f"ERROR: {e}")
+            return 1
+        if not args.skip_tts:
+            synthesize_episode(ep)
+        sel_beats = [b.strip() for raw in args.beats for b in raw.split(",") if b.strip()] or None
+        if sel_beats is None and not args.unapproved:
+            raise SystemExit("Specify beat ID(s) or --unapproved for `chunk`.")
+        rec_out = record_episode(
+            ep.id,
+            mode=args.mode,
+            beats=sel_beats,
+            unapproved_only=args.unapproved,
+            draft=args.draft,
+        )
+        recorded = rec_out.get("recorded_beats", [])
+        muxed = []
+        if not args.no_edit and recorded:
+            muxed = mux_beats(
+                ep.id,
+                beats=recorded,
+                force=True,
+                draft=args.draft,
+            )
+        dt = time.time() - t0
+        print(
+            f"chunk {ep.id}: recorded {len(recorded)} beat(s) ({recorded}), "
+            f"muxed {len(muxed)} clip(s) [{'draft' if args.draft else 'hq'}] in {dt:.1f}s"
+        )
+        return 0
+
+    if args.cmd == "review":
+        serve_review_studio(args.episode, host=args.host, port=args.port)
         return 0
 
     if args.cmd == "render":
@@ -140,6 +225,21 @@ def main(argv: list[str] | None = None) -> int:
         out = edit_episode(ep.id, music_path=args.music, no_music=args.no_music)
         for k, v in out.items():
             print(f"{k}: {v}")
+        return 0
+
+    if args.cmd == "storyboard":
+        out = generate_storyboard(
+            args.episode,
+            mode=args.mode,
+            force=args.force,
+            skip_record=args.skip_record,
+            only_missing=args.only_missing,
+            gh_pages_dir=args.gh_pages,
+        )
+        print(f"storyboard html: {out['html']}")
+        if out.get("gh_pages"):
+            print(f"gh-pages html: {out['gh_pages']['html']}")
+        print(f"generated {len(out['gifs'])} GIF(s) and {len(out['renders'])} render(s)")
         return 0
 
     return 1

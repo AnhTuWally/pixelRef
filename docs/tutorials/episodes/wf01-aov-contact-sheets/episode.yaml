@@ -1,0 +1,1183 @@
+id: "wf01"
+track: 4
+number: 1
+title: "Asset Look Dev Contact Sheet"
+short_title: "Asset Look Dev Contact Sheet"
+subtitle: "From a simple Render Area template to Macbeth checks & multi-AOV batches"
+board: "wf01_basic.pxref"
+end_board: "wf01_template.pxref"
+tts_style: "bright, upbeat, genuinely excited creative artist sharing a favourite workflow; lively enthusiastic energy, crisp natural studio pace, and warm joyful inflection"
+summary: >
+  Start from a blank canvas using right-click search to create and configure a
+  Render Area, build a simple 2-field contact sheet template, then expand that
+  same sheet with a Macbeth ColorChecker chart, 5 OCIO/Raw EXR AOV tiles, and
+  one-click batch multi-EXR rendering.
+tags:
+  - pixelRef
+  - Asset Look Dev Contact Sheet
+  - EXR
+  - AOV
+  - OCIO
+  - Macbeth ColorChecker
+  - template workflow
+  - batch render
+
+chapters:
+  - id: overview
+    title: "Intro: Asset Look Dev Contact Sheet"
+  - id: render_area_basics
+    title: "1. Create & Configure a Render Area"
+  - id: simple_template
+    title: "2. Simple Example: Build & Fill a Basic Template"
+  - id: macbeth_aovs_batch
+    title: "3. Expand Into Macbeth Chart, AOVs & Batch Multi-EXR"
+  - id: outro
+    title: "Wrap-Up: Happy Lookdeving!"
+
+beats:
+  - id: b01_intro_card
+    chapter: overview
+    title: "Asset Look Dev Contact Sheet"
+    step_md: |
+      Welcome! Today you'll start on a blank canvas, build one simple reusable **Render Area Template**, and then expand that exact sheet with a **24-patch Macbeth ColorChecker**, **5 OCIO/Raw AOV passes**, and **Batch Multi-EXR** rendering.
+    director_note: "Bright pastel title slate introducing Asset Look Dev Contact Sheet."
+    narration: >
+      Hey there! Want crisp, colour-managed Look Dev Contact Sheets in seconds?
+      Let's build one reusable template, add a Macbeth chart and AOV passes,
+      and batch-render multiple EXRs!
+    pause_before: 0.25
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "WORKFLOW GUIDE  ·  EXR + OCIO + TEMPLATES"
+        heading: "Asset Look Dev Contact Sheet"
+        subheading: "From a simple Render Area template to Macbeth checks & multi-AOV batches"
+
+  - id: b02_search_render_area
+    chapter: render_area_basics
+    title: "Step 1 · Right-Click Search “render” & Draw a Render Area"
+    step_md: |
+      What is a **Render Area**? It is an export window on your infinite canvas—anything sitting inside the frame exports as one flat image at an exact pixel resolution, while the orange tab and border stay excluded.
+
+      **Quickest way from a blank board (with side panels tucked via `Tab`):**
+      1. **Right-click** anywhere on the canvas to open the context menu with search focused.
+      2. Type **`render`** and click **Render Area** from the filtered results.
+      3. **Left-drag** across the canvas to draw your frame (dragging a handle later resizes the frame visually without changing its export pixel dimensions).
+    director_note: "Blank board (right panels tucked) -> right-click menu search typing 'render' -> click Render Area -> drag out dashed orange frame -> highlight tab -> resize edge."
+    callout: "Dragging a corner or edge handle only resizes the frame visually on your canvas—its output resolution in pixels stays whatever you configure in the Attribute Editor."
+    narration: >
+      Let's jump straight onto a blank canvas! Right-click anywhere, type
+      "render", and click Render Area. Now drag across your board to draw a
+      frame — a Render Area is your magic export window, so anything inside
+      exports at an exact pixel size!
+    screenshot: "01_search_render_area"
+    gif: "01_search_render_area"
+    gif_start: 2.0
+    gif_duration: 11.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: new_empty_board
+      - type: hide_panels
+      - type: wait_until
+        time: 2.2
+      - type: context_menu_search
+        to: [680, 340]
+        keycap: "Right-Click"
+        open_hold: 0.6
+        query: "render"
+        match_text: "Render Area"
+        type_duration: 0.8
+        result_hold: 0.7
+        click_first: true
+        execute_action: "render_area.make"
+      - type: wait_until
+        time: 5.8
+      - type: draw_render_area
+        skip_tool_click: true
+        start: [360, 200]
+        end: [1520, 852]
+        drag_duration: 2.0
+        title: "Render"
+        frame_after: false
+        tab_wait_until: 8.9
+        tab_highlight: true
+        tab_label: "Render Area · Export Window (1920 × 1080)"
+        tab_hold: 1.7
+        resize_wait_until: 11.4
+        resize_delta: [-220, 0]
+        resize_duration: 1.5
+
+  - id: b03_config_title_preset
+    chapter: render_area_basics
+    title: "Step 2 · Name the Tab & Set Output Resolution"
+    step_md: |
+      Select the **Render Area** to open its settings in the **Attribute Editor** (**Render**):
+      - **Title:** Double-click the orange tab (e.g. `Lookdev_AOV_Sheet`) to name both the frame on your board and its exported file.
+      - **Preset & Width / Height:** Choose **Square 2048 × 2048**, **HD 1920 × 1080**, **4K**, or enter custom pixel dimensions.
+    director_note: "Attribute Editor soloed on Render Area -> double-click orange tab -> Lookdev_AOV_Sheet -> switch Preset Square 2048x2048 -> HD 1920x1080."
+    narration: >
+      Click the Render Area to pop open its settings in the Attribute Editor, and
+      double-click the orange tab to name your export! Under Render, you can pick
+      a preset like Square or HD 1920 by 1080, or type in custom pixel
+      dimensions.
+    screenshot: "02_config_title_preset"
+    gif: "02_config_title_preset"
+    gif_start: 3.6
+    gif_duration: 11.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: new_empty_board
+      - type: command
+        name: "render_area.create"
+        args: [0, 0, 1920, 1080, 1920, 1080]
+        kwargs:
+          title: "Render"
+      - type: ensure_inspector
+        select: "Render"
+        section: "render_area"
+        solo: true
+        duration: 0.0
+      - type: frame
+        all: true
+        tab_padding: true
+        zoom_scale: 0.94
+      - type: wait_until
+        time: 4.0
+      - type: rename_render_area_tab
+        node: "Render"
+        title: "Lookdev_AOV_Sheet"
+        keycap: "Double-Click"
+      - type: wait_until
+        time: 8.6
+      - type: click_inspector_control
+        select: "Render"
+        section: "render_area"
+        control: "preset"
+        show_popup: true
+        select_text: "Square 2048 × 2048"
+        popup_open_hold: 0.30
+        popup_hold: 0.40
+        label: "Preset · Square 2048 × 2048"
+        command:
+          name: "render_area.set_resolution"
+          args: [["Render"]]
+          kwargs:
+            preset: "Square 2048 × 2048"
+        frame_all: true
+        tab_padding: true
+        frame_zoom_scale: 0.94
+        hold: 1.2
+      - type: wait_until
+        time: 11.7
+      - type: click_inspector_control
+        select: "Render"
+        section: "render_area"
+        control: "preset"
+        show_popup: true
+        select_text: "HD 1920 × 1080"
+        popup_open_hold: 0.30
+        popup_hold: 0.40
+        label: "Preset · HD 1920 × 1080"
+        command:
+          name: "render_area.set_resolution"
+          args: [["Render"]]
+          kwargs:
+            preset: "HD 1920 × 1080"
+        frame_all: true
+        tab_padding: true
+        frame_zoom_scale: 0.94
+        hold: 1.8
+
+  - id: b04_config_orient_bg
+    chapter: render_area_basics
+    title: "Step 3 · Flip Orientation & Set Background / Transparent"
+    step_md: |
+      Fine-tune the frame shape and backdrop in the **Attribute Editor**:
+      - **Orientation:** Click between **Horizontal** (landscape sheets) and **Vertical** (turntable strips or portrait sheets).
+      - **Background & Transparent:** Toggle **Transparent** for clean alpha cutouts, or set a neutral dark slate **Background** (`#16181E`) so lookdev highlights shine.
+    director_note: "Attribute Editor soloed -> flip Orientation Vertical -> Horizontal -> toggle Transparent -> dark slate Background #16181E."
+    narration: >
+      Love switching layouts? Flip Orientation between Vertical and Horizontal
+      with a single click! And down in Attributes, toggle Transparent for crisp
+      alpha exports, or pick a clean dark slate Background so your lookdev really
+      shines!
+    screenshot: "03_config_orient_bg"
+    gif: "03_config_orient_bg"
+    gif_start: 1.8
+    gif_duration: 12.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: new_empty_board
+      - type: command
+        name: "render_area.create"
+        args: [0, 0, 1920, 1080, 1920, 1080]
+        kwargs:
+          title: "Lookdev_AOV_Sheet"
+      - type: ensure_inspector
+        select: "Lookdev_AOV_Sheet"
+        section: "render_area"
+        solo: true
+        duration: 0.0
+      - type: frame
+        all: true
+        tab_padding: true
+        zoom_scale: 0.94
+      - type: wait_until
+        time: 2.0
+      - type: click_inspector_control
+        select: "Lookdev_AOV_Sheet"
+        section: "render_area"
+        control: "orientation"
+        show_popup: true
+        select_text: "Vertical"
+        popup_open_hold: 0.25
+        popup_hold: 0.35
+        label: "Orientation · Vertical"
+        command:
+          name: "render_area.set_orientation"
+          args: [["Lookdev_AOV_Sheet"], "vertical"]
+        frame_all: true
+        tab_padding: true
+        frame_zoom_scale: 0.94
+        hold: 1.2
+      - type: wait_until
+        time: 4.3
+      - type: click_inspector_control
+        select: "Lookdev_AOV_Sheet"
+        section: "render_area"
+        control: "orientation"
+        show_popup: true
+        select_text: "Horizontal"
+        popup_open_hold: 0.25
+        popup_hold: 0.35
+        label: "Orientation · Horizontal"
+        command:
+          name: "render_area.set_orientation"
+          args: [["Lookdev_AOV_Sheet"], "horizontal"]
+        frame_all: true
+        tab_padding: true
+        frame_zoom_scale: 0.94
+        hold: 1.0
+      - type: wait_until
+        time: 6.8
+      - type: click_inspector_control
+        select: "Lookdev_AOV_Sheet"
+        section: "attributes"
+        control: "Transparent"
+        label: "Transparent Toggle"
+        command:
+          name: "set_attr"
+          args: ["Lookdev_AOV_Sheet", "transparent", true]
+        hold: 1.5
+      - type: click_inspector_control
+        select: "Lookdev_AOV_Sheet"
+        section: "attributes"
+        control: "Transparent"
+        command:
+          name: "set_attr"
+          args: ["Lookdev_AOV_Sheet", "transparent", false]
+        hold: 0.4
+      - type: wait_until
+        time: 11.2
+      - type: click_inspector_control
+        select: "Lookdev_AOV_Sheet"
+        section: "attributes"
+        control: "Background"
+        label: "Background · Light Neutral (#D6DCE6)"
+        command:
+          name: "set_attr"
+          args: ["Lookdev_AOV_Sheet", "background", [214, 220, 230]]
+        hold: 3.0
+
+  - id: b05_simple_drop_title
+    chapter: simple_template
+    title: "Step 4 · Simple Example: Drop Hero Render & Add Header"
+    step_md: |
+      Tuck the side panels away (`Tab`) for a spacious canvas and build **one simple contact sheet** inside `Lookdev_AOV_Sheet` (starting with [wf01_basic.pxref](../../boards/wf01_basic.pxref)):
+      1. Drag `orb_copper_v003.exr` onto the left hero slot (`992 × 558`).
+      2. Press **`T`** to add a clean review header (`LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin`) at the top.
+      3. Both automatically settle into your Render Area for export (`Ctrl + Alt + E`).
+    director_note: "Side panels tucked -> drag copper_v003 EXR into left hero slot -> press T to create & type review header -> settle into Lookdev_AOV_Sheet."
+    narration: >
+      Awesome! Now let's tuck those side panels away and build a simple contact
+      sheet inside! Drag our lathed copper orb EXR into the left half of the
+      frame, then type a clean review header at the top — they join your Render
+      Area automatically!
+    keycap: "Drag & Drop"
+    keycap_start: 3.6
+    screenshot: "04_simple_drop_title"
+    gif: "04_simple_drop_title"
+    gif_start: 3.2
+    gif_duration: 9.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: new_empty_board
+      - type: hide_panels
+      - type: command
+        name: "ocio.set"
+        kwargs:
+          mode: "ocio"
+          config: "ocio://default"
+          display: "sRGB - Display"
+          view: "ACES 2.0 - SDR 100 nits (Rec.709)"
+          input: "ACEScg"
+      - type: command
+        name: "render_area.create"
+        args: [0, 0, 1920, 1080, 1920, 1080]
+        kwargs:
+          title: "Lookdev_AOV_Sheet"
+      - type: command
+        name: "set_attr"
+        args: ["Lookdev_AOV_Sheet", "background", [22, 24, 30]]
+      - type: select
+        clear: true
+      - type: frame
+        all: true
+        tab_padding: true
+      - type: wait_until
+        time: 3.6
+      - type: import_image
+        asset: "copper_v003"
+        name: "slot_beauty"
+        translate: [44, 132]
+        width: 992
+        drag_drop: true
+        drag_from: [-120, 420]
+        drag_duration: 2.2
+      - type: set_keycap
+        clear: true
+      - type: wait_until
+        time: 7.4
+      - type: create_text_typed
+        node: "Slate_Header"
+        text: "LOOKDEV REVIEW  ·  Copper Orb  ·  v003  ·  Maya Lin"
+        keycap: "T"
+        keycap_hold: 0.7
+        duration: 2.8
+        attrs:
+          translate: [44.0, 32.0]
+          scale: [1.0, 1.0]
+          font_size: 28.0
+          bold: true
+          color: [248, 245, 240]
+      - type: command
+        name: "backdrops.settle"
+        args: [["Slate_Header", "slot_beauty"]]
+      - type: select
+        clear: true
+      - type: smooth_frame
+        all: true
+        tab_padding: true
+        duration: 0.8
+      - type: highlight_node
+        node: "Lookdev_AOV_Sheet"
+        label: "Joined Render Area Automatically!"
+      - type: wait
+        duration: 2.2
+      - type: highlight_node
+        clear: true
+
+  - id: b06_simple_make_template
+    chapter: simple_template
+    title: "Step 5 · Right-Click Render Area → Make Template (2 Fields)"
+    step_md: |
+      1. **Right-click** inside `Lookdev_AOV_Sheet` (or search `make template`) → **Make Template…**.
+      2. **Untick** the elements you want to keep static (`Badge_OCIO`, labels), keep **`Slate_Header`** (`Asset`) and **`slot_beauty`** (`Beauty`) ticked.
+      3. Click **Make Template**—purple dashed field badges (`T Asset` and `▣ Beauty`) show your sheet is ready to reuse!
+    director_note: "Right panels tucked -> real right-click context menu inside Lookdev_AOV_Sheet searching 'make template' -> MakeTemplateDialog unticking static elements & naming Asset + Beauty -> purple dashed outlines."
+    narration: >
+      Here's the best part — turn it into a reusable template! Right-click
+      inside the Render Area, pick Make Template, untick the elements you want
+      to keep static, name your Asset and Beauty slots, and confirm! Those
+      purple dashed outlines mean your sheet is officially ready to reuse!
+    screenshot: "05_simple_make_template"
+    gif: "05_simple_make_template"
+    gif_start: 3.6
+    gif_duration: 12.0
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_basic.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+        tab_padding: true
+      - type: wait_until
+        time: 3.7
+      - type: context_menu_search
+        to: [1220, 420]
+        select_node: "Lookdev_AOV_Sheet"
+        keycap: "Right-Click"
+        open_hold: 0.4
+        query: "make template"
+        match_text: "Make Template"
+        type_duration: 0.65
+        result_hold: 0.5
+        click_first: true
+      - type: show_make_template
+        area: "Lookdev_AOV_Sheet"
+        set_fields:
+          Slate_Header: "Asset"
+          slot_beauty: "Beauty"
+        untick_others: true
+        animate_fields: true
+        apply: true
+        width: 960
+        height: 480
+        open_hold: 0.35
+        confirm_hold: 0.55
+        after_hold: 3.0
+      - type: move_cursor
+        node: "Slate_Header"
+        duration: 0.7
+      - type: move_cursor
+        node: "slot_beauty"
+        duration: 0.7
+
+  - id: b07_simple_fill_template
+    chapter: simple_template
+    title: "Step 6 · Right-Click Canvas → Fill Template Live Swap"
+    step_md: |
+      1. **Right-click** empty canvas (or border) → **Fill Template…**.
+      2. Type a new Jade Orb title into **`Asset`**: `LOOKDEV REVIEW  ·  Jade Orb  ·  v002  ·  Maya Lin`.
+      3. Drag `orb_jade_v002.exr` onto the **`Beauty`** drop well—everything updates live without shifting a single pixel!
+    director_note: "Right panels tucked -> real right-click context menu searching 'fill template' -> FillForm typing Jade Orb title -> dragging orb_jade_v002.exr onto Beauty well."
+    narration: >
+      Let's test it right away! Right-click the canvas and open Fill Template.
+      Type a fresh Jade Orb title into Asset, then drop orb_jade_v002 dot exr
+      onto the Beauty well — boom, your sheet swaps live without shifting a
+      single pixel!
+    screenshot: "06_simple_fill_template"
+    gif: "06_simple_fill_template"
+    gif_start: 1.6
+    gif_duration: 11.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_basic.pxref"
+      - type: hide_panels
+      - type: command
+        name: "templates.make"
+        args: ["Lookdev_AOV_Sheet", {"slot_beauty": "Beauty"}, {"Slate_Header": "Asset"}, {}]
+      - type: frame
+        all: true
+      - type: wait_until
+        time: 1.6
+      - type: context_menu_search
+        clear_selection: true
+        to: [1220, 320]
+        keycap: "Right-Click"
+        open_hold: 0.5
+        query: "fill"
+        match_text: "Fill Template"
+        type_duration: 0.6
+        result_hold: 0.6
+        click_first: true
+      - type: show_fill_template
+        width: 600
+        height: 520
+        open_hold: 0.3
+        steps:
+          - wait_until: 4.5
+            type_fields:
+              Asset: "LOOKDEV REVIEW  ·  Jade Orb  ·  v002  ·  Maya Lin"
+            hold: 0.4
+          - wait_until: 8.6
+            drop_wells:
+              - field: "Beauty"
+                asset: "jade_v002"
+                label: "orb_jade_v002.exr"
+                drag_from: [920, 460]
+                duration: 1.9
+                hold: 1.4
+            hold: 0.5
+      - type: move_cursor
+        node: "slot_beauty"
+        duration: 0.9
+
+  - id: b08_add_macbeth
+    chapter: macbeth_aovs_batch
+    title: "Step 7 · Expand the Same Sheet: Add a Macbeth ColorChecker"
+    step_md: |
+      Now build directly on that same `Lookdev_AOV_Sheet` for calibrated studio lookdev:
+      1. Drag [macbeth_chart.png](../../assets/aov_pack/macbeth_chart.png) onto the bottom-left (`[44, 824]`) below `slot_beauty`.
+      2. Compare your static 24-patch sRGB reference chart side by side with the 3D ColorChecker inside every EXR!
+    director_note: "Right panels tucked -> drag macbeth_chart.png to bottom-left below Beauty -> highlight reference chart and hover 3D chart inside EXR."
+    callout: "Comparing the 3D studio Macbeth chart inside each ACEScg EXR against your static sRGB Macbeth chart lets supervisors verify colour conversion at a glance."
+    narration: >
+      Now let's supercharge that exact same sheet for full studio lookdev! Drag
+      our 24-patch Macbeth ColorChecker chart right below Beauty so supervisors
+      can compare it side by side with the 3D chart inside every EXR!
+    keycap: "Drag & Drop"
+    keycap_start: 3.2
+    screenshot: "07_add_macbeth"
+    gif: "07_add_macbeth"
+    gif_start: 3.0
+    gif_duration: 9.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_basic.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+      - type: wait_until
+        time: 3.2
+      - type: import_image
+        asset: "macbeth_chart"
+        name: "Macbeth_Ref"
+        translate: [44, 824]
+        width: 270
+        drag_drop: true
+        drag_from: [-120, 860]
+        drag_duration: 2.5
+      - type: set_keycap
+        clear: true
+      - type: command
+        name: "backdrops.settle"
+        args: [["Macbeth_Ref"]]
+      - type: wait_until
+        time: 7.4
+      - type: highlight_node
+        node: "Macbeth_Ref"
+        label: "24-Patch sRGB Macbeth Reference"
+      - type: wait
+        duration: 1.6
+      - type: move_cursor
+        node: "slot_beauty"
+        duration: 1.2
+      - type: wait
+        duration: 0.8
+      - type: highlight_node
+        clear: true
+
+  - id: b09_board_ocio
+    chapter: macbeth_aovs_batch
+    title: "Step 8 · Lock Board-Saved OCIO (ACEScg → ACES 2.0)"
+    step_md: |
+      Click empty canvas to open **Canvas → Colour** in the **Attribute Editor**:
+      - **EXR view:** `OCIO`
+      - **Default input:** `ACEScg`
+      - **View:** `ACES 2.0 - SDR 100 nits (Rec.709)`
+      - Tick **Save with this board** so every team render matches your studio pipeline automatically.
+    director_note: "Click empty canvas -> Attribute Editor Canvas Colour -> EXR view OCIO, ACEScg input, ACES 2.0 view, Save with this board."
+    narration: >
+      Click empty canvas for Canvas Colour! Set EXR view to OCIO, choose ACEScg
+      into ACES 2.0, and tick Save with this board — so every render looks
+      rock-solid and matches your studio pipeline!
+    screenshot: "08_board_ocio"
+    gif: "08_board_ocio"
+    gif_start: 0.8
+    gif_duration: 10.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_basic.pxref"
+      - type: import_image
+        asset: "macbeth_chart"
+        name: "Macbeth_Ref"
+        translate: [44, 824]
+        width: 270
+        drag_drop: false
+      - type: command
+        name: "backdrops.settle"
+        args: [["Macbeth_Ref"]]
+      - type: frame
+        all: true
+      - type: wait_until
+        time: 1.0
+      - type: ensure_inspector
+        select: null
+        section: "color"
+        solo: true
+        duration: 1.0
+      - type: wait_until
+        time: 2.8
+      - type: click_inspector_control
+        select: null
+        section: "color"
+        control: "mode"
+        label: "EXR view · OCIO"
+        hold: 1.2
+      - type: wait_until
+        time: 5.2
+      - type: click_inspector_control
+        select: null
+        section: "color"
+        control: "input"
+        label: "Default input · ACEScg"
+        hold: 0.9
+      - type: click_inspector_control
+        select: null
+        section: "color"
+        control: "view"
+        label: "View · ACES 2.0 SDR"
+        hold: 1.0
+      - type: wait_until
+        time: 8.6
+      - type: click_inspector_control
+        select: null
+        section: "color"
+        control: "save_with_board"
+        label: "Save colour settings with board"
+        hold: 2.0
+      - type: move_cursor
+        node: "slot_beauty"
+        duration: 1.2
+      - type: move_cursor
+        node: "Macbeth_Ref"
+        duration: 1.0
+
+  - id: b10_pick_aov_passes
+    chapter: macbeth_aovs_batch
+    title: "Step 9 · Pick Each AOV Pass in EXR View & Lock Normal to Raw"
+    step_md: |
+      Duplicate your EXR into four right-side tiles ([wf01_template.pxref](../../boards/wf01_template.pxref)), press **`Tab`** to open the Attribute Editor, and pick each pass in **EXR View**:
+      1. Select **Diffuse** → open **Layer** dropdown → pick **`diffuse`** *(keeps **Auto (ACEScg)**)*.
+      2. Select **Specular** → open **Layer** dropdown → pick **`specular`** *(keeps **Auto (ACEScg)**)*.
+      3. Select **Normal** → open **Layer** dropdown → pick **`normal`**, then open **Input** → lock to **`Utility / Raw`** *(prevents ACES tone-mapping from bending vectors)*.
+    director_note: "Duplicate and resize Beauty into 4 right-side tiles -> press Tab to open Attribute Editor on EXR View -> open Layer dropdown live to pick diffuse, specular, normal, and Input dropdown for Utility / Raw."
+    callout: "Always set data passes (Normal, Z-Depth) to Input = Utility / Raw in EXR View so ACES colour conversion stays accurate on Beauty, Diffuse, and Specular without distorting vectors."
+    narration: >
+      Now let's duplicate the EXR into four tiles on the right, press Tab to
+      open the Attribute Editor, and pick each render pass right in EXR View!
+      Open Layer and switch the first tile to diffuse, and the next to specular
+      — both keep Auto ACEScg. Then pick the normal layer, and open Input to
+      lock Normal to Utility Raw so vectors never tone-map!
+    screenshot: "09_pick_aov_passes"
+    gif: "09_pick_aov_passes"
+    gif_start: 0.4
+    gif_duration: 14.0
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_template.pxref"
+      - type: command
+        name: "templates.clear"
+        args: [["Lookdev_AOV_Sheet"]]
+      - type: command
+        name: "clipboard.delete"
+        args: [["slot_diffuse", "slot_specular", "slot_normal", "slot_depth"]]
+      - type: hide_panels
+      - type: frame
+        all: true
+        tab_padding: true
+      - type: wait_until
+        time: 0.3
+      - type: duplicate_node
+        source: "slot_beauty"
+        name: "slot_diffuse"
+        keycap: "Ctrl + D"
+        move_to: [1076.0, 132.0]
+        move_duration: 0.50
+        target_width: 384.0
+        resize_duration: 0.85
+      - type: duplicate_node
+        source: "slot_diffuse"
+        name: "slot_specular"
+        keycap: "Ctrl + D"
+        move_to: [1492.0, 132.0]
+        move_duration: 0.42
+        move_cursor_to_source: false
+      - type: duplicate_node
+        source: "slot_specular"
+        name: "slot_normal"
+        keycap: "Ctrl + D"
+        move_to: [1076.0, 422.0]
+        move_duration: 0.42
+        move_cursor_to_source: false
+      - type: duplicate_node
+        source: "slot_normal"
+        name: "slot_depth"
+        keycap: "Ctrl + D"
+        move_to: [1492.0, 422.0]
+        move_duration: 0.42
+        move_cursor_to_source: false
+      - type: wait_until
+        time: 4.3
+      - type: ensure_inspector
+        select: "slot_diffuse"
+        section: "exr_view"
+        solo: true
+        panel_width: 370
+        frame_all: true
+        tab_padding: true
+        keycap: "Tab"
+        duration: 1.2
+      - type: wait_until
+        time: 9.6
+      - type: click
+        node: "slot_diffuse"
+        duration: 0.35
+      - type: click_inspector_control
+        select: "slot_diffuse"
+        section: "exr_view"
+        control: "Layer"
+        show_popup: true
+        select_text: "diffuse"
+        popup_open_hold: 0.35
+        popup_hold: 0.45
+        exr_view:
+          node: "slot_diffuse"
+          layer: "diffuse"
+        label: "Layer → diffuse (Auto ACEScg)"
+        hold: 0.7
+      - type: wait_until
+        time: 12.8
+      - type: click
+        node: "slot_specular"
+        duration: 0.35
+      - type: click_inspector_control
+        select: "slot_specular"
+        section: "exr_view"
+        control: "Layer"
+        show_popup: true
+        select_text: "specular"
+        popup_open_hold: 0.30
+        popup_hold: 0.45
+        exr_view:
+          node: "slot_specular"
+          layer: "specular"
+        label: "Layer → specular (Auto ACEScg)"
+        hold: 0.7
+      - type: wait_until
+        time: 16.1
+      - type: click
+        node: "slot_normal"
+        duration: 0.35
+      - type: click_inspector_control
+        select: "slot_normal"
+        section: "exr_view"
+        control: "Layer"
+        show_popup: true
+        select_text: "normal"
+        popup_open_hold: 0.30
+        popup_hold: 0.40
+        exr_view:
+          node: "slot_normal"
+          layer: "normal"
+        label: "Layer → normal"
+        hold: 0.5
+      - type: wait_until
+        time: 19.1
+      - type: click_inspector_control
+        select: "slot_normal"
+        section: "exr_view"
+        control: "Input"
+        show_popup: true
+        select_text: "Raw"
+        popup_open_hold: 0.35
+        popup_hold: 0.55
+        exr_view:
+          node: "slot_normal"
+          layer: "normal"
+          colorspace: "Raw"
+        label: "Input → Utility / Raw"
+        hold: 1.5
+
+  - id: b11_zdepth_exposure
+    chapter: macbeth_aovs_batch
+    title: "Step 10 · Pick Z-Depth Pass, Set Raw & Dial Exposure in EXR View"
+    step_md: |
+      Select the **Z-Depth** tile and configure **EXR View**:
+      1. Open **Layer** and pick **`Z`**.
+      2. Open **Input** and switch to **`Utility / Raw`**.
+      3. Adjust **Exposure** down to **`-2.5 EV`** right in the **EXR View** panel until foreground-to-background depth gradients read cleanly!
+    director_note: "Select slot_depth -> open EXR View Layer dropdown for Z -> open Input dropdown for Utility / Raw -> adjust Exposure control down to -2.5 EV in inspector (no bracket hotkey)."
+    narration: >
+      For the Z-Depth tile, pick the Z layer in EXR View and switch Input to
+      Utility Raw too! Since linear depth starts bright white at zero stops,
+      dial Exposure down to minus 2.5 right here in the Attribute Editor until
+      the foreground and background depth gradient pops cleanly!
+    screenshot: "10_zdepth_exposure"
+    hero_screenshot: true
+    gif: "10_zdepth_exposure"
+    gif_start: 1.5
+    gif_duration: 12.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_template.pxref"
+      - type: command
+        name: "templates.clear"
+        args: [["Lookdev_AOV_Sheet"]]
+      - type: command
+        name: "exr.reset_view"
+        args: [["slot_depth"]]
+      - type: frame
+        all: true
+      - type: ensure_inspector
+        select: "slot_depth"
+        section: "exr_view"
+        solo: true
+        panel_width: 370
+        duration: 0.7
+      - type: wait_until
+        time: 1.5
+      - type: click_inspector_control
+        select: "slot_depth"
+        section: "exr_view"
+        control: "Layer"
+        show_popup: true
+        select_text: "Z"
+        popup_open_hold: 0.30
+        popup_hold: 0.40
+        exr_view:
+          node: "slot_depth"
+          layer: "Z"
+          exposure: 0.0
+        label: "Layer → Z"
+        hold: 0.6
+      - type: wait_until
+        time: 3.8
+      - type: click_inspector_control
+        select: "slot_depth"
+        section: "exr_view"
+        control: "Input"
+        show_popup: true
+        select_text: "Raw"
+        popup_open_hold: 0.30
+        popup_hold: 0.45
+        exr_view:
+          node: "slot_depth"
+          layer: "Z"
+          colorspace: "Raw"
+          exposure: 0.0
+        label: "Input → Utility / Raw (0.0 EV)"
+        hold: 1.2
+      - type: wait_until
+        time: 9.6
+      - type: click_inspector_control
+        select: "slot_depth"
+        section: "exr_view"
+        control: "Exposure"
+        exr_view:
+          node: "slot_depth"
+          layer: "Z"
+          colorspace: "Raw"
+          exposure: -0.5
+        label: "EXR View Exposure -0.5 EV"
+        hold: 0.55
+      - type: set_exr_view
+        node: "slot_depth"
+        layer: "Z"
+        colorspace: "Raw"
+        exposure: -1.0
+        move_to_inspector: true
+        label: "EXR View Exposure -1.0 EV"
+        duration: 0.55
+      - type: set_exr_view
+        node: "slot_depth"
+        layer: "Z"
+        colorspace: "Raw"
+        exposure: -1.5
+        move_to_inspector: true
+        label: "EXR View Exposure -1.5 EV"
+        duration: 0.55
+      - type: set_exr_view
+        node: "slot_depth"
+        layer: "Z"
+        colorspace: "Raw"
+        exposure: -2.0
+        move_to_inspector: true
+        label: "EXR View Exposure -2.0 EV"
+        duration: 0.55
+      - type: set_exr_view
+        node: "slot_depth"
+        layer: "Z"
+        colorspace: "Raw"
+        exposure: -2.5
+        move_to_inspector: true
+        label: "EXR View Exposure -2.5 EV"
+        duration: 1.6
+
+  - id: b12_update_template
+    chapter: macbeth_aovs_batch
+    title: "Step 11 · Right-Click → Edit Template: Keep 5 AOVs & Static Macbeth"
+    step_md: |
+      1. **Right-click** the `Lookdev_AOV_Sheet` border → **Edit Template…**.
+      2. Keep all 5 EXR slots ticked (**`Beauty`**, **`Diffuse`**, **`Specular`**, **`Normal`**, **`Depth`**) and tokenize header words with **Pick Words…**.
+      3. Leave **`Macbeth_Ref`** and the pass labels **unticked** so they stay permanently locked on every contact sheet!
+    director_note: "Right panels tucked -> real right-click context menu searching 'edit template' -> Edit Template dialog touring ticked AOV slots, unticked Macbeth_Ref, and Pick Words."
+    narration: >
+      Time to lock it all in! Right-click the frame, choose Edit Template, and
+      keep all five AOV slots ticked — Beauty, Diffuse, Specular, Normal, and
+      Depth — while leaving the Macbeth chart and labels unticked so they stay
+      anchored forever!
+    screenshot: "11_update_template"
+    gif: "11_update_template"
+    gif_start: 3.5
+    gif_duration: 12.4
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_template.pxref"
+      - type: command
+        name: "templates.clear"
+        args: [["Lookdev_AOV_Sheet"]]
+      - type: command
+        name: "templates.make"
+        args:
+          - "Lookdev_AOV_Sheet"
+          - {"slot_beauty": {"field": "Beauty", "fit": "contain", "anchor": "center", "upscale": "warn", "lock": false}}
+          - {"Slate_Header": {"text": "LOOKDEV REVIEW  ·  {{Asset}}  ·  {{Version}}  ·  {{Artist}}", "samples": {"Asset": "Copper Orb", "Version": "v003", "Artist": "Maya Lin"}}}
+          - {}
+      - type: hide_panels
+      - type: frame
+        all: true
+        tab_padding: true
+      - type: wait_until
+        time: 1.5
+      - type: context_menu_search
+        to: [620, 98]
+        select_node: "Lookdev_AOV_Sheet"
+        keycap: "Right-Click"
+        open_hold: 0.4
+        query: "edit template"
+        match_text: "Edit Template"
+        type_duration: 0.65
+        result_hold: 0.5
+        click_first: true
+      - type: show_make_template
+        area: "Lookdev_AOV_Sheet"
+        width: 960
+        height: 600
+        animate_fields: true
+        apply: true
+        set_fields:
+          slot_diffuse: "Diffuse"
+          slot_specular: "Specular"
+          slot_normal: "Normal"
+          slot_depth: "Depth"
+        highlight_unticked: ["Macbeth_Ref"]
+        unticked_hold: 1.2
+        open_hold: 0.35
+        confirm_hold: 0.55
+        after_hold: 2.0
+
+  - id: b13_fill_all_aovs
+    chapter: macbeth_aovs_batch
+    title: "Step 12 · Right-Click → Fill All 5 AOV Slots & Inspect Jade Lookdev"
+    step_md: |
+      1. **Right-click** the board → **Fill Template…**.
+      2. Update **`Asset`** (`Jade Orb`) and **`Version`** (`v002`), then drag `orb_jade_v002.exr` into all 5 AOV wells.
+      3. Every pass preserves its exact **Layer**, **`Utility / Raw`**, and **`-2.5 EV`** exposure—look how vividly the fluted Jade Orb's Normals, Specular, and Depth update!
+    director_note: "Right panels tucked -> real right-click context menu searching 'fill template' -> FillForm typing Jade Orb v002 + dropping orb_jade_v002.exr into all 5 wells -> zoom onto fluted Normal/Specular/Depth."
+    narration: >
+      Let's see the whole five-pass sheet in action! Right-click, open Fill
+      Template, update Asset to Jade Orb version two, and drop orb_jade_v002 dot
+      exr into all five wells. Every pass keeps its exact layer, Raw lock, and
+      exposure — look how vividly those fluted normals and depth pop!
+    screenshot: "12_fill_all_aovs"
+    gif: "12_fill_all_aovs"
+    gif_start: 3.4
+    gif_duration: 13.0
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - type: open_board
+        board: "wf01_template.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+      - type: wait_until
+        time: 3.4
+      - type: context_menu_search
+        clear_selection: true
+        to: [1040, 105]
+        keycap: "Right-Click"
+        open_hold: 0.5
+        query: "fill"
+        match_text: "Fill Template"
+        type_duration: 0.6
+        result_hold: 0.6
+        click_first: true
+      - type: show_fill_template
+        width: 640
+        height: 660
+        open_hold: 0.4
+        steps:
+          - wait_until: 6.4
+            type_fields:
+              Asset: "Jade Orb"
+              Version: "v002"
+            hold: 0.4
+          - wait_until: 9.8
+            drop_wells:
+              - field: "Beauty"
+                asset: "jade_v002"
+                label: "orb_jade_v002.exr"
+                drag_from: [980, 380]
+                duration: 0.55
+                hold: 0.20
+              - field: "Diffuse"
+                asset: "jade_v002"
+                label: "orb_jade_v002.exr"
+                drag_from: [980, 440]
+                duration: 0.55
+                hold: 0.20
+              - field: "Specular"
+                asset: "jade_v002"
+                label: "orb_jade_v002.exr"
+                drag_from: [980, 500]
+                duration: 0.55
+                hold: 0.20
+              - field: "Normal"
+                asset: "jade_v002"
+                label: "orb_jade_v002.exr"
+                drag_from: [980, 560]
+                duration: 0.55
+                hold: 0.20
+              - field: "Depth"
+                asset: "jade_v002"
+                label: "orb_jade_v002.exr"
+                drag_from: [980, 620]
+                duration: 0.55
+                hold: 0.35
+            hold: 0.35
+      - type: move_cursor
+        node: "slot_diffuse"
+        duration: 0.9
+      - type: move_cursor
+        node: "slot_specular"
+        duration: 0.9
+      - type: move_cursor
+        node: "slot_normal"
+        duration: 0.9
+      - type: move_cursor
+        node: "slot_depth"
+        duration: 0.9
+      - type: wait_until
+        time: 19.2
+      - type: smooth_zoom
+        node: "slot_normal"
+        to_zoom: 1.25
+        duration: 1.2
+      - type: wait
+        duration: 1.6
+      - type: smooth_frame
+        all: true
+        duration: 1.0
+
+  - id: b14_batch_multi_exr
+    chapter: macbeth_aovs_batch
+    title: "Step 13 · Right-Click → Batch Export Multiple EXRs (UI & CLI)"
+    step_md: |
+      Ready to render dozens of EXR lookdev sheets at once?
+      1. **Right-click** the board → **Batch Export…**, load [lookdev_batch.json](../../assets/aov_pack/lookdev_batch.json) (or `.csv`), spot-check **Copper**, **Jade**, and **Obsidian** live, set **Name files** to `{{Asset}}_{{Version}}_AOVs`, and click **Export All…**.
+      2. **Separate per-AOV files?** Click **Fill from Folder…** (or `--folder separate_aovs`).
+      3. **Variable AOV counts?** Open [wf01_aov_grid.pxref](../../boards/wf01_aov_grid.pxref) with [aov_grid_shot.json](../../assets/aov_pack/aov_grid_shot.json).
+    director_note: "Right panels tucked -> real right-click context menu searching 'batch' -> BatchDialog cycling Copper, Jade, Obsidian live on board -> output pattern -> Export All -> CLI toast."
+    callout: "Never put 'colorspace' in batch 'defaults'—leaving it unset lets Colour passes inherit your board's ACEScg default input while Normal & Z-Depth stay locked to Raw."
+    narration: >
+      And for the finale — batch magic! Right-click and open Batch Export to
+      load a JSON or CSV list of EXRs. Spot-check Copper, Jade, and Obsidian live
+      on your board, set your output naming pattern, and hit Export All — or
+      fire the CLI for instant colour-managed sheets!
+    screenshot: "13_batch_multi_exr"
+    gif: "13_batch_multi_exr"
+    gif_start: 2.6
+    gif_duration: 12.5
+    gif_fps: 10
+    gif_width: 960
+    pause_before: 0.3
+    pause_after: 1.1
+    actions:
+      - type: open_board
+        board: "wf01_template.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+      - type: wait_until
+        time: 2.6
+      - type: context_menu_search
+        clear_selection: true
+        to: [1040, 105]
+        keycap: "Right-Click"
+        open_hold: 0.5
+        query: "batch"
+        match_text: "Batch Export"
+        type_duration: 0.6
+        result_hold: 0.6
+        click_first: true
+      - type: show_batch_dialog
+        sheets_file: "lookdev_batch_json"
+        type_pattern: "{{Asset}}_{{Version}}_AOVs"
+        hover_export_all: true
+        width: 960
+        height: 480
+        open_hold: 0.7
+        show_rows:
+          - row: 0
+            wait_until: 6.4
+            hold: 1.1
+          - row: 1
+            wait_until: 8.0
+            hold: 1.1
+          - row: 2
+            wait_until: 9.6
+            hold: 1.2
+        pattern_wait_until: 11.4
+        export_wait_until: 13.0
+      - type: wait_until
+        time: 14.7
+      - type: status_toast
+        text: "CLI: python -m pixelref render wf01_template.pxref --sheets lookdev_batch.json --out renders/"
+      - type: wait
+        duration: 2.2
+        drift: true
+
+  - id: b15_outro_card
+    chapter: outro
+    title: "Happy Lookdeving!"
+    step_md: |
+      You've built a complete, studio-ready **Asset Look Dev Contact Sheet** template with a 24-patch Macbeth check, ACEScg → ACES 2.0 OCIO management, per-pass `Utility / Raw` & Exposure settings, and one-click batch rendering.
+
+      Grab the practice pack below, drop in your own EXRs — **happy lookdeving, and let your creativity shine!**
+    director_note: "Cute pastel outro slate: Happy Lookdeving! Let your creativity shine!"
+    narration: >
+      And that's a wrap! One reusable template for crisp, colour-managed lookdev
+      contact sheets in seconds. Grab the starter pack below, drop in your own
+      EXRs — happy lookdeving, and let your creativity shine!
+    pause_before: 0.3
+    pause_after: 1.4
+    actions:
+      - type: outro_card
+        heading: "Happy Lookdeving!"
+        try_it: "Grab wf01_template.pxref and drop in your own EXRs!"
+        next_ep: "Let your creativity shine — see you soon!"

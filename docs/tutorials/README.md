@@ -40,6 +40,11 @@ Welcome! This series is made for **artists, illustrators, and creatives** — ze
 | 13 | Interactive Boards, Reusable Sheet Templates & Live Reviews | Planned |
 | 14 | Making pixelRef Yours (Zero-Code Macros, EXR/OCIO & Next Steps) | Planned |
 
+### Workflow Deep-Dives & GIF Storyboards
+| ID | Workflow | Storyboard Website | Practice Board | Status |
+| --- | --- | --- | --- | --- |
+| WF01 | **Asset Look Dev Contact Sheet (Interactive + Batch OCIO)** | [Open Storyboard](site/wf01-aov-contact-sheets/index.html) | [wf01_template.pxref](boards/wf01_template.pxref) | Ready |
+
 ---
 
 ## Rebuilding Videos, Voiceovers & Practice Boards
