@@ -649,3 +649,44 @@ def test_review_api_notes_narration_and_jobs() -> None:
         srv.shutdown()
         srv.server_close()
         review_server.load_episode, review_server.JobQueue.submit = orig_load, orig_submit
+
+
+def test_publish_text_saves_to_yaml_block_and_fills_chapters() -> None:
+    import dataclasses
+
+    import yaml
+
+    from tools.tutorials.publish import default_description, publish_fields
+    from tools.tutorials.review_server import load_review, save_publish, set_publish_status
+
+    ep = _tmp_episode()
+    # A CRLF episode.yaml with a comment: saving must keep both and touch only the youtube: block.
+    ep.path.write_bytes(b'id: "ep01"\r\n# keep me\r\ntitle: "T"\r\n\r\nchapters:\r\n  - id: c1\r\n')
+    out_root = tmp_dir()
+    synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
+
+    fields = publish_fields(ep, out_root)
+    assert fields["title"] == ep.title and fields["chapters"].startswith("00:00 ")
+    assert fields["chapters"] in fields["description"] and "{chapters}" not in fields["description"]
+
+    set_publish_status(ep, "approved")
+    result = save_publish(ep, {
+        "title": "My title", "titles": [ep.title, "Alt one"], "tags": "a, b ,, c",
+        "description": "Hi\n\n{chapters}\n\n{pinned}", "pinned": "Question?",
+    })
+    raw = ep.path.read_bytes()
+    assert b"# keep me\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b"")
+    block = yaml.safe_load(raw.decode())["youtube"]
+    assert block["title"] == "My title" and block["titles"] == ["Alt one"]  # generated suggestions aren't stored
+    assert block["tags"] == ["a", "b", "c"] and block["description"].startswith("Hi")
+    assert load_review(ep)["publish"]["status"] == "pending"  # changed text needs approving again
+    assert sorted(result["saved"]) == ["description", "pinned", "tags", "title", "titles"]
+
+    ep2 = dataclasses.replace(ep, youtube=block)
+    filled = publish_fields(ep2, out_root)["description"]
+    assert filled.startswith("Hi\n\n00:00 ") and filled.endswith("Question?")
+
+    # Saving the generated default stores nothing, so the default keeps following the episode.
+    ep3 = dataclasses.replace(ep, youtube={})
+    save_publish(ep3, {"description": default_description(ep3)})
+    assert "description" not in yaml.safe_load(ep.path.read_bytes().decode())["youtube"]

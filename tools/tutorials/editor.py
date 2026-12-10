@@ -205,36 +205,6 @@ def _write_youtube_package(
     tags = ", ".join(ep.tags or ["pixelRef", "reference board", "digital art", "PureRef alternative", "art tutorial"])
 
     is_wf = ep.id.startswith("wf")
-    # Per-episode `youtube: {titles: [...], intro: "..."}` in episode.yaml; the defaults suit any episode.
-    yt = ep.youtube or {}
-    titles = [str(t) for t in yt.get("titles") or []] or [
-        ep.title,
-        f"{ep.short_title} | pixelRef Tutorial Episode {ep.number:02d}",
-    ]
-    title_ideas = "\n".join(f"{i}. **{t}**" for i, t in enumerate(titles, 1))
-    if yt.get("intro"):
-        intro = str(yt["intro"]).strip()
-    elif ep.number == 1:
-        intro = ("In this cosy, zero-jargon walkthrough, we take our first steps in **pixelRef** — no scary menus, "
-                 "no tech talk, just a comfy canvas for your art references!")
-    else:
-        intro = (f"Episode {ep.number} of our cosy, zero-jargon **pixelRef** series — no scary menus, no tech talk, "
-                 "just a comfy canvas for your art references!")
-    if yt.get("shortcuts"):
-        shortcuts = "\n".join(f"- {line}" for line in yt["shortcuts"])
-    elif ep.number == 1:
-        shortcuts = '- `Ctrl + V` — Paste a picture straight from your clipboard\n- `Scroll Wheel` — Zoom smoothly in and out\n- `Space + Drag` (or Middle-Drag) — Glide around the canvas\n- `Shift + F` — Rescue yourself! Frame every picture on the board\n- `F` — Zoom straight to the picture you clicked\n- `Ctrl + S` — Save your board as one neat `.pxref` file'
-    else:  # the keycaps the episode shows, once each, labelled with their step
-        seen: dict[str, str] = {}
-        for beat in ep.beats:
-            for action in beat.actions:
-                key = action.params.get("keycap") or (action.params.get("text") if action.type == "set_keycap" else None)
-                if key and key not in seen:
-                    seen[key] = beat.title.split("·", 1)[-1].strip()
-        shortcuts = "\n".join(f"- `{k}` — {v}" for k, v in seen.items())
-    pinned = str(yt.get("pinned") or "").strip() or (
-        "Have you tried making your first board yet? Drop a comment if you got stuck on anything — or tell me what kind of art you're collecting references for! 🎨✨" if ep.number == 1
-        else f"Which trick from {ep.short_title} will you try first? Tell me in the comments what you'd like to see next! 🎨✨")
     if is_wf:
         content = f"""# YouTube Publishing Package — {ep.title}
 
@@ -280,6 +250,11 @@ def _write_youtube_package(
 `{tags}`
 """
     else:
+        # The same text Review Studio's Publish tab shows and saves (tools/tutorials/publish.py).
+        from .publish import publish_fields
+
+        pub = publish_fields(ep, starts=chapter_starts, total=total_duration)
+        alternatives = "\n".join(f"- {t}" for t in pub["alternatives"])
         content = f"""# YouTube Publishing Package — {ep.title}
 
 **Length:** {_fmt_yt_timestamp(total_duration)}  
@@ -287,39 +262,49 @@ def _write_youtube_package(
 **Captions:** `{srt_path.as_posix()}`  
 **Thumbnail:** `{thumb_path.as_posix()}`  
 
----
-
-## Title Ideas (Pick One)
-{title_ideas}
+Edit this text in Review Studio's **Publish** tab (`python -m tools.tutorials review {ep.id}`); it is saved
+to the `youtube:` block of `episode.yaml` and this file is rewritten from it.
 
 ---
 
-## Video Description (Copy & Paste)
+## Title
+**{pub["title"]}**
 
-{ep.summary or ep.subtitle}
-
-{intro}
-
-### Practice Along
-- Written guide & screenshots: `docs/tutorials/episodes/{ep.slug}/tutorial.md`
-- Practice board file: `docs/tutorials/boards/{ep.board}`
-
-### Chapters
-{chapters_block}
-
-### Helpful Shortcuts From Today
-{shortcuts}
+Alternatives:
+{alternatives}
 
 ---
 
-## Pinned Comment Idea
-> {pinned}
+## Description (Copy & Paste)
+
+```text
+{pub["description"]}
+```
+
+---
+
+## Pinned Comment
+> {pub["pinned"]}
 
 ## Tags
-`{tags}`
+`{", ".join(pub["tags"]) or tags}`
 """
     yt_path.write_text(content, encoding="utf-8")
     return yt_path
+
+
+def write_youtube_md(ep: EpisodeSpec) -> Path | None:
+    """Rewrite youtube.md from the episode's publishing text, after an edit in Review Studio.
+    Only once the episode has a final cut (the file names it); otherwise there is nothing to package."""
+    from .publish import chapter_starts
+
+    ep_build = BUILD_DIR / ep.id
+    final_mp4 = ep_build / f"{ep.id}_final.mp4"
+    if not final_mp4.exists():
+        return None
+    starts, total = chapter_starts(ep)
+    return _write_youtube_package(ep, starts, total, final_mp4.resolve(), (ep_build / f"{ep.id}.srt").resolve(),
+                                  (ep_build / f"{ep.id}_thumbnail.png").resolve())
 
 
 def _beat_fade_window(
@@ -551,6 +536,10 @@ def edit_episode(
     )
 
     srt_path = ep_build / f"{ep.id}.srt"
+    # The cut's exact chapter times, for Review Studio's Publish tab (publish.chapter_starts).
+    (ep_build / "chapters.json").write_text(json.dumps(
+        {"total": round(elapsed, 3), "chapters": [[t, round(ts, 3)] for t, ts in chapter_starts]}, indent=2) + "\n",
+        encoding="utf-8")
     yt_path = _write_youtube_package(ep, chapter_starts, elapsed, final_mp4, srt_path, thumb_path)
     return {
         "video": final_mp4,

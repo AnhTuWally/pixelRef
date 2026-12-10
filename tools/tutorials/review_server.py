@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import html
 import json
 import mimetypes
@@ -77,7 +78,9 @@ def _normalize_review_data(ep: EpisodeSpec, raw: dict[str, Any] | None) -> dict[
             "notes": str(prev.get("notes", "")),
             "items": items,
         }
-    return {"episode": ep.id, "chunks": chunks}
+    publish = (raw or {}).get("publish") or {}
+    return {"episode": ep.id, "chunks": chunks,
+            "publish": {"status": _norm_status(publish.get("status") if isinstance(publish, dict) else None)}}
 
 
 def load_review(ep: EpisodeSpec) -> dict[str, Any]:
@@ -224,6 +227,52 @@ def mark_rebuilt(ep: EpisodeSpec, beat_ids: list[str], stage: str) -> dict[str, 
     return out
 
 
+def set_publish_status(ep: EpisodeSpec, status: str) -> str:
+    """M6: approve (or reopen) the episode's publishing text."""
+    if status not in VALID_STATUSES:
+        raise ValueError(f"Invalid status {status!r}")
+    data = load_review(ep)
+    data["publish"]["status"] = status
+    save_review(ep, data)
+    return status
+
+
+def save_publish(ep: EpisodeSpec, payload: dict[str, Any]) -> dict[str, Any]:
+    """Save the Publish tab's text to the episode's ``youtube:`` block and rewrite youtube.md.
+
+    A description left as the generated default is not stored, so it keeps following the episode.
+    Changing approved text sends the package back to pending."""
+    from .editor import write_youtube_md
+    from .publish import default_description, write_youtube_block
+
+    def _list(value: Any) -> list[str]:
+        items = value.split(",") if isinstance(value, str) else list(value or [])
+        return [str(v).strip() for v in items if str(v).strip()]
+
+    updates: dict[str, Any] = {}
+    if "title" in payload:
+        updates["title"] = str(payload["title"]).strip()
+    if "titles" in payload:  # the generated suggestions stay generated, not stored
+        auto = {ep.title, f"{ep.short_title} | pixelRef Ep {ep.number:02d}"}
+        updates["titles"] = [t for t in _list(payload["titles"]) if t not in auto]
+    if "description" in payload:
+        text = str(payload["description"]).replace("\r\n", "\n").strip()
+        updates["description"] = None if text == default_description(ep).strip() else text
+    if "pinned" in payload:
+        updates["pinned"] = str(payload["pinned"]).strip()
+    if "tags" in payload:
+        updates["tags"] = _list(payload["tags"])
+    if not updates:
+        raise ValueError("Nothing to save")
+    block = write_youtube_block(ep.path, updates)
+    data = load_review(ep)
+    if data["publish"]["status"] == "approved":
+        data["publish"]["status"] = "pending"
+        save_review(ep, data)
+    md = write_youtube_md(dataclasses.replace(ep, youtube=block))
+    return {"saved": sorted(updates), "youtube_md": str(md) if md else ""}
+
+
 def unapproved_beats(ep: EpisodeSpec, stage: str = "picture") -> list[str]:
     """Return beat IDs whose ``stage`` status is not ``approved`` in episode order."""
     data = load_review(ep)
@@ -345,6 +394,17 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
     final_p = ep_build / f"{ep.id}_final.mp4"
     final_url = f"/media/{ep.id}_final.mp4?v={int(final_p.stat().st_mtime)}" if final_p.exists() else ""
 
+    from .publish import default_description, publish_fields
+
+    thumb_p = ep_build / f"{ep.id}_thumbnail.png"
+    publish = {
+        **publish_fields(ep, out_root),
+        "default_description": default_description(ep),
+        "status": review["publish"]["status"],
+        "thumbnail_url": _url(thumb_p) if thumb_p.exists() else "",
+        "youtube_md": str(ep.path.parent / "youtube.md"),
+    }
+
     return {
         "episode": {
             "id": ep.id,
@@ -358,6 +418,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         "note_kinds": NOTE_KINDS,
         "total_beats": len(beats_out),
         "final_url": final_url,
+        "publish": publish,
         "beats": beats_out,
     }
 
@@ -477,6 +538,26 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   details.more ul { margin:6px 0 0; padding-left:18px; font-family:var(--mono); font-size:.72rem; }
   details.more textarea { width:100%; min-height:56px; background:#12151d; color:var(--text); border:1px solid var(--border);
     border-radius:8px; padding:6px; font:inherit; font-size:.8rem; }
+  .pub { display:grid; grid-template-columns:minmax(320px,40%) 1fr; gap:20px; background:var(--panel);
+    border:1px solid var(--border); border-left-width:4px; border-radius:14px; padding:16px; }
+  .pub.st-approved { border-left-color:var(--green); } .pub.st-pending { border-left-color:var(--slate); }
+  .pub.st-changes { border-left-color:var(--amber); } .pub.st-rebuilt { border-left-color:var(--blue); }
+  @media (max-width:920px) { .pub { grid-template-columns:1fr; } }
+  .pub img.thumb, .pub video { width:100%; border-radius:10px; background:#090b10; display:block; margin-bottom:10px; }
+  .pub label { display:flex; justify-content:space-between; align-items:baseline; font-size:.8rem; color:var(--muted);
+    margin:12px 0 4px; font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+  .pub input[type=text], .pub textarea { width:100%; background:#12151d; color:var(--text); border:1px solid var(--border);
+    border-radius:8px; padding:8px 10px; font:inherit; font-size:.92rem; }
+  .pub input.big { font-size:1.05rem; font-weight:700; }
+  .pub textarea.desc { min-height:300px; resize:vertical; font-size:.86rem; line-height:1.5; }
+  .pub pre.preview { white-space:pre-wrap; background:#12151d; border:1px solid var(--border); border-radius:8px;
+    padding:10px 12px; font-family:var(--sans); font-size:.85rem; max-height:420px; overflow:auto; margin:0; }
+  .count { font-family:var(--mono); font-weight:400; text-transform:none; letter-spacing:0; }
+  .count.warn { color:var(--amber); } .count.bad { color:var(--red); } .count.ok { color:var(--green); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .chip { font-size:.78rem; padding:3px 9px; border-radius:99px; background:var(--card); border:1px solid var(--border);
+    cursor:pointer; color:#cbd5e1; } .chip:hover { border-color:var(--blue); }
+  .hint { font-size:.76rem; color:var(--muted); margin-top:4px; } .hint code { font-family:var(--mono); color:#cbd5e1; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#3b1d1d; border:1px solid var(--red);
     color:#fecaca; padding:8px 14px; border-radius:8px; font-size:.85rem; display:none; z-index:99; }
 </style>
@@ -487,13 +568,14 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   <div class="row">
     <button class="btn stage" data-stage="voice" title="M2: listen to each beat and lock the voice">🎙 Voice</button>
     <button class="btn stage" data-stage="picture" title="M4: watch each recorded beat">🎬 Picture</button>
+    <button class="btn stage" data-stage="publish" title="M6: YouTube title, description, tags and pinned comment">📣 Publish</button>
   </div>
   <div class="row">
     <div class="progress-wrap"><div id="progBar" class="progress-bar"></div></div>
     <span id="summary" class="pill">Loading…</span>
     <span id="jobsPill" class="pill" style="display:none"></span>
   </div>
-  <div class="row">
+  <div class="row" id="filters">
     <button class="btn active" data-filter="all">All</button>
     <button class="btn" data-filter="todo">To review</button>
     <button class="btn" data-filter="changes">Changes</button>
@@ -556,21 +638,31 @@ async function pollJobs() {
 
 function header() {
   document.querySelectorAll("[data-stage]").forEach((b) => b.classList.toggle("active", b.dataset.stage === stage));
-  const c = S.counts[stage], n = S.total_beats;
-  document.getElementById("progBar").style.width = `${n ? Math.round((c.approved / n) * 100) : 0}%`;
-  document.getElementById("summary").textContent =
-    `${stage}: ${c.approved}/${n} approved · ${c.rebuilt} rebuilt · ${c.changes} changes · ${c.pending} pending`;
+  document.getElementById("filters").style.display = stage === "publish" ? "none" : "";
+  if (stage === "publish") {
+    document.getElementById("progBar").style.width = S.publish.status === "approved" ? "100%" : "0%";
+    document.getElementById("summary").textContent = `publish: ${S.publish.status}`;
+  } else {
+    const c = S.counts[stage], n = S.total_beats;
+    document.getElementById("progBar").style.width = `${n ? Math.round((c.approved / n) * 100) : 0}%`;
+    document.getElementById("summary").textContent =
+      `${stage}: ${c.approved}/${n} approved · ${c.rebuilt} rebuilt · ${c.changes} changes · ${c.pending} pending`;
+  }
   const active = JOBS.filter((j) => j.state === "queued" || j.state === "running");
   const jp = document.getElementById("jobsPill");
   jp.style.display = active.length ? "" : "none";
   jp.textContent = active.map((j) => `${j.state === "running" ? "⟳" : "…"} ${j.kind} ${j.kind === "voice" ? "" : j.beat}`).join("  ");
-  document.getElementById("help").innerHTML = stage === "voice"
+  document.getElementById("help").innerHTML = stage === "publish"
+    ? "The YouTube text for this episode. <b>Save</b> writes it to <code>episode.yaml</code> (the <code>youtube:</code> block) " +
+      "and rewrites <code>youtube.md</code>. Approve when it's ready to post."
+    : stage === "voice"
     ? "Listen to each beat. Click a word to jump to it. Edit the narration and <b>Save &amp; re-voice</b> to hear the change. " +
       "Approve once the voice is right: this locks the beat's length for recording."
     : "Watch each beat. Click in the note box: the video pauses and the time is stamped. Pick a kind, type, <kbd>Enter</kbd>. " +
       "<b>Rebuild draft</b> re-records one beat. A beat can only be approved when it has no open notes.";
   const fc = document.getElementById("fullcut");
   fc.style.display = stage === "picture" && S.final_url ? "" : "none";
+  if (stage === "publish") fc.style.display = "none";
   if (S.final_url && document.getElementById("fullVid").getAttribute("src") !== S.final_url)
     document.getElementById("fullVid").setAttribute("src", S.final_url);
 }
@@ -591,6 +683,12 @@ function render(force) {
   if (!S) return;
   header();
   const root = document.getElementById("root");
+  if (stage === "publish") {
+    if (!force && root.dataset.stage === "publish" && (pubDirty || root.contains(document.activeElement))) return; // keep edits
+    root.dataset.stage = "publish"; for (const k in cardSig) delete cardSig[k];
+    root.innerHTML = ""; root.appendChild(buildPublish(S.publish));
+    return;
+  }
   if (force || root.dataset.stage !== stage) { root.innerHTML = ""; root.dataset.stage = stage; for (const k in cardSig) delete cardSig[k]; }
   let lastChapter = null;
   S.beats.forEach((b, i) => {
@@ -737,6 +835,100 @@ function buildCard(b, idx, job) {
   const rebuild = card.querySelector("[data-rebuild]");
   if (rebuild) rebuild.addEventListener("click", async () => { rebuild.disabled = true; await api("/api/rebuild", {beat_id: b.id, stage}); pollNow(); });
   return card;
+}
+
+let pubDirty = false;
+
+function countClass(n, ideal, max) { return n > max ? "bad" : (ideal && n > ideal) ? "warn" : "ok"; }
+
+function buildPublish(P) {
+  pubDirty = false;
+  const el = document.createElement("section");
+  el.className = `pub st-${P.status}`;
+  const L = P.limits;
+  el.innerHTML = `
+    <div>
+      ${P.thumbnail_url ? `<img class="thumb" src="${P.thumbnail_url}" alt="Thumbnail" />` : '<div class="nomedia">No thumbnail yet: run render</div>'}
+      ${S.final_url ? `<video controls preload="metadata" src="${S.final_url}"></video>` : '<div class="nomedia">No final cut yet: run render</div>'}
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-approve ${P.status === "approved" ? "active" : ""}" data-pub-status="approved">✓ Approve</button>
+        <button class="btn btn-changes ${P.status === "changes" ? "active" : ""}" data-pub-status="changes">✎ Changes</button>
+        <button class="btn btn-pending ${P.status === "pending" ? "active" : ""}" data-pub-status="pending">○ Pending</button>
+        <span class="pill ${P.status}">${P.status.toUpperCase()}</span>
+      </div>
+      <p class="hint">Length ${fmt(P.total_duration)} · saved to <code>youtube.md</code> too</p>
+      <label>Pinned comment</label>
+      <input type="text" data-f="pinned" value="${esc(P.pinned)}" />
+      <label>Tags <span class="count" data-count="tags"></span></label>
+      <input type="text" data-f="tags" value="${esc(P.tags.join(", "))}" />
+      <div class="row" style="margin-top:8px"><button class="btn" data-copy="tags">Copy tags</button></div>
+    </div>
+    <div>
+      <label>Title <span class="count" data-count="title"></span></label>
+      <input type="text" class="big" data-f="title" value="${esc(P.title)}" />
+      <div class="chips" data-alts>${P.alternatives.map((t) => `<span class="chip" data-alt="${esc(t)}" title="Use this title">${esc(t)}</span>`).join("")}</div>
+      <label>Description template <span class="count" data-count="desc"></span></label>
+      <textarea class="desc" data-f="description" spellcheck="true">${esc(P.description_template)}</textarea>
+      <p class="hint"><code>{chapters}</code>, <code>{shortcuts}</code> and <code>{pinned}</code> fill in by themselves, so
+        timestamps stay right after a re-cut. ${P.description_custom ? "" : "This is the generated default; it follows the episode until you change it."}
+        <a href="#" data-reset style="color:var(--blue)">Reset to default</a></p>
+      <div class="row" style="margin:10px 0 6px">
+        <button class="btn btn-accent" data-save disabled>💾 Save</button>
+        <button class="btn" data-copy="title">Copy title</button>
+        <button class="btn" data-copy="description">Copy description</button>
+      </div>
+      <label>Preview (what gets pasted)</label>
+      <pre class="preview" data-preview></pre>
+    </div>`;
+  const f = (name) => el.querySelector(`[data-f="${name}"]`);
+  const filled = () => {
+    const chapters = P.chapters || "(chapter times appear once the voice is recorded: run tts)";
+    return f("description").value.split("{chapters}").join(chapters).split("{shortcuts}").join(P.shortcuts_text)
+      .split("{pinned}").join(f("pinned").value.trim()).trim();
+  };
+  const tagsText = () => f("tags").value.split(",").map((t) => t.trim()).filter(Boolean).join(", ");
+  const update = () => {
+    const t = f("title").value.length, d = filled().length, g = tagsText().length;
+    const tc = el.querySelector('[data-count="title"]');
+    tc.textContent = `${t} / ${L.title}${t > L.title_ideal && t <= L.title ? " · may be cut off on phones" : ""}`;
+    tc.className = "count " + countClass(t, L.title_ideal, L.title);
+    const dc = el.querySelector('[data-count="desc"]');
+    dc.textContent = `${d} / ${L.description}`; dc.className = "count " + countClass(d, 0, L.description);
+    const gc = el.querySelector('[data-count="tags"]');
+    gc.textContent = `${g} / ${L.tags}`; gc.className = "count " + countClass(g, 0, L.tags);
+    el.querySelector("[data-preview]").textContent = filled();
+  };
+  const dirty = () => { pubDirty = true; el.querySelector("[data-save]").disabled = false; update(); };
+  el.querySelectorAll("[data-f]").forEach((x) => x.addEventListener("input", dirty));
+  el.querySelectorAll("[data-alt]").forEach((chip) => chip.addEventListener("click", () => {
+    const old = f("title").value; f("title").value = chip.dataset.alt; chip.dataset.alt = old; chip.textContent = old; dirty();
+  }));
+  el.querySelector("[data-reset]").addEventListener("click", (ev) => { ev.preventDefault(); f("description").value = P.default_description; dirty(); });
+  el.querySelectorAll("[data-copy]").forEach((btn) => btn.addEventListener("click", async () => {
+    const what = btn.dataset.copy;
+    const text = what === "title" ? f("title").value.trim() : what === "tags" ? tagsText() : filled();
+    await navigator.clipboard.writeText(text).catch(() => {});
+    const label = btn.textContent; btn.textContent = "Copied!"; setTimeout(() => (btn.textContent = label), 1200);
+  }));
+  el.querySelector("[data-save]").addEventListener("click", async (ev) => {
+    ev.target.disabled = true;
+    const titles = [...el.querySelectorAll("[data-alt]")].map((c) => c.dataset.alt);
+    await api("/api/publish", {title: f("title").value, titles, description: f("description").value,
+                               pinned: f("pinned").value, tags: f("tags").value});
+    pubDirty = false; toastOk("Saved to episode.yaml and youtube.md"); fetchState(true);
+  });
+  el.querySelectorAll("[data-pub-status]").forEach((btn) => btn.addEventListener("click", async () => {
+    if (pubDirty && !confirm("You have unsaved changes. Change the status anyway?")) return;
+    await api("/api/publish_status", {status: btn.dataset.pubStatus}); pubDirty = false; fetchState(true);
+  }));
+  update();
+  return el;
+}
+
+function toastOk(msg) {
+  const el = document.getElementById("toast");
+  el.style.background = "#14301f"; el.style.borderColor = "var(--green)"; el.style.color = "#bbf7d0";
+  toast(msg); setTimeout(() => { el.style.background = el.style.borderColor = el.style.color = ""; }, 4000);
 }
 
 function noteHtml(it) {
@@ -1014,6 +1206,10 @@ def make_review_handler(
                         result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
                     else:
                         result = {"job": jobs.submit("picture", beat_id, ["chunk", cur_ep.id, beat_id, "--draft"])}
+                elif route == "/api/publish":
+                    result = save_publish(cur_ep, payload)
+                elif route == "/api/publish_status":
+                    result = {"status": set_publish_status(cur_ep, str(payload["status"]))}
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return

@@ -94,6 +94,7 @@ alignment of the audio if `faster-whisper` is installed (`pip install faster-whi
 | M3 Board | `boards ep04` (add a builder to `board_builder.py` first) | open the `.pxref` |
 | M4 Picture | **Rebuild draft** in the page (or `chunk ep04 <beat> --draft`) → **Picture** tab | watch; add notes; approve |
 | M5 Final | `edit ep04` | full cut at the top of the Picture tab |
+| M6 Publish | **Publish** tab | thumbnail, final cut, YouTube title, description, tags, pinned comment; edit, **Save**, copy, approve |
 
 Notes in the review page are typed (`script`, `voice`, `timing`, `motion`, `glitch`) and stamped with the
 playback time when you click into the note box. A beat can't be approved while it has **open** notes.
@@ -102,15 +103,22 @@ that moment; after a fix, `notes ep04 --fixed n3 n4 --fix "what changed"` marks 
 Rebuilding moves a beat from *changes* to *rebuilt*; re-voicing an approved beat sends its voice and
 picture back to *pending*, since the recording no longer matches the audio.
 
-`render ep04` (or `edit ep04`) also writes `youtube.md`: chapters with exact timestamps, description,
-shortcuts, pinned comment and tags. Give each episode its own copy with an optional block in
-`episode.yaml`; without it the shortcuts list is built from the episode's keycaps:
+The **Publish** tab edits the episode's YouTube text and saves it to the `youtube:` block of `episode.yaml`;
+`youtube.md` is rewritten from the same text (and by every `render`/`edit`). The description is a template:
+`{chapters}` (timestamps of the latest cut), `{shortcuts}` and `{pinned}` fill in by themselves. Anything left
+out gets a default built from the episode: its summary, keycaps and the next episode in the series manifest.
 
 ```yaml
 youtube:
-  titles: ["Main title", "Alternative title"]
-  intro: "One line under the summary."
+  title: "The title you'll post"
+  titles: ["Alternative title"]
+  description: |
+    Opening line.
+
+    ⏱️ Chapters
+    {chapters}
   shortcuts:
     - "`Ctrl + P` — what it does"
   pinned: "A question for the pinned comment."
+  tags: [pixelRef, moodboard]
 ```
