@@ -14,7 +14,9 @@ from typing import Any
 from PySide6.QtCore import QSize
 from PySide6.QtGui import QImage, QImageIOHandler
 
-from . import decode
+from pixelref.plugin_api import perf
+
+from . import decode, formats
 
 
 def view_of(attrs: dict[str, Any]) -> tuple[str, float, float, str]:
@@ -42,6 +44,18 @@ def lut_of(attrs: dict[str, Any]) -> tuple[str, str, str]:
             str(attrs.get("lut_space", "") or ""))
 
 
+def cdl_of(attrs: dict[str, Any]) -> tuple:
+    """The node's grade, for keys: (its ``cdl`` attribute as text, ``grade_space``), () for none."""
+    cdl = attrs.get("cdl")
+    return (repr(cdl), str(attrs.get("grade_space", "") or "")) if cdl else ()
+
+
+def context_of(attrs: dict[str, Any]) -> tuple:
+    """The extra OCIO context variables the image is shown with (``_context``), for keys."""
+    context = attrs.get("_context")
+    return (tuple(sorted((str(k), str(v)) for k, v in context.items())),) if isinstance(context, dict) else ()
+
+
 class ExrReader:
     def __init__(self, source: Any, attrs: dict[str, Any], display: Any = None) -> None:
         self.source = source  # a file path (str) or the embedded bytes
@@ -49,11 +63,18 @@ class ExrReader:
         self.display = display  # an OCIO Display snapshot (ocio plugin), or None for plain sRGB
         self.input_space = ""
         self.lut: Any = None  # the OCIO Lut the image is shown through (its own or the board's)
+        self.cdl: Any = None  # the OCIO Cdl it is graded with first (its ``cdl`` attribute)
+        self.info = decode.info_of(source)
         if display is not None:
             path = source if isinstance(source, str) else ""
+            found = getattr(self.info, "format", None)
+            if not path and found is not None:  # embedded: name it by its format for the defaults
+                path = "embedded" + next((e for e, m in formats.EXTS.items() if m == found.mime), "")
             self.input_space = display.input_for(colorspace_of(attrs), path)
             self.lut = display.lut_for(*lut_of(attrs))
-        self.info = decode.info_of(source)
+            grade_of = getattr(display, "grade_of", None)
+            if grade_of is not None:
+                self.cdl = grade_of(attrs.get("cdl"), str(attrs.get("grade_space", "") or ""))
         self._scaled: QSize | None = None
 
     # ---- QImageReader, the parts ImageHandle uses -------------------------------------------
@@ -86,10 +107,13 @@ class ExrReader:
         layer = decode.resolve_layer(self.info, self.layer_name)
         if layer is None:
             return QImage()
+        reads = decode.FLOATS.reads
         array = decode.FLOATS.get(self.source, layer)
         target = self._scaled if self._scaled is not None and self._scaled.isValid() else self.size()
         # At least the target size: the image plugin smooths the rest (``shrink``).
         reduced = decode.box_reduce(array, target.width(), target.height())
-        pixels = decode.view_transform(reduced, self.exposure, self.gamma, self.channel,
-                                       self.display, self.input_space, self.lut)
+        # The float pixels were kept (FLOATS): a view, look or grade change only re-applies.
+        with perf.span("color.reapply" if decode.FLOATS.reads == reads else "exr.view"):
+            pixels = decode.view_transform(reduced, self.exposure, self.gamma, self.channel,
+                                           self.display, self.input_space, self.lut, self.cdl)
         return decode.to_qimage(pixels)

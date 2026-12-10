@@ -27,7 +27,9 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
-from pixelref.core.imagesize import ExrInfo, exr_info, file_exr_info
+from pixelref.core.imagesize import EXR_MAGIC, ExrInfo, ExrPart, exr_info, file_exr_info
+
+from . import formats
 
 MEMORY_LIMIT = int(os.environ.get("PIXELREF_EXR_MEMORY_MB", "512") or 512) * 1024 * 1024
 CHANNELS = ("rgb", "r", "g", "b", "a", "luma")
@@ -104,8 +106,24 @@ def _pick_roles(channels: list[tuple[str, str]]) -> tuple[tuple[str, str], ...]:
     return tuple(roles)
 
 
+def is_openexr(source: Any) -> bool:
+    """Whether a file path or bytes is an OpenEXR (not one of ``formats``)."""
+    try:
+        return formats._bytes(source, 4) == EXR_MAGIC
+    except OSError:
+        return False
+
+
 def info_of(source: Any) -> ExrInfo | None:
-    """Header info of an EXR file path or EXR bytes."""
+    """Header info of an EXR file path or EXR bytes. The other HDR formats (``formats``: Radiance
+    HDR, PFM, DPX, Cineon) look like a one-part EXR with only its beauty (``R G B`` [``A``] or ``Y``)."""
+    if not is_openexr(source):
+        found = formats.info(source)
+        if found is None:
+            return None
+        channels = list(found.channels) if found.channels != "Y" else ["Y"]
+        return ExrInfo([ExrPart("", (0, 0, found.width - 1, found.height - 1), channels, [2] * len(channels))],
+                       format=found)
     if isinstance(source, (bytes, bytearray, memoryview)):
         return exr_info(bytes(source[: 4 * 1024 * 1024]))
     return file_exr_info(source)
@@ -124,6 +142,11 @@ def layer_label(name: str) -> str:
 
 
 def pixel_type_label(info: ExrInfo) -> str:
+    found = getattr(info, "format", None)
+    if found is not None:
+        coding = {"log": "log", "video": "video", "srgb": "sRGB"}.get(found.transfer, "linear")
+        depth = "float" if found.bits == 32 else f"{found.bits}-bit"
+        return f"{found.label} · {depth} {coding}"
     types = {t for part in info.parts for t in part.pixel_types}
     return " + ".join(label for t, label in ((1, "half"), (2, "float"), (0, "uint")) if t in types)
 
@@ -146,6 +169,9 @@ def source_id(source: Any) -> tuple:
 def read_layer(source: Any, layer: Layer) -> Any:
     """The layer's pixels as an H×W×4 array (RGBA; grey layers repeat Y; A is 1 when absent)."""
     import numpy as np
+
+    if not is_openexr(source):
+        return formats.read(source)
     import OpenEXR
 
     stream: Any = io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source)
@@ -233,12 +259,13 @@ def box_reduce(array: Any, width: int, height: int) -> Any:
 
 
 def view_transform(array: Any, exposure: float = 0.0, gamma: float = 1.0, channel: str = "rgb",
-                   display: Any = None, input_space: str = "", lut: Any = ...) -> Any:
+                   display: Any = None, input_space: str = "", lut: Any = ..., cdl: Any = None) -> Any:
     """Linear RGBA (H×W×4) to premultiplied 8-bit display RGBA, as numpy uint8.
 
     ``display`` (an OCIO ``Display`` of the ocio plugin) replaces the sRGB curve with its
     display/view transform from ``input_space``, with ``lut`` (an OCIO ``Lut``, None for none;
-    left out: the board's); the alpha channel is always shown raw.
+    left out: the board's) and ``cdl`` (an OCIO ``Cdl``) graded first; the alpha channel is
+    always shown raw.
     """
     import numpy as np
 
@@ -267,7 +294,7 @@ def view_transform(array: Any, exposure: float = 0.0, gamma: float = 1.0, channe
         rgba = np.empty(color.shape[:2] + (4,), dtype=np.float32)
         rgba[..., :3] = color
         rgba[..., 3] = 1.0
-        color = (display.apply(rgba, input_space) if lut is ... else display.apply(rgba, input_space, lut))[..., :3]
+        color = display.apply(rgba, input_space, *(() if lut is ... else (lut,)), cdl=cdl)[..., :3]
         color = np.clip(np.nan_to_num(color, nan=0.0), 0.0, 1.0)
     else:
         color = np.clip(color, 0.0, 1.0)

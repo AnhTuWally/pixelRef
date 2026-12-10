@@ -26,6 +26,7 @@ import binascii
 import io
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,21 @@ SCENE_EXTS = (SCENE_EXT, ".json")  # files the app opens as scenes
 _KNOWN_KEYS = {"pixelref_version", "schema", "types", "plugins", "nodes", "assets"}
 THUMBNAIL_KEY = "thumbnail"  # {"mime", "width", "height", "encoding": "base64", "data", "updated"}
 THUMBNAIL_HEAD_BYTES = 4_000_000
+RETRY_REPLACE = os.name == "nt"  # only Windows refuses to replace a file that is open elsewhere
+
+
+def _replace(source: Path, destination: Path, attempts: int = 40, delay: float = 0.05) -> None:
+    """``os.replace`` that waits out a brief reader. On Windows the swap fails with "Access is denied"
+    while anything (virus scanner, indexer, sync client, our own thumbnail reader) has the scene file
+    open, so a save retries for ~2 s before it reports a real failure."""
+    for attempt in range(attempts):
+        try:
+            os.replace(source, destination)
+            return
+        except PermissionError:
+            if not RETRY_REPLACE or attempt == attempts - 1:
+                raise
+            time.sleep(delay)
 
 
 def read_thumbnail(path: str | Path) -> dict[str, Any] | None:
@@ -86,7 +102,7 @@ class SceneParser:
         temp = path.with_name(path.name + ".tmp")
         try:
             temp.write_text(text, encoding="utf-8", newline="\n")
-            os.replace(temp, path)
+            _replace(temp, path)
         except BaseException:
             temp.unlink(missing_ok=True)
             raise
@@ -343,7 +359,7 @@ class SceneSnapshot:
         try:
             with open(temp, "w", encoding="utf-8", newline="\n") as handle:
                 self.write_to(handle)
-            os.replace(temp, path)
+            _replace(temp, path)
         except BaseException:
             temp.unlink(missing_ok=True)
             raise

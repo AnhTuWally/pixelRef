@@ -32,6 +32,32 @@ All notable changes to pixelRef are documented here.
   batch runs (`hood.connect`, `hood.insert_node`, `hood.list_plugs`…). A board
   opened without the plugin keeps them and says so.
 
+### Added — Grades, backdrop looks, rules and per-shot context
+
+- **ASC CDL grades** on images (slope, offset, power, saturation; import from
+  `.cdl` / `.cc` / `.ccc`), in the config's *color_timing* space for scene
+  images and on the display colours of display images. `ocio.set_grade`,
+  `ocio.clear_grade`.
+- **Looks on backdrops:** a backdrop's LUT and grade go to every image inside
+  it; an image's own wins, the nearest backdrop wins among nested ones, and
+  moving an image in or out recolours it at once.
+- **Board rules:** file-name patterns → input colour space or role, tried after
+  an image's own setting and before the board default (*Colour Rules…*,
+  `ocio.set_rules`, `ocio.rules`).
+- **OCIO context variables** (`$SHOT`, `$SEQ`…) for the board and per backdrop,
+  so per-shot LUT paths resolve (*Colour Context…*, `ocio.set_context`,
+  `ocio.context`).
+- **Plugin hooks:** extension points `color.presets` and `color.rules`.
+- **Instant view changes:** a view, look, LUT, grade or rule change re-applies
+  colour to kept pixels instead of decoding files again (perf span
+  `color.reapply`).
+
+### Fixed
+
+- Saving a board on Windows no longer fails (and hangs the tests) when another
+  process briefly holds the file: the final rename is retried.
+- The docs no longer say embedded ICC profiles aren't read.
+
 ### Added — Colour scopes
 
 - **Scopes panel** (`Ctrl+Shift+H`, *Image → Colour Scopes*): the colour
@@ -50,6 +76,46 @@ All notable changes to pixelRef are documented here.
 - The scopes read what the board shows: crops, EXRs through the colour-managed
   view, and each image's effect stack (unless muted or *Show Effects* is off).
   Commands `scopes.toggle`, `scopes.show`, `scopes.add`, `scopes.sources`.
+
+### Added — Colour management for every image (scene and display roles)
+
+- **Every still image is colour-managed**, not only EXRs, without changing how
+  photos look: each image has a **colour role**. *Scene* images (EXRs, float
+  TIFFs) go through the view and the board's LUT; *display* images (JPEG, PNG,
+  8/16-bit TIFF…) are finished pictures, only converted from sRGB to the display
+  (nothing at all on an sRGB display, so existing boards look and decode
+  exactly as before).
+- **Colour section** in the Attribute Editor for any image or sequence: *Role*
+  (Auto / Scene / Display), *Input*, *LUT* and a line saying what is done to the
+  image and why. *Image → Colour Role*, *Input Colour Space* and *LUT* now work
+  on any selected images; `ocio.set_image_color` and `ocio.image_color` for scripts.
+- **Board options:** *Apply view to: All images* puts every image through the
+  view; *Also grade display images* lets the board's LUT grade them too. Both
+  can be saved in presets; `render --apply-view-to all --lut-on-display`.
+- The Colour button's tooltip counts the board's scene and display images;
+  colour tags show scene images and the display images something is done to.
+- **Embedded ICC profiles** in PNG, JPEG, WebP and TIFF are read from the file
+  header: a *Display P3* or *Adobe RGB* photo is converted from its profile to
+  the display (straight to it for sRGB, Display P3, Gamma 2.2/2.6 and Rec.1886
+  displays; through sRGB for HDR ones), and a scene image takes its profile's
+  colour space as input. sRGB-tagged and untagged images are untouched. The
+  Colour section, tags and `ocio.image_color` (`profile`) name the profile.
+- **Radiance HDR, PFM, DPX and Cineon** images (and sequences) are shown like
+  EXRs: exposure, channels and the colour-managed view, linear Rec.709 input by
+  default. Log DPX and Cineon are linearised with the standard Cineon curve;
+  8/10/12/16-bit DPX in either byte order.
+- **Colour picker: stored values.** Over an image, the readout and the status
+  line show the pixel's stored value in its own colour space and in the working
+  space (`Stored: Linear Rec.709 (sRGB) 2.500 0.180 0.050 · ACEScg 1.596 …`);
+  *FLOAT* copies it. New `ocio.sample(image, x, y)`.
+- **Exports carry the display's ICC profile** (Display P3, Gamma 2.6 P3,
+  Gamma 2.2, Rec.1886) when the board isn't shown in sRGB, so renders open with
+  the right colours elsewhere; sRGB exports are unchanged. The compare viewer
+  falls back to the colour-managed decode for inputs that aren't on the canvas.
+- **Fixed:** an input colour space or LUT set on an EXR *sequence* now reaches
+  its frames.
+- The EXR View section keeps layer, channel, exposure and gamma; the colour
+  rows moved to the Colour section (same attributes, so boards load unchanged).
 
 ### Added — Colour management: presets, LUTs, a viewer colour button
 

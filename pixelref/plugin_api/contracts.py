@@ -12,6 +12,7 @@ Extension point             Declared by        Contribution
 ``quick_edit.sections``     quick_edit         :class:`QuickSection`
 ``ingest.handlers``         clipboard          :class:`IngestHandler`
 ``image.decoders``          image              :class:`ImageDecoder`
+``image.color``             image              :class:`ImageColor`
 ``file.openers``            file               :class:`FileOpener`
 ``clipboard.exporters``     clipboard          callable(names, QMimeData) adding formats
 ``palette.buttons``         tool_palette       :class:`PaletteButton`
@@ -185,6 +186,27 @@ class ImageDecoder:
     view_key: Callable[[dict[str, Any]], tuple] = lambda attrs: ()
     label: str = ""  # e.g. "EXR", shown in the node description
     snapshot: Callable[[dict[str, Any]], Any] | None = None
+
+
+@dataclass
+class ImageColor:
+    """Colour-manages the images Qt reads (PNG, JPEG, TIFF…; an :class:`ImageDecoder`'s
+    images manage their own colour).
+
+    ``key(attrs, info)`` names what changes the pixels; ``()`` leaves them as decoded (and
+    the image keeps the handle it would have without colour management). ``info`` holds
+    header facts read without decoding: ``ext``, ``mime``, ``float`` (a floating-point
+    format), ``deep`` (more than 8 bits per channel).
+
+    ``snapshot(attrs, info)`` is called on the main thread as the image opens (only when
+    ``key`` is not empty); its result goes to ``apply(image, state) -> QImage``, called on
+    worker threads after each full read (smaller levels shrunk from a sharper one keep it).
+    """
+
+    id: str
+    key: Callable[[dict[str, Any], dict[str, Any]], tuple]
+    snapshot: Callable[[dict[str, Any], dict[str, Any]], Any]
+    apply: Callable[[Any, Any], Any]
 
 
 @dataclass

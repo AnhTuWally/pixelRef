@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
+import os
 import re
+import threading
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QSize, Qt, QUrl
-from PySide6.QtGui import QColor, QImage, QImageIOHandler, QImageReader, QMovie, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QColorSpace, QImage, QImageIOHandler, QImageReader, QMovie, QPainter, QPen, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import QFileDialog
 
@@ -20,6 +23,7 @@ from pixelref.plugin_api.ui import widgets as w
 from pixelref.plugin_api.web import web_urls
 
 from . import MIME_EXTENSIONS
+from .iccread import SRGB as ICC_SRGB, read_icc
 from .items import PixmapItem, prune_frame_cache
 from .source import ImageHandle, level_for, open_handle
 
@@ -92,6 +96,124 @@ class PlaceholderReader:
         return image
 
 
+FLOAT_FORMATS = {QImage.Format_RGBX16FPx4, QImage.Format_RGBA16FPx4, QImage.Format_RGBA16FPx4_Premultiplied,
+                 QImage.Format_RGBX32FPx4, QImage.Format_RGBA32FPx4, QImage.Format_RGBA32FPx4_Premultiplied}
+DEEP_FORMATS = FLOAT_FORMATS | {QImage.Format_RGBX64, QImage.Format_RGBA64, QImage.Format_RGBA64_Premultiplied,
+                                QImage.Format_Grayscale16}
+
+
+def profile_summary(profile: bytes | None) -> dict[str, Any] | None:
+    """What colour management needs to know of an embedded ICC profile (``iccread.read_icc``):
+    ``name``, ``primaries``, ``transfer`` and ``gamma`` (Qt's names), ``srgb`` (it is sRGB),
+    ``valid`` (Qt can use it), ``digest`` and the profile bytes (``data``). None: no profile."""
+    if profile is None:
+        return None
+    if profile == ICC_SRGB:
+        return {"name": "sRGB", "primaries": "SRgb", "transfer": "SRgb", "gamma": 0.0, "srgb": True,
+                "valid": True, "digest": "srgb", "data": b""}
+    space = QColorSpace.fromIccProfile(QByteArray(profile))
+    valid = space.isValid()
+    primaries = space.primaries().name if valid else ""
+    transfer = space.transferFunction().name if valid else ""
+    srgb = valid and primaries == "SRgb" and transfer == "SRgb"
+    gamma = round(float(space.gamma()), 2) if valid and transfer == "Gamma" else 0.0
+    return {"name": (space.description() if valid else "") or ("unknown profile" if not valid else "ICC profile"),
+            "primaries": primaries, "transfer": transfer, "gamma": gamma,
+            "srgb": srgb, "valid": valid, "digest": hashlib.sha1(profile).hexdigest()[:12], "data": profile}
+
+
+class StoredPixels:
+    """Recent decodes of colour-managed images as stored (before colour), least recently used
+    first, within ``limit`` bytes: a view, look, grade or rule change puts them through the new
+    colour again (``color.reapply``) instead of decoding the file again."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self.entries: OrderedDict[tuple, QImage] = OrderedDict()
+        self.bytes = 0
+        self.reads = 0  # files actually decoded (tests)
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple) -> QImage | None:
+        with self._lock:
+            image = self.entries.get(key)
+            if image is not None:
+                self.entries.move_to_end(key)
+            return image
+
+    def put(self, key: tuple, image: QImage) -> None:
+        size = image.sizeInBytes()
+        if size > self.limit // 2:
+            return  # one huge image would push everything else out
+        with self._lock:
+            old = self.entries.pop(key, None)
+            if old is not None:
+                self.bytes -= old.sizeInBytes()
+            self.entries[key] = image
+            self.bytes += size
+            while self.bytes > self.limit and len(self.entries) > 1:
+                _key, dropped = self.entries.popitem(last=False)
+                self.bytes -= dropped.sizeInBytes()
+
+    def clear(self) -> None:
+        with self._lock:
+            self.entries.clear()
+            self.bytes = 0
+
+
+STORED = StoredPixels(int(os.environ.get("PIXELREF_STORED_MEMORY_MB", "384") or 384) * 1024 * 1024)
+
+
+def stored_key(key: tuple) -> tuple | None:
+    """What identifies an image's stored pixels: its source (a file with its modification time and
+    size, so an edited file decodes again), None when that can't be told."""
+    if key[0] == "asset":
+        return ("asset", key[1])
+    try:
+        stat = os.stat(key[0])
+    except (OSError, TypeError, ValueError):
+        return None
+    return (key[0], stat.st_mtime_ns, stat.st_size)
+
+
+class ColorReader:
+    """A ``QImageReader`` whose ``read()`` puts the picture through colour management
+    (an ``image.color`` contribution). Everything else is the reader's. With ``source`` (see
+    :func:`stored_key`) the decode as stored is kept in :data:`STORED`, so the next colour change
+    re-applies instead of decoding again."""
+
+    def __init__(self, reader: Any, apply: Any, state: Any, source: tuple | None = None) -> None:
+        self._reader = reader
+        self._apply = apply
+        self._state = state
+        self._source = source
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._reader, name)
+
+    def read(self) -> QImage:
+        key = None
+        if self._source is not None:
+            scaled = self._reader.scaledSize()
+            key = self._source + (scaled.width(), scaled.height(), bool(self._reader.autoTransform()))
+        image = STORED.get(key) if key is not None else None
+        span = "color.reapply"
+        if image is None:
+            span = "image.color"
+            image = self._reader.read()
+            if image.isNull():
+                return image
+            STORED.reads += 1
+            if key is not None:
+                STORED.put(key, image)
+        with perf.span(span):
+            try:
+                return self._apply(image, self._state)
+            except Exception:  # noqa: BLE001  (shown as decoded rather than not at all)
+                logging.getLogger(__name__).exception("image colour failed")
+                return image
+
+
 class PixmapCache:
     """Image pixels by source (embedded asset or linked file): an ``ImageHandle`` for
     still images (decoded in the background at the size they're drawn, see .source),
@@ -102,8 +224,24 @@ class PixmapCache:
         self.pixmaps: dict[tuple[str, Any], QPixmap] = {}
         self.handles: dict[tuple[str, Any], ImageHandle | None] = {}  # None: use load()
         self.frame_handles: OrderedDict[tuple, ImageHandle | None] = OrderedDict()  # see shared_handle
+        self.infos: dict[tuple, dict[str, Any]] = {}  # header facts by source key (see color_info)
         # What placeholder cards say, by MIME type (a plugin may change it: forget_placeholders() after).
         self.hints: dict[str, tuple[str, str]] = dict(UNREADABLE_HINTS)
+        # (name, attrs) -> the attrs the image's pixels are made from: the colour plugin fills in the
+        # look it inherits from a backdrop around it. None: the node's own attrs.
+        self.look_resolver: Any = None
+
+    def color_attrs(self, name: str, attrs: dict[str, Any]) -> dict[str, Any]:
+        """The attrs to decode node ``name`` with (its own, plus an inherited look; see ``look_resolver``).
+        Pass these, not ``node.attrs``, to :meth:`handle` and :meth:`load` for what the board shows."""
+        resolver = self.look_resolver
+        if resolver is None:
+            return attrs
+        try:
+            return resolver(name, attrs)
+        except Exception:  # noqa: BLE001  (shown without the inherited look rather than not at all)
+            logging.getLogger(__name__).exception("image look failed")
+            return attrs
 
     def source_key(self, attrs: dict[str, Any]) -> tuple[str, Any] | None:
         asset_id = str(attrs.get("asset", "") or "")
@@ -144,6 +282,52 @@ class PixmapCache:
             mime = UNREADABLE_EXTS.get(Path(str(attrs.get("path", "") or "")).suffix.lower(), "")
         return mime if mime in self.hints else ""
 
+    def color(self) -> Any:
+        """The ``image.color`` contribution (colour management of the images Qt reads), or None."""
+        return next(iter(self.session.extensions.contributions("image.color")), None)
+
+    def color_info(self, attrs: dict[str, Any], key: tuple | None = None) -> dict[str, Any]:
+        """Header facts of an image Qt reads (``ImageColor.key``'s ``info``), read without
+        decoding and kept by source: ``ext``, ``mime``, ``float``, ``deep`` and ``icc`` (its
+        embedded colour profile, see ``profile_summary``, or None)."""
+        key = key if key is not None else self.source_key(attrs)
+        if key is None:
+            return {"ext": "", "mime": "", "float": False, "deep": False, "icc": None}
+        key = tuple(key[:2])
+        info = self.infos.get(key)
+        if info is not None:
+            return info
+        if key[0] == "asset":
+            asset = self.session.scene.get_asset(key[1])
+            mime = asset.mime if asset is not None else ""
+            ext = MIME_EXTENSIONS.get(mime, "")
+            buffer = QBuffer()
+            buffer.setData(QByteArray(asset.data if asset is not None else b""))
+            buffer.open(QIODevice.ReadOnly)
+            fmt = QImageReader(buffer).imageFormat()
+            profile = read_icc(asset.data) if asset is not None else None
+        else:
+            ext = Path(key[0]).suffix.lower()
+            mime = next((m for m, e in MIME_EXTENSIONS.items() if e == ext), "")
+            fmt = QImageReader(key[0]).imageFormat()
+            profile = read_icc(key[0])
+        info = {"ext": ext, "mime": mime, "float": fmt in FLOAT_FORMATS, "deep": fmt in DEEP_FORMATS,
+                "icc": profile_summary(profile)}
+        self.infos[key] = info
+        return info
+
+    def color_key(self, attrs: dict[str, Any], key: tuple | None = None) -> tuple:
+        """What colour management does to an image Qt reads (``()``: nothing)."""
+        color = self.color()
+        key = key if key is not None else self.source_key(attrs)
+        if color is None or key is None or self.decoder_for(attrs) is not None or self.kind(attrs):
+            return ()
+        try:
+            return tuple(color.key(attrs, self.color_info(attrs, key)))
+        except Exception:  # noqa: BLE001  (a colour error shows the image as decoded)
+            logging.getLogger(__name__).exception("image colour key failed")
+            return ()
+
     def _key(self, attrs: dict[str, Any]) -> tuple[tuple | None, Any]:
         key = self.source_key(attrs)
         if key is None:
@@ -151,6 +335,10 @@ class PixmapCache:
         decoder = self.decoder_for(attrs)
         if decoder is not None:
             key = key + tuple(decoder.view_key(attrs))  # each view (exposure, layer…) decodes separately
+        else:
+            color = self.color_key(attrs, key)
+            if color:
+                key = key + ("color",) + color  # each colour view decodes separately
         return key, decoder
 
     def handle(self, attrs: dict[str, Any]) -> ImageHandle | None:
@@ -161,7 +349,7 @@ class PixmapCache:
         if key in self.handles:
             return self.handles[key]
         handle = self._open(key, attrs, decoder)
-        if handle is not None and decoder is not None:
+        if handle is not None and (decoder is not None or len(key) > 2):
             handle.stand_in = self._other_view(key, handle, self.handles)
         self.handles[key] = handle
         return handle
@@ -186,7 +374,7 @@ class PixmapCache:
             self.frame_handles.move_to_end(key)
             return self.frame_handles[key]
         handle = self._open(key, attrs, decoder)
-        if handle is not None and decoder is not None:
+        if handle is not None and (decoder is not None or len(key) > 2):
             handle.stand_in = self._other_view(key, handle, self.frame_handles)
         self.frame_handles[key] = handle
         while len(self.frame_handles) > FRAME_HANDLES:
@@ -214,6 +402,24 @@ class PixmapCache:
         kind = self.kind(attrs)
         if kind:
             return self._placeholder_handle(key, attrs, kind)
+        handle = self._open_qt(key)
+        if handle is None or len(key) <= 2:
+            return handle
+        color = self.color()  # a colour view: each full read goes through it
+        if color is None:
+            return handle
+        try:
+            state = color.snapshot(dict(attrs), self.color_info(attrs, key))
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("image colour snapshot failed")
+            return handle
+        plain = handle.open_reader
+        source = stored_key(key)
+        handle.open_reader = lambda: ColorReader(plain(), color.apply, state, source)
+        return handle
+
+    def _open_qt(self, key: tuple) -> ImageHandle | None:
+        """A handle for an image Qt reads, as decoded (no colour management)."""
         if key[0] == "asset":
             asset = self.session.scene.get_asset(key[1])
             if asset is None or asset.mime in self.ANIMATED:
@@ -287,6 +493,7 @@ class PixmapCache:
                 handle.forget()
         self.frame_handles.clear()
         self.pixmaps.clear()
+        self.infos.clear()
 
     def load(self, attrs: dict[str, Any]) -> tuple[QPixmap, tuple[str, Any] | None]:
         """Pixmap for an image node at full size, decoded now: its embedded asset, or else its linked file."""
@@ -436,6 +643,8 @@ def activate_image_ui(ui: Any) -> None:
     ui.provide_service("image_cache", cache)
     ui.declare_extension_point("image.decoders",
                                "ImageDecoder: reads an image format Qt can't (EXR…), at the levels drawn")
+    ui.declare_extension_point("image.color",
+                               "ImageColor: colour-manages the images Qt reads (view, LUT, display)")
     ui.declare_extension_point("image.movie_hooks",
                                "callable(item): called when an animated image's item starts its movie")
 
@@ -443,7 +652,7 @@ def activate_image_ui(ui: Any) -> None:
         return canvas.rendering_final > 0
 
     def factory(_canvas: Any, node: dict[str, Any]) -> PixmapItem:
-        attrs = node.get("attrs", {})
+        attrs = cache.color_attrs(node["name"], node.get("attrs", {}))
         handle = cache.handle(attrs)
         if handle is not None:  # decoded when it's drawn, at the size it's drawn
             item = PixmapItem(node["name"], handle=handle)

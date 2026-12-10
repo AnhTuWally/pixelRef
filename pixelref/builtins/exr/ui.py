@@ -4,17 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel
 
 from pixelref.plugin_api.contracts import ImageDecoder, InspectorSection, SelectionInfo
 from pixelref.plugin_api.ui import widgets as w
 
-from . import EXR_MIME, VIEW_ATTRS, VIEW_TYPES, decode
-from .reader import ExrReader, colorspace_of, lut_of, view_of
+from . import EXR_MIME, FLOAT_EXTS, FLOAT_MIMES, VIEW_ATTRS, VIEW_TYPES, decode, formats
+from .reader import ExrReader, cdl_of, colorspace_of, context_of, lut_of, view_of
 
 EXPOSURE_STEP = 0.5  # stops per [ / ] press
-LOAD_LUT = "\0load"  # the LUT menu's "Load LUT…"
 PACKAGES = ("OpenEXR>=3.3", "numpy>=1.26")  # plugin.toml's [python] optional
 
 
@@ -47,37 +45,6 @@ class ExrViewSection(w.InspectorSection):
         self.channel.setToolTip("Show the colour, or one channel as grey")
         self.channel.currentIndexChanged.connect(self._on_channel)
         self.form.addRow("Channel", self.channel)
-
-        from pixelref.builtins.ocio.widgets import ColorSpaceCombo
-
-        self.colorspace = ColorSpaceCombo(self)
-        self.colorspace.setToolTip("The OCIO colour space the EXR's pixels are in (colour management); "
-                                   "type to search")
-        self.colorspace.chosen.connect(lambda name: self._set(colorspace=name))
-        self.form.addRow("Input", self.colorspace)
-
-        self.lut = w.make_combo((), self)
-        self.lut.setToolTip("A LUT for this image (.cube and the other formats OCIO reads), "
-                            "the board's, or none")
-        self.lut.activated.connect(self._on_lut)
-        self.form.addRow("LUT", self.lut)
-
-        self.lut_mode = w.make_combo((("after_view", "After view"), ("replace_view", "Instead of view")), self)
-        self.lut_mode.setToolTip("After view: the LUT goes on top of the OCIO view\n"
-                                 "Instead of view: the pixels go into the LUT's input colour space, "
-                                 "and the LUT makes the display picture")
-        self.lut_mode.activated.connect(lambda _i: self._set(lut_mode=str(self.lut_mode.currentData())))
-        self.form.addRow("LUT mode", self.lut_mode)
-
-        self.lut_space = ColorSpaceCombo(self)
-        self.lut_space.setToolTip("The colour space the LUT expects (e.g. a log space for a show LUT)")
-        self.lut_space.chosen.connect(lambda name: self._set(lut_space=name))
-        self.form.addRow("LUT input", self.lut_space)
-
-        self.why = QLabel(self)
-        self.why.setObjectName("dimLabel")
-        self.why.setWordWrap(True)
-        self.form.addRow(self.why)
 
         self.exposure = w.fields.editor_for(specs["exposure"], self)
         self.exposure.setToolTip("Exposure in stops ([ and ] step it by half a stop)")
@@ -115,20 +82,6 @@ class ExrViewSection(w.InspectorSection):
             self.exposure.write(exposure)
             self.gamma.write(gamma)
             display = self._display()
-            own_lut, lut_mode, lut_space = lut_of(node.attrs)
-            has_own = bool(own_lut) and own_lut != "none"
-            for row in (self.colorspace, self.lut, self.why):
-                self.form.setRowVisible(row, display is not None)
-            self.form.setRowVisible(self.lut_mode, display is not None and has_own)
-            self.form.setRowVisible(self.lut_space, display is not None and has_own and lut_mode == "replace_view")
-            if display is not None:
-                self._fill_colorspaces(display, node)
-                self._fill_luts(display, own_lut)
-                w.set_combo(self.lut_mode, lut_mode)
-                from pixelref.builtins.ocio.widgets import fill_colorspaces
-
-                fill_colorspaces(self.lut_space, display.config, lut_space)
-                self.why.setText(self._why(display, node))
         finally:
             self._updating = False
         if exr is not None:
@@ -144,78 +97,6 @@ class ExrViewSection(w.InspectorSection):
     def _display(self) -> Any:
         color = self.ui.session.services.get("color")
         return color.display() if color is not None else None
-
-    def _path(self, node: Any) -> str:
-        source = self.api.source(node)
-        return source if isinstance(source, str) else ""
-
-    def _fill_colorspaces(self, display: Any, node: Any) -> None:
-        from pixelref.builtins.ocio.widgets import fill_colorspaces
-
-        auto = display.input_source("", self._path(node))[0]
-        fill_colorspaces(self.colorspace, display.config, colorspace_of(node.attrs), (("", f"Auto ({auto})"),))
-
-    def _color_prefs(self) -> Any:
-        color = self.ui.session.services.get("color")
-        return color.prefs if color is not None else None
-
-    def _fill_luts(self, display: Any, own: str) -> None:
-        import os
-
-        from pixelref.builtins.ocio.widgets import recent_luts
-
-        board = display.lut.name if display.lut is not None else "none"
-        self.lut.clear()
-        self.lut.addItem(f"Board ({board})", "")
-        self.lut.addItem("None", "none")
-        prefs = self._color_prefs()
-        paths = recent_luts(prefs) if prefs is not None else []
-        if own and own != "none" and own not in paths:
-            paths.insert(0, own)
-        for path in paths:
-            self.lut.addItem(os.path.basename(path) or path, path)
-            self.lut.setItemData(self.lut.count() - 1, path, Qt.ToolTipRole)
-        self.lut.addItem("Load LUT…", LOAD_LUT)
-        w.set_combo(self.lut, own)
-
-    def _why(self, display: Any, node: Any) -> str:
-        """Where the input colour space and the LUT come from, in words."""
-        from pixelref.builtins.ocio import config as ocio_config
-
-        name, reason = display.input_source(colorspace_of(node.attrs), self._path(node))
-        lines = [f"Input: {name} \u2014 {ocio_config.describe_source(reason)}"]
-        own, mode, space = lut_of(node.attrs)
-        lut, error = display.resolve_lut(own, mode, space)
-        if error:
-            lines.append(f"\u26a0 {error}")
-        elif not own and display.lut_error:
-            lines.append(f"\u26a0 Board LUT: {display.lut_error}")
-        elif lut is not None:
-            lines.append(f"LUT: {lut.describe()}" + ("" if own else " \u2014 the board's"))
-        return "\n".join(lines)
-
-    def _on_lut(self, _index: int) -> None:
-        if self._updating or not self._name:
-            return
-        value = str(self.lut.currentData() or "")
-        node = self.ui.session.scene.get_node(self._name)
-        own, mode, _space = lut_of(node.attrs)
-        if value == LOAD_LUT:
-            from pixelref.builtins.ocio.widgets import pick_lut_file
-
-            prefs = self._color_prefs()
-            path = pick_lut_file(self.ui.app.main_window(), prefs, own if own != "none" else "") \
-                if prefs is not None else ""
-            if not path:
-                self._updating = True
-                try:
-                    w.set_combo(self.lut, own)  # cancelled
-                finally:
-                    self._updating = False
-                return
-            value = path
-        if value != own:
-            self._set(lut=value)
 
     def _set(self, **view: Any) -> None:
         if not self._updating and self._name:
@@ -244,11 +125,14 @@ def activate_exr_ui(ui: Any) -> None:
         return display, (display.key if display is not None else ())
 
     def view_key(attrs: dict[str, Any]) -> tuple:
-        return view_of(attrs) + ((colorspace_of(attrs),) + lut_of(attrs) + state["color_key"]
+        return view_of(attrs) + ((colorspace_of(attrs),) + lut_of(attrs) + cdl_of(attrs) + context_of(attrs)
+                                 + state["color_key"]
                                  if state["display"] is not None else ())
 
-    def snapshot(_attrs: dict[str, Any]) -> Any:
-        return state["display"]
+    def snapshot(attrs: dict[str, Any]) -> Any:
+        display = state["display"]
+        # A backdrop's context variables ($SHOT…) go with the image (see the ocio plugin).
+        return display.for_attrs(attrs) if display is not None and hasattr(display, "for_attrs") else display
 
     def open_reader(source: Any, attrs: dict[str, Any], display: Any = None) -> ExrReader:
         return ExrReader(source, attrs, display)
@@ -266,7 +150,7 @@ def activate_exr_ui(ui: Any) -> None:
         if state["decoder"] is None and packages_available():
             state["display"], state["color_key"] = current_display()
             state["decoder"] = ui.contribute("image.decoders", ImageDecoder(
-                id="exr", exts=frozenset({".exr"}), mimes=frozenset({EXR_MIME}),
+                id="exr", exts=frozenset(FLOAT_EXTS), mimes=FLOAT_MIMES,
                 open_reader=open_reader, view_key=view_key, snapshot=snapshot, label="EXR"))
             rebuild_if_exr()
         return state["decoder"] is not None
@@ -285,13 +169,18 @@ def activate_exr_ui(ui: Any) -> None:
     ui.on("ocio.changed", sync_display)
 
     # Without the packages, EXR cards say how to get them (instead of "switch on the plugin").
-    previous_hint = cache.hints.get(EXR_MIME)
+    previous_hints = {mime: cache.hints.get(mime) for mime in FLOAT_MIMES}
     cache.hints[EXR_MIME] = ("OpenEXR", "Right-click → Image → Install EXR Support…")
+    for mime in formats.MIMES:
+        cache.hints[mime] = (formats.LABELS[mime], "Right-click → Image → Install EXR Support…")
     cache.forget_placeholders()
 
     def restore_hint() -> None:
-        if previous_hint is not None:
-            cache.hints[EXR_MIME] = previous_hint
+        for mime, hint in previous_hints.items():
+            if hint is not None:
+                cache.hints[mime] = hint
+            else:
+                cache.hints.pop(mime, None)
         cache.forget_placeholders()
 
     ui.track(restore_hint)

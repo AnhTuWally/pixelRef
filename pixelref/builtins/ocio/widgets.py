@@ -85,6 +85,8 @@ class ColorSpaceCombo(QComboBox):
             self.setCurrentIndex(index)
             if index < 0:
                 self.setEditText("")
+            if self.lineEdit() is not None:
+                self.lineEdit().setCursorPosition(0)  # show the start of a long name, not its end
         finally:
             self.blockSignals(False)
 
@@ -150,3 +152,83 @@ def pick_lut_file(parent: QWidget | None, prefs: Any, current: str = "") -> str:
     prefs.setValue("last_lut_dir", os.path.dirname(path))
     remember_lut(prefs, path)
     return path
+
+
+# ---- Grades (CDL) ----------------------------------------------------------------------------------
+
+CDL_FILTER = "CDL files (*.cdl *.cc *.ccc);;All files (*)"
+GRADE_ROWS = (("slope", "Slope", 1.0, (0.0, 4.0)), ("offset", "Offset", 0.0, (-0.5, 0.5)),
+              ("power", "Power", 1.0, (0.2, 4.0)))
+
+
+class GradeRows:
+    """The *Grade* rows of a form (slope, offset and power per channel, saturation, Import… and
+    Reset) for one node at a time; each finished edit runs ``ocio.set_grade`` on it (one undo step)."""
+
+    def __init__(self, ui: Any, form: Any, parent: QWidget, label: str = "Grade") -> None:
+        from pixelref.plugin_api.ui import widgets as w
+
+        self.ui = ui
+        self.form = form
+        self.name: str | None = None
+        self.fields: dict[str, list[Any]] = {}
+        self.rows: list[QWidget] = []
+        for key, text, default, soft in GRADE_ROWS:
+            spins = []
+            for channel in "RGB":
+                spin = w.make_spin(parent, -100.0, 100.0, 0.01, default, soft)
+                w.compact_spin(spin, 3, width=52)
+                spin.setToolTip(f"{text} ({channel}): ASC CDL {key}")
+                spin.committed.connect(lambda _v, k=key: self._commit(k))
+                spins.append(spin)
+            self.fields[key] = spins
+            row = w.hrow(parent, *spins)
+            form.addRow(text, row)
+            self.rows.append(row)
+        self.sat = w.make_spin(parent, 0.0, 100.0, 0.01, 1.0, (0.0, 2.0))
+        w.compact_spin(self.sat, 3, width=52)
+        self.sat.setToolTip("Saturation (ASC CDL): 0 grey, 1 unchanged")
+        self.sat.committed.connect(lambda _v: self._commit("sat"))
+        load = w.QPushButton("Import…", parent)
+        load.setToolTip("Read the grade from a .cdl / .cc / .ccc file")
+        load.clicked.connect(self._import)
+        reset = w.QPushButton("Reset", parent)
+        reset.setToolTip("Remove the grade")
+        reset.clicked.connect(lambda: self._run("ocio.clear_grade"))
+        row = w.hrow(parent, self.sat, None, load, reset)
+        form.addRow("Saturation", row)
+        self.rows.append(row)
+        self.heading = QWidget(parent)  # a gap above the rows, so they read as one group
+        self.heading.setFixedHeight(4)
+        form.insertRow(form.rowCount() - len(self.rows), label, self.heading)
+
+    def show(self, name: str | None, value: Any) -> None:
+        """Show ``value`` (a node's ``cdl`` attribute) for node ``name``; None hides the rows."""
+        self.name = name
+        for row in [self.heading, *self.rows]:
+            self.form.setRowVisible(row, name is not None)
+        grade = cfg.cdl_from(value) or cfg.Cdl()
+        for key, spins in self.fields.items():
+            for spin, number in zip(spins, getattr(grade, key)):
+                spin.write(number)
+        self.sat.write(grade.sat)
+
+    def _commit(self, key: str) -> None:
+        if key == "sat":
+            self._run("ocio.set_grade", sat=self.sat.read())
+        else:
+            self._run("ocio.set_grade", **{key: [spin.read() for spin in self.fields[key]]})
+
+    def _import(self) -> None:
+        if self.name is None:
+            return
+        prefs = self.ui.session.services.require("color").prefs
+        start = str(prefs.value("last_cdl_dir", "") or "")
+        path, _filter = QFileDialog.getOpenFileName(self.ui.app.main_window(), "Import CDL", start, CDL_FILTER)
+        if path:
+            prefs.setValue("last_cdl_dir", os.path.dirname(path))
+            self._run("ocio.set_grade", file=os.path.normpath(path))
+
+    def _run(self, command: str, **values: Any) -> None:
+        if self.name is not None:
+            self.ui.app.run_command(command, [self.name], **values)

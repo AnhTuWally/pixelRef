@@ -168,6 +168,14 @@ class CompareViewerItem(NodeItemMixin, QGraphicsItem):
         except Exception:
             return None, None
 
+        # Through the image cache: the same decode (colour management, EXRs…) as on the board.
+        cache = self.session.services.get("image_cache")
+        if cache is not None and node.node_type == "image":
+            pix, _key = cache.load(cache.color_attrs(name, node.attrs))
+            if pix is not None and not pix.isNull():
+                box = crop_geom.crop_bounds(node.attrs.get("crop"))
+                return pix, (QRectF(*box) if box else None)
+
         asset_id = str(node.attrs.get("asset", "") or "")
         if asset_id:
             asset = self.session.scene.get_asset(asset_id)

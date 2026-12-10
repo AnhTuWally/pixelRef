@@ -5,25 +5,32 @@ Software\\Classes, and the shortcuts go to temporary folders through a fake shor
 
 from __future__ import annotations
 
+import contextlib
+import os
 import sys
 import uuid
 from pathlib import Path
+from unittest import mock
 
-import pytest
+from harness import skip
 
 from pixelref.core import winshell
 from pixelref.ui import single_instance
 
-windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows registry")
 
-
-@pytest.fixture
-def layout(tmp_path: Path):
+@contextlib.contextmanager
+def scratch_layout(tmp_path: Path):
+    """A winshell Layout under a scratch HKCU key and temporary folders, removed afterwards.
+    Skips the test off Windows (the registry). Plain Python, so run_tests.py and pytest both run it."""
+    if sys.platform != "win32":
+        skip("Windows registry")
     root = rf"Software\pixelRefTest-{uuid.uuid4().hex[:8]}"
     lay = winshell.Layout(classes_key=rf"{root}\Classes", state_key=rf"{root}\State",
                           start_menu_dir=tmp_path / "start", desktop_dir=tmp_path / "desktop", notify=False)
-    yield lay
-    winshell._delete_tree(root)
+    try:
+        yield lay
+    finally:
+        winshell._delete_tree(root)
 
 
 def fake_shortcut(lnk: Path, target: Path) -> None:
@@ -31,73 +38,76 @@ def fake_shortcut(lnk: Path, target: Path) -> None:
     lnk.write_text(str(target), encoding="utf-8")
 
 
-@windows_only
-def test_register_writes_association_and_shortcuts(layout, tmp_path: Path) -> None:
-    exe = tmp_path / "app" / "pixelRef.exe"
-    state = winshell.register(exe, start_menu=True, desktop=True, layout=layout, shortcut=fake_shortcut)
-    classes = layout.classes_key
-    assert winshell._get(rf"{classes}\.pxref") == winshell.PROG_ID
-    assert winshell._get(rf"{classes}\{winshell.PROG_ID}\shell\open\command") == f'"{exe}" "%1"'
-    assert winshell._get(rf"{classes}\{winshell.PROG_ID}\DefaultIcon") == f'"{exe}",0'
-    assert winshell._get(rf"{classes}\Applications\pixelRef.exe", "FriendlyAppName") == "pixelRef"
-    assert (layout.start_menu_dir / "pixelRef.lnk").read_text(encoding="utf-8") == str(exe)
-    assert (layout.desktop_dir / "pixelRef.lnk").is_file()
-    assert state.registered and state.start_menu and state.desktop and state.current
-    assert state.owner_prog_id == winshell.PROG_ID
+def test_register_writes_association_and_shortcuts(tmp_path: Path) -> None:
+    with scratch_layout(tmp_path) as layout:
+        exe = tmp_path / "app" / "pixelRef.exe"
+        state = winshell.register(exe, start_menu=True, desktop=True, layout=layout, shortcut=fake_shortcut)
+        classes = layout.classes_key
+        assert winshell._get(rf"{classes}\.pxref") == winshell.PROG_ID
+        assert winshell._get(rf"{classes}\{winshell.PROG_ID}\shell\open\command") == f'"{exe}" "%1"'
+        assert winshell._get(rf"{classes}\{winshell.PROG_ID}\DefaultIcon") == f'"{exe}",0'
+        assert winshell._get(rf"{classes}\Applications\pixelRef.exe", "FriendlyAppName") == "pixelRef"
+        assert (layout.start_menu_dir / "pixelRef.lnk").read_text(encoding="utf-8") == str(exe)
+        assert (layout.desktop_dir / "pixelRef.lnk").is_file()
+        assert state.registered and state.start_menu and state.desktop and state.current
+        assert state.owner_prog_id == winshell.PROG_ID
 
 
-@windows_only
-def test_reregister_drops_unwanted_desktop_shortcut(layout, tmp_path: Path) -> None:
-    exe = tmp_path / "pixelRef.exe"
-    winshell.register(exe, desktop=True, layout=layout, shortcut=fake_shortcut)
-    state = winshell.register(exe, desktop=False, layout=layout, shortcut=fake_shortcut)
-    assert not (layout.desktop_dir / "pixelRef.lnk").exists()
-    assert state.start_menu and not state.desktop
+def test_reregister_drops_unwanted_desktop_shortcut(tmp_path: Path) -> None:
+    with scratch_layout(tmp_path) as layout:
+        exe = tmp_path / "pixelRef.exe"
+        winshell.register(exe, desktop=True, layout=layout, shortcut=fake_shortcut)
+        state = winshell.register(exe, desktop=False, layout=layout, shortcut=fake_shortcut)
+        assert not (layout.desktop_dir / "pixelRef.lnk").exists()
+        assert state.start_menu and not state.desktop
 
 
-@windows_only
-def test_unregister_removes_everything(layout, tmp_path: Path) -> None:
-    exe = tmp_path / "pixelRef.exe"
-    winshell.register(exe, desktop=True, layout=layout, shortcut=fake_shortcut)
-    state = winshell.unregister(layout)
-    assert not state.registered
-    assert winshell._get(rf"{layout.classes_key}\.pxref") == ""
-    assert winshell._get(rf"{layout.classes_key}\{winshell.PROG_ID}") == ""
-    assert not (layout.start_menu_dir / "pixelRef.lnk").exists()
-    assert not (layout.desktop_dir / "pixelRef.lnk").exists()
+def test_unregister_removes_everything(tmp_path: Path) -> None:
+    with scratch_layout(tmp_path) as layout:
+        exe = tmp_path / "pixelRef.exe"
+        winshell.register(exe, desktop=True, layout=layout, shortcut=fake_shortcut)
+        state = winshell.unregister(layout)
+        assert not state.registered
+        assert winshell._get(rf"{layout.classes_key}\.pxref") == ""
+        assert winshell._get(rf"{layout.classes_key}\{winshell.PROG_ID}") == ""
+        assert not (layout.start_menu_dir / "pixelRef.lnk").exists()
+        assert not (layout.desktop_dir / "pixelRef.lnk").exists()
 
 
-@windows_only
-def test_unregister_keeps_another_apps_mapping(layout, tmp_path: Path) -> None:
-    winshell.register(tmp_path / "pixelRef.exe", start_menu=False, layout=layout, shortcut=fake_shortcut)
-    winshell._set(rf"{layout.classes_key}\.pxref", None, "Other.App")
-    winshell.unregister(layout)
-    assert winshell._get(rf"{layout.classes_key}\.pxref") == "Other.App"
+def test_unregister_keeps_another_apps_mapping(tmp_path: Path) -> None:
+    with scratch_layout(tmp_path) as layout:
+        winshell.register(tmp_path / "pixelRef.exe", start_menu=False, layout=layout, shortcut=fake_shortcut)
+        winshell._set(rf"{layout.classes_key}\.pxref", None, "Other.App")
+        winshell.unregister(layout)
+        assert winshell._get(rf"{layout.classes_key}\.pxref") == "Other.App"
 
 
-@windows_only
-def test_failed_shortcut_still_registers_and_reports(layout, tmp_path: Path) -> None:
-    def broken(_lnk: Path, _target: Path) -> None:
-        raise OSError("no shell")
+def test_failed_shortcut_still_registers_and_reports(tmp_path: Path) -> None:
+    with scratch_layout(tmp_path) as layout:
+        def broken(_lnk: Path, _target: Path) -> None:
+            raise OSError("no shell")
 
-    with pytest.raises(OSError, match="no shell"):
-        winshell.register(tmp_path / "pixelRef.exe", layout=layout, shortcut=broken)
-    state = winshell.status(layout, tmp_path / "pixelRef.exe")
-    assert state.registered and not state.start_menu
+        try:
+            winshell.register(tmp_path / "pixelRef.exe", layout=layout, shortcut=broken)
+            raise AssertionError("the shortcut's error must reach the caller")
+        except OSError as exc:
+            assert "no shell" in str(exc)
+        state = winshell.status(layout, tmp_path / "pixelRef.exe")
+        assert state.registered and not state.start_menu
 
 
-@windows_only
-def test_refresh_follows_a_moved_copy_only(layout, tmp_path: Path) -> None:
-    old = tmp_path / "old" / "pixelRef.exe"
-    new = tmp_path / "new" / "pixelRef.exe"
-    winshell.register(old, layout=layout, shortcut=fake_shortcut)
-    old.parent.mkdir()
-    old.write_bytes(b"")  # the old copy still exists: it keeps the registration
-    assert not winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)
-    old.unlink()  # moved away: follow it
-    assert winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)
-    assert winshell.status(layout, new).current
-    assert not winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)  # nothing more to do
+def test_refresh_follows_a_moved_copy_only(tmp_path: Path) -> None:
+    with scratch_layout(tmp_path) as layout:
+        old = tmp_path / "old" / "pixelRef.exe"
+        new = tmp_path / "new" / "pixelRef.exe"
+        winshell.register(old, layout=layout, shortcut=fake_shortcut)
+        old.parent.mkdir()
+        old.write_bytes(b"")  # the old copy still exists: it keeps the registration
+        assert not winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)
+        old.unlink()  # moved away: follow it
+        assert winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)
+        assert winshell.status(layout, new).current
+        assert not winshell.refresh_if_moved(new, layout, shortcut=fake_shortcut)  # nothing more to do
 
 
 def test_not_registered_when_running_from_source() -> None:
@@ -112,12 +122,13 @@ def test_message_round_trip() -> None:
     assert single_instance.decode(b'{"open": [1, "x.pxref"]}') == ["x.pxref"]
 
 
-def test_new_instance_requests(monkeypatch) -> None:
-    monkeypatch.delenv(single_instance.CHILD_ENV, raising=False)
-    assert not single_instance.wants_new_instance(["pixelref", "a.pxref"])
-    assert single_instance.wants_new_instance(["pixelref", "--new-instance", "a.pxref"])
-    monkeypatch.setenv(single_instance.CHILD_ENV, "1")
-    assert single_instance.wants_new_instance(["pixelref", "a.pxref"])
+def test_new_instance_requests() -> None:
+    with mock.patch.dict(os.environ):
+        os.environ.pop(single_instance.CHILD_ENV, None)
+        assert not single_instance.wants_new_instance(["pixelref", "a.pxref"])
+        assert single_instance.wants_new_instance(["pixelref", "--new-instance", "a.pxref"])
+        os.environ[single_instance.CHILD_ENV] = "1"
+        assert single_instance.wants_new_instance(["pixelref", "a.pxref"])
 
 
 def test_child_env_matches_file_workspace() -> None:

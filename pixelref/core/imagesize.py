@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 EXR_MAGIC = b"\x76\x2f\x31\x01"
 _EXR_DEEP = 0x800
@@ -32,6 +33,7 @@ class ExrInfo:
     """What an OpenEXR file's headers say (no pixels decoded)."""
 
     parts: list[ExrPart]
+    format: Any = None  # for Radiance HDR, PFM, DPX or Cineon read as an EXR: their header (exr plugin)
 
     @property
     def size(self) -> tuple[int, int] | None:
@@ -124,6 +126,9 @@ def image_size(data: bytes) -> tuple[int, int] | None:
         if data[:4] == EXR_MAGIC:
             info = exr_info(data)
             return info.size if info is not None else None
+        hdr = _hdr_size(data)
+        if hdr is not None:
+            return hdr
         if data[:2] == b"\xff\xd8":
             index = 2
             orientation = 1
@@ -149,6 +154,27 @@ def image_size(data: bytes) -> tuple[int, int] | None:
                 index += 2 + length
     except (struct.error, IndexError):
         return None
+    return None
+
+
+def _hdr_size(data: bytes) -> tuple[int, int] | None:
+    """(width, height) of a Radiance HDR, PFM, DPX or Cineon header, or None."""
+    if data[:4] in (b"SDPX", b"XPDS") and len(data) >= 780:
+        width, height = struct.unpack((">" if data[:4] == b"SDPX" else "<") + "II", data[772:780])
+        return int(width), int(height)
+    if data[:4] in (b"\x80\x2a\x5f\xd7", b"\xd7\x5f\x2a\x80") and len(data) >= 208:
+        width, height = struct.unpack((">" if data[0] == 0x80 else "<") + "II", data[200:208])
+        return int(width), int(height)
+    if data[:3] in (b"PF\n", b"Pf\n", b"PF ", b"Pf ", b"PF\r", b"Pf\r"):
+        tokens = data[:64].split()
+        if len(tokens) >= 3 and tokens[1].isdigit() and tokens[2].isdigit():
+            return int(tokens[1]), int(tokens[2])
+        return None
+    if data.startswith((b"#?RADIANCE", b"#?RGBE")):
+        end = data.find(b"\n\n")
+        line = data[end + 2:data.find(b"\n", end + 2)].split() if end >= 0 else []
+        if len(line) == 4 and line[0].endswith(b"Y") and line[2].endswith(b"X"):
+            return int(line[3]), int(line[1])
     return None
 
 

@@ -276,6 +276,18 @@ curve and an extra display gamma.
   memory (`PIXELREF_EXR_MEMORY_MB`, 512 by default) and only the view is
   recomputed. Deep EXRs aren't supported.
 
+**Other HDR and film formats** are shown the same way, with exposure, channels
+and the colour-managed view:
+
+- **Radiance HDR** (`.hdr`, `.pic`) and **PFM** (`.pfm`): linear, often HDRIs.
+- **DPX** (`.dpx`: 8, 10, 12 or 16-bit) and **Cineon** (`.cin`, 10-bit): film
+  scans and plates. Log (printing density) frames are turned into linear light
+  with the standard Cineon curve (code 685 is white, 95 black); linear DPX stays
+  as it is, and video or sRGB-coded DPX has its curve undone.
+- With colour management on, their input colour space is *Linear Rec.709
+  (sRGB)* unless the config's file rules or the image say otherwise. They're
+  linked like EXRs when numbered (`plate.1001.dpx`), and play as sequences.
+
 ### Colour management (OCIO)
 
 EXRs show through **OCIO** by default, the way Nuke, RV or your renderer's
@@ -283,11 +295,39 @@ viewer shows them: instead of a plain sRGB curve, pixelRef applies an OpenColorI
 transform from the image's *input colour space* to a *display* and *view*
 (ACES tone mapping, a show LUT…), plus an optional *look*.
 
+Every image has a **colour role**, so photos and concept art don't change
+when you switch views:
+
+- **Scene images** (EXRs, float TIFFs: renders and plates) go through the
+  view, the look and the board's LUT.
+- **Display images** (JPEG, PNG, 8/16-bit TIFF, WebP…: finished pictures) are
+  shown as they are. They are only converted from sRGB to the display you pick:
+  on an sRGB display that changes nothing, on *Display P3* it maps their colours
+  across. The board's LUT leaves them alone unless *Also grade display images*
+  is ticked.
+- **Embedded colour profiles** (ICC) are read. A photo tagged *Display P3* or
+  *Adobe RGB* (common from phones and cameras) is converted from its profile to
+  the display, so it no longer looks washed out; on a display with the same
+  profile it is shown as is. A scene image takes its profile's colour space as
+  its input (*sRGB Encoded P3-D65*, *Gamma 2.2 Encoded AdobeRGB*…) unless you
+  pick another. Untagged and sRGB images are untouched. A profile that can't be
+  read is taken as sRGB, with a ⚠ in the Colour section.
+- **Change it:** an image's **Colour** section in the Attribute Editor has a
+  *Role* (*Auto*, *Scene*, *Display*); for many images at once, right-click →
+  *Image → Colour Role*. A PNG render or texture set to *Scene* goes through the
+  view from sRGB (or from the *Input* you pick). *Apply view to: All images* in
+  the Colour panel puts every image through the view (an image's own role still
+  wins). The grey line in the Colour section says what is done to the image and
+  why (*Display image (8/16-bit) · shown as is*, *Scene image (set on this image)
+  · input sRGB Encoded Rec.709 (sRGB) — sRGB, the default for 8/16-bit images ·
+  ACES 2.0 - SDR 100 nits (Rec.709)*). The Colour button's tooltip counts the
+  board's scene and display images.
+
 - **Where:** every canvas tile header has a **Colour** button
   (display icon + *ACES (default view)*, say): its menu switches presets, display,
   view, look and LUT, and its tooltip shows the whole chain. For everything,
   click empty canvas (or the button's *Colour Settings…*): the Attribute Editor
-  shows a **Colour** panel under *Canvas*. Set *EXR view* to *OCIO*, then pick
+  shows a **Colour** panel under *Canvas*. Set *Colour* to *OCIO*, then pick
   the *Config*, *Display*, *View*, *Look* and the board's *Default input* colour
   space. The colour-space lists are grouped by family; type in them to search.
   *Toggle OCIO Colour Management* (right-click an EXR → *Image*, or `Ctrl+K`)
@@ -295,8 +335,8 @@ transform from the image's *input colour space* to a *display* and *view*
 - **Packages:** the `opencolorio` and numpy Python packages ship with
   pixelRef. A source install that lacks them shows EXRs through the built-in
   sRGB view until *Image → Install OCIO Support…* (or `Ctrl+K`) installs them.
-- **Plain sRGB instead:** set *EXR view* to *Built-in sRGB* (or *Toggle OCIO
-  Colour Management*).
+- **Plain sRGB instead:** set *Colour* to *Built-in sRGB* (or *Toggle OCIO
+  Colour Management*): EXRs through the sRGB curve, every other image as is.
 - **The config:** `$OCIO` when it's set (your studio's config), else OCIO's built-in **ACES CG** config. The
   *Config* menu also offers the built-in *ACES Studio* config.
 - **Your own config file:** **Browse…** next to *Config* (or *File → Colour
@@ -307,15 +347,16 @@ transform from the image's *input colour space* to a *display* and *view*
   the config in use (else `$OCIO`'s, else the last one you picked). From a
   script: `pxcmd.ocio.set(config="/path/to/config.ocio", mode="ocio")`.
   *Reload OCIO Config* reads an edited config again.
-- **Input colour space:** each EXR picks its own in the *EXR View* section
-  (*Input*); *Auto* uses the board's *Default input*, else the config's file
-  rules (the built-in ACES configs map `.exr` to ACES2065-1), else its
-  `scene_linear` role. Renders in ACEScg: set *Default input* to `ACEScg`.
-  The grey line under the EXR View settings says which one is used and why
-  (*Input: ACES2065-1 — file rule “EXR”*). For many EXRs at once: select them,
-  right-click → *Image → Input Colour Space*. *File → Preferences → Colour
-  Management → Show Colour Tags* labels every EXR on the board with its input
-  colour space (and LUT).
+- **Input colour space:** each scene image picks its own in its *Colour*
+  section (*Input*). For EXRs, *Auto* uses the board's *Default input*, else
+  the config's file rules (the built-in ACES configs map `.exr` to ACES2065-1),
+  else its `scene_linear` role; 8/16-bit scene images default to sRGB.
+  Renders in ACEScg: set *Default input* to `ACEScg`. The grey line in the
+  Colour section says which one is used and why (*input ACES2065-1 — file rule
+  “EXR”*). For many images at once: select them, right-click → *Image → Input
+  Colour Space*. *File → Preferences → Colour Management → Show Colour Tags*
+  labels the board's images with their input colour space and LUT (display
+  images only when something is done to them).
 - **Presets:** named colour settings (config, display, view, look, LUT; not
   the input colour spaces). Built in: *sRGB curve*, *ACES (default view)* and
   *Raw*. *Save…* in the Colour panel (or *Save as Preset…* in the Colour button)
@@ -333,14 +374,47 @@ transform from the image's *input colour space* to a *display* and *view*
     (*LUT input*, e.g. a log space), then through the LUT, which makes the
     display picture itself (a show LUT). The board's look, if any, is applied
     on the way in.
-  Each EXR can use the board's LUT, *None* or one of its own (*EXR View →
-  LUT*, or *Image → LUT* for the selection). LUT paths can use `~` and
+  Each image can use the board's LUT, *None* or one of its own (its *Colour*
+  section's *LUT*, or *Image → LUT* for the selection). LUT paths can use `~` and
   `$VARS`. *Reload OCIO Config and LUTs* picks up an edited LUT file.
 - **LUT on any image:** *Effects → Add → Add LUT Effect (.cube)…* grades PNGs,
   JPEGs and every other image (EXRs too) through a `.cube` file, on their
   display colours, as an effect in the image's stack (with *mix*, mute and
   the rest). Editing the `.cube` file shows up after *Reload OCIO Config and
   LUTs*.
+- **Grades (ASC CDL):** an image's *Colour* section has a **Grade**: slope,
+  offset and power per channel, and saturation (*Import…* reads them from a
+  `.cdl`, `.cc` or `.ccc` file; *Reset* removes the grade). Scene images are
+  graded in the config's *color_timing* space (ACEScct in the ACES configs,
+  else scene linear) before the view; display images on their display
+  colours. *Grade in* picks another space. `ocio.set_grade` /
+  `ocio.clear_grade` do the same from a script.
+- **Looks on backdrops:** a backdrop's *Colour* section takes a LUT and a grade
+  for every image inside it. An image's own LUT or grade wins; *None* opts an
+  image out of the LUT. With backdrops inside backdrops, the nearest one with
+  a look wins (grades don't add up). Dropping an image on a backdrop or
+  dragging it off changes its colours at once; the image's *Why this?* line
+  says which backdrop its look comes from. Tags show `CDL` on graded images.
+- **Board rules:** *File → Preferences → Colour Management → Colour Rules…*
+  (or *Rules → Edit…* in the Colour panel) maps file names to an input colour
+  space or a role, e.g. `*_logc4.*` → *ARRI LogC4*, `plates/*` → *scene*. Rules
+  are tried in order, after an image's own setting and before the board's
+  default input and the config's file rules; they're saved with the colour
+  settings (`ocio.set_rules`).
+- **Context variables:** *Colour Context…* (or *Context → Edit…* in the Colour
+  panel) sets OCIO context variables such as `SHOT=010, SEQ=ab`. LUT paths and
+  the config can use them (`/show/luts/$SHOT.cube`), so per-shot LUTs resolve.
+  A backdrop's *Context* field sets its own for the images inside (nested
+  backdrops add theirs; the nearest wins a name they share). Commands:
+  `ocio.set_context(SHOT="010")`, `ocio.set_context(nodes=[…], SHOT="020")`,
+  `ocio.context()`.
+- **Instant view changes:** pixelRef keeps recently decoded pixels as stored
+  (up to 384 MB, `$PIXELREF_STORED_MEMORY_MB`; EXRs in their own float cache),
+  so changing the view, look, LUT, grade or rules re-applies the colour without
+  reading the files again.
+- **Studio plugins** can add presets (extension point `color.presets`) and board
+  rules (`color.rules`); they show as the plugin's, read-only, and a studio file
+  or your own preset of the same name replaces a plugin's.
 - **Exposure, gamma and channels** still work: exposure applies to the linear
   values before OCIO, gamma after it; single channels go through the view as
   grey, alpha is always shown raw.
@@ -349,11 +423,15 @@ transform from the image's *input colour space* to a *display* and *view*
   board file (changes are undoable) and travel with it. A board whose config
   isn't on this machine opens with your config (or the built-in one) and a
   warning in the panel.
-- Only EXR images and EXR sequences are colour managed; PNG, JPEG, movies and
-  the rest of the board are shown as they are (a LUT effect can still grade them).
+- Still images and image sequences are colour managed. Animated GIFs and
+  WebPs, movies and the rest of the board (texts, shapes…) are shown as they
+  are.
+- Exports, copies, the compare viewer, effects and the colour picker all see
+  the images as the board shows them.
 - Render from the command line with a preset or LUT:
   `python -m pixelref render board.pxref --color-preset "Show LUT"` or
-  `--lut grade.cube --lut-mode after_view`.
+  `--lut grade.cube --lut-mode after_view`; `--apply-view-to all` and
+  `--lut-on-display` set the two board options for the run.
 
 ### PureRef boards
 
@@ -554,6 +632,15 @@ becomes the brush colour for Pen/Rect/Arrow, joins a remembered *Recent* row
 and can be applied to the selection. The **HEX**, **RGB** and **HSV**
 buttons copy it in the other formats. Picking from a drawing tool returns to
 it.
+
+Over an image, the readout also shows its **stored value**: what the file holds
+at that pixel, in the image's own colour space, and (with colour management on)
+in the working scene-linear space. For example *Stored: Linear Rec.709 (sRGB)
+2.500 0.180 0.050 · ACEScg 1.596 0.341 0.115* over an HDR, or *sRGB 0.212 …*
+over a JPEG. This is the real value, not the one the view shows on screen: an
+EXR's linear value above 1, the 16-bit value of a TIFF, a P3 photo's own numbers.
+**FLOAT** copies the picked pixel's stored value (`2.5, 0.18, 0.05`).
+`ocio.sample(image, x, y)` gives it to scripts.
 
 **Pick from screen** (`Ctrl+Alt+I`, or the button in the tool options) picks
 from anywhere on your screens, including other applications. The screens
@@ -944,8 +1031,10 @@ header.
   point. The image's colours fall where they sit in that space, so you can
   see how far a grade pushes toward the edge of the gamut, or compare how
   wide two palettes really are. Pure blacks are left out (they have no
-  colour to plot). The images the board shows are sRGB, so their colours
-  always land inside the sRGB triangle.
+  colour to plot). The scopes read the board's pixels as sRGB, so the colours
+  always land inside the sRGB triangle (with a wider *Display* picked in
+  Colour management, such as Display P3, the pixels hold that display's
+  values and the diagram plots them as if they were sRGB).
 
 The scopes read the pixels as the board shows them, inside each image's
 crop: EXRs through the colour-managed view, and with each image's effects
@@ -1151,6 +1240,13 @@ overlapping items get equal negative gaps.
   image) into a folder.
 
 Exports wait for every effect result, so what you save is complete.
+
+With colour management on a wide-gamut display (*Display P3*, *Gamma 2.6
+P3-D65*, Gamma 2.2 or Rec.1886), the board's pixels are in that display's
+colours, so PNG, JPEG and TIFF exports (render areas too) carry its ICC profile:
+they open with the right colours in other applications. Exports from an sRGB
+board stay untagged, as before. HDR displays (PQ) can't be described by an ICC
+profile, so their exports aren't tagged.
 
 ### Render areas
 

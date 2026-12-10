@@ -17,6 +17,16 @@ go with it, in one of two modes:
 The board has one (``Display.lut``); an image can use its own or none
 (:meth:`Display.resolve_lut`).
 
+Every image has a colour *role* (:meth:`Display.image_plan`):
+
+* **scene** images (EXRs, float TIFFs; any image set to it, or every image when
+  the board applies the view to all) go through the view and the LUT;
+* **display** images (JPEG, PNG, 8/16-bit TIFF…) are finished pictures: they are
+  only converted from sRGB to the current display (a colour-space conversion
+  through the display reference, never a tone-mapping view), which on an sRGB
+  display is nothing at all, so they look exactly as they would without colour
+  management. The board's LUT grades them only when ``lut_on_display`` is on.
+
 Configs are loaded once per (spec, modification time) and processors once per
 (config, input colour space, display, view, look, LUT and its file stamp).
 Both are safe to share across threads (OCIO 2 guarantees it for
@@ -25,11 +35,13 @@ Both are safe to share across threads (OCIO 2 guarantees it for
 
 from __future__ import annotations
 
+import fnmatch
+import json
 import logging
 import os
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -40,6 +52,21 @@ BUILTIN_CONFIGS = (
     ("ocio://studio-config-latest", "ACES Studio (built-in)"),
 )
 PROCESSORS = 64  # processors kept (each is a few KB… to a few MB with LUTs)
+
+SCENE = "scene"
+DISPLAY = "display"
+AUTO = "auto"
+ROLES = (AUTO, SCENE, DISPLAY)  # an image's ``color_role``
+ROLE_LABELS = {AUTO: "Auto", SCENE: "Scene", DISPLAY: "Display"}
+APPLY_VIEW_TO = (SCENE, "all")  # the board's ``apply_view_to``
+APPLY_VIEW_LABELS = {SCENE: "Scene images", "all": "All images"}
+# sRGB-encoded colour spaces, by the names and aliases configs use for them.
+LINEAR_709_NAMES = ("Linear Rec.709 (sRGB)", "lin_rec709_srgb", "lin_rec709", "lin_srgb", "Utility - Linear - sRGB")
+LINEAR_709_EXTS = {".hdr", ".pic", ".pfm", ".dpx", ".cin"}
+SRGB_DISPLAY_NAMES = ("sRGB - Display", "srgb_display", "sRGB", "srgb")
+SRGB_TEXTURE_NAMES = ("sRGB - Texture", "srgb_tx", "sRGB Encoded Rec.709 (sRGB)", "Utility - sRGB - Texture",
+                      "texture_paint", "color_picking", "sRGB", "srgb")
+DEPTHS = ("u8", "u16", "f32")  # pixel formats processors are made for (see processor)
 
 AFTER_VIEW = "after_view"
 REPLACE_VIEW = "replace_view"
@@ -112,6 +139,8 @@ def forget_configs() -> None:
         _configs.clear()
     with _processors_lock:
         _processors.clear()
+    _identity.clear()
+    _conversions.clear()
     with _luts_lock:
         _luts.clear()
     _generation[0] += 1
@@ -186,15 +215,105 @@ def input_from_rules(config: Any, path: str) -> str:
     return rule_source(config, path)[0]
 
 
+def is_display_referred(config: Any, name: str) -> bool:
+    import PyOpenColorIO as ocio
+
+    space = config.getColorSpace(name) if name else None
+    return space is not None and space.getReferenceSpaceType() == ocio.REFERENCE_SPACE_DISPLAY
+
+
+def is_data(config: Any, name: str) -> bool:
+    space = config.getColorSpace(name) if name else None
+    return space is not None and bool(space.isData())
+
+
+def first_space(config: Any, names: tuple[str, ...], display_referred: bool | None = None) -> str:
+    """The first of ``names`` (colour space names, aliases or roles) the config has, as its
+    real name; ``display_referred`` keeps only display- (True) or scene-referred (False) ones."""
+    for name in names:
+        space = config.getColorSpace(name)
+        if space is None or space.isData():
+            continue
+        real = str(space.getName())
+        if display_referred is not None and is_display_referred(config, real) != display_referred:
+            continue
+        return real
+    return ""
+
+
+def srgb_texture(config: Any) -> str:
+    """The config's scene-referred sRGB-encoded space (a texture or 8-bit picture), or ""."""
+    return first_space(config, SRGB_TEXTURE_NAMES, False)
+
+
+def view_colorspace(config: Any, display: str, view: str) -> str:
+    """The colour space a display/view ends in (the display's own for ``<USE_DISPLAY_NAME>``)."""
+    name = str(config.getDisplayViewColorSpaceName(display, view) or "")
+    if name == "<USE_DISPLAY_NAME>":
+        name = display
+    space = config.getColorSpace(name) if name else None
+    return str(space.getName()) if space is not None else ""
+
+
+# Qt colour spaces (primaries, transfer, gamma, as Qt's enum names) of OCIO display colour spaces,
+# so a profile converts straight to the display; and the OCIO input spaces (names, aliases) of profiles.
+QT_SRGB = ("SRgb", "SRgb", 0.0)
+QT_DISPLAYS = {
+    "sRGB - Display": QT_SRGB,
+    "Display P3 - Display": ("DciP3D65", "SRgb", 0.0),
+    "Gamma 2.2 Rec.709 - Display": ("SRgb", "Gamma", 2.2),
+    "Rec.1886 Rec.709 - Display": ("SRgb", "Gamma", 2.4),
+    "Gamma 2.6 P3-D65 - Display": ("DciP3D65", "Gamma", 2.6),
+}
+PROFILE_SPACES = {
+    ("DciP3D65", "SRgb", 0.0): ("sRGB Encoded P3-D65", "srgb_encoded_p3d65"),
+    ("DciP3D65", "Linear", 0.0): ("Linear P3-D65", "lin_p3d65"),
+    ("AdobeRgb", "Gamma", 2.2): ("Gamma 2.2 Encoded AdobeRGB", "g22_encoded_adobergb"),
+    ("AdobeRgb", "Linear", 0.0): ("Linear AdobeRGB", "lin_adobergb"),
+    ("Bt2020", "Linear", 0.0): ("Linear Rec.2020", "lin_rec2020"),
+    ("SRgb", "Linear", 0.0): ("Linear Rec.709 (sRGB)", "lin_rec709_srgb", "lin_srgb"),
+    ("SRgb", "Gamma", 1.8): ("Gamma 1.8 Encoded Rec.709", "g18_encoded_rec709"),
+    ("SRgb", "Gamma", 2.2): ("Gamma 2.2 Encoded Rec.709", "g22_encoded_rec709"),
+    ("SRgb", "Gamma", 2.4): ("Gamma 2.4 Encoded Rec.709", "g24_encoded_rec709"),
+}
+
+
+def profile_spec(icc: dict[str, Any] | None) -> tuple:
+    """(primaries, transfer, gamma) of a profile summary (``image.ui.profile_summary``)."""
+    if not icc:
+        return ()
+    gamma = round(float(icc.get("gamma") or 0.0), 1) if icc.get("transfer") == "Gamma" else 0.0
+    return (str(icc.get("primaries", "")), str(icc.get("transfer", "")), gamma)
+
+
+def profile_space(config: Any, icc: dict[str, Any] | None) -> str:
+    """The config's scene-referred colour space for an embedded profile, or ""."""
+    names = PROFILE_SPACES.get(profile_spec(icc))
+    return first_space(config, names, False) if names else ""
+
+
+def usable_profile(icc: dict[str, Any] | None) -> bool:
+    """Whether an image has a profile other than sRGB that Qt can convert from."""
+    return bool(icc) and bool(icc.get("valid")) and not icc.get("srgb")
+
+
 def describe_source(reason: str) -> str:
     """Words for a reason of :meth:`Display.input_source`."""
     if reason == "image":
         return "set on this image"
     if reason == "board":
         return "the board's default input"
+    if reason.startswith("profile:"):
+        return f"embedded profile {reason[8:]}"
+    if reason == "texture":
+        return "sRGB, the default for 8/16-bit images"
+    if reason == "format":
+        return "linear Rec.709, the default for HDR, PFM, DPX and Cineon"
     if reason.startswith("rule:"):
         name = reason[5:]
         return f"file rule \u201c{name}\u201d" if name else "the config's file rules"
+    if reason.startswith("board_rule:"):
+        return f"board rule \u201c{reason[11:]}\u201d"
     return "the config's scene_linear role"
 
 
@@ -225,10 +344,72 @@ class Lut:
         return f"{self.name} (after view)"
 
 
-def expand_path(path: str) -> str:
-    """``path`` with ``~`` and ``$VARS`` expanded (a board can point at ``$SHOW/luts/show.cube``)."""
+def expand_path(path: str, variables: Any = ()) -> str:
+    """``path`` with ``~`` and ``$VARS`` expanded (a board can point at ``$SHOW/luts/show.cube``):
+    ``variables`` (the board's context, ``{"SHOT": "010"}`` or its pairs) first, then the environment."""
     path = str(path or "").strip()
-    return os.path.normpath(os.path.expandvars(os.path.expanduser(path))) if path else ""
+    if not path:
+        return ""
+    for name, value in sorted(dict(variables).items(), key=lambda kv: -len(kv[0])):
+        path = path.replace("${" + name + "}", str(value)).replace("$" + name, str(value))
+    return os.path.normpath(os.path.expandvars(os.path.expanduser(path)))
+
+
+# ---- Context variables ---------------------------------------------------------------------------
+
+
+def context_pairs(value: Any) -> tuple[tuple[str, str], ...]:
+    """Context variables (``{"SHOT": "010"}``, its JSON text, or pairs) as sorted pairs; names must be
+    identifiers, values text."""
+    if isinstance(value, str):
+        if not value.strip():
+            return ()
+        try:
+            value = json.loads(value)
+        except ValueError:
+            log.warning("Unreadable colour context: %r", value[:200])
+            return ()
+    if isinstance(value, (list, tuple)):
+        try:
+            value = dict(value)
+        except (TypeError, ValueError):
+            return ()
+    if not isinstance(value, dict):
+        return ()
+    return tuple(sorted((str(k), str(v)) for k, v in value.items()
+                        if str(k).isidentifier() and v is not None and str(v) != ""))
+
+
+_contexts: dict[tuple, Any] = {}
+
+
+def ocio_context(config: Any, pairs: tuple) -> Any:
+    """The config's context (``$OCIO`` environment and search paths) with ``pairs`` set on top, or
+    None when there are none (the config's own then)."""
+    if not pairs:
+        return None
+    key = (str(config.getCacheID()), pairs)
+    found = _contexts.get(key)
+    if found is None:
+        import copy
+
+        found = copy.deepcopy(config.getCurrentContext())
+        for name, value in pairs:
+            found[name] = value
+        if len(_contexts) > 256:
+            _contexts.clear()
+        _contexts[key] = found
+    return found
+
+
+def get_processor(config: Any, transform: Any, pairs: tuple = ()) -> Any:
+    """``config.getProcessor(transform)`` with the context variables ``pairs``."""
+    context = ocio_context(config, pairs)
+    if context is None:
+        return config.getProcessor(transform)
+    import PyOpenColorIO as ocio
+
+    return config.getProcessor(context, transform, ocio.TRANSFORM_DIR_FORWARD)
 
 
 def file_stamp(path: str) -> tuple | None:
@@ -254,15 +435,16 @@ def clear_ocio_caches() -> None:
         log.debug("OCIO ClearAllCaches failed", exc_info=True)
 
 
-def make_lut(config: Any, path: str, mode: str = AFTER_VIEW, space: str = "") -> Lut:
+def make_lut(config: Any, path: str, mode: str = AFTER_VIEW, space: str = "", variables: Any = ()) -> Lut:
     """A checked :class:`Lut` (the file exists, OCIO reads it, the replace_view space is in
-    ``config``). Raises ``ValueError`` with a readable message otherwise."""
+    ``config``); ``$VARS`` in ``path`` come from ``variables`` (context pairs), then the environment.
+    Raises ``ValueError`` with a readable message otherwise."""
     import PyOpenColorIO as ocio
 
-    resolved = expand_path(path)
+    resolved = expand_path(path, variables)
     stamp = file_stamp(resolved) if resolved else None
     if stamp is None:
-        raise ValueError(f"LUT not found: {path}")
+        raise ValueError(f"LUT not found: {resolved or path}")
     mode = mode if mode in LUT_MODES else AFTER_VIEW
     if mode == REPLACE_VIEW:
         if not space:
@@ -290,10 +472,210 @@ def make_lut(config: Any, path: str, mode: str = AFTER_VIEW, space: str = "") ->
     return Lut(resolved, mode, space if mode == REPLACE_VIEW else "", stamp)
 
 
+# ---- Grades (ASC CDL) ----------------------------------------------------------------------------
+
+CDL_FIELDS = ("slope", "offset", "power")
+
+
+@dataclass(frozen=True)
+class Cdl:
+    """An ASC CDL grade: per channel ``out = (in × slope + offset) ^ power``, then saturation.
+
+    ``space`` is the colour space it grades in: scene images default to the config's
+    ``color_timing`` role (ACEScct in the ACES configs), else ``scene_linear``; display images to
+    their own encoded values (``""``: no conversion around it)."""
+
+    slope: tuple = (1.0, 1.0, 1.0)
+    offset: tuple = (0.0, 0.0, 0.0)
+    power: tuple = (1.0, 1.0, 1.0)
+    sat: float = 1.0
+    space: str = ""
+
+    @property
+    def key(self) -> tuple:
+        return ("cdl", self.slope, self.offset, self.power, self.sat, self.space)
+
+    def values(self) -> dict[str, Any]:
+        """The ``cdl`` attribute value of this grade."""
+        return {"slope": list(self.slope), "offset": list(self.offset), "power": list(self.power), "sat": self.sat}
+
+    def describe(self) -> str:
+        parts = []
+        for name in CDL_FIELDS:
+            value = getattr(self, name)
+            if value != getattr(Cdl, name):
+                parts.append(f"{name} {' '.join(f'{v:g}' for v in value)}")
+        if self.sat != 1.0:
+            parts.append(f"sat {self.sat:g}")
+        return "CDL " + (", ".join(parts) if parts else "(no change)")
+
+
+def triple(value: Any, default: tuple) -> tuple:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = [value] * 3
+    try:
+        parts = tuple(float(v) for v in value)
+    except (TypeError, ValueError):
+        return default
+    return parts if len(parts) == 3 and all(p == p and abs(p) < 1e6 for p in parts) else default
+
+
+def cdl_from(value: Any, space: str = "") -> Cdl | None:
+    """The :class:`Cdl` of a ``cdl`` attribute value (``{"slope": [r, g, b], "offset": …, "power": …,
+    "sat": s}``, any key left out = no change), or None when it changes nothing or isn't one."""
+    if not isinstance(value, dict):
+        return None
+    try:
+        sat = float(value.get("sat", 1.0))
+    except (TypeError, ValueError):
+        sat = 1.0
+    if not (sat == sat and 0.0 <= sat < 1e6):
+        sat = 1.0
+    cdl = Cdl(triple(value.get("slope"), Cdl.slope), triple(value.get("offset"), Cdl.offset),
+              tuple(max(p, 0.0) for p in triple(value.get("power"), Cdl.power)), sat, str(space or ""))
+    return None if cdl.key[1:5] == Cdl().key[1:5] else cdl
+
+
+def read_cdl_file(path: str) -> Cdl:
+    """The first grade of a ``.cdl`` / ``.cc`` / ``.ccc`` file. Raises ``ValueError`` when it can't be read."""
+    import PyOpenColorIO as ocio
+
+    resolved = expand_path(path)
+    try:
+        transform = ocio.CDLTransform.CreateFromFile(resolved, "")
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"Couldn't read the CDL {os.path.basename(resolved) or path}: {exc}") from None
+    return Cdl(tuple(transform.getSlope()), tuple(transform.getOffset()), tuple(transform.getPower()),
+               float(transform.getSat()))
+
+
+def grade_space(config: Any, own: str = "") -> str:
+    """The colour space a scene image's CDL grades in: ``own`` when the config has it, else the
+    ``color_timing`` role, else ``scene_linear``."""
+    if own and has_colorspace(config, own):
+        return own
+    timing = config.getRoleColorSpace("color_timing") if config.hasRole("color_timing") else ""
+    return timing if timing and has_colorspace(config, timing) else scene_linear(config)
+
+
+def cdl_transform(source: str, cdl: Cdl) -> Any:
+    """The OCIO transform of ``cdl`` for pixels in ``source``: into its space, the CDL, back."""
+    import PyOpenColorIO as ocio
+
+    grade = ocio.CDLTransform(slope=list(cdl.slope), offset=list(cdl.offset), power=list(cdl.power), sat=cdl.sat)
+    grade.setStyle(ocio.CDL_NO_CLAMP)  # scene values above 1 (and log codes) pass through unclipped
+    if not cdl.space or cdl.space == source:
+        return grade
+    group = ocio.GroupTransform()
+    group.appendTransform(ocio.ColorSpaceTransform(src=source, dst=cdl.space))
+    group.appendTransform(grade)
+    group.appendTransform(ocio.ColorSpaceTransform(src=cdl.space, dst=source))
+    return group
+
+
+def with_cdl(config: Any, proc: Any, source: str, cdl: Cdl | None, context: tuple = ()) -> Any:
+    """``proc`` (from ``source``) with ``cdl`` graded in first (``context``: variables, as ``proc``'s)."""
+    if cdl is None:
+        return proc
+    import PyOpenColorIO as ocio
+
+    group = ocio.GroupTransform()
+    group.appendTransform(cdl_transform(source, cdl))
+    group.appendTransform(proc.createGroupTransform())
+    return get_processor(config, group, context)
+
+
+# ---- Board rules ---------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Rule:
+    """A board rule: images whose file name or path matches ``pattern`` (a case-insensitive glob,
+    ``*_logc4.*``, ``plates/*``) get ``colorspace`` as their input and / or ``role``. ``source``
+    names the plugin that contributed it ("" = the board's own)."""
+
+    pattern: str
+    colorspace: str = ""
+    role: str = ""
+    source: str = ""
+
+    def matches(self, path: str) -> bool:
+        if not path:
+            return False
+        text = path.replace("\\", "/").lower()
+        pattern = self.pattern.replace("\\", "/").lower()
+        if "/" not in pattern:
+            return fnmatch.fnmatchcase(text.rsplit("/", 1)[-1], pattern)
+        if not pattern.startswith(("*", "/")) and ":" not in pattern:
+            pattern = "*/" + pattern  # "plates/*": a "plates" folder anywhere
+        return fnmatch.fnmatchcase(text, pattern)
+
+    def values(self) -> dict[str, str]:
+        return {k: v for k, v in (("pattern", self.pattern), ("colorspace", self.colorspace), ("role", self.role))
+                if v or k == "pattern"}
+
+
+def parse_rules(value: Any, source: str = "") -> tuple[Rule, ...]:
+    """Rules from the ``rules`` setting (JSON text) or a list of ``{"pattern", "colorspace", "role"}``;
+    entries without a pattern, or with neither a colour space nor a role, are left out."""
+    if isinstance(value, str):
+        if not value.strip():
+            return ()
+        try:
+            value = json.loads(value)
+        except ValueError:
+            log.warning("Unreadable colour rules: %r", value[:200])
+            return ()
+    found = []
+    for entry in value if isinstance(value, (list, tuple)) else ():
+        if isinstance(entry, Rule):
+            found.append(entry)
+            continue
+        if not isinstance(entry, dict):
+            continue
+        pattern = str(entry.get("pattern", "") or "").strip()
+        space = str(entry.get("colorspace", "") or "").strip()
+        role = str(entry.get("role", "") or "").strip()
+        role = role if role in (SCENE, DISPLAY) else ""
+        if pattern and (space or role):
+            found.append(Rule(pattern, space, role, str(entry.get("source", "") or source)))
+    return tuple(found)
+
+
+def rules_text(rules: Any) -> str:
+    """The ``rules`` setting of ``rules`` (the board's own: contributed ones are left out)."""
+    own = [r.values() for r in parse_rules(rules) if not r.source]
+    return json.dumps(own) if own else ""
+
+
 # ---- The display snapshot ------------------------------------------------------------------------
 
 
 BOARD = object()  # Display.apply / processor: "the board's LUT"
+
+
+@dataclass(frozen=True)
+class ImagePlan:
+    """What colour management does to one image Qt reads (PNG, JPEG, TIFF…).
+
+    ``key`` is ``()`` when it does nothing (the image decodes as it would unmanaged)."""
+
+    role: str  # SCENE or DISPLAY
+    role_reason: str  # "image" (set on it), "float", "board" (applies the view to all), "format"
+    input: str = ""  # scene: the input colour space; display: the sRGB space converted from
+    input_reason: str = ""  # see describe_source (scene images)
+    output: str = ""  # display: the colour space converted to ("" = shown as is)
+    lut: Lut | None = None
+    note: str = ""  # why a display image is shown as is, a LUT error…
+    key: tuple = ()
+    profile: str = ""  # the name of the image's embedded ICC profile ("" = none, or sRGB)
+    qt_to: tuple = ()  # (primaries, transfer, gamma): Qt converts the profile to this first
+    ocio: bool = True  # an OCIO step follows (False: Qt's conversion is all there is)
+    cdl: Cdl | None = None  # the grade, in the colour space it grades in (see Display.grade_of)
+
+    @property
+    def managed(self) -> bool:
+        return bool(self.key)
 
 
 @dataclass(frozen=True)
@@ -313,20 +695,71 @@ class Display:
     config: Any = field(default=None, compare=False, hash=False, repr=False)
     lut_error: str = field(default="", compare=False)  # why the board's LUT was left out
     generation: int = 0  # of forget_configs (a reload re-reads every image's LUT file)
+    apply_view_to: str = SCENE  # "all": images Qt reads (PNG, JPEG…) go through the view too
+    lut_on_display: bool = False  # the board's LUT grades display images too
+    rules: tuple = ()  # Rule: input colour space / role by file name, before the config's file rules
+    context: tuple = ()  # (name, value): OCIO context variables ($SHOT…) for the config and LUT paths
+    lut_spec: tuple = field(default=(), compare=False)  # the board's (lut, mode, space) as set, for for_attrs
 
     @property
     def key(self) -> tuple:
         return ("ocio", self.cache_id, self.display, self.view, self.look, self.input,
-                self.lut.key if self.lut is not None else (), self.generation)
+                self.lut.key if self.lut is not None else (), self.generation, self.rules, self.context)
+
+    def for_attrs(self, attrs: dict[str, Any]) -> Display:
+        """This display for an image whose attrs carry extra context variables (``_context``, from a
+        backdrop around it, see the colour plugin's ``effective_attrs``): those on top of the board's,
+        the board's LUT path resolved with them. Itself when there are none."""
+        extra = context_pairs(attrs.get("_context")) if attrs else ()
+        if not extra:
+            return self
+        merged = tuple(sorted({**dict(self.context), **dict(extra)}.items()))
+        if merged == self.context:
+            return self
+        key = (self.key, merged)
+        found = _with_context.get(key)
+        if found is None:
+            lut, error = self.lut, self.lut_error
+            if self.lut_spec and "$" in self.lut_spec[0]:
+                try:
+                    lut, error = make_lut(self.config, *self.lut_spec, merged), ""
+                except ValueError as exc:
+                    lut, error = None, str(exc)
+            found = replace(self, context=merged, lut=lut, lut_error=error)
+            if len(_with_context) > 256:
+                _with_context.clear()
+            _with_context[key] = found
+        return found
+
+    def board_rule(self, path: str, want: str = "colorspace") -> Rule | None:
+        """The first board rule matching ``path`` that sets ``want`` ("colorspace", with a colour
+        space the config has, or "role")."""
+        for rule in self.rules:
+            if not getattr(rule, want) or not rule.matches(path):
+                continue
+            if want == "colorspace" and not has_colorspace(self.config, rule.colorspace):
+                continue
+            return rule
+        return None
 
     def input_source(self, colorspace: str, path: str = "") -> tuple[str, str]:
         """(input colour space, reason) of an image: its own (``"image"``), else the board default
-        (``"board"``), else the config's file rules (``"rule:<name>"`` / ``"scene_linear"``)."""
+        (``"board"``), else the config's file rules (``"rule:<name>"`` / ``"scene_linear"``); for
+        the HDR formats no rule names, linear Rec.709 (``"format"``)."""
         if colorspace and has_colorspace(self.config, colorspace):
             return colorspace, "image"
+        rule = self.board_rule(path)
+        if rule is not None:
+            return rule.colorspace, f"board_rule:{rule.pattern}"
         if self.input and has_colorspace(self.config, self.input):
             return self.input, "board"
-        return rule_source(self.config, path)
+        name, reason = rule_source(self.config, path)
+        if os.path.splitext(path)[1].lower() in LINEAR_709_EXTS and (
+                reason == "scene_linear" or is_display_referred(self.config, name)):
+            linear = first_space(self.config, LINEAR_709_NAMES, False)
+            if linear:  # Radiance HDR, PFM and (linearised) DPX / Cineon hold linear Rec.709
+                return linear, "format"
+        return name, reason
 
     def input_for(self, colorspace: str, path: str = "") -> str:
         """The input colour space of an image: its own, else the board default, else the file rules."""
@@ -342,37 +775,185 @@ class Display:
         if own == NO_LUT:
             return None, ""
         try:
-            return make_lut(self.config, own, mode or AFTER_VIEW, space), ""
+            return make_lut(self.config, own, mode or AFTER_VIEW, space, self.context), ""
         except ValueError as exc:
             return None, str(exc)
 
     def lut_for(self, own: str = "", mode: str = "", space: str = "") -> Lut | None:
         return self.resolve_lut(own, mode, space)[0]
 
+    # ---- Images Qt reads (PNG, JPEG, TIFF…) -------------------------------------------------------
+
+    def role_of(self, own: str, info: dict[str, Any], path: str = "") -> tuple[str, str]:
+        """(role, reason) of an image Qt reads: its own ``color_role`` ("image"), else a board rule's
+        ("board_rule:<pattern>"), else scene for floating-point pixels ("float") or when the board
+        applies the view to all ("board"), else display ("format")."""
+        own = str(own or "")
+        if own in (SCENE, DISPLAY):
+            return own, "image"
+        rule = self.board_rule(path, "role")
+        if rule is not None:
+            return rule.role, f"board_rule:{rule.pattern}"
+        if info.get("float"):
+            return SCENE, "float"
+        if self.apply_view_to == "all":
+            return SCENE, "board"
+        return DISPLAY, "format"
+
+    def image_input(self, colorspace: str, path: str, info: dict[str, Any]) -> tuple[str, str]:
+        """(input colour space, reason) of a scene image Qt reads: its own, its embedded profile's
+        ("profile:<name>"), a file rule that
+        names a scene-referred space, then for float pixels the board default / scene_linear
+        and for 8/16-bit ones sRGB ("texture")."""
+        config = self.config
+        if colorspace and has_colorspace(config, colorspace):
+            return colorspace, "image"
+        rule = self.board_rule(path)
+        if rule is not None:
+            return rule.colorspace, f"board_rule:{rule.pattern}"
+        icc = info.get("icc")
+        if usable_profile(icc):
+            space = profile_space(config, icc)
+            if space:
+                return space, f"profile:{icc.get('name', '')}"
+        name, reason = rule_source(config, path)
+        if reason.startswith("rule:") and not is_display_referred(config, name):
+            return name, reason
+        if info.get("float"):
+            if self.input and has_colorspace(config, self.input):
+                return self.input, "board"
+            return scene_linear(config), "scene_linear"
+        texture = srgb_texture(config)
+        if texture:
+            return texture, "texture"
+        return scene_linear(config), "scene_linear"
+
+    def display_conversion(self) -> tuple[str, str, str]:
+        """(from, to, note) for display images: sRGB to the colour space the current view ends
+        in, without a view transform. ``to`` is "" when they're shown as is (``note`` says why)."""
+        key = (self.cache_id, self.display, self.view)
+        found = _conversions.get(key)
+        if found is None:
+            found = _conversions[key] = self._display_conversion()
+        return found
+
+    def _display_conversion(self) -> tuple[str, str, str]:
+        config = self.config
+        target = view_colorspace(config, self.display, self.view)
+        if not target or is_data(config, target):
+            return "", "", "the view shows pixels as they are (raw)"
+        referred = is_display_referred(config, target)
+        source = first_space(config, SRGB_DISPLAY_NAMES, referred)
+        if not source and not referred:
+            source = srgb_texture(config)
+        if not source:
+            return "", "", "the config has no sRGB colour space to convert from"
+        return source, target, ""
+
+    def grade_of(self, cdl: Any, space: str = "", role: str = SCENE) -> Cdl | None:
+        """The :class:`Cdl` of an image's ``cdl`` attribute (None: no grade), in the colour space it
+        grades in: ``space`` when the config has it, else for scene images :func:`grade_space`,
+        for display images their own values."""
+        found = cdl if isinstance(cdl, Cdl) else cdl_from(cdl)
+        if found is None:
+            return None
+        own = space if space and has_colorspace(self.config, space) else ""
+        resolved = grade_space(self.config, own) if role == SCENE else own
+        return Cdl(found.slope, found.offset, found.power, found.sat, resolved)
+
+    def image_plan(self, own_role: str, colorspace: str, path: str, info: dict[str, Any],
+                   lut: str = "", lut_mode: str = "", lut_space: str = "", cdl: Any = None,
+                   cdl_space: str = "") -> ImagePlan:
+        """What happens to an image Qt reads (see :class:`ImagePlan`).
+
+        An embedded profile other than sRGB (``info["icc"]``) is converted by Qt: for display
+        images straight to the display when Qt can describe it (``QT_DISPLAYS``), else to sRGB
+        and on through OCIO; scene images take the profile's OCIO space as input when the config
+        has one, else Qt makes them sRGB first. ``cdl`` (an image's ``cdl`` attribute) grades
+        first (see :meth:`grade_of`)."""
+        role, role_reason = self.role_of(own_role, info, path)
+        depth = "f32" if info.get("float") else "u16" if info.get("deep") else "u8"
+        image_lut, lut_error = self.resolve_lut(lut, lut_mode, lut_space)
+        grade = self.grade_of(cdl, cdl_space, role)
+        grade_key = (grade.key,) if grade is not None else ()
+        if self.context:  # a backdrop's context variables can change what the transforms read
+            grade_key += (("context",) + self.context,)
+        icc = info.get("icc") or None
+        usable = usable_profile(icc)
+        profile = str(icc.get("name", "")) if icc and not icc.get("srgb") else ""
+        if profile and not usable:
+            lut_error = "; ".join(x for x in ("its colour profile can't be read, so it's taken as sRGB", lut_error)
+                                  if x)
+        icc_key = ("icc", str(icc.get("digest", ""))) if usable else ()
+        if role == SCENE:
+            space, reason = self.image_input(colorspace, path, info)
+            qt_to = QT_SRGB if usable and not reason.startswith(("profile:", "image")) else ()
+            key = ("scene", self.key, space, image_lut.key if image_lut is not None else (), depth) + grade_key
+            if qt_to:
+                key += icc_key + (qt_to,)
+            return ImagePlan(role, role_reason, space, reason, "", image_lut, lut_error, key, profile, qt_to,
+                             cdl=grade)
+        if not str(lut or "").strip() and not self.lut_on_display:
+            image_lut = None  # the board's LUT grades scene images only
+        lut_key = image_lut.key if image_lut is not None else ()
+        graded = image_lut is not None or grade is not None
+        source, target, note = self.display_conversion()
+        if not target:  # the view shows pixels as they are (raw): so does the image
+            if not graded:
+                return ImagePlan(role, role_reason, note=note or lut_error, profile=profile)
+            source = first_space(self.config, SRGB_DISPLAY_NAMES) or srgb_texture(self.config)
+        elif usable and target in QT_DISPLAYS:
+            # Qt converts the profile straight to the display; OCIO only grades (a CDL, a LUT).
+            qt_to = QT_DISPLAYS[target]
+            if qt_to == profile_spec(icc) and not graded:
+                return ImagePlan(role, role_reason, note=f"{profile} is the display's own", profile=profile)
+            key = ("display", self.cache_id, target, "", lut_key, self.generation, depth) + grade_key + icc_key
+            return ImagePlan(role, role_reason, target, "", target, image_lut, lut_error, key + (qt_to,), profile,
+                             qt_to, graded, grade)
+        if target and display_is_identity(self, source, target):
+            if not graded and not usable:
+                return ImagePlan(role, role_reason, source, "", "", None, lut_error, profile=profile)
+            target = ""  # nothing to convert in OCIO
+        qt_to = QT_SRGB if usable else ()
+        key = ("display", self.cache_id, source, target, lut_key, self.generation, depth) + grade_key
+        if qt_to:
+            key += icc_key + (qt_to,)
+        return ImagePlan(role, role_reason, source, "", target or (source if qt_to else ""), image_lut,
+                         note or lut_error, key, profile, qt_to, bool(target) or graded, grade)
+
+    def plan_processor(self, plan: ImagePlan, depth: str) -> Any:
+        """The CPU processor of a managed :class:`ImagePlan`, for pixels of ``depth``."""
+        if plan.role == SCENE:
+            return processor(self, plan.input, plan.lut, depth, plan.cdl)
+        # ``output`` names where the pixels end up; OCIO converts only when that isn't ``input``.
+        target = plan.output if plan.output != plan.input else ""
+        return display_processor(self, plan.input, target, plan.lut, depth, plan.cdl)
+
     def luma_coefs(self) -> tuple[float, float, float]:
         coefs = list(self.config.getDefaultLumaCoefs())
         return (float(coefs[0]), float(coefs[1]), float(coefs[2])) if len(coefs) == 3 else (0.2126, 0.7152, 0.0722)
 
-    def processor(self, input_space: str, lut: Any = BOARD) -> Any:
+    def processor(self, input_space: str, lut: Any = BOARD, cdl: Cdl | None = None) -> Any:
         """The CPU processor taking ``input_space`` to this display/view (cached), with ``lut``
-        (default: the board's; None: no LUT)."""
-        return processor(self, input_space, self.lut if lut is BOARD else lut)
+        (default: the board's; None: no LUT) and ``cdl`` graded first (see :meth:`grade_of`)."""
+        return processor(self, input_space, self.lut if lut is BOARD else lut, "f32", cdl)
 
-    def apply(self, rgba: Any, input_space: str, lut: Any = BOARD) -> Any:
+    def apply(self, rgba: Any, input_space: str, lut: Any = BOARD, cdl: Cdl | None = None) -> Any:
         """``rgba`` (H×W×4 float32, straight alpha) through the display transform (and ``lut``,
-        default the board's), in place; returns it."""
+        default the board's; ``cdl`` first), in place; returns it."""
         import numpy as np
 
         if rgba.dtype != np.float32 or not rgba.flags.c_contiguous:
             rgba = np.ascontiguousarray(rgba, dtype=np.float32)
         alpha = rgba[..., 3].copy()  # views can touch alpha; the board shows it raw
-        self.processor(input_space, lut).applyRGBA(rgba)
+        self.processor(input_space, lut, cdl).applyRGBA(rgba)
         rgba[..., 3] = alpha
         return rgba
 
 
 def make_display(spec: str, display: str = "", view: str = "", look: str = "", input: str = "",  # noqa: A002
-                 lut: str = "", lut_mode: str = "", lut_space: str = "") -> Display:
+                 lut: str = "", lut_mode: str = "", lut_space: str = "", apply_view_to: str = SCENE,
+                 lut_on_display: bool = False, rules: Any = (), context: Any = ()) -> Display:
     """A :class:`Display` for config ``spec``; an unknown display, view or look falls back to the
     config's defaults (a board made with another config still shows). A LUT that can't be used
     is left out, the reason in ``lut_error``. Raises ``ValueError`` when the config can't be loaded."""
@@ -387,14 +968,17 @@ def make_display(spec: str, display: str = "", view: str = "", look: str = "", i
         look = ""
     if input and not has_colorspace(config, input):
         input = ""  # noqa: A001
+    pairs = context_pairs(context)
     board_lut, lut_error = None, ""
     if lut and lut != NO_LUT:
         try:
-            board_lut = make_lut(config, lut, lut_mode or AFTER_VIEW, lut_space)
+            board_lut = make_lut(config, lut, lut_mode or AFTER_VIEW, lut_space, pairs)
         except ValueError as exc:
             lut_error = str(exc)
     return Display(str(spec or BUILTIN), str(config.getCacheID()), display, view, look, input, board_lut,
-                   config, lut_error, _generation[0])
+                   config, lut_error, _generation[0], apply_view_to if apply_view_to in APPLY_VIEW_TO else SCENE,
+                   bool(lut_on_display), parse_rules(rules), pairs,
+                   (lut, lut_mode or AFTER_VIEW, lut_space) if lut and lut != NO_LUT else ())
 
 
 # ---- Processors ----------------------------------------------------------------------------------
@@ -404,14 +988,125 @@ _processors: OrderedDict[tuple, Any] = OrderedDict()
 _processors_lock = threading.Lock()
 
 
-def processor(display: Display, input_space: str, lut: Lut | None = None) -> Any:
-    key = (display.cache_id, input_space, display.display, display.view, display.look,
-           lut.key if lut is not None else ())
+def _cached(key: tuple) -> Any:
     with _processors_lock:
         cpu = _processors.get(key)
         if cpu is not None:
             _processors.move_to_end(key)
-            return cpu
+        return cpu
+
+
+def _keep(key: tuple, cpu: Any) -> Any:
+    with _processors_lock:
+        _processors[key] = cpu
+        while len(_processors) > PROCESSORS:
+            _processors.popitem(last=False)
+    return cpu
+
+
+BAKE_SIZE = 65  # grid of the 3D LUT 8/16-bit pixels go through (within 2 levels of the exact transform)
+
+
+def bake(proc: Any) -> Any:
+    """``proc`` as a processor of one 3D LUT (tetrahedral), sampled on a ``BAKE_SIZE``³ grid over
+    0…1: for 8/16-bit pixels, whose values never leave that range. A transform as heavy as the
+    ACES 2.0 output runs some twenty times faster this way."""
+    import numpy as np
+    import PyOpenColorIO as ocio
+
+    size = BAKE_SIZE
+    steps = np.linspace(0.0, 1.0, size, dtype=np.float32)
+    blue, green, red = np.meshgrid(steps, steps, steps, indexing="ij")  # red changes fastest
+    grid = np.ascontiguousarray(np.stack([red.ravel(), green.ravel(), blue.ravel()], axis=1).reshape(1, -1, 3))
+    proc.getDefaultCPUProcessor().applyRGB(grid)
+    values = grid.reshape(size, size, size, 3).tolist()
+    lut = ocio.Lut3DTransform(gridSize=size)
+    lut.setInterpolation(ocio.INTERP_TETRAHEDRAL)
+    set_value = lut.setValue
+    for b in range(size):
+        plane = values[b]
+        for g in range(size):
+            for r, (x, y, z) in enumerate(plane[g]):
+                set_value(r, g, b, x, y, z)
+    # Not ``config.getProcessor``: OCIO caches processors by a transform's description, which for
+    # an in-memory 3D LUT leaves out its values (two bakes of the same size would share one).
+    return ocio.Config.CreateRaw().getProcessor(lut)
+
+
+def cpu_for(proc: Any, depth: str = "f32", config: Any = None) -> Any:
+    """A CPU processor of ``proc`` for float RGBA (``f32``), else for 8/16-bit integer pixels:
+    baked into one 3D LUT (see :func:`bake`; when ``config`` is given) and run at that bit depth."""
+    import PyOpenColorIO as ocio
+
+    if depth == "f32":
+        return proc.getDefaultCPUProcessor()
+    if config is not None and not proc.isNoOp():
+        proc = bake(proc)
+    bits = ocio.BIT_DEPTH_UINT8 if depth == "u8" else ocio.BIT_DEPTH_UINT16
+    return proc.getOptimizedCPUProcessor(bits, bits, ocio.OPTIMIZATION_DEFAULT)
+
+
+def display_processor(display: Display, source: str, target: str, lut: Lut | None = None,
+                      depth: str = "f32", cdl: Cdl | None = None) -> Any:
+    """Display images: ``cdl`` (in ``source``'s values unless it names a space), ``source`` to
+    ``target`` (both display- or both scene-referred, so no view transform comes between), then
+    ``lut`` (``replace_view``: from its own space instead)."""
+    key = ("display", display.cache_id, source, target, lut.key if lut is not None else (), depth,
+           cdl.key if cdl is not None else (), display.context)
+    cpu = _cached(key)
+    if cpu is not None:
+        return cpu
+    import PyOpenColorIO as ocio
+
+    group = ocio.GroupTransform()
+    if cdl is not None:
+        group.appendTransform(cdl_transform(source, cdl))
+    if lut is not None and lut.mode == REPLACE_VIEW:
+        group.appendTransform(ocio.ColorSpaceTransform(src=source, dst=lut.space))
+    elif target:
+        group.appendTransform(ocio.ColorSpaceTransform(src=source, dst=target))
+    if lut is not None:
+        group.appendTransform(ocio.FileTransform(src=lut.path, interpolation=ocio.INTERP_BEST))
+    return _keep(key, cpu_for(get_processor(display.config, group, display.context), depth, display.config))
+
+
+_with_context: dict[tuple, Display] = {}  # Display.for_attrs
+_identity: dict[tuple, bool] = {}
+_conversions: dict[tuple, tuple[str, str, str]] = {}  # Display.display_conversion, by config/display/view
+
+
+def display_is_identity(display: Display, source: str, target: str) -> bool:
+    """Whether converting ``source`` to ``target`` leaves 8-bit pixels as they are (within half
+    a level, on a 9³ ramp): the common sRGB-on-sRGB case, which then costs nothing."""
+    key = (display.cache_id, source, target, display.context)
+    found = _identity.get(key)
+    if found is not None:
+        return found
+    if source == target:
+        _identity[key] = True
+        return True
+    import numpy as np
+
+    steps = np.linspace(0.0, 1.0, 9, dtype=np.float32)
+    r, g, b = np.meshgrid(steps, steps, steps, indexing="ij")
+    ramp = np.stack([r.ravel(), g.ravel(), b.ravel(), np.ones(r.size, np.float32)], axis=1)
+    ramp = np.ascontiguousarray(ramp.reshape(1, -1, 4))
+    out = ramp.copy()
+    display_processor(display, source, target, None, "f32").applyRGBA(out)
+    same = bool(np.abs(out[..., :3] - ramp[..., :3]).max() < 0.5 / 255.0)
+    _identity[key] = same
+    return same
+
+
+def processor(display: Display, input_space: str, lut: Lut | None = None, depth: str = "f32",
+              cdl: Cdl | None = None) -> Any:
+    """Scene pixels in ``input_space``: ``cdl`` (in its grade space), then the view (+ look) and
+    ``lut`` (see the module docstring)."""
+    key = (display.cache_id, input_space, display.display, display.view, display.look,
+           lut.key if lut is not None else (), depth, cdl.key if cdl is not None else (), display.context)
+    cpu = _cached(key)
+    if cpu is not None:
+        return cpu
     import PyOpenColorIO as ocio
 
     config = display.config
@@ -424,7 +1119,7 @@ def processor(display: Display, input_space: str, lut: Lut | None = None) -> Any
         else:
             group.appendTransform(ocio.ColorSpaceTransform(src=input_space, dst=lut.space))
         group.appendTransform(ocio.FileTransform(src=lut.path, interpolation=ocio.INTERP_BEST))
-        cpu = config.getProcessor(group).getDefaultCPUProcessor()
+        proc = get_processor(config, group, display.context)
     elif display.look or lut is not None:
         transform = ocio.DisplayViewTransform(src=input_space, display=display.display, view=display.view)
         viewing = ocio.LegacyViewingPipeline()
@@ -436,12 +1131,8 @@ def processor(display: Display, input_space: str, lut: Lut | None = None) -> Any
         if lut is not None:
             # After the view, on the display-referred picture.
             viewing.setDisplayCC(ocio.FileTransform(src=lut.path, interpolation=ocio.INTERP_BEST))
-        cpu = viewing.getProcessor(config).getDefaultCPUProcessor()
+        proc = viewing.getProcessor(config, ocio_context(config, display.context))
     else:
         transform = ocio.DisplayViewTransform(src=input_space, display=display.display, view=display.view)
-        cpu = config.getProcessor(transform).getDefaultCPUProcessor()
-    with _processors_lock:
-        _processors[key] = cpu
-        while len(_processors) > PROCESSORS:
-            _processors.popitem(last=False)
-    return cpu
+        proc = get_processor(config, transform, display.context)
+    return _keep(key, cpu_for(with_cdl(config, proc, input_space, cdl, display.context), depth, config))

@@ -1,5 +1,8 @@
 """EXR support: OpenEXR images (and EXR frames of image sequences) on the board.
 
+Radiance HDR, PFM, DPX and Cineon images (``formats.py``) are shown the same
+way, as an EXR with only its beauty layer: everything below applies to them.
+
 The image plugin draws EXRs through an ``image.decoders`` contribution (see
 ``ui.py`` and ``reader.py``): an EXR is a linear, high-dynamic-range picture,
 shown through a per-node *view*:
@@ -7,12 +10,11 @@ shown through a per-node *view*:
 * ``exr_layer``: the layer (AOV) shown, "" for the beauty (``R G B A``);
 * ``exposure``: stops, applied to the linear values;
 * ``gamma``: applied after the sRGB curve (1 = plain sRGB);
-* ``channel``: ``rgb``, or one of ``r g b a luma`` shown as grey;
-* ``colorspace``: the OCIO input colour space when colour management is on
-  (the ocio plugin, service ``"color"``), "" for the board's default;
-* ``lut``: "" for the board's LUT, ``"none"`` for no LUT, or a LUT file of the
-  image's own, applied as ``lut_mode`` (``after_view`` / ``replace_view``, from
-  the colour space ``lut_space``); colour management on only.
+* ``channel``: ``rgb``, or one of ``r g b a luma`` shown as grey.
+
+The colour attributes every image has (``colorspace``, ``lut``, ``lut_mode``,
+``lut_space``; the ocio plugin's) apply to EXRs too: the OCIO input colour space
+("" for the board's default) and the image's LUT ("" the board's, ``"none"``).
 
 The attributes are sparse (only stored once changed) and live on image and
 sequence nodes. Reading EXRs needs the OpenEXR and numpy Python packages, which
@@ -30,9 +32,12 @@ from typing import Any
 
 from pixelref.plugin_api import Attr, CommandError, differs
 
-from . import decode
+from . import decode, formats
 
 EXR_MIME = "image/x-exr"
+# Every format the plugin shows through its float view: OpenEXR and the other HDR / film formats.
+FLOAT_EXTS = {".exr": EXR_MIME, **formats.EXTS}
+FLOAT_MIMES = frozenset(FLOAT_EXTS.values())
 VIEW_TYPES = ("image", "sequence")
 EXPOSURE_RANGE = (-20.0, 20.0)
 LUT_MODES = ("after_view", "replace_view")  # the ocio plugin's (config.LUT_MODES)
@@ -48,16 +53,10 @@ VIEW_ATTRS = (
          step=0.05, precision=2, omit_default=True, doc="Display gamma applied after the sRGB curve (1 = sRGB)"),
     Attr("channel", "enum", "rgb", choices=decode.CHANNELS, group="EXR View", omit_default=True,
          doc="Show the colour, or one channel (red, green, blue, alpha, luminance) as grey"),
-    Attr("colorspace", "string", "", group="EXR View", label="Input", omit_default=True,
-         doc="OCIO input colour space (colour management on); empty = the board default / the config's file rules"),
-    Attr("lut", "path", "", group="EXR View", label="LUT", omit_default=True,
-         doc="LUT file of this image (.cube…, colour management on); empty = the board's LUT, \"none\" = no LUT"),
-    Attr("lut_mode", "enum", "after_view", choices=LUT_MODES, group="EXR View", label="LUT mode", omit_default=True,
-         doc="after_view: on top of the OCIO view · replace_view: from lut_space through the LUT, no view"),
-    Attr("lut_space", "string", "", group="EXR View", label="LUT input", omit_default=True,
-         doc="The colour space the image's own LUT expects (replace_view)"),
 )
-VIEW_DEFAULTS = {attr.name: attr.default for attr in VIEW_ATTRS}
+# The colour attributes (the ocio plugin's, on every image), which set_view also sets on EXRs.
+COLOR_DEFAULTS = {"colorspace": "", "lut": "", "lut_mode": "after_view", "lut_space": ""}
+VIEW_DEFAULTS = {**{attr.name: attr.default for attr in VIEW_ATTRS}, **COLOR_DEFAULTS}
 
 
 class ExrApi:
@@ -73,15 +72,15 @@ class ExrApi:
             asset_id = str(attrs.get("asset", "") or "")
             if asset_id:
                 asset = self.session.scene.get_asset(asset_id)
-                return asset.data if asset is not None and asset.mime == EXR_MIME else None
+                return asset.data if asset is not None and asset.mime in FLOAT_MIMES else None
             path = str(attrs.get("path", "") or "")
-            if path and Path(path).suffix.lower() == ".exr":
+            if path and Path(path).suffix.lower() in FLOAT_EXTS:
                 return str(self.session.resolve_path(path))
             return None
         if node.node_type == "sequence":
             sequences = self.session.services.get("sequences")
             frame = sequences.first_file(attrs) if sequences is not None else None
-            return str(frame) if frame is not None and frame.suffix.lower() == ".exr" else None
+            return str(frame) if frame is not None and frame.suffix.lower() in FLOAT_EXTS else None
         return None
 
     def is_exr(self, node: Any) -> bool:
@@ -95,6 +94,26 @@ class ExrApi:
         info = self.info(node)
         return list(decode.layer_table(info)) if info is not None else []
 
+    def pixel(self, node: Any, x: int, y: int) -> list[float] | None:
+        """The stored linear RGBA of one pixel (the layer shown; alpha unpremultiplied, before the
+        exposure), or None outside the image or when it can't be read (needs numpy)."""
+        source = self.source(node)
+        info = decode.info_of(source) if source is not None else None
+        layer = decode.resolve_layer(info, str(node.attrs.get("exr_layer", "") or "")) if info is not None else None
+        if layer is None:
+            return None
+        try:
+            array = decode.FLOATS.get(source, layer)
+        except Exception:  # noqa: BLE001  (no OpenEXR / numpy, a damaged file)
+            return None
+        height, width = array.shape[:2]
+        if not (0 <= x < width and 0 <= y < height):
+            return None
+        r, g, b, a = (float(v) for v in array[y, x])
+        if a > 1e-6:
+            r, g, b = r / a, g / a, b / a
+        return [r, g, b, a]
+
 
 def activate(ctx: Any) -> None:
     session = ctx.session
@@ -105,7 +124,8 @@ def activate(ctx: Any) -> None:
     ctx.provide_service("exr", api)
     images = session.services.get("images")
     if images is not None and hasattr(images, "register_ext"):
-        ctx.track(images.register_ext(".exr", EXR_MIME))
+        for ext, mime in FLOAT_EXTS.items():
+            ctx.track(images.register_ext(ext, mime))
 
     def targets(nodes: Any, quiet: bool = False) -> list[str]:
         names = session.selection.names if nodes is None else [
