@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-10
+
 ### Added — Under the hood: the Node Editor
 
 - **Node Editor** (*Window → Node Editor*, `Alt+N` on selected items): the
