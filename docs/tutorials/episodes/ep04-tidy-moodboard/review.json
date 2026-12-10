@@ -3,37 +3,37 @@
   "chunks": {
     "b01_intro_card": {
       "status": "approved",
-      "voice_status": "pending",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b02_messy_board": {
       "status": "approved",
-      "voice_status": "pending",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b03_pack_optimal": {
       "status": "approved",
-      "voice_status": "pending",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b04_rows_columns": {
       "status": "approved",
-      "voice_status": "pending",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b05_grid": {
       "status": "approved",
-      "voice_status": "pending",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b06_normalize_size": {
-      "status": "rebuilt",
-      "voice_status": "pending",
+      "status": "approved",
+      "voice_status": "approved",
       "notes": "",
       "items": [
         {
@@ -42,14 +42,14 @@
           "kind": "script",
           "t": 11.6,
           "text": "all of the image must have similar aspect ratio for it to look correct. This is not a good example as it will stretch or squish some image. Choose an  example where they are all square.",
-          "state": "fixed",
+          "state": "done",
           "fix": "Three square pictures (teacup, frog, mascot) at different sizes; step text warns that different shapes stretch"
         }
       ]
     },
     "b07_match_height": {
-      "status": "rebuilt",
-      "voice_status": "pending",
+      "status": "approved",
+      "voice_status": "approved",
       "notes": "",
       "items": [
         {
@@ -58,14 +58,14 @@
           "kind": "script",
           "t": 3.32,
           "text": "make sure to align them horizontally at the end so that the same height can be shown better.",
-          "state": "fixed",
+          "state": "done",
           "fix": "Ctrl+Up lines up their tops after Match Height, then reframes; narration adds 'you can really see it'"
         }
       ]
     },
     "b08_align_distribute": {
-      "status": "rebuilt",
-      "voice_status": "pending",
+      "status": "approved",
+      "voice_status": "approved",
       "notes": "",
       "items": [
         {
@@ -74,14 +74,14 @@
           "kind": "script",
           "t": 2.83,
           "text": "it will flow better if you continue from step 5 images to demonstrate line up and even  out gap",
-          "state": "fixed",
+          "state": "done",
           "fix": "Step 6 continues from step 5's matched, top-aligned cards and just evens the gaps (Distribute Horizontally)"
         }
       ]
     },
     "b09_magnet": {
-      "status": "rebuilt",
-      "voice_status": "pending",
+      "status": "approved",
+      "voice_status": "approved",
       "notes": "",
       "items": [
         {
@@ -90,7 +90,7 @@
           "kind": "script",
           "t": 2.68,
           "text": "the magnet is snap at a very close distance 10px and 20px. just zoom in really close or use small picture so that people can see the magnet hilight",
-          "state": "fixed",
+          "state": "done",
           "fix": "Close-up on two small, straight pictures; drag aims at the real 20 px then 10 px gaps. Also: the recorder had the magnet OFF (test harness default) - now on, so the bands and the 'N px' label show"
         },
         {
@@ -99,26 +99,26 @@
           "kind": "timing",
           "t": 13.18,
           "text": "make the \"control\" button appear sooner to match with the line that say hold control. and actually move closer instead of away from the other picture to show that it's truely free from magnet mode.",
-          "state": "fixed",
+          "state": "done",
           "fix": "Ctrl keycap now at 'or hold' (12.4s); with Ctrl it slides in to a hair-thin gap the magnet would never allow"
         }
       ]
     },
     "b10_swap_mode": {
-      "status": "pending",
-      "voice_status": "pending",
+      "status": "approved",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b11_layers": {
       "status": "approved",
-      "voice_status": "pending",
+      "voice_status": "approved",
       "notes": "",
       "items": []
     },
     "b12_outro_card": {
-      "status": "rebuilt",
-      "voice_status": "pending",
+      "status": "approved",
+      "voice_status": "approved",
       "notes": "",
       "items": [
         {
@@ -127,7 +127,7 @@
           "kind": "glitch",
           "t": 1.46,
           "text": "the details is cutoff at the bottom.",
-          "state": "fixed",
+          "state": "done",
           "fix": "Card subheading now measures its wrapped text, grows upward and shrinks its font if needed (fixes every outro card)"
         }
       ]

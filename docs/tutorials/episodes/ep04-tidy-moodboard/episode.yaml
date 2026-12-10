@@ -18,6 +18,22 @@ tags:
   - arrange
   - digital art beginner
 
+youtube:
+  titles:
+    - "Tidying a Messy Moodboard in Seconds"
+    - "One Shortcut to Tidy Your Whole Reference Board | pixelRef Ep 04"
+    - "Arrange, Align & Swap: Tidy Art References Fast in pixelRef"
+  intro: "Episode 4 of our cosy, zero-jargon pixelRef series: one shortcut packs the whole board, and a few more line everything up just so."
+  shortcuts:
+    - "`Ctrl + A`, then `Ctrl + P` — Pack the whole board neatly (Arrange Optimally)"
+    - "`Ctrl + Alt + H` / `Ctrl + Alt + V` — Line pictures up in a row / a column"
+    - "`Ctrl + Alt + G` — A tidy grid (with nothing selected: the whole board)"
+    - "`Ctrl + ↑ ↓ ← →` — Line up top, bottom, left or right edges"
+    - "Right-click, type `normalize` / `match` / `distribute` — Same size, same height, even gaps"
+    - "`Ctrl` while dragging — Move freely, without the Magnet (`Alt + ;` turns it off and on)"
+    - "`Alt + S` — Swap Mode: drag into a picture's socket and hold to trade places"
+    - "`]` / `[` — Bring to front / send to back"
+  pinned: "What does your messiest moodboard look like? Try Ctrl+A, Ctrl+P on it and tell me how long it took to tidy! 🎨✨"
 chapters:
   - id: intro
     title: "Welcome Back!"
