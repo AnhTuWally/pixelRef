@@ -48,28 +48,28 @@ For a tidy grid of the whole board, just press Ctrl+Alt+G with nothing selected.
 ---
 
 ## b06_normalize_size
-> [On screen: a row of three cards at different sizes becomes the same size]
+> [On screen: three square pictures at different sizes become the same size]
 
 Some pictures come in huge, and some come in tiny. Select a few, right-click, and type "normalize". Normalize Size gives them all the same size, so they sit together nicely.
 
 ---
 
 ## b07_match_height
-> [On screen: Shift-click the frog last, Match Height to Last Picked]
+> [On screen: Shift-click the frog last, Match Height to Last Picked, Ctrl+Up lines up the tops]
 
-Or, to copy one favourite exactly, select your pictures and Shift-click that favourite last. Then choose Match Height to Last Picked... and now they're all exactly as tall as our little frog.
+Or, to copy one favourite exactly, select your pictures and Shift-click that favourite last. Then choose Match Height to Last Picked... and now they're all exactly as tall as our little frog. Press Ctrl+Up to line up their tops, and you can really see it!
 
 ---
 
 ## b08_align_distribute
-> [On screen: Ctrl+Up lines up the tops, Distribute Horizontally evens the gaps]
+> [On screen: the same cards; Distribute Horizontally evens the gaps]
 
-Now let's line them up. Press Ctrl+Up, and their top edges snap into one neat line. Gaps looking a bit uneven? Right-click, type "distribute", and Distribute Horizontally spaces them out perfectly.
+Matching sizes left the gaps a bit uneven, though. Select them all, right-click, type "distribute", and Distribute Horizontally spaces them out perfectly. And Ctrl with the other arrow keys lines up bottoms and sides, too.
 
 ---
 
 ## b09_magnet
-> [On screen: the red poodle clicks in beside the fennec, hops a gap, then moves freely with Ctrl]
+> [On screen: close-up; the red poodle clicks in beside the fennec, hops a gap, then moves freely with Ctrl]
 
 Prefer tidying by hand? The magnet's on from the start. Drag a picture next to another one... feel it lean in, and click into place with a neat little gap. Keep pushing to hop to the next gap, or hold Ctrl to move it freely.
 

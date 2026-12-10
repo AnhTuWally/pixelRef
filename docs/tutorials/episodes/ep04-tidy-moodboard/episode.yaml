@@ -173,10 +173,11 @@ beats:
   - id: b06_normalize_size
     chapter: same_size
     title: "Step 4 · Normalize Size"
-    director_note: "Clean stage: three cards in a row at different sizes -> right-click search 'normalize' -> Normalize Size."
+    director_note: "Clean stage: three SQUARE pictures (teacup small, frog medium, mascot big) -> right-click search 'normalize' -> Normalize Size makes them one size."
     step_md: |
       Select pictures of different sizes, **right-click**, type **`normalize`** and pick **Normalize Size**:
-      they all get the same (average) size, each about its own centre.
+      they all get the same (average) width and height, each about its own centre. Pictures with
+      different shapes get stretched, so use **Normalize Height** or **Width** (or **Match**) for those.
     pause_before: 0.3
     pause_after: 0.9
     actions:
@@ -185,21 +186,27 @@ beats:
       - type: hide_panels
       - type: command
         name: "delete"
-        args: [["photo_poodle", "photo_brown_poodle", "photo_red_poodle", "photo_fennec", "photo_tiger", "mascot_pixel_cat"]]
+        args: [["study_pastel_clouds", "photo_poodle", "photo_fennec", "photo_brown_poodle", "photo_red_poodle", "photo_tiger"]]
+      - type: command
+        name: "set_attr"
+        args: ["study_cosy_teacup", "scale", [0.33, 0.33]]
+      - type: command
+        name: "set_attr"
+        args: ["mascot_pixel_cat", "scale", [1.4, 1.4]]
       - type: command
         name: "arrange.arrange"
         args: ["horizontal"]
-        kwargs: {nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"], gap: 90}
+        kwargs: {nodes: ["study_cosy_teacup", "study_starry_frog", "mascot_pixel_cat"], gap: 160}
       - type: select
         clear: true
       - type: frame
         all: true
       - type: select
-        nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"]
+        nodes: ["study_cosy_teacup", "study_starry_frog", "mascot_pixel_cat"]
         at: "select a few"
       - type: context_menu_search
         at: "right click"
-        node: "study_cosy_teacup"
+        node: "study_starry_frog"
         open_hold: 0.4
         query: "normalize"
         type_duration: 0.8
@@ -211,13 +218,14 @@ beats:
         all: true
         duration: 0.9
         at: "sit together"
+
   - id: b07_match_height
     chapter: same_size
     title: "Step 5 · Match Height to Last Picked"
-    director_note: "Clean stage: three cards in a row; select, Shift-click the frog last (spotlight) -> Match Height to Last Picked."
+    director_note: "Clean stage: clouds, teacup, frog in a row; Shift-click the frog last (spotlight) -> Match Height to Last Picked -> Ctrl+Up lines up the tops so the equal heights show."
     step_md: |
       Select your pictures, **Shift-click** the one to copy **last**, then right-click and choose
-      **Match Height to Last Picked**. Width and Size work the same way.
+      **Match Height to Last Picked**: each keeps its shape. Press **`Ctrl + ↑`** to line up their tops.
     pause_before: 0.3
     pause_after: 0.9
     actions:
@@ -226,7 +234,7 @@ beats:
       - type: hide_panels
       - type: command
         name: "delete"
-        args: [["photo_poodle", "photo_brown_poodle", "photo_red_poodle", "photo_fennec", "photo_tiger", "mascot_pixel_cat"]]
+        args: [["photo_poodle", "photo_fennec", "photo_brown_poodle", "mascot_pixel_cat", "photo_red_poodle", "photo_tiger"]]
       - type: command
         name: "arrange.arrange"
         args: ["horizontal"]
@@ -252,39 +260,55 @@ beats:
         match_text: "match height"
         click_first: true
         execute_action: "arrange.match_height"
+      - type: highlight_node
+        clear: true
+        at: "Ctrl+Up"
+      - type: command
+        name: "arrange.align_top"
+        keycap: "Ctrl+Up"
+        at: {at: "Ctrl+Up", edge: end}
       - type: smooth_frame
         all: true
         duration: 0.9
-        at: {at: "now they're", offset: 0.2}
-      - type: highlight_node
-        clear: true
-        at: {at: "exactly as tall", offset: 0.4}
+        at: "really see it"
+
   - id: b08_align_distribute
     chapter: same_size
-    title: "Step 6 · Line Up Edges & Even Out Gaps"
-    director_note: "Clouds, white poodle, brown poodle along the top -> Ctrl+Up aligns tops -> Distribute Horizontally."
+    title: "Step 6 · Even Out the Gaps"
+    director_note: "Continues from step 5: matched, top-aligned cards with uneven gaps -> right-click search 'distribute' -> Distribute Horizontally."
     step_md: |
-      **`Ctrl + ↑ / ↓ / ← / →`** lines up top, bottom, left or right edges. With three or more pictures
-      selected, right-click **Distribute Horizontally** (or Vertically) to even out the gaps; the outer
-      pictures stay put.
+      With three or more pictures selected, right-click **Distribute Horizontally** (or Vertically) to
+      even out the gaps; the outer pictures stay put. **`Ctrl + ↑ / ↓ / ← / →`** line up top, bottom,
+      left or right edges.
     pause_before: 0.3
     pause_after: 1.0
     actions:
       - type: open_board
         board: "ep04_messy.pxref"
       - type: hide_panels
-      - type: frame
-        nodes: ["study_pastel_clouds", "photo_poodle", "photo_brown_poodle"]
-      - type: select
-        nodes: ["study_pastel_clouds", "photo_poodle", "photo_brown_poodle"]
-        at: "line them up"
       - type: command
-        name: "arrange.align_top"
-        keycap: "Ctrl+Up"
-        at: {at: "Ctrl+Up", edge: end}
+        name: "delete"
+        args: [["photo_poodle", "photo_fennec", "photo_brown_poodle", "mascot_pixel_cat", "photo_red_poodle", "photo_tiger"]]
+      - type: command
+        name: "arrange.arrange"
+        args: ["horizontal"]
+        kwargs: {nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"], gap: 90}
+      - type: command
+        name: "arrange.match"
+        kwargs: {mode: "height", reference: "study_starry_frog", nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"]}
+      - type: command
+        name: "arrange.align"
+        kwargs: {edge: "top", nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"]}
+      - type: select
+        clear: true
+      - type: frame
+        all: true
+      - type: select
+        nodes: ["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog"]
+        at: "select them all"
       - type: context_menu_search
         at: "right click"
-        node: "photo_poodle"
+        node: "study_cosy_teacup"
         open_hold: 0.3
         query: "distribute"
         type_duration: 0.8
@@ -296,7 +320,7 @@ beats:
   - id: b09_magnet
     chapter: hands_on
     title: "Step 7 · The Magnet"
-    director_note: "Clean stage: drag the red poodle beside the fennec: it leans in and clicks to a gap; push on to the next gap; Ctrl-drag moves freely."
+    director_note: "Close-up on two small pictures (~4x zoom) so the 10/20 px gap bands read: drag the red poodle beside the fennec, it clicks in at a gap, push on to the next gap, Ctrl-drag moves freely."
     step_md: |
       The **Magnet** is on from the start: drag a picture beside another and it clicks into place at a
       neat gap (0, 10 or 20 px), or lines up with its edges. Push on to hop to the next gap, hold
@@ -309,20 +333,42 @@ beats:
       - type: hide_panels
       - type: command
         name: "delete"
-        args: [["study_pastel_clouds", "study_cosy_teacup", "study_starry_frog", "photo_poodle", "photo_brown_poodle", "photo_tiger"]]
+        args: [["study_pastel_clouds", "photo_poodle", "study_cosy_teacup", "study_starry_frog", "photo_brown_poodle", "mascot_pixel_cat", "photo_tiger"]]
+      # Small, straight pictures framed close: the magnet's gaps are a few canvas px, so zoom makes them read.
+      - type: command
+        name: "set_attr"
+        args: ["photo_fennec", "scale", [0.05, 0.05]]
+      - type: command
+        name: "set_attr"
+        args: ["photo_fennec", "rotate", 0.0]
+      - type: command
+        name: "set_attr"
+        args: ["photo_red_poodle", "scale", [0.055, 0.055]]
+      - type: command
+        name: "set_attr"
+        args: ["photo_red_poodle", "rotate", 0.0]
+      - type: command
+        name: "arrange.arrange"
+        args: ["horizontal"]
+        kwargs: {nodes: ["photo_fennec", "photo_red_poodle"], gap: 70}
+      - type: select
+        clear: true
       - type: frame
         all: true
       - type: canvas_drag
         at: "drag a picture"
         node: "photo_red_poodle"
         path:
-          # press ~4.8s; lean in on "lean in" (~6.8s); push on at "keep pushing"; Ctrl at "hold Ctrl"
-          - {beside: "photo_fennec", side: right, gap: 70, duration: 2.0, hold: 3.7}
-          - {delta: [30, 0], duration: 0.6, hold: 1.4}
-          - {delta: [90, 60], duration: 1.0, hold: 0.5, ctrl: true}
+          # in from afar; the gap bands wake up; ease in until it clicks at the 20 px gap on "lean in"
+          - {beside: "photo_fennec", side: right, world_gap: 34, duration: 1.4, hold: 0.6}
+          - {beside: "photo_fennec", side: right, world_gap: 21, duration: 1.4, hold: 2.4}
+          # "keep pushing": past the 20 px gap it hops to 10 px
+          - {beside: "photo_fennec", side: right, world_gap: 9, duration: 0.8, hold: 0.9}
+          # "or hold Ctrl": free of the magnet, it slides in to a hair-thin gap no detent would allow
+          - {beside: "photo_fennec", side: right, world_gap: 1.5, duration: 1.2, hold: 1.2, ctrl: true}
       - type: set_keycap
         text: "Ctrl"
-        at: "hold Ctrl"
+        at: {at: "or hold", offset: -0.1}
 
   - id: b10_swap_mode
     chapter: hands_on
