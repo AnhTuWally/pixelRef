@@ -786,21 +786,45 @@ def test_match_size_copies_the_size_of_the_item_picked_last():
         h.run("arrange.match", "size", "B")
         h.refresh()
         rect = {n: h.item(n).scene_content_rect() for n in "ABC"}
-        assert approx(rect["A"].width(), 100) and approx(rect["A"].height(), 100 / 3), "fits B's box, same shape"
-        assert approx(rect["C"].width(), 100) and approx(rect["C"].height(), 50)
+        assert approx(rect["A"].width(), 100) and approx(rect["A"].height(), 200), "exactly B's box"
+        assert approx(rect["C"].width(), 100) and approx(rect["C"].height(), 200)
         assert approx(rect["B"].width(), 100) and approx(rect["B"].height(), 200), "the reference stays"
         assert approx(rect["C"].center().x(), 700) and approx(rect["C"].center().y(), 50), "about its centre"
         h.undo()
-        h.add_image("D", 0, 300, w=150, h=75)
-        h.run("arrange.match", "size", "C", ["C", "D"])  # same shape: exactly the same box
+        h.add_image("D", 0, 300, w=150, h=75, rotate=30.0)
+        h.run("arrange.match", "size", "C", ["C", "D"])  # rotated: its own box, not its bounds
         h.refresh()
-        assert approx(h.item("D").scene_content_rect().width(), 200)
-        assert approx(h.item("D").scene_content_rect().height(), 100)
+        assert approx(h.item("D").content_rect().width() * h.attr("D", "scale")[0], 200)
+        assert approx(h.item("D").content_rect().height() * h.attr("D", "scale")[1], 100)
+        assert approx(h.attr("D", "rotate"), 30.0), "the rotation stays"
         try:
             h.run("arrange.match", "size", "B", ["C", "D"])
             raise AssertionError("a reference outside the items is refused")
         except Exception as exc:
             assert "not one of" in str(exc)
+    finally:
+        h.close()
+
+
+def test_match_and_normalize_size_give_shapes_exactly_the_same_box():
+    h = make()
+    try:
+        h.run("rect.create", 0, 0, 100, 50, "A", thickness=4.0)
+        h.run("rect.create", 300, 0, 60, 80, "B")
+        h.add_image("I", 0, 300, w=300, h=100)
+        h.select(["A", "I"])
+        h.run("select", ["B"], add=True)  # B picked last
+        h.run("arrange.match", "size")
+        h.refresh()
+        assert h.attr("A", "size") == [60.0, 80.0], "the rect resizes: its border is not stretched"
+        assert h.attr("A", "scale") == [1.0, 1.0] and h.attr("A", "thickness") == 4.0
+        assert h.session.world_bounds("A") == [20.0, -15.0, 60.0, 80.0], "about its centre"
+        assert [round(v, 3) for v in h.session.world_bounds("I")] == [120.0, 310.0, 60.0, 80.0]
+        h.undo()
+        h.run("arrange.normalize", "size")
+        h.refresh()
+        sizes = {n: [round(v, 3) for v in h.session.world_bounds(n)[2:]] for n in ("A", "B", "I")}
+        assert sizes == {n: [153.333, 76.667] for n in ("A", "B", "I")}, sizes
     finally:
         h.close()
 

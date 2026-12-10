@@ -64,8 +64,60 @@ def activate(ctx: Any) -> None:
             api.apply_world(name, xform.Matrix.translation(x - rect[0], y - rect[1]))
         return [n for n, _r in pairs]
 
+    def own_size(name: str) -> tuple[float, float] | None:
+        """Width and height of an item in its own frame (its box before rotation), in world units."""
+        rect = session.local_bounds(name)
+        if rect is None:
+            return None
+        world = xform.world_matrix(scene, name)
+        return rect[2] * math.hypot(world.m11, world.m12), rect[3] * math.hypot(world.m21, world.m22)
+
+    def sized_by_attr(name: str) -> list[float] | None:
+        """The ``size`` of a node whose box is that attribute (rectangles, ellipses, backdrops…)."""
+        node = scene.get_node(name)
+        spec = scene.attr_spec(node, "size")
+        size = node.attrs.get("size")
+        rect = session.local_bounds(name)
+        if spec is None or spec.computed or not isinstance(size, (list, tuple)) or len(size) != 2 or rect is None:
+            return None
+        if abs(rect[2] - float(size[0])) > 1e-3 or abs(rect[3] - float(size[1])) > 1e-3:
+            return None
+        return [float(size[0]), float(size[1])]
+
+    def resize(name: str, width: float, height: float) -> bool:
+        """Give an item exactly this width and height (in its own frame), about its centre.
+        Items sized by an attribute change that, so a border keeps its thickness; others scale."""
+        api = transform_api()
+        current = own_size(name)
+        if current is None:
+            return False
+        fx, fy = width / max(current[0], 1e-6), height / max(current[1], 1e-6)
+        if abs(fx - 1.0) < 1e-9 and abs(fy - 1.0) < 1e-9:
+            return False
+        rect = session.local_bounds(name)
+        world = xform.world_matrix(scene, name)
+        before = world.map(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0)
+        size = sized_by_attr(name)
+        if size is not None:
+            new_w, new_h = round(size[0] * fx, 3), round(size[1] * fy, 3)
+            scene.set_attrs(name, {"size": [new_w, new_h]})
+            # The box grows from its corner: move it back about its centre. (Worked out here:
+            # on the canvas the item's bounds only catch up after the command.)
+            after = world.map(rect[0] + new_w / 2.0, rect[1] + new_h / 2.0)
+            api.apply_world(name, xform.Matrix.translation(before[0] - after[0], before[1] - after[1]))
+        else:
+            inverse = world.inverted()
+            if inverse is None:
+                return False
+            local = xform.scaled_about(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0, fx, fy)
+            api.apply_world(name, inverse @ local @ world)  # scale along the item's own axes
+        return True
+
     def normalize(mode: str = "size", nodes: Any = None) -> list[str]:
-        """Make items the same height, width or size (area), about their centres."""
+        """Make items the same height or width (keeping their shapes), or the same size: the
+        average width and height, exactly, about their centres."""
+        if mode not in ("height", "width", "size"):
+            raise CommandError("mode must be height, width or size")
         api = transform_api()
         pairs = [(n, session.world_bounds(n)) for n in api.targets(nodes, minimum=2)]
         pairs = [(n, r) for n, r in pairs if r is not None]  # nothing to measure (an empty drawing)
@@ -73,17 +125,19 @@ def activate(ctx: Any) -> None:
             raise CommandError("Select at least 2 item(s) with a size")
         names = [n for n, _r in pairs]
         rects = [r for _n, r in pairs]
+        if mode == "size":
+            sizes = [s for s in (own_size(n) for n in names) if s is not None]
+            goal_w = sum(s[0] for s in sizes) / len(sizes)
+            goal_h = sum(s[1] for s in sizes) / len(sizes)
+            for name in names:
+                resize(name, goal_w, goal_h)
+            return names
         if mode == "height":
             goal = sum(r[3] for r in rects) / len(rects)
             factors = [goal / max(r[3], 1e-6) for r in rects]
-        elif mode == "width":
+        else:
             goal = sum(r[2] for r in rects) / len(rects)
             factors = [goal / max(r[2], 1e-6) for r in rects]
-        elif mode == "size":
-            goal = sum(r[2] * r[3] for r in rects) / len(rects)
-            factors = [math.sqrt(goal / max(r[2] * r[3], 1e-6)) for r in rects]
-        else:
-            raise CommandError("mode must be height, width or size")
         for name, rect, factor in zip(names, rects, factors):
             cx, cy = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0
             api.apply_world(name, xform.scaled_about(cx, cy, factor, factor))
@@ -91,8 +145,8 @@ def activate(ctx: Any) -> None:
 
     def match(mode: str = "size", reference: str | None = None, nodes: Any = None) -> list[str]:
         """Make items the height, width or size of one of them (the reference: by default the item
-        picked last), about their centres. ``size`` fits each in the reference's box without
-        changing its shape: the same box when the shapes match."""
+        picked last), about their centres. ``height`` and ``width`` keep each item's shape;
+        ``size`` gives each exactly the reference's width and height (stretching it if needed)."""
         if mode not in ("height", "width", "size"):
             raise CommandError("mode must be height, width or size")
         api = transform_api()
@@ -108,13 +162,18 @@ def activate(ctx: Any) -> None:
             reference = scene.resolve(reference)
             if reference not in names:
                 raise CommandError(f"{reference!r} is not one of the items to match")
+        if mode == "size":
+            target = own_size(reference)
+            if target is None:
+                return []
+            return [n for n in names if n != reference and resize(n, target[0], target[1])]
         goal = dict(pairs)[reference]
         changed = []
         for name, rect in pairs:
             if name == reference:
                 continue
             fx, fy = goal[2] / max(rect[2], 1e-6), goal[3] / max(rect[3], 1e-6)
-            factor = fy if mode == "height" else fx if mode == "width" else min(fx, fy)
+            factor = fy if mode == "height" else fx
             if abs(factor - 1.0) < 1e-9:
                 continue
             cx, cy = rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0

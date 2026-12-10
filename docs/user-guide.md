@@ -1236,9 +1236,11 @@ to Bezier mode (`4`) to reshape its four points.
 *Arrange* in the context menu also normalizes height, width or size and aligns
 edges and centres. **Match Height / Width / Size to Last Picked** gives the
 selected items the height, width or size of one of them: select them, click the
-one to copy last (Shift-click), and match. *Size* fits each item in that item's
-box without changing its shape, so pictures of the same shape end up exactly the
-same size. The same buttons are under *Match last* in the Attribute Editor's
+one to copy last (Shift-click), and match. *Height* and *Width* keep each item's
+shape. *Size* gives each item exactly that item's width and height, stretching
+it if the shapes differ; *Normalize Size* gives every item the average width and
+height. Rectangles, ellipses and other boxes resize themselves, so their borders
+keep their thickness, and a rotated item is measured along its own sides. The same buttons are under *Match last* in the Attribute Editor's
 *Align & arrange* section. Sizes change about each item's centre (including horizontal/vertical centers, which have no
 default shortcut). With fewer than two items selected, arranging works on
 everything.
