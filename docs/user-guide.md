@@ -999,6 +999,10 @@ image or switch the colour-managed view of an EXR. The panel floats over the
 canvas, and like the other panels it can be docked in the sidebar from its
 header.
 
+Image sequences and movies work too: the panel shows the frame on screen and
+follows it as the clip plays, steps or is scrubbed (up to 15 updates a second
+while it plays).
+
 - **Histogram** shows how many pixels sit at each level, from black on the
   left to white on the right. Choose *RGB Overlay*, *RGB Parade* (each
   channel on its own) or *Luma*. A bar on either edge means clipped shadows
@@ -1037,14 +1041,17 @@ histogram, vectorscope and hue modes pool them together.
 ### Scope nodes
 
 A scope can also sit on the board itself, next to the pictures it analyses.
-Select one or more images (or a group) and choose **Image → Add Scope
-Node**. A scope node appears beside them, joined to each image by a dashed
-link.
+Select one or more images, image sequences or movies (or a group) and choose
+**Image → Add Scope Node**. A scope node appears beside them, joined to each
+one by a dashed link.
 
-- A scope node shows **every image linked to it**. Link another image to it
-  with the link tool (`W`), in either direction, and it is added. Delete a
-  link and that image leaves the scope. A link to a group or backdrop brings
-  in every image inside it.
+- A scope node shows **every image, sequence and movie linked to it**. Link
+  another one to it with the link tool (`W`), in either direction, and it is
+  added. Delete a link and that one leaves the scope. A link to a group or
+  backdrop brings in everything inside it.
+- For a **sequence or movie**, the scope shows the frame on screen and
+  follows it as it plays, steps or is scrubbed (up to 15 updates a second
+  while it plays).
 - Choose what it shows in the Attribute Editor or the quick bar: *mode*
   (histogram, waveform, vector, hue or chromaticity), the histogram and
   waveform styles, the vectorscope zoom and skin-tone line, the wide-gamut

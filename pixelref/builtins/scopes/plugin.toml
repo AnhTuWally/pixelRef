@@ -4,7 +4,7 @@ version = "1.0.0"
 api = 1
 requires = ["image", "links"]
 optional = ["effects"]
-description = "Colour Scopes (Ctrl+Shift+H): a panel showing the colours of the selected images as the board shows them: an RGB or luma histogram, a luma or RGB-parade waveform, a vectorscope with colour targets and a skin-tone line, a hue breakdown with the dominant colours, and a CIE xy chromaticity diagram with the sRGB, Display P3 and Rec.2020 gamuts. Updates as the selection changes; floats over the canvas or docks in the sidebar. Scope nodes (Image → Add Scope Node) put a scope on the board itself, showing the images linked to it."
+description = "Colour Scopes (Ctrl+Shift+H): a panel showing the colours of the selected images, image sequences and movies as the board shows them: an RGB or luma histogram, a luma or RGB-parade waveform, a vectorscope with colour targets and a skin-tone line, a hue breakdown with the dominant colours, and a CIE xy chromaticity diagram with the sRGB, Display P3 and Rec.2020 gamuts. Updates as the selection changes; floats over the canvas or docks in the sidebar. Scope nodes (Image → Add Scope Node) put a scope on the board itself, showing the images, image sequences and movies linked to it (the frame on screen, followed as it plays)."
 
 [python]
 # Bundled with the app (requirements.txt, packaging/pixelref.spec).

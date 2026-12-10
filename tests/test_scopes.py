@@ -441,3 +441,153 @@ def test_hdr_images_plot_their_stored_colours_in_their_input_space():
         panel.set_mode("histogram")  # the mode is a setting: leave it as the other tests expect
     finally:
         h.close()
+
+
+# ---- Sequences and movies -----------------------------------------------------------------------------
+
+
+def _wait_frames(h, ms: int = 150) -> None:
+    """Let the throttled frame refresh run (at most FRAME_RATE a second). No canvas refresh:
+    that rebuilds the items, and a rebuilt sequence starts again at its first frame."""
+    QTest.qWait(ms)
+    APP.processEvents()
+
+
+def test_scope_node_follows_the_frame_of_an_image_sequence():
+    _need_numpy()
+    from PySide6.QtGui import QColor, QImage
+
+    from harness import tmp_dir
+
+    h = make()
+    try:
+        folder = tmp_dir()
+        colours = {1: "#ff0000", 2: "#00ff00", 3: "#0000ff"}
+        for frame, colour in colours.items():
+            image = QImage(48, 24, QImage.Format_RGB32)
+            image.fill(QColor(colour))
+            image.save(str(folder / f"shot.{frame:04d}.png"))
+        seq = h.run("sequence.import_sequence", str(folder / "shot.####.png"), [0.0, 0.0])
+        h.select([seq])
+        scope = h.run("scopes.add")
+        _wait_nodes(h)
+        assert h.run("scopes.sources", scope) == [seq]
+        hist = h.item(scope).scope.data["hist"]
+        assert hist["r"].argmax() == 255 and hist["g"].argmax() == 0, "frame 1 is red"
+        for frame, channel in ((2, "g"), (3, "b"), (1, "r")):
+            h.item(seq).go_to_frame(frame)
+            _wait_frames(h)
+            hist = h.item(scope).scope.data["hist"]
+            assert hist[channel].argmax() == 255, (frame, channel)
+            others = [c for c in "rgb" if c != channel]
+            assert all(hist[c].argmax() == 0 for c in others), (frame, channel)
+        # Inside a linked group, a sequence counts like an image.
+        group = h.run("group", [seq])
+        h.run("delete", h.nodes_of("link"))
+        h.run("links.connect", group, scope)
+        _wait_nodes(h)
+        assert h.run("scopes.sources", scope) == [seq]
+    finally:
+        h.close()
+
+
+class _FakeMovie:
+    """Just what the scopes read from a movie item: the frame on screen."""
+
+    animated = True
+
+    def __init__(self, image) -> None:
+        self.image = image
+
+    def frame_image(self):
+        return self.image
+
+
+def test_movie_frames_are_read_whole_and_shrunk():
+    _need_numpy()
+    from PySide6.QtGui import QColor, QImage
+
+    from pixelref.builtins.scopes.source import MAX_SIDE, PixelSource
+
+    source = PixelSource()
+    image = QImage(1024, 256, QImage.Format_RGB32)
+    image.fill(QColor("#00ff00"))
+    movie = _FakeMovie(image)
+    rgba = source.rgba("Clip", movie)
+    assert rgba.shape == (MAX_SIDE // 4, MAX_SIDE, 4)
+    assert (rgba[..., 1] == 255).all() and (rgba[..., 0] == 0).all()
+    assert source.rgba("Clip", movie) is rgba, "the same frame comes from the cache"
+    other = QImage(64, 64, QImage.Format_RGB32)
+    other.fill(QColor("#0000ff"))
+    movie.image = other
+    assert source.rgba("Clip", movie)[0, 0, 2] == 255, "a new frame is read again"
+    movie.image = None
+    assert source.rgba("Clip", movie) is None, "no frame yet: nothing to show"
+
+
+def test_scope_node_shows_a_playing_movie():
+    _need_numpy()
+    from test_movie import _tiny_real_video, _wait_until
+
+    h = make()
+    try:
+        path = _tiny_real_video("ScopeClip.mp4")
+        clip = h.create("movie", "Clip", path=path.as_posix(), translate=[0.0, 0.0])
+        movie = h.item(clip)
+        assert _wait_until(lambda: movie.frame_image() is not None), "the clip should decode"
+        h.select([clip])
+        scope = h.run("scopes.add")
+        _wait_nodes(h)
+        movie = h.item(clip)  # rebuilt by the refresh
+        assert _wait_until(lambda: movie.frame_image() is not None)
+        assert h.run("scopes.sources", scope) == [clip]
+        assert _wait_until(lambda: bool(h.item(scope).scope.data)), "the scope shows the frame"
+        assert int(h.item(scope).scope.data["count"]) == 32 * 24
+        assert h.item(scope).header == "Histogram · Clip"
+        # Stepping to another frame recomputes the scope.
+        before = h.item(scope).signature
+        h.select([clip])
+        h.run("playback.go_to_frame", 4)
+        assert _wait_until(lambda: h.item(scope).signature != before), "the scope follows the frame"
+    finally:
+        h.close()
+
+
+def test_panel_follows_a_selected_sequence_and_movie():
+    _need_numpy()
+    from PySide6.QtGui import QColor, QImage
+
+    from harness import tmp_dir
+    from test_movie import _tiny_real_video, _wait_until
+
+    h = make()
+    try:
+        folder = tmp_dir()
+        for frame, colour in {1: "#ff0000", 2: "#00ff00", 3: "#0000ff"}.items():
+            image = QImage(48, 24, QImage.Format_RGB32)
+            image.fill(QColor(colour))
+            image.save(str(folder / f"shot.{frame:04d}.png"))
+        seq = h.run("sequence.import_sequence", str(folder / "shot.####.png"), [0.0, 0.0])
+        path = _tiny_real_video("PanelClip.mp4")
+        clip = h.create("movie", "Clip", path=path.as_posix(), translate=[200.0, 0.0])
+        h.run("scopes.toggle")
+        h.select([seq])
+        _settle(h)
+        panel = _panel(h)
+        assert panel.samples.names == [seq]
+        assert panel.data()["hist"]["r"].argmax() == 255, "frame 1 is red"
+        for frame, channel in ((2, "g"), (3, "b")):
+            h.item(seq).go_to_frame(frame)
+            _settle(h)
+            assert panel.data()["hist"][channel].argmax() == 255, (frame, channel)
+        # A movie: the frame on screen, followed when it changes.
+        movie = h.item(clip)
+        assert _wait_until(lambda: movie.frame_image() is not None), "the clip should decode"
+        h.select([clip])
+        assert _wait_until(lambda: panel.samples.names == [clip]), "the panel shows the movie"
+        assert panel.status.text().startswith("1 image")
+        before = id(panel.samples.images[0])
+        h.run("playback.go_to_frame", 4)
+        assert _wait_until(lambda: id(panel.samples.images[0]) != before), "the panel follows the frame"
+    finally:
+        h.close()

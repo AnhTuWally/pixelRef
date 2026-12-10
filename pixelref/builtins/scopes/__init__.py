@@ -1,4 +1,5 @@
-"""Colour scopes: see the colour distribution of the selected images (Ctrl+Shift+H).
+"""Colour scopes: see the colour distribution of the selected images, image
+sequences and movies (Ctrl+Shift+H; a sequence or movie: the frame on screen, followed as it plays).
 
 A panel (floating over the canvas the first time, dockable like any other) with five scopes:
 
@@ -16,7 +17,8 @@ A panel (floating over the canvas the first time, dockable like any other) with 
   show outside sRGB; other images plot their display pixels.
 
 **Scope nodes** (``scope``, Image → Add Scope Node) put a scope on the board itself: it shows
-the images linked to it with ordinary links, and stays with the board when it is saved (see
+the images, image sequences and movies linked to it with ordinary links (a sequence or movie:
+the frame on screen, followed as it plays), and stays with the board when it is saved (see
 ``nodes.py`` and ``node_ui.py``).
 
 The scopes read the pixels the board shows: EXRs through the colour-managed display, and each
@@ -45,7 +47,8 @@ def activate_ui(ui: Any) -> None:
     from pixelref.plugin_api.ui import PanelType
 
     from . import analysis
-    from .node_ui import activate_scope_nodes
+    from .node_ui import FrameFollower, activate_scope_nodes
+    from .nodes import SOURCE_TYPES, images_under
     from .source import PixelSource
     from .widgets import MODES, Samples, ScopesPanel
 
@@ -76,14 +79,19 @@ def activate_ui(ui: Any) -> None:
     source = PixelSource(effects=effects_for, services=session.services.get)
     panels: list[ScopesPanel] = []
     last: dict[str, Any] = {"signature": None}
+    # Selected sequences and movies: the panel follows their frame as they play.
+    follower = FrameFollower(lambda: update_now())
+    ui.track(follower.close)
 
     def image_items() -> list[tuple[str, Any]]:
+        """The selected pictures: images, image sequences and movies (these two: the frame shown)."""
         found = []
         for name in session.selection.names:
-            if canvas.nodes.get(name, {}).get("type") != "image":
+            if canvas.nodes.get(name, {}).get("type") not in SOURCE_TYPES:
                 continue
             item = canvas.item(name)
-            if item is not None and hasattr(item, "crop_rect"):
+            if item is not None and (hasattr(item, "crop_rect") or hasattr(item, "frame_image")):
+                follower.follow(item)
                 found.append((name, item))
         return found
 
@@ -194,8 +202,7 @@ def activate_ui(ui: Any) -> None:
 
     def selection_has_image() -> bool:
         scene = session.scene
-        return any(scene.get_node(n).node_type == "image" or any(
-            scene.get_node(d).node_type == "image" for d in scene.descendants(n)) for n in session.selection.names)
+        return any(images_under(scene, n) for n in session.selection.names)
 
     ui.action("scopes.add", "scopes.add", "Add Scope Node", icon="channels", category="Image",
               keywords="colour color scope node histogram waveform vectorscope hue linked board")

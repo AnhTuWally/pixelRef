@@ -158,6 +158,10 @@ class MovieItem(NodeItemMixin, QGraphicsItem):
     def _on_position(self, _ms: int) -> None:
         self._notify_frame()
 
+    def frame_image(self) -> QImage | None:
+        """The frame on screen (None while missing or before the first frame arrives)."""
+        return None if self._missing or self._frame.isNull() else self._frame
+
     def add_frame_listener(self, callback: Any) -> None:
         """``callback(item)`` after every position change (playing or seeking)."""
         self.frame_listeners.append(callback)

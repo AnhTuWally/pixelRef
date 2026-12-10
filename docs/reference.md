@@ -467,7 +467,9 @@ source.
 right-click menu) shows the **Scopes** panel. It floats over the canvas the
 first time and can be docked like any other panel. It shows the colours of
 the selected images as the board shows them, which for EXRs means through the
-colour-managed display. Several selected images are pooled together. The
+colour-managed display. Selected image sequences and movies show the frame on
+screen, followed as they play (at most 15 updates a second). Several selected
+pictures are pooled together. The
 panel has five modes:
 
 - **Histogram**: R, G and B overlaid, an RGB parade, or luma. Clipped blacks
@@ -490,11 +492,13 @@ weights. `scopes.show(mode)` opens the panel in `histogram`, `waveform`,
 
 **Scope nodes** (`scope`) put a scope on the board itself. *Image → Add
 Scope Node* (`scopes.add(images=None, mode="histogram")`) places one beside
-the selected images and links each image to it. A scope node shows every
-image linked to it (either end of a link; a linked group brings its images),
-and `scopes.sources(node)` lists them. Its attributes are `size`, `mode`,
-`histogram_style`, `waveform_style`, `zoom` (`1x` / `2x`), `skin_line`,
-`wide_gamuts` and `title`. Double-clicking a scope node cycles its mode,
+the selected images, image sequences or movies and links each to it. A
+scope node shows everything of those kinds linked to it (either end of a
+link; a linked group brings what it holds), and `scopes.sources(node)` lists
+them. Sequences and movies show the frame on screen, and the scope follows
+it as they play or are stepped (at most 15 updates a second). Its
+attributes are `size`, `mode`, `histogram_style`, `waveform_style`, `zoom`
+(`1x` / `2x`), `skin_line`, `wide_gamuts` and `title`. Double-clicking a scope node cycles its mode,
 and its handles resize it.
 
 ### Automation (`console`, `macros`, `help`, `tool_palette`)
@@ -1100,7 +1104,7 @@ Which built-in plugin provides each feature:
 | `grouping`, `outliner`, `inspector`, `quick_edit`, `tool_palette` | groups and the panels (the inspector also owns the note, metadata and the Tags section) |
 | `help` | `F1` keyboard shortcuts, the `Shift+F1` Help browser and About |
 | `image`, `playback`, `image_info` | image nodes, GIF/WebP/movie playback, filmstrip scrubbing, the image info readout |
-| `scopes` | the Scopes panel and scope nodes: histogram, waveform, vectorscope, hue and dominant colours of the selection or of linked images |
+| `scopes` | the Scopes panel and scope nodes: histogram, waveform, vectorscope, hue and dominant colours of the selection or of linked images, sequences and movies |
 | `links` | links |
 | `macros` | the scripts folder, Record Macro and `keymap.toml` macros |
 | `movie` | movie nodes — video playback, always linked by file reference, never embedded |

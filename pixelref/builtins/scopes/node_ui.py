@@ -8,6 +8,7 @@ again, and recomputes only when their pixels or its own settings changed.
 
 from __future__ import annotations
 
+import weakref
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
@@ -25,8 +26,9 @@ RADIUS = 6.0
 ACCENT = QColor("#e07bd0")
 HEADER_BG = QColor("#1b2029")
 HEADER_TEXT = QColor("#d5e8ff")
+FRAME_RATE = 15  # scope refreshes a second at most, while linked sequences and movies play
 LIVE_ATTRS = frozenset({"size", "mode", "histogram_style", "waveform_style", "zoom", "skin_line", "wide_gamuts", "title"})
-EMPTY_MESSAGE = "Link an image to this scope\n(the link tool, W)"
+EMPTY_MESSAGE = "Link an image, sequence or movie\nto this scope (the link tool, W)"
 CORNERS = ("tl", "tr", "br", "bl")
 EDGES = ("tm", "mr", "bm", "ml")
 
@@ -177,6 +179,39 @@ class ScopeHandles:
         gizmo.ui.status(f"Scope {width:.0f} × {height:.0f}")
 
 
+class FrameFollower:
+    """Calls ``callback()`` when an animated item it follows (a sequence, a movie, an animated GIF)
+    shows another frame: at most FRAME_RATE times a second, a throttle rather than a debounce,
+    so the scopes of something playing keep moving. Items rebuilt after an edit are new items:
+    ``follow`` them again (following one twice is harmless)."""
+
+    def __init__(self, callback: Any) -> None:
+        self._items: weakref.WeakSet = weakref.WeakSet()
+        self._timer = QTimer()
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(int(1000 / FRAME_RATE))
+        self._timer.timeout.connect(callback)
+
+    def _on_frame(self, _item: Any) -> None:
+        if not self._timer.isActive():
+            self._timer.start()
+
+    def follow(self, item: Any) -> None:
+        if not getattr(item, "animated", False) or not hasattr(item, "add_frame_listener") or item in self._items:
+            return
+        self._items.add(item)
+        item.add_frame_listener(self._on_frame)
+
+    def close(self) -> None:
+        self._timer.stop()
+        for item in list(self._items):
+            try:
+                item.frame_listeners.remove(self._on_frame)
+            except (ValueError, AttributeError, RuntimeError):
+                pass
+        self._items.clear()
+
+
 def activate_scope_nodes(ui: Any, source: Any) -> Any:
     """Register the scope node's UI; returns ``refresh_all`` (the caller runs it when pixels change)."""
     app = ui.app
@@ -202,8 +237,9 @@ def activate_scope_nodes(ui: Any, source: Any) -> Any:
             return
         for image in linked:
             image_item = canvas.item(image)
-            if image_item is None or not hasattr(image_item, "crop_rect"):
+            if image_item is None or not (hasattr(image_item, "crop_rect") or hasattr(image_item, "frame_image")):
                 continue
+            follow(image_item)
             rgba = source.rgba(image, image_item)
             if rgba is not None:
                 names.append(image)
@@ -244,6 +280,11 @@ def activate_scope_nodes(ui: Any, source: Any) -> Any:
     timer.timeout.connect(refresh_all)
     ui.track(timer.stop)
     ui.track(cache.clear)
+
+    # Sequences and movies: the scopes follow the frame as they play.
+    follower = FrameFollower(refresh_all)
+    follow = follower.follow
+    ui.track(follower.close)
 
     def schedule(_event: Any = None) -> None:
         timer.start()

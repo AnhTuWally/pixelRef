@@ -584,7 +584,7 @@ class ScopesPanel(QWidget):
     def redraw(self) -> None:
         samples = self.samples
         data = self.data()
-        message = "Select an image to see its colours" if samples.empty else "Fully transparent"
+        message = "Select an image, sequence or movie\nto see its colours" if samples.empty else "Fully transparent"
         self.view.show_data(self.mode, self.options, data, message)
         self.status.setText(self.status_text())
 

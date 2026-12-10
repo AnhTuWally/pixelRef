@@ -86,7 +86,11 @@ class PixelSource:
 
     def _picture(self, item: Any, crop_long_side: float) -> tuple[QPixmap, float, Any]:
         """(pixmap, its scale relative to the image's full size, identity) of a level of the
-        item sharp enough for ``MAX_SIDE`` pixels across its crop."""
+        item sharp enough for ``MAX_SIDE`` pixels across its crop.
+
+        A sequence is an image item whose handle is the frame on screen, so it reads like any
+        image; while it plays, a level already decoded for drawing is used rather than
+        decoding another one on every frame."""
         handle = getattr(item, "handle", None)
         if handle is None or getattr(handle, "failed", False):
             pixmap = item.pixmap()  # animations and placeholders: the frame being shown
@@ -96,12 +100,17 @@ class PixelSource:
             wanted = min(handle.max_level, int(math.floor(math.log2(crop_long_side / MAX_SIDE))))
         decoded = [level for level in handle.levels if level <= wanted]
         level = max(decoded) if decoded else wanted
+        if not decoded and handle.levels and _playing(item):
+            level = min(handle.levels)  # the sharpest one drawn: no decoding while it plays
         pixmap = handle.picture_now(level)
         full = handle.size.width() or 1
         return pixmap, pixmap.width() / full, (handle.key, level)
 
     def rgba(self, name: str, item: Any) -> np.ndarray | None:
-        """H×W×4 uint8 pixels of an image item's crop (at most about ``MAX_SIDE`` across), or None."""
+        """H×W×4 uint8 pixels of an image item's crop (at most about ``MAX_SIDE`` across), or None.
+        A movie gives the frame it shows (it has no crop)."""
+        if not hasattr(item, "crop_rect"):
+            return self._movie_rgba(name, item)
         try:
             crop = item.crop_rect()
             pixmap, scale, identity = self._picture(item, max(crop.width(), crop.height()))
@@ -129,10 +138,43 @@ class PixelSource:
             # Sample pixels per image pixel: the effect sizes are in image pixels.
             image = effects[1](image, image.width() / max(1.0, crop.width()))
         array = _rgba_array(image)
+        self._remember(key, array)
+        return array
+
+    def _movie_rgba(self, name: str, item: Any) -> np.ndarray | None:
+        frame = getattr(item, "frame_image", None)
+        try:
+            image = frame() if frame is not None else None
+        except RuntimeError:  # the item was deleted meanwhile
+            return None
+        if image is None or image.isNull():
+            return None
+        effects = self.effects(name) if self.effects is not None else None
+        key = (name, ("frame", image.cacheKey()), effects[0] if effects else None)
+        cached = self._cache.get(key)
+        if cached is not None:
+            self._cache.move_to_end(key)
+            return cached
+        full_width = image.width()
+        image = _shrunk(image)
+        if effects:
+            image = effects[1](image, image.width() / max(1, full_width))
+        array = _rgba_array(image)
+        self._remember(key, array)
+        return array
+
+    def _remember(self, key: tuple, array: np.ndarray) -> None:
         self._cache[key] = array
         while len(self._cache) > CACHE_SIZE:
             self._cache.popitem(last=False)
-        return array
+
+
+def _playing(item: Any) -> bool:
+    playing = getattr(item, "is_playing", None)
+    try:
+        return bool(playing()) if callable(playing) else False
+    except RuntimeError:
+        return False
 
 
 # ---- Scene colours (CIE XYZ of HDR images) --------------------------------------------------------

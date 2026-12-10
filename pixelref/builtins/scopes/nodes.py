@@ -1,9 +1,10 @@
 """The scope node: a scope drawn on the board, of the images linked to it.
 
-Any ordinary link (``links``) joins an image to a scope, in either direction: draw one with the
-link tool, or let ``scopes.add`` place a scope next to the selected images, already linked. A
-link to a group or backdrop brings every image inside it. Several images are pooled (the
-waveform shows the first one). Nothing about the images is stored on the scope: the links are
+Any ordinary link (``links``) joins an image, an image sequence or a movie to a scope, in
+either direction: draw one with the link tool, or let ``scopes.add`` place a scope next to the
+selected ones, already linked. A sequence or movie shows the frame on screen, and the scope
+follows it as it plays or is scrubbed. A link to a group or backdrop brings every picture
+inside it. Several are pooled (the waveform shows the first one). Nothing about the images is stored on the scope: the links are
 the whole relationship, so deleting a link simply takes that image out of the scope.
 
 This module is headless (the node type, the lookup and the command); the canvas item that
@@ -24,6 +25,7 @@ ZOOM_CHOICES = ("1x", "2x")
 DEFAULT_SIZE = [360.0, 240.0]
 MIN_SIZE = (160.0, 110.0)
 PLACE_GAP = 60.0
+SOURCE_TYPES = ("image", "sequence", "movie")  # what a scope shows (sequences, movies: the frame on screen)
 
 SCOPE_TYPE = NodeType(
     name=TYPE,
@@ -48,7 +50,8 @@ SCOPE_TYPE = NodeType(
              doc="Chromaticity: outline Display P3 and Rec.2020 as well as sRGB"),
         Attr("title", "string", "", group="Scope", doc="Shown in the header (empty: the linked images' names)"),
     ),
-    doc="A colour scope (histogram, waveform, vectorscope, hue or chromaticity) of the images linked to it",
+    doc="A colour scope (histogram, waveform, vectorscope, hue or chromaticity) of the images, "
+        "image sequences and movies linked to it",
 )
 
 
@@ -62,13 +65,14 @@ def options(attrs: dict[str, Any]) -> dict[str, str]:
 
 
 def images_under(scene: Any, name: str) -> list[str]:
-    """The node itself if it is an image, plus every image below it (groups, backdrops)."""
-    return [n for n in [name, *scene.descendants(name)] if scene.get_node(n).node_type == "image"]
+    """The node itself if it is a picture (an image, sequence or movie), plus every picture below
+    it (groups, backdrops)."""
+    return [n for n in [name, *scene.descendants(name)] if scene.get_node(n).node_type in SOURCE_TYPES]
 
 
 def linked_images(scene: Any, scope: str) -> list[str]:
-    """The images a scope shows: those linked to it (either end of a link), in link order;
-    a linked group or backdrop brings every image inside it."""
+    """The pictures (images, sequences, movies) a scope shows: those linked to it (either end of
+    a link), in link order; a linked group or backdrop brings every picture inside it."""
     scope_id = scene.get_node(scope).id
     found: list[str] = []
     for node in scene.iter_nodes():
@@ -91,8 +95,8 @@ def activate_nodes(ctx: Any) -> None:
     ctx.register_node_type(SCOPE_TYPE)
 
     def add(images: Any = None, mode: str = "histogram", name: str = "Scope") -> str:
-        """Put a scope next to images (default: the selected ones, or the images in a selected
-        group) and link each to it. ``mode``: histogram, waveform, vector, hue or chromaticity.
+        """Put a scope next to images, image sequences or movies (default: the selected ones, or
+        those in a selected group) and link each to it. ``mode``: histogram, waveform, vector, hue or chromaticity.
         Returns its name."""
         if mode not in MODE_CHOICES:
             raise CommandError(f"mode must be one of {', '.join(MODE_CHOICES)}")
@@ -103,7 +107,7 @@ def activate_nodes(ctx: Any) -> None:
         sources = [scene.resolve(n) for n in images]
         sources = [n for n in sources if images_under(scene, n)]
         if not sources:
-            raise CommandError("Select an image (or a group holding images) to add a scope for")
+            raise CommandError("Select an image, sequence or movie (or a group holding some) to add a scope for")
         bounds = [session.world_bounds(n) for n in sources]
         bounds = [b for b in bounds if b]
         if bounds:
@@ -121,7 +125,7 @@ def activate_nodes(ctx: Any) -> None:
         return final
 
     def sources(node: str) -> list[str]:
-        """The images a scope node shows (linked to it, or inside a linked group)."""
+        """The images, sequences and movies a scope node shows (linked to it, or inside a linked group)."""
         name = scene.resolve(node)
         if scene.get_node(name).node_type != TYPE:
             raise CommandError(f"'{name}' isn't a scope")

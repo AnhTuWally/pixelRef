@@ -49,6 +49,9 @@ All notable changes to pixelRef are documented here.
   a linked group brings its images). Mode and styles are attributes (quick bar,
   Attribute Editor); double-click cycles the mode; the handles resize it. Saved
   with the board and exported like any element.
+- **Image sequences and movies** in the scopes: select one (panel) or link it
+  to a scope node, and the scope shows the frame on screen, following it as it
+  plays, steps or is scrubbed.
 - The scopes read what the board shows: crops, EXRs through the colour-managed
   view, and each image's effect stack (unless muted or *Show Effects* is off).
   Commands `scopes.toggle`, `scopes.show`, `scopes.add`, `scopes.sources`.
