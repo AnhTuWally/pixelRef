@@ -195,7 +195,7 @@ def activate_scope_nodes(ui: Any, source: Any) -> Any:
         attrs = canvas.nodes.get(name, {}).get("attrs", {})
         mode = item.mode()
         opts = options(attrs)
-        names, images = [], []
+        names, images, xyz = [], [], []
         try:
             linked = linked_images(session.scene, name)
         except Exception:  # noqa: BLE001 - the node went away mid-refresh
@@ -208,11 +208,13 @@ def activate_scope_nodes(ui: Any, source: Any) -> Any:
             if rgba is not None:
                 names.append(image)
                 images.append(rgba)
+                xyz.append(source.xyz(image, image_item, session.scene.nodes.get(image)))
         header = header_for(attrs, mode, linked)
-        signature = (mode, tuple(sorted(opts.items())), tuple(names), tuple(id(a) for a in images), header)
+        signature = (mode, tuple(sorted(opts.items())), tuple(names), tuple(id(a) for a in images),
+                     tuple(id(a) for a in xyz), header)
         entry = cache.get(name)
         if entry is None or entry[0] != signature:
-            data = compute(mode, Samples(images=images, names=names, coefs=analysis.REC709), opts)
+            data = compute(mode, Samples(images=images, names=names, coefs=analysis.REC709, xyz=xyz), opts)
             if data:
                 data["_mode"] = mode
             message = EMPTY_MESSAGE if not linked else "No pixels to show"

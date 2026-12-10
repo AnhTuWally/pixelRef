@@ -368,3 +368,76 @@ def test_scopes_see_the_effects_drawn_on_an_image():
         assert peaks()[0] == peaks()[1], "and back on"
     finally:
         h.close()
+
+
+def test_chromaticity_of_xyz_plots_colours_outside_srgb():
+    _need_numpy()
+    from pixelref.builtins.scopes import analysis as an
+    from pixelref.builtins.scopes.source import LINEAR_709_TO_XYZ
+    from pixelref.builtins.scopes.widgets import Samples, chromaticity
+
+    # Rec.2020 green, as linear Rec.709: a negative red and blue, which 8-bit pixels can't hold.
+    green = np.array([[-0.5876, 1.1329, -0.1006]]) @ LINEAR_709_TO_XYZ.T
+    x, y, mask = an.xy_of_xyz(green)
+    assert mask[0] and abs(x[0] - 0.170) < 2e-3 and abs(y[0] - 0.797) < 2e-3
+    samples = Samples(images=[_solid(0, 255, 0, size=2), _solid(0, 255, 0, size=2)], names=["Hdr", "Png"],
+                      xyz=[np.repeat(green, 4, axis=0), None])
+    counts, _colour = chromaticity(samples)
+    height, width = counts.shape
+    rows, cols = np.nonzero(counts)
+    spots = sorted(((c + 0.5) / width * an.XY_WIDTH, (1 - (r + 0.5) / height) * an.XY_HEIGHT) for r, c in zip(rows, cols))
+    assert len(spots) == 2 and counts.sum() == 8
+    assert abs(spots[0][1] - 0.797) < 0.01, "the stored colour: at the Rec.2020 corner"
+    assert abs(spots[1][1] - 0.600) < 0.01, "the PNG's display pixels: at the sRGB corner"
+
+
+def test_hdr_images_plot_their_stored_colours_in_their_input_space():
+    _need_numpy()
+    import importlib.util
+
+    if not all(importlib.util.find_spec(m) for m in ("PyOpenColorIO", "OpenEXR")):
+        skip("needs PyOpenColorIO and OpenEXR")
+    import OpenEXR
+    from harness import TMP
+
+    from pixelref.builtins.scopes import analysis as an
+
+    rgba = np.zeros((16, 16, 4), "f")
+    rgba[..., 1] = 1.0  # pure ACEScg (AP1) green: x 0.165, y 0.830 (D60), about 0.159, 0.839 adapted to D65
+    rgba[..., 3] = 1.0
+    path = TMP / "scopes_ap1_green.exr"
+    OpenEXR.File({"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.scanlineimage},
+                 {"RGBA": rgba}).write(str(path))
+    h = make()
+    try:
+        api = h.service("color")
+        for pref in ("mode", "config", "display", "view", "look", "input", "lut", "rules", "context"):
+            api.prefs.remove(pref)
+        api._prefs = None
+        api.changed()
+        h.run("ocio.set", mode="ocio")
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.run("exr.set_view", [name], colorspace="ACEScg")
+        h.refresh()
+        h.run("scopes.toggle")
+        h.select([name])
+        _settle(h)
+        panel = _panel(h)
+        stored = panel.samples.xyz[0]
+        assert stored is not None and stored.shape == (256, 3)
+        x, y, _mask = an.xy_of_xyz(stored[:1])
+        assert abs(x[0] - 0.159) < 3e-3 and abs(y[0] - 0.839) < 3e-3, (x, y)
+        panel.set_mode("chromaticity")
+        assert panel.data()["plotted"] == 256
+        h.run("exr.set_view", [name], channel="luma")
+        _settle(h)
+        assert panel.samples.xyz[0] is None, "one channel as grey: the display pixels"
+        h.run("ocio.set", mode="builtin")
+        h.run("exr.set_view", [name], channel="rgb")
+        h.refresh()
+        _settle(h)
+        x, y, _mask = an.xy_of_xyz(panel.samples.xyz[0][:1])
+        assert abs(x[0] - 0.300) < 3e-3 and abs(y[0] - 0.600) < 3e-3, "colour management off: linear Rec.709"
+        panel.set_mode("histogram")  # the mode is a setting: leave it as the other tests expect
+    finally:
+        h.close()

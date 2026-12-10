@@ -57,6 +57,9 @@ class Samples:
     names: list[str] = field(default_factory=list)
     active: int = 0  # index of the active image (the waveform shows that one)
     coefs: tuple[float, float, float] = an.REC709
+    # CIE XYZ (N×3, unclipped) of each image's stored colours where known (HDR images), else None:
+    # the chromaticity diagram plots these instead of the display pixels (see ``source.PixelSource.xyz``).
+    xyz: list[np.ndarray | None] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
@@ -101,7 +104,7 @@ def compute(mode: str, samples: Samples, options: dict[str, str]) -> dict[str, A
         counts, colour = an.vectorscope(rgb, size=256, zoom=zoom)
         return {"picture": to_qimage(an.density_rgba(counts, an.vivid(colour))), "zoom": zoom}
     if mode == "chromaticity":
-        counts, colour = an.chromaticity(rgb, width=256)
+        counts, colour = chromaticity(samples)
         # Paler than the backdrop's own colours, and never faint, so they stand out on it.
         tint = an.vivid(colour) * 0.45 + 0.55
         return {"picture": to_qimage(an.density_rgba(counts, tint, floor=0.55)), "plotted": int(counts.sum()),
@@ -111,6 +114,22 @@ def compute(mode: str, samples: Samples, options: dict[str, str]) -> dict[str, A
         return {"hue": an.hue_histogram(few, bins=180), "palette": an.palette(few, count=8),
                 "tones": an.tone_split(few, samples.coefs)}
     return {}
+
+
+def chromaticity(samples: Samples) -> tuple[np.ndarray, np.ndarray]:
+    """The xy diagram's (counts, colour) of every sampled image: its stored colours (``xyz``) when
+    known, else its display pixels taken as sRGB."""
+    stored = list(samples.xyz) + [None] * (len(samples.images) - len(samples.xyz))
+    found = []
+    for image, xyz in zip(samples.images, stored):
+        if xyz is None:
+            rgb = an.pixels(image)
+            found.append((an.srgb_to_xyz(rgb), rgb))
+        else:
+            found.append((np.asarray(xyz, dtype=np.float64), an.xyz_colours(xyz)))
+    xyz = np.concatenate([f[0] for f in found]) if found else np.zeros((0, 3))
+    colours = np.concatenate([f[1] for f in found]) if found else np.zeros((0, 3))
+    return an.chromaticity(colours, width=256, xyz=xyz)
 
 
 class ScopePainter:
