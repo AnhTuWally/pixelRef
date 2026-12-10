@@ -389,7 +389,8 @@ def render_area_image(canvas: Any, item: RenderAreaItem, opaque: bool = False) -
             canvas.scene.render(painter, QRectF(0.0, 0.0, px_w, px_h), source, Qt.IgnoreAspectRatio)
         finally:
             painter.end()
-    return image
+    tag = getattr(canvas, "tag_output", None)
+    return tag(image) if tag is not None else image
 
 
 def file_stem(title: str) -> str:

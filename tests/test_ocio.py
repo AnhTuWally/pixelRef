@@ -16,7 +16,7 @@ def _fresh(h):
     """The harness's app with the ocio preferences cleared (they persist between tests)."""
     api = h.service("color")
     for name in ("mode", "config", "display", "view", "look", "input", "lut", "lut_mode", "lut_space",
-                 "presets", "recent_luts", "show_tags"):
+                 "apply_view_to", "lut_on_display", "presets", "recent_luts", "show_tags", "rules", "context"):
         api.prefs.remove(name)
     api._prefs = None
     api.changed()
@@ -543,6 +543,1025 @@ def test_colour_button_lut_effect_and_tags():
         h.run("exr.set_view", [name], colorspace="ACEScg")
         assert tags.text_for(name).startswith("ACEScg"), "follows the image's settings"
         h.run("ocio.toggle_tags")
+    finally:
+        _fresh(h)
+        h.close()
+
+
+# ---- Every image: colour roles (scene / display) --------------------------------------------------
+
+
+BAKED = 2  # 8/16-bit pixels go through a baked 3D LUT: within 2 levels of OCIO's exact transform
+
+
+def _shown(h, name: str):
+    """The item of ``name`` once the canvas caught up with the last change, decoded."""
+    h.refresh()  # the canvas rebuilds items whose attributes or colour keys changed
+    return _wait_decoded(h, name)
+
+
+def _write_picture(name: str, fmt: str = "PNG", deep: bool = False):
+    """A 48×24 picture with a colour ramp and a half-transparent corner, saved under TMP."""
+    from PySide6.QtGui import QColor, QImage
+
+    image = QImage(48, 24, QImage.Format_RGBA64 if deep else QImage.Format_ARGB32)
+    for y in range(24):
+        for x in range(48):
+            image.setPixelColor(x, y, QColor(int(x * 255 / 47), int(y * 255 / 23), (x * 7 + y * 13) % 256,
+                                             128 if x < 6 and y < 6 else 255))
+    path = TMP / "pictures" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    assert image.save(str(path), fmt, 100), path
+    return path
+
+
+def _pixels(image):
+    """Straight RGBA8 numpy pixels of a QImage."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    image = image.convertToFormat(QImage.Format_RGBA8888)
+    w, h = image.width(), image.height()
+    rows = np.frombuffer(image.constBits(), np.uint8, count=image.bytesPerLine() * h).reshape(h, -1)
+    return rows[:, :w * 4].reshape(h, w, 4).astype(np.int16)
+
+
+def _through(source, steps):
+    """8-bit straight RGBA ``source`` (numpy) through OCIO CPU processors, as 8-bit, alpha kept."""
+    import numpy as np
+
+    work = np.ascontiguousarray(source.astype(np.float32) / 255.0)
+    for cpu in steps:
+        cpu.applyRGBA(work)
+    out = np.clip(work * 255.0 + 0.5, 0, 255).astype(np.int16)
+    out[..., 3] = source[..., 3]
+    return out
+
+
+def _opaque_diff(got, want):
+    """Largest colour difference over the opaque pixels (half-transparent ones lose precision when
+    premultiplied for drawing)."""
+    import numpy as np
+
+    opaque = want[..., 3] == 255
+    return int(np.abs(got[..., :3] - want[..., :3])[opaque].max())
+
+
+def test_display_images_look_the_same_until_asked():
+    """With OCIO on (ACES, an sRGB display) PNGs and JPEGs decode exactly as without colour
+    management, through the very same handles."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    png = _write_picture("plain.png")
+    jpg = _write_picture("plain.jpg", "JPG")
+    h = make()
+    try:
+        api = _fresh(h)
+        names = [h.run("image.import_image", p.as_posix(), [i * 60.0, 0.0], embed=False) for i, p in enumerate((png, jpg))]
+        h.refresh()
+        cache = h.service("image_cache")
+        managed = {n: (_shown(h, n).handle.key, _pixels(h.item(n).pixmap().toImage())) for n in names}
+        for name in names:
+            assert len(managed[name][0]) == 2, "no colour key: the handle it has without colour management"
+            found = h.run("ocio.image_color", name)
+            assert found["role"] == "display" and not found["managed"], found
+            assert "shown as is" in found["text"], found["text"]
+        assert cache.color_info(h.session.scene.get_node(names[0]).attrs) == \
+            {"ext": ".png", "mime": "image/png", "float": False, "deep": False, "icc": None}
+        h.run("ocio.set", mode="builtin")
+        for name in names:
+            plain = _pixels(_shown(h, name).pixmap().toImage())
+            assert (plain == managed[name][1]).all(), f"{name}: same pixels with colour management off"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_display_images_follow_the_display_and_opt_in_luts():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import PyOpenColorIO as ocio
+    from PySide6.QtGui import QImage
+
+    png = _write_picture("display.png")
+    source = _pixels(QImage(str(png)))
+    config = ocio.Config.CreateFromFile("ocio://default")
+    to_p3 = config.getProcessor(ocio.ColorSpaceTransform(src="sRGB - Display", dst="Display P3 - Display"))
+    warm = _write_cube("display_warm.cube", _warm)
+    warm_cpu = config.getProcessor(ocio.FileTransform(src=str(warm), interpolation=ocio.INTERP_BEST))
+    h = make()
+    try:
+        api = _fresh(h)
+        name = h.run("image.import_image", png.as_posix(), [0.0, 0.0], embed=False)
+        h.refresh()
+        h.run("ocio.set", display="Display P3 - Display")
+        got = _pixels(_shown(h, name).pixmap().toImage())
+        want = _through(source, [to_p3.getDefaultCPUProcessor()])
+        assert _opaque_diff(got, want) <= BAKED, "converted from sRGB to Display P3 (no tone mapping)"
+        assert _opaque_diff(got, source) > 3, "a visible change"
+        assert "converted to Display P3 - Display" in h.run("ocio.image_color", name)["text"]
+        h.run("ocio.set", lut=str(warm))
+        assert _opaque_diff(_pixels(_shown(h, name).pixmap().toImage()), want) <= BAKED, \
+            "the board's LUT grades scene images only"
+        h.run("ocio.set", lut_on_display=True)
+        want = _through(source, [to_p3.getDefaultCPUProcessor(), warm_cpu.getDefaultCPUProcessor()])
+        assert _opaque_diff(_pixels(_shown(h, name).pixmap().toImage()), want) <= BAKED, "…until asked"
+        h.run("ocio.set", lut_on_display=False, display="sRGB - Display")
+        h.run("ocio.set_image_color", [name], lut=str(warm))
+        want = _through(source, [warm_cpu.getDefaultCPUProcessor()])
+        assert _opaque_diff(_pixels(_shown(h, name).pixmap().toImage()), want) <= BAKED, "its own LUT applies"
+        assert h.run("ocio.image_color", name)["text"].endswith("graded by display_warm.cube"),             "nothing to convert on an sRGB display: only the LUT"
+        h.run("ocio.set", view="Raw")
+        h.run("ocio.set_image_color", [name], lut="")
+        assert h.run("ocio.image_color", name)["managed"] is False, "Raw: shown as is"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_scene_role_goes_through_the_view_everywhere():
+    """A PNG set to Scene (or every image, with "Apply view to: All images") goes through the
+    view and LUT, at every level and in exports."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import PyOpenColorIO as ocio
+    from PySide6.QtGui import QImage
+
+    png = _write_picture("scene.png")
+    source = _pixels(QImage(str(png)))
+    config = ocio.Config.CreateFromFile("ocio://default")
+    display = config.getDefaultDisplay()
+    view = config.getDefaultView(display)
+    texture = "sRGB Encoded Rec.709 (sRGB)"
+    viewed = config.getProcessor(ocio.DisplayViewTransform(src=texture, display=display, view=view))
+    warm = _write_cube("scene_warm.cube", _warm)
+    warm_cpu = config.getProcessor(ocio.FileTransform(src=str(warm), interpolation=ocio.INTERP_BEST))
+    h = make()
+    try:
+        api = _fresh(h)
+        name = h.run("image.import_image", png.as_posix(), [0.0, 0.0], embed=False)
+        other = h.run("image.import_image", png.as_posix(), [80.0, 0.0], embed=False)
+        h.refresh()
+        h.run("ocio.set_image_color", [name], role="scene")
+        found = h.run("ocio.image_color", name)
+        assert found["role"] == "scene" and found["input"] == texture and found["input_reason"] == "texture", found
+        want = _through(source, [viewed.getDefaultCPUProcessor()])
+        got = _pixels(_shown(h, name).pixmap().toImage())
+        assert _opaque_diff(got, want) <= BAKED, "through the ACES view from sRGB texture"
+        assert _opaque_diff(_pixels(h.item(other).pixmap().toImage()), source) == 0, "the other stays as is"
+        # A smaller level is shrunk from the managed one (or read and managed): never unmanaged.
+        handle = h.item(name).handle
+        small = _pixels(handle.picture_now(1).toImage())
+        assert abs(int(small[..., 0].mean()) - int(got[..., 0].mean())) <= 3
+        # Exports and the compare viewer use the same pixels as the canvas.
+        out = TMP / "pictures" / "scene_export.png"
+        h.run("export.render", str(out), [name], opaque=True)
+        assert _opaque_diff(_pixels(QImage(str(out))), got) <= BAKED
+        # The board's LUT (after the view) grades it; set back to Auto it is a display image again.
+        h.run("ocio.set", lut=str(warm))
+        want = _through(source, [viewed.getDefaultCPUProcessor(), warm_cpu.getDefaultCPUProcessor()])
+        assert _opaque_diff(_pixels(_shown(h, name).pixmap().toImage()), want) <= BAKED
+        h.run("ocio.set", lut="")
+        h.run("ocio.set_image_color", [name], role="auto")
+        assert h.run("ocio.image_color", name)["role"] == "display"
+        h.run("ocio.set", apply_view_to="all")
+        for node in (name, other):
+            found = h.run("ocio.image_color", node)
+            assert found["role"] == "scene" and found["role_reason"] == "board", found
+            assert _opaque_diff(_pixels(_shown(h, node).pixmap().toImage()),
+                                _through(source, [viewed.getDefaultCPUProcessor()])) <= BAKED
+        h.run("ocio.set_image_color", [other], role="display")
+        assert h.run("ocio.image_color", other)["role"] == "display", "an image's own role wins"
+        assert api.role_counts() == {"scene": 1, "display": 1}
+        with_role = h.session.scene.get_node(other).attrs
+        assert with_role.get("color_role") == "display"
+        h.undo()
+        assert "color_role" not in h.session.scene.get_node(other).attrs, "one undo step, sparse attributes"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_roles_by_format_and_old_boards():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio import config as cfg
+
+    display = cfg.make_display(cfg.BUILTIN)
+    eight = {"ext": ".png", "float": False, "deep": False}
+    assert display.role_of("", eight) == ("display", "format")
+    assert display.role_of("", {"ext": ".png", "float": False, "deep": True}) == ("display", "format"), \
+        "16-bit PNG/TIFF are finished pictures too"
+    assert display.role_of("", {"ext": ".tif", "float": True, "deep": True}) == ("scene", "float")
+    assert display.role_of("scene", eight) == ("scene", "image")
+    assert display.role_of("display", {"float": True}) == ("display", "image")
+    everything = cfg.make_display(cfg.BUILTIN, apply_view_to="all")
+    assert everything.role_of("", eight) == ("scene", "board")
+    assert everything.role_of("display", eight) == ("display", "image")
+    assert display.image_input("", "x.png", {"float": True}) == (cfg.scene_linear(display.config), "scene_linear")
+    # Two different transforms baked for 8-bit pixels stay two processors (OCIO's own processor
+    # cache can't tell in-memory LUTs of one size apart).
+    import numpy as np
+
+    pixel = np.array([[[200, 100, 50, 255]]], np.uint8)
+    outs = []
+    for target in ("Display P3 - Display", "Rec.1886 Rec.709 - Display"):
+        out = pixel.copy()
+        cfg.display_processor(display, "sRGB - Display", target, None, "u8").applyRGBA(out)
+        outs.append(out.ravel().tolist())
+    assert outs[0] != outs[1], outs
+    deep = _write_picture("deep.png", deep=True)
+    h = make()
+    try:
+        api = _fresh(h)
+        name = h.run("image.import_image", deep.as_posix(), [0.0, 0.0], embed=False)
+        info = h.service("image_cache").color_info(h.session.scene.get_node(name).attrs)
+        assert info["deep"] and not info["float"], info
+        # Boards saved with the colour attributes the exr plugin used load and apply unchanged.
+        exr = _write_exr("ocio_old_board.exr")
+        old = h.run("image.import_image", exr.as_posix(), [100.0, 0.0], embed=False)
+        h.refresh()
+        h.run("exr.set_view", [old], colorspace="ACEScg")
+        assert h.session.scene.get_node(old).attrs["colorspace"] == "ACEScg"
+        assert _red(_shown(h, old).pixmap().toImage()) == _reference(0.18, "ACEScg")
+        types = h.session.types
+        assert types.attr("image", "color_role") is not None and types.attr("image", "colorspace") is not None
+        section = None
+        h.select([name])
+        section = h.section("image_color")
+        assert section is not None and "Display image" in section.why.text(), section.why.text()
+        h.select([old])
+        section = h.section("image_color")
+        assert section.form.isRowVisible(section.colorspace) and not section.form.isRowVisible(section.role)
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def _tagged_picture(name: str, space: str, fmt: str = "PNG"):
+    """``_write_picture``'s picture tagged with a named QColorSpace (its embedded ICC profile)."""
+    from PySide6.QtGui import QColorSpace, QImage
+
+    image = QImage(str(_write_picture("untagged_" + name))).convertToFormat(QImage.Format_ARGB32)
+    image.setColorSpace(QColorSpace(getattr(QColorSpace.NamedColorSpace, space)))
+    path = TMP / "pictures" / name
+    assert image.save(str(path), fmt, 100), path
+    return path
+
+
+def test_embedded_profiles_convert_only_when_they_should():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from PySide6.QtGui import QColorSpace, QImage
+
+    from pixelref.builtins.ocio import config as cfg
+
+    srgb = QColorSpace(QColorSpace.NamedColorSpace.SRgb)
+    h = make()
+    try:
+        api = _fresh(h)
+        files = {"p3": _tagged_picture("icc_p3.png", "DisplayP3"), "p3jpg": _tagged_picture("icc_p3.jpg", "DisplayP3", "JPG"),
+                 "srgb": _tagged_picture("icc_srgb.png", "SRgb"), "plain": _write_picture("icc_plain.png"),
+                 "adobe": _tagged_picture("icc_adobe.png", "AdobeRgb")}
+        names = {k: h.run("image.import_image", p.as_posix(), [0.0, 0.0], embed=False) for k, p in files.items()}
+        h.refresh()
+        raw = {k: _pixels(QImage(str(p))) for k, p in files.items()}
+        # sRGB-tagged and untagged pictures: untouched, the same decode as without colour management.
+        for k in ("srgb", "plain"):
+            item = _shown(h, names[k])
+            assert len(item.handle.key) == 2 and _opaque_diff(_pixels(item.pixmap().toImage()), raw[k]) == 0, k
+        # A Display P3 picture on the sRGB display: Qt's own conversion, visibly different from its raw pixels.
+        for k in ("p3", "p3jpg"):
+            want = _pixels(QImage(str(files[k])).convertedToColorSpace(srgb))
+            got = _pixels(_shown(h, names[k]).pixmap().toImage())
+            assert _opaque_diff(got, want) <= 1 and _opaque_diff(got, raw[k]) > 20, k
+        found = h.run("ocio.image_color", names["p3"])
+        assert found["profile"] == "Display P3" and found["output"] == "sRGB - Display", found
+        assert "embedded profile Display P3" in found["text"] and "converted to sRGB - Display" in found["text"]
+        from pixelref.builtins.ocio.ui import ColorTags
+
+        tags = next(fn.__self__ for _order, fn in h.app.overlay_painters()
+                    if isinstance(getattr(fn, "__self__", None), ColorTags))
+        h.run("ocio.toggle_tags")
+        try:
+            assert tags.text_for(names["p3"]) == "Display P3 → sRGB - Display", tags.text_for(names["p3"])
+            assert tags.text_for(names["srgb"]) == "", "nothing done: no tag"
+        finally:
+            h.run("ocio.toggle_tags")
+        # On the Display P3 display it is the display's own: shown as is.
+        h.run("ocio.set", display="Display P3 - Display")
+        item = _shown(h, names["p3"])
+        assert len(item.handle.key) == 2 and _opaque_diff(_pixels(item.pixmap().toImage()), raw["p3"]) == 0
+        assert "the display's own" in h.run("ocio.image_color", names["p3"])["text"]
+        # A display Qt can't describe (HDR): Qt to sRGB, then OCIO on to the display.
+        h.run("ocio.set", display="Rec.2100-PQ - Display")
+        display = api.display()
+        to_pq = cfg.display_processor(display, "sRGB - Display", cfg.view_colorspace(display.config, display.display,
+                                      display.view), None, "f32")
+        want = _through(_pixels(QImage(str(files["p3"])).convertedToColorSpace(srgb)), [to_pq])
+        assert _opaque_diff(_pixels(_shown(h, names["p3"]).pixmap().toImage()), want) <= BAKED
+        # A scene picture takes its profile's colour space as input.
+        h.run("ocio.set", display="sRGB - Display")
+        h.run("ocio.set_image_color", [names["adobe"]], role="scene")
+        found = h.run("ocio.image_color", names["adobe"])
+        assert found["input"] == "Gamma 2.2 Encoded AdobeRGB" and found["input_reason"] == "profile:Adobe RGB", found
+        assert "embedded profile Adobe RGB" in found["text"]
+        want = _through(raw["adobe"], [api.display().processor("Gamma 2.2 Encoded AdobeRGB", None)])
+        assert _opaque_diff(_pixels(_shown(h, names["adobe"]).pixmap().toImage()), want) <= BAKED
+        # Its own input colour space still wins.
+        h.run("ocio.set_image_color", [names["adobe"]], colorspace="sRGB Encoded Rec.709 (sRGB)")
+        assert h.run("ocio.image_color", names["adobe"])["input_reason"] == "image"
+        # Colour management off: as is, the profile only named.
+        h.run("ocio.set", mode="builtin")
+        assert "embedded profile Display P3 (not converted)" in h.run("ocio.image_color", names["p3"])["text"]
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_unreadable_profiles_are_taken_as_srgb():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import zlib
+
+    from test_iccread import png_with_chunk
+
+    from pixelref.builtins.ocio import config as cfg
+
+    bogus = bytearray(200)
+    bogus[36:40] = b"acsp"  # looks like a profile, isn't one Qt can use
+    path = TMP / "pictures" / "icc_bogus.png"
+    path.write_bytes(png_with_chunk(_write_picture("icc_bogus_src.png").read_bytes(), b"iCCP",
+                                    b"bogus\x00\x00" + zlib.compress(bytes(bogus))))
+    h = make()
+    try:
+        _fresh(h)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.refresh()
+        found = h.run("ocio.image_color", name)
+        assert not found["managed"] and "can't be read" in found["text"], found
+        display = cfg.make_display(cfg.BUILTIN)
+        info = {"ext": ".png", "float": False, "deep": False,
+                "icc": {"name": "Display P3", "primaries": "DciP3D65", "transfer": "SRgb", "gamma": 0.0,
+                        "srgb": False, "valid": True, "digest": "x"}}
+        assert display.image_plan("", "", "x.png", info).qt_to == cfg.QT_SRGB
+        assert display.image_plan("scene", "", "x.png", info).input == "sRGB Encoded P3-D65"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def _uniform_pfm(name: str, rgb=(2.5, 0.18, 0.05)):
+    """A 48×24 PFM of one linear colour, saved under TMP."""
+    import numpy as np
+
+    from pixelref.builtins.exr import formats
+
+    pixels = np.zeros((24, 48, 3), np.float32)
+    pixels[...] = rgb
+    path = TMP / "hdr" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(formats.write_pfm(pixels))
+    return path
+
+
+def test_hdr_and_film_formats_show_through_the_view():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+
+    from pixelref.builtins.exr import decode, formats
+
+    rgb = np.zeros((24, 48, 3), np.float32)
+    rgb[..., 0] = np.linspace(0.0, 4.0, 48)[None, :]
+    rgb[..., 1] = 0.18
+    rgb[..., 2] = np.linspace(0.0, 1.0, 24)[:, None]
+    code = np.zeros((24, 48, 3), np.int64)
+    code[...] = np.linspace(95, 900, 48).astype(int)[None, :, None]
+    files = {"ramp.hdr": formats.write_hdr(rgb), "ramp.pfm": formats.write_pfm(rgb),
+             "ramp.dpx": formats.write_dpx(code), "ramp.cin": formats.write_cineon(code)}
+    h = make()
+    try:
+        api = _fresh(h)
+        for file_name, data in files.items():
+            path = TMP / "hdr" / file_name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            for embed in (False, True):
+                name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=embed)
+                h.refresh()
+                found = h.run("ocio.image_color", name)
+                assert found["role"] == "scene" and found["input"] == "Linear Rec.709 (sRGB)", (file_name, found)
+                assert found["input_reason"] == "format" and found.get("kind") in found["text"], found["text"]
+                want = decode.view_transform(formats.read(data), display=api.display(),
+                                             input_space="Linear Rec.709 (sRGB)").astype(np.int16)
+                got = _pixels(_shown(h, name).pixmap().toImage())
+                assert _opaque_diff(got, want) <= 1, (file_name, embed)
+        # A file rule or the image's own input colour space still wins.
+        h.run("exr.set_view", [name], colorspace="ACEScg")
+        assert h.run("ocio.image_color", name)["input"] == "ACEScg"
+        # Exposure works on them as on EXRs.
+        h.run("exr.set_view", [name], exposure=1.0)
+        # Colour management off: the built-in sRGB view.
+        h.run("ocio.set", mode="builtin")
+        want = decode.view_transform(formats.read(files["ramp.cin"]), exposure=1.0).astype(np.int16)
+        assert _opaque_diff(_pixels(_shown(h, name).pixmap().toImage()), want) <= 1
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_picker_reads_the_stored_value():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+
+    h = make()
+    try:
+        _fresh(h)
+        hdr = h.run("image.import_image", _uniform_pfm("pick.pfm").as_posix(), [0.0, 0.0], embed=False)
+        png = h.run("image.import_image", _write_picture("pick.png").as_posix(), [0.0, 200.0], embed=True)
+        h.refresh()
+        _shown(h, hdr)
+        found = h.run("ocio.sample", hdr, 3, 4)
+        assert found["space"] == "Linear Rec.709 (sRGB)" and found["float"], found
+        assert [round(v, 4) for v in found["value"]] == [2.5, 0.18, 0.05, 1.0], found
+        assert found["linear_space"] == "ACEScg" and abs(found["linear"][0] - 1.5962) < 1e-3, found
+        found = h.run("ocio.sample", png, 47, 0)  # top-right: red 255, green 0
+        assert found["space"] == "sRGB" and found["value"][:2] == [1.0, 0.0], found
+        # The picker shows it under the cursor, next to what the board shows, and copies it.
+        h.select([])
+        h.set_tool("color_picker")
+        panel = h.tool_panel("color_picker")
+        h.mouse("move", h.vp(0, 0), buttons=Qt.NoButton)
+        QTest.qWait(120)
+        assert "Stored: Linear Rec.709 (sRGB) 2.500 0.180 0.050" in panel.live_detail.text(), panel.live_detail.text()
+        assert "ACEScg 1.596" in panel.live_detail.text()
+        h.click(h.vp(0, 0))
+        h.set_tool("color_picker")
+        assert h.run("color_picker.copy_color", "float") == "2.5, 0.18, 0.05"
+        assert QApplication.clipboard().text() == "2.5, 0.18, 0.05"
+        h.mouse("move", h.vp(-500, -500), buttons=Qt.NoButton)
+        QTest.qWait(120)
+        assert "Stored" not in panel.live_detail.text(), "off the image: no stored value"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_exports_carry_the_display_profile_and_compare_follows():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    from pixelref.builtins.image.iccread import read_icc
+
+    h = make()
+    try:
+        api = _fresh(h)
+        a = h.run("image.import_image", _write_picture("out_a.png").as_posix(), [0.0, 0.0], embed=False)
+        b = h.run("image.import_image", _write_picture("out_b.png").as_posix(), [200.0, 0.0], embed=False)
+        h.refresh()
+        _shown(h, a)
+        _shown(h, b)
+        viewer = h.run("compare.create", 0.0, 300.0, a, b)
+        h.refresh()
+        out = TMP / "exports"
+        out.mkdir(parents=True, exist_ok=True)
+        h.run("export.render", str(out / "srgb.png"), [a], embed_scene=False)
+        assert read_icc(out / "srgb.png") is None and api.output_profile() == "", "sRGB exports stay as they were"
+        before = _pixels(h.app.canvas.render_items([h.item(viewer)]))
+        h.run("ocio.set", display="Display P3 - Display")
+        h.refresh()
+        _shown(h, a)
+        _shown(h, b)
+        assert api.output_profile() == "Display P3 - Display"
+        for file_name, embed in (("p3.png", False), ("p3.jpg", False), ("p3_scene.png", True)):
+            h.run("export.render", str(out / file_name), [a], embed_scene=embed)
+            assert QImage(str(out / file_name)).colorSpace().description() == "Display P3", file_name
+        # Read back through its profile, the P3 export looks like the sRGB one.
+        from PySide6.QtGui import QColorSpace
+
+        back = QImage(str(out / "p3.png")).convertedToColorSpace(QColorSpace(QColorSpace.NamedColorSpace.SRgb))
+        # (two 8-bit conversions: a few levels near black, where the sRGB curve is steepest)
+        diff = np.abs(_pixels(back)[..., :3] - _pixels(QImage(str(out / "srgb.png")))[..., :3])
+        assert int(diff.max()) <= 6 and float(diff.mean()) < 0.6, (int(diff.max()), float(diff.mean()))
+        # The compare viewer shows the same managed pixels as the board.
+        after = _pixels(h.app.canvas.render_items([h.item(viewer)]))
+        assert int(np.abs(after - before).max()) > 20, "compare follows the display"
+        # Colour management off: no profile.
+        h.run("ocio.set", mode="builtin")
+        h.run("export.render", str(out / "off.png"), [a], embed_scene=False)
+        assert read_icc(out / "off.png") is None
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def _cdl_processor(config, source: str, space: str, slope=(1, 1, 1), offset=(0, 0, 0), power=(1, 1, 1), sat=1.0):
+    """OCIO's own CDL for pixels in ``source``, graded in ``space`` ("" = in place)."""
+    import PyOpenColorIO as ocio
+
+    grade = ocio.CDLTransform(slope=list(slope), offset=list(offset), power=list(power), sat=sat)
+    grade.setStyle(ocio.CDL_NO_CLAMP)
+    group = ocio.GroupTransform()
+    if space:
+        group.appendTransform(ocio.ColorSpaceTransform(src=source, dst=space))
+    group.appendTransform(grade)
+    if space:
+        group.appendTransform(ocio.ColorSpaceTransform(src=space, dst=source))
+    return config.getProcessor(group)
+
+
+def test_cdl_grades_scene_and_display_images():
+    """A CDL grades before the view: scene images in the config's color_timing space (ACEScct),
+    display images in their own values; EXRs and PNGs alike; no grade changes nothing."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import PyOpenColorIO as ocio
+    from PySide6.QtGui import QImage
+
+    from pixelref.builtins.ocio import config as cfg
+
+    config = ocio.Config.CreateFromFile("ocio://default")
+    assert cfg.grade_space(config) == "ACEScct", "the ACES configs grade in ACEScct (color_timing)"
+    assert cfg.cdl_from({"slope": [1, 1, 1], "sat": 1}) is None, "an identity CDL is no grade"
+    assert cfg.cdl_from({"slope": 2}).slope == (2.0, 2.0, 2.0), "one number is all three channels"
+    assert cfg.cdl_from("nonsense") is None and cfg.cdl_from({"power": [-1, 1, 1]}).power[0] == 0.0
+    warm = {"slope": [1.2, 1.0, 0.85], "offset": [0.02, 0.0, -0.01], "power": [1.0, 1.05, 1.0], "sat": 0.8}
+    exr = _write_exr("graded.exr")
+    png = _write_picture("graded.png")
+    source = _pixels(QImage(str(png)))
+    h = make()
+    try:
+        api = _fresh(h)
+        h.run("ocio.set", input="ACEScg")
+        e = h.run("image.import_image", exr.as_posix(), [0.0, 0.0], embed=False)
+        p = h.run("image.import_image", png.as_posix(), [300.0, 0.0], embed=False)
+        h.refresh()
+        plain_exr = _red(_shown(h, e).pixmap().toImage())
+        plain_png = _shown(h, p).handle.key
+        assert len(plain_png) == 2, "no grade: the handle it has without colour management"
+
+        h.run("ocio.set_grade", [e, p], slope=warm["slope"], offset=warm["offset"], power=warm["power"],
+              sat=warm["sat"])
+        assert h.session.scene.get_node(e).attrs["cdl"] == warm
+        # The EXR: 0.18 ACEScg graded in ACEScct, then the view.
+        display = config.getDefaultDisplay()
+        view = ocio.DisplayViewTransform(src="ACEScg", display=display, view=config.getDefaultView(display))
+        import numpy as np
+
+        pixel = np.array([[[0.18, 0.0, 0.0, 1.0]]], np.float32)
+        _cdl_processor(config, "ACEScg", "ACEScct", **warm).getDefaultCPUProcessor().applyRGBA(pixel)
+        config.getProcessor(view).getDefaultCPUProcessor().applyRGBA(pixel)
+        want = int(np.clip(pixel[0, 0, 0] * 255.0 + 0.5, 0, 255))
+        got = _red(_shown(h, e).pixmap().toImage())
+        assert abs(got - want) <= 1 and got != plain_exr, (got, want, plain_exr)
+        found = h.run("ocio.image_color", e)
+        assert found["grade"]["space"] == "ACEScct" and "CDL slope 1.2 1 0.85" in found["text"], found["text"]
+
+        # The PNG (a display image, sRGB display): graded in its own values, nothing else.
+        got = _pixels(_shown(h, p).pixmap().toImage())
+        want = _through(source, [_cdl_processor(config, "sRGB - Display", "", **warm).getDefaultCPUProcessor()])
+        assert _opaque_diff(got, want) <= BAKED and _opaque_diff(got, source) > 3
+        found = h.run("ocio.image_color", p)
+        assert found["managed"] and found["grade"]["space"] == "" and "shown as is" not in found["text"], found
+
+        # Graded in a space of your choosing; then from a .cc file; then cleared.
+        h.run("ocio.set_grade", [p], space="Linear Rec.709 (sRGB)")
+        got = _pixels(_shown(h, p).pixmap().toImage())
+        want = _through(source, [_cdl_processor(config, "sRGB - Display", "Linear Rec.709 (sRGB)",
+                                                **warm).getDefaultCPUProcessor()])
+        assert _opaque_diff(got, want) <= BAKED
+        cc = TMP / "grade.cc"
+        cc.write_text('<ColorCorrection id="shot010"><SOPNode><Slope>1.1 1 1</Slope><Offset>0 0 0</Offset>'
+                      '<Power>1 1 1</Power></SOPNode><SatNode><Saturation>0.5</Saturation></SatNode>'
+                      '</ColorCorrection>', encoding="utf-8")
+        h.run("ocio.set_grade", [p], file=str(cc))
+        assert h.session.scene.get_node(p).attrs["cdl"] == {"slope": [1.1, 1.0, 1.0], "offset": [0.0, 0.0, 0.0],
+                                                             "power": [1.0, 1.0, 1.0], "sat": 0.5}
+        # The Colour section shows the grade, and an edit there is one grade command.
+        h.select([p])
+        h.refresh()
+        rows = h.section("image_color").grade
+        assert rows.name == p and rows.sat.read() == 0.5 and rows.fields["slope"][0].read() == 1.1
+        rows.fields["offset"][2].write(0.05)
+        rows._commit("offset")
+        assert h.session.scene.get_node(p).attrs["cdl"]["offset"] == [0.0, 0.0, 0.05]
+        assert h.session.scene.get_node(p).attrs["cdl"]["sat"] == 0.5, "the other values stay"
+        h.undo()
+        h.run("ocio.clear_grade", [e, p])
+        assert "cdl" not in h.session.scene.get_node(p).attrs and not h.session.scene.get_node(p).attrs.get(
+            "grade_space")
+        assert _shown(h, p).handle.key == plain_png and _red(_shown(h, e).pixmap().toImage()) == plain_exr
+        h.undo()
+        assert h.session.scene.get_node(p).attrs["cdl"]["sat"] == 0.5, "undoable"
+        try:
+            h.run("ocio.set_grade", [p], slope="red")
+            raise AssertionError("a bad slope should be refused")
+        except Exception as exc:  # noqa: BLE001
+            assert "three numbers" in str(exc)
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_backdrops_pass_their_look_to_the_images_inside():
+    """A backdrop's grade and LUT go to the images inside it that set none of their own: on
+    joining, on leaving, through nested backdrops (the nearest wins), and for EXRs and PNGs alike."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from PySide6.QtGui import QImage
+
+    warm_cube = _write_cube("backdrop_warm.cube", _warm)
+    cool_cube = _write_cube("backdrop_cool.cube", _cool)
+    exr = _write_exr("backdrop.exr")
+    png = _write_picture("backdrop.png")
+    source = _pixels(QImage(str(png)))
+    h = make()
+    try:
+        _fresh(h)
+        h.run("ocio.set", input="ACEScg")
+        e = h.run("image.import_image", exr.as_posix(), [0.0, 0.0], embed=False)
+        p = h.run("image.import_image", png.as_posix(), [300.0, 0.0], embed=False)
+        h.refresh()
+        plain_exr, plain_png = _red(_shown(h, e).pixmap().toImage()), _shown(h, p).handle.key
+        graded = {"slope": [1.3, 1.0, 0.8]}
+
+        shot = h.run("backdrops.wrap", [e, p], title="Shot 010")
+        assert h.session.scene.get_node(e).parent == shot
+        h.run("ocio.set_grade", [shot], slope=graded["slope"])
+        assert h.session.scene.get_node(shot).attrs["cdl"]["slope"] == [1.3, 1.0, 0.8]
+        assert "cdl" not in h.session.scene.get_node(e).attrs, "the images themselves don't change"
+        graded_exr = _red(_shown(h, e).pixmap().toImage())
+        assert graded_exr != plain_exr, "the EXR inside takes the backdrop's grade"
+        graded_png = _pixels(_shown(h, p).pixmap().toImage())
+        assert _opaque_diff(graded_png, source) > 3, "so does the PNG"
+        found = h.run("ocio.image_color", p)
+        assert found["grade_from"] == "backdrop “Shot 010”", found
+        assert "from backdrop “Shot 010”" in found["text"], found["text"]
+
+        # The same grade set on the image itself gives the same pixels (same colour key).
+        h.run("ocio.set_grade", [p], slope=graded["slope"])
+        assert _opaque_diff(_pixels(_shown(h, p).pixmap().toImage()), graded_png) == 0
+        h.run("ocio.set_grade", [p], slope=[1.0, 1.0, 1.0])  # an identity grade is no grade: inherits again
+        assert "cdl" not in h.session.scene.get_node(p).attrs
+
+        # Its own setting wins: a LUT on the backdrop, "none" on the PNG.
+        h.run("ocio.set_image_color", [shot], lut=str(warm_cube))
+        assert os.path.basename(h.run("ocio.image_color", e)["lut"]) == "backdrop_warm.cube"
+        assert "backdrop_warm.cube (from backdrop" in h.run("ocio.image_color", e)["text"]
+        h.run("ocio.set_image_color", [p], lut="none")
+        assert h.run("ocio.image_color", p)["lut"] == "", "an image can opt out of the backdrop's LUT"
+        try:
+            h.run("ocio.set_image_color", [shot], role="scene")
+            raise AssertionError("a backdrop has no role")
+        except Exception as exc:  # noqa: BLE001
+            assert "not a role" in str(exc)
+
+        # Nested: the nearest backdrop with a grade wins; the LUT still comes from the outer one.
+        inner = h.run("backdrops.wrap", [e], title="Plate")
+        assert h.session.scene.get_node(inner).parent == shot
+        h.run("ocio.set_grade", [inner], sat=0.0)
+        found = h.run("ocio.image_color", e)
+        assert found["grade"]["sat"] == 0.0 and found["grade_from"] == "backdrop “Plate”", found
+        assert found["lut_from"] == "backdrop “Shot 010”"
+        assert h.run("ocio.image_color", p)["grade"]["slope"] == [1.3, 1.0, 0.8], "its sibling keeps the outer grade"
+
+        # Leaving the backdrops leaves the look behind.
+        h.run("backdrops.release", [e])
+        h.run("backdrops.release", [e])
+        assert h.session.scene.get_node(e).parent is None
+        assert _red(_shown(h, e).pixmap().toImage()) == plain_exr
+        assert h.run("ocio.image_color", e)["grade"] is None
+        h.run("backdrops.adopt", shot, [e])
+        assert _red(_shown(h, e).pixmap().toImage()) != plain_exr, "joining again takes it again"
+
+        # Clearing the backdrop's look recolours what's inside; undo brings it back.
+        h.run("ocio.clear_grade", [shot])
+        h.run("ocio.set_image_color", [shot, p], lut="")
+        assert _shown(h, p).handle.key == plain_png, "no look left: the PNG is as it was"
+        h.undo()
+        h.undo()
+        assert h.run("ocio.image_color", p)["grade"]["slope"] == [1.3, 1.0, 0.8]
+
+        # The Colour section of a backdrop: its LUT and grade, no role or input.
+        h.select([shot])
+        h.refresh()
+        section = h.section("image_color")
+        assert section.grade.name == shot and section.grade.fields["slope"][0].read() == 1.3
+        assert section.form.isRowVisible(section.lut) and not section.form.isRowVisible(section.role)
+        assert "2 images inside" in section.why.text(), section.why.text()
+
+        # Colour tags say the image is graded.
+        from pixelref.builtins.ocio.ui import ColorTags
+
+        tags = next(fn.__self__ for _order, fn in h.app.overlay_painters()
+                    if isinstance(getattr(fn, "__self__", None), ColorTags))
+        h.run("ocio.toggle_tags")
+        try:
+            assert "CDL" in tags.text_for(p) and "CDL" in tags.text_for(e), (tags.text_for(p), tags.text_for(e))
+        finally:
+            h.run("ocio.toggle_tags")
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_board_rules_pick_input_and_role_by_file_name():
+    """Board rules: a file-name pattern sets the input colour space and / or role, before the
+    board's default and the config's file rules; the first match wins and an image's own setting
+    still wins. Saved with the board; edited in the Colour Rules dialog."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio import config as cfg
+
+    rule = cfg.Rule("*_cct.*", "ACEScct")
+    assert rule.matches("D:/shots/a/plate_cct.exr") and rule.matches("plate_CCT.EXR"), "case-insensitive"
+    assert not rule.matches("cct.exr") and not rule.matches("")
+    folder = cfg.Rule("plates/*", role="scene")
+    assert folder.matches("D:\\work\\plates\\x.png") and not folder.matches("D:/work/other/x.png")
+    assert cfg.parse_rules('[{"pattern": "*.x"}, {"colorspace": "ACEScg"}, "junk"]') == (), "incomplete rules drop"
+    assert cfg.parse_rules("not json") == ()
+
+    exr = _write_exr("plate_cct.exr")
+    other = _write_exr("plate_other.exr")
+    png = _write_picture("concept_scene.png")
+    h = make()
+    try:
+        api = _fresh(h)
+        h.run("ocio.set", input="ACEScg")
+        e = h.run("image.import_image", exr.as_posix(), [0.0, 0.0], embed=False)
+        o = h.run("image.import_image", other.as_posix(), [0.0, 200.0], embed=False)
+        p = h.run("image.import_image", png.as_posix(), [300.0, 0.0], embed=False)
+        h.refresh()
+        before = _red(_shown(h, e).pixmap().toImage())
+        assert h.run("ocio.image_color", p)["role"] == "display"
+
+        h.run("ocio.set_rules", [{"pattern": "*_cct.*", "colorspace": "ACEScct"},
+                                 {"pattern": "*_scene.*", "role": "scene"},
+                                 {"pattern": "plate_*", "colorspace": "Linear Rec.2020"}])
+        assert [r["pattern"] for r in h.run("ocio.rules")] == ["*_cct.*", "*_scene.*", "plate_*"]
+        found = h.run("ocio.image_color", e)
+        assert found["input"] == "ACEScct", "the first matching rule wins"
+        assert "board rule \u201c*_cct.*\u201d" in found["text"], found["text"]
+        assert _red(_shown(h, e).pixmap().toImage()) == _reference(0.18, "ACEScct") != before
+        assert h.run("ocio.image_color", o)["input"] == "Linear Rec.2020", "before the board's default input"
+        found = h.run("ocio.image_color", p)
+        assert found["role"] == "scene" and "board rule \u201c*_scene.*\u201d" in found["text"], found["text"]
+
+        h.run("ocio.set_image_color", [e], colorspace="ACEScg")
+        assert h.run("ocio.image_color", e)["input"] == "ACEScg", "an image's own setting wins"
+        h.run("ocio.set_image_color", [p], role="display")
+        assert h.run("ocio.image_color", p)["role"] == "display"
+
+        for bad, words in (([{"pattern": "*.x", "colorspace": "Nope"}], "no colour space"),
+                           ([{"pattern": "*.x", "role": "other"}], "scene or display"),
+                           ([{"colorspace": "ACEScg"}], "needs a pattern"), ("[1", "must be a list")):
+            try:
+                h.run("ocio.set_rules", bad)
+                raise AssertionError(f"{bad!r} should be refused")
+            except Exception as exc:  # noqa: BLE001
+                assert words in str(exc), (bad, exc)
+
+        # Saved with the board (and undoable there), like the other colour settings.
+        h.run("ocio.save_with_board", True)
+        assert "*_cct.*" in h.session.scene.plugin_data["ocio"]["rules"]
+        h.run("ocio.set_rules", [])
+        assert h.run("ocio.rules") == [] and h.run("ocio.image_color", o)["input"] == "ACEScg"
+        h.undo()
+        assert len(h.run("ocio.rules")) == 3, "undone"
+
+        # The dialog: the board's rules as rows; OK applies what the rows say.
+        from pixelref.builtins.ocio.rules_ui import RulesDialog
+
+        from pixelref.builtins.ocio.ui import ColorPanel
+
+        h.select([])
+        h.refresh()
+        dialog = RulesDialog(h.inspector.findChildren(ColorPanel)[0].ui)
+        assert [r["pattern"] for r in dialog.rules()] == ["*_cct.*", "*_scene.*", "plate_*"]
+        dialog.table.selectRow(2)
+        dialog.move(-1)
+        assert [r["pattern"] for r in dialog.rules()] == ["*_cct.*", "plate_*", "*_scene.*"]
+        row = dialog.add()
+        dialog.table.cellWidget(row, 0).setText("*.dpx")
+        dialog.table.cellWidget(row, 2).set_value("ACEScct")
+        dialog.table.selectRow(0)
+        dialog.remove()
+        dialog.apply()
+        dialog.deleteLater()
+        assert h.run("ocio.rules") == [{"pattern": "plate_*", "colorspace": "Linear Rec.2020"},
+                                       {"pattern": "*_scene.*", "role": "scene"},
+                                       {"pattern": "*.dpx", "colorspace": "ACEScct"}]
+        assert h.run("ocio.image_color", e)["input"] == "ACEScg", "still its own"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_context_variables_resolve_per_shot_luts():
+    """OCIO context variables: the board's ($SHOT…) resolve a LUT path per shot; a backdrop's
+    override them for the images inside it (the nearest wins); EXRs and PNGs alike."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio import config as cfg
+
+    assert cfg.context_pairs({"SHOT": "010", "bad name": "x", "EMPTY": ""}) == (("SHOT", "010"),)
+    assert cfg.expand_path("/luts/$SHOT/${SEQ}_x.cube", {"SHOT": "010", "SEQ": "ab"}).replace("\\", "/") \
+        .endswith("/luts/010/ab_x.cube")
+    warm = _write_cube("shots/lut_010.cube", _warm)
+    cool = _write_cube("shots/lut_020.cube", _cool)
+    pattern = str(warm.parent / "lut_$SHOT.cube")
+    exr = _write_exr("shot_plate.exr")
+    png = _write_picture("shot_ref.png")
+    h = make()
+    try:
+        _fresh(h)
+        h.run("ocio.set", input="ACEScg", lut_on_display=True)
+        e = h.run("image.import_image", exr.as_posix(), [0.0, 0.0], embed=False)
+        e2 = h.run("image.import_image", exr.as_posix(), [0.0, 300.0], embed=False)
+        p = h.run("image.import_image", png.as_posix(), [300.0, 0.0], embed=False)
+        h.refresh()
+        h.run("ocio.set_context", SHOT="010")
+        h.run("ocio.set", lut=pattern)
+        assert h.run("ocio.context") == {"SHOT": "010"}
+        assert h.service("color").error == "", h.service("color").error
+        assert os.path.basename(h.run("ocio.image_color", e)["lut"]) == "lut_010.cube"
+        want_warm = _lut_reference(0.18, "ACEScg", warm, "after_view")
+        assert abs(_red(_shown(h, e).pixmap().toImage()) - want_warm) <= 1
+
+        shot = h.run("backdrops.wrap", [e, p], title="Shot 020")
+        h.run("ocio.set_context", nodes=[shot], SHOT="020")
+        assert h.session.scene.get_node(shot).attrs["ocio_context"] == {"SHOT": "020"}
+        assert h.run("ocio.context", [e]) == {"SHOT": "020"}, "the backdrop's wins over the board's"
+        assert os.path.basename(h.run("ocio.image_color", e)["lut"]) == "lut_020.cube"
+        want_cool = _lut_reference(0.18, "ACEScg", cool, "after_view")
+        assert want_cool != want_warm
+        assert abs(_red(_shown(h, e).pixmap().toImage()) - want_cool) <= 1, "the EXR inside: shot 020's LUT"
+        assert abs(_red(_shown(h, e2).pixmap().toImage()) - want_warm) <= 1, "the one outside: still 010's"
+        assert os.path.basename(h.run("ocio.image_color", p)["lut"]) == "lut_020.cube", "PNGs too"
+
+        # Nested: an inner backdrop adds its own variables; the nearest wins a shared name.
+        inner = h.run("backdrops.wrap", [e], title="Plate")
+        h.run("ocio.set_context", nodes=[inner], SEQ="ab")
+        assert h.run("ocio.context", [e]) == {"SHOT": "020", "SEQ": "ab"}
+        h.run("ocio.set_context", nodes=[inner], SHOT="010")
+        assert os.path.basename(h.run("ocio.image_color", e)["lut"]) == "lut_010.cube"
+        assert abs(_red(_shown(h, e).pixmap().toImage()) - want_warm) <= 1
+
+        # Removing variables; refusing images; a missing shot LUT is reported, not fatal.
+        h.run("ocio.set_context", {}, nodes=[inner])
+        assert "ocio_context" not in h.session.scene.get_node(inner).attrs
+        try:
+            h.run("ocio.set_context", nodes=[e2], SHOT="030")
+            raise AssertionError("context variables go on backdrops")
+        except Exception as exc:  # noqa: BLE001
+            assert "backdrops" in str(exc)
+        h.run("ocio.set_context", SHOT="999")
+        assert "lut_999.cube" in h.service("color").error and h.run("ocio.image_color", e2)["lut"] == ""
+        assert os.path.basename(h.run("ocio.image_color", e)["lut"]) == "lut_020.cube", "inside: still 020"
+        h.run("ocio.set_context", {})
+        assert h.run("ocio.context") == {}
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_plugins_contribute_presets_and_rules():
+    """Studio plugins add colour presets (color.presets) and board rules (color.rules): shown as
+    theirs, after the board's own rules; gone with the plugin."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    exr = _write_exr("studio_cct.exr")
+    h = make()
+    try:
+        _fresh(h)
+        extensions = h.session.extensions
+        presets = extensions.contribute("color.presets", lambda: {"Show (Raw)": {"mode": "ocio", "view": "Raw", "apply_view_to": "all"}},
+                                        plugin="show_tools")
+        rules = extensions.contribute("color.rules", [{"pattern": "*_cct.*", "colorspace": "ACEScct"},
+                                                      {"pattern": "*.exr", "colorspace": "Linear Rec.2020"}],
+                                      plugin="show_tools")
+        broken = extensions.contribute("color.rules", lambda: 1 / 0, plugin="broken")
+        try:
+            found = {p["name"]: p for p in h.run("ocio.presets")}
+            assert found["Show (Raw)"]["source"] == "plugin:show_tools", found["Show (Raw)"]
+            h.run("ocio.preset_apply", "Show (Raw)")
+            assert h.service("color").display().view == "Raw" and h.service("color").current_preset() == "Show (Raw)"
+            h.run("ocio.preset_apply", "ACES (default view)")
+
+            e = h.run("image.import_image", exr.as_posix(), [0.0, 0.0], embed=False)
+            assert h.run("ocio.rules") == [{"pattern": "*_cct.*", "colorspace": "ACEScct", "source": "show_tools"},
+                                           {"pattern": "*.exr", "colorspace": "Linear Rec.2020",
+                                            "source": "show_tools"}]
+            assert h.run("ocio.image_color", e)["input"] == "ACEScct"
+            h.run("ocio.set_rules", [{"pattern": "studio_*", "colorspace": "ACEScg"}])
+            assert h.run("ocio.image_color", e)["input"] == "ACEScg", "the board's own rules come first"
+            assert h.run("ocio.rules")[0] == {"pattern": "studio_*", "colorspace": "ACEScg"}
+            h.run("ocio.set_rules", [])
+            assert h.run("ocio.rules")[0]["source"] == "show_tools", "set_rules leaves the plugins' alone"
+        finally:
+            for item in (presets, rules, broken):
+                item.dispose()
+        assert "Show (Raw)" not in {p["name"] for p in h.run("ocio.presets")}, "gone with the plugin"
+        assert h.run("ocio.rules") == []
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_context_fields_in_the_colour_panel_and_backdrop_section():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio.rules_ui import context_text, parse_context
+    from pixelref.builtins.ocio.ui import ColorPanel
+
+    assert parse_context("SHOT=010, $SEQ = ab\nEMPTY=") == {"SHOT": "010", "SEQ": "ab", "EMPTY": ""}
+    assert context_text({"SEQ": "ab", "SHOT": "010"}) == "SEQ=ab, SHOT=010"
+    for bad in ("SHOT", "1X=2"):
+        try:
+            parse_context(bad)
+            raise AssertionError(f"{bad!r} should be refused")
+        except ValueError:
+            pass
+    h = make()
+    try:
+        _fresh(h)
+        h.run("ocio.set_context", SHOT="010")
+        h.select([])
+        h.refresh()
+        panel = h.inspector.findChildren(ColorPanel)[0]
+        panel._shown = None
+        panel.refresh()
+        assert panel.context_label.text() == "SHOT=010" and panel.form.isRowVisible(panel.context_row)
+        image = h.add_image("ctx_img", 0, 0)
+        shot = h.run("backdrops.wrap", [image], title="Shot")
+        h.select([shot])
+        h.refresh()
+        section = h.section("image_color")
+        assert section.form.isRowVisible(section.context) and section.context.text() == ""
+        section.context.setText("SHOT=020, SEQ=ab")
+        section.context.editingFinished.emit()
+        assert h.session.scene.get_node(shot).attrs["ocio_context"] == {"SEQ": "ab", "SHOT": "020"}
+        assert h.run("ocio.context", [image]) == {"SEQ": "ab", "SHOT": "020"}
+        section.context.setText("nonsense")
+        section.context.editingFinished.emit()
+        assert h.session.scene.get_node(shot).attrs["ocio_context"] == {"SEQ": "ab", "SHOT": "020"}, "kept"
+        assert section.context.text() == "SEQ=ab, SHOT=020", "put back"
+        h.select([image])
+        h.refresh()
+        assert not h.section("image_color").form.isRowVisible(h.section("image_color").context), "images: no field"
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_view_changes_reapply_instead_of_decoding_again():
+    """A view (or grade) change puts the stored pixels through the new colour: the file isn't
+    decoded again, and the result matches a fresh decode within a level."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.exr import decode
+    from pixelref.builtins.image.ui import STORED
+
+    exr = _write_exr("reapply.exr")
+    png = _write_picture("reapply.png")
+    h = make()
+    try:
+        _fresh(h)
+        h.run("ocio.set", input="ACEScg")
+        e = h.run("image.import_image", exr.as_posix(), [0.0, 0.0], embed=False)
+        p = h.run("image.import_image", png.as_posix(), [300.0, 0.0], embed=False)
+        h.refresh()
+        _shown(h, e).pixmap()
+        _shown(h, p).pixmap()
+        h.run("ocio.set_grade", [p], slope=[1.1, 1.0, 1.0])  # an sRGB PNG on an sRGB view: managed once graded
+        h.refresh()
+        _shown(h, p).pixmap()
+        float_reads, stored_reads = decode.FLOATS.reads, STORED.reads
+        h.run("ocio.set", view="Raw")
+        h.run("ocio.clear_grade", [p])
+        h.run("ocio.set_grade", [p], slope=[1.0, 1.0, 1.0001])
+        h.refresh()
+        raw_exr, raw_png = _pixels(_shown(h, e).pixmap().toImage()), _pixels(_shown(h, p).pixmap().toImage())
+        h.run("ocio.set_grade", [p], slope=[1.2, 1.0, 0.9])
+        h.refresh()
+        graded_png = _pixels(_shown(h, p).pixmap().toImage())
+        assert decode.FLOATS.reads == float_reads, "the EXR's float pixels were kept"
+        assert STORED.reads == stored_reads, "the PNG wasn't decoded again"
+        # The same as decoding afresh.
+        STORED.clear()
+        decode.FLOATS.clear()
+        h.run("ocio.set_grade", [p], slope=[1.0, 1.0, 1.0001])
+        h.refresh()
+        assert STORED.reads > stored_reads
+        assert _opaque_diff(_pixels(_shown(h, p).pixmap().toImage()), raw_png) <= 1
+        assert _opaque_diff(_pixels(_shown(h, e).pixmap().toImage()), raw_exr) <= 1
+        assert _opaque_diff(graded_png, raw_png) > 1, "the grade showed"
     finally:
         _fresh(h)
         h.close()

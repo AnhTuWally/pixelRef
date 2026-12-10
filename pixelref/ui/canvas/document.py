@@ -74,6 +74,9 @@ class CanvasDocument:
         self.node_uis: dict[str, NodeTypeUI] = {}
         # canvas.item_hooks contributions: hook(item, node) after every item is (re)built
         self.rendering_final = 0  # > 0 while render_items(final=True) runs (see there)
+        # () -> QColorSpace | None: the colour space the board's pixels are in, tagged on rendered
+        # images (exports) when it isn't plain sRGB. Set by colour management (the ocio plugin).
+        self.output_color_space: Any = None
         self.item_hooks: list[Callable[[Any, dict[str, Any]], None]] = []
         self._signatures: dict[str, tuple[Any, ...]] = {}
         # Counts everything that can change what overlays show of the items: a refresh, an item moved
@@ -943,6 +946,18 @@ class CanvasDocument:
             painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
             self.scene.render(painter, QRectF(0, 0, image.width(), image.height()), bounds)
             painter.end()
+        return self.tag_output(image)
+
+    def tag_output(self, image: QImage) -> QImage:
+        """``image`` (a render of the board) tagged with the colour space its pixels are in
+        (``output_color_space``), so files written from it carry that ICC profile."""
+        hook = self.output_color_space
+        try:
+            space = hook() if hook is not None else None
+        except Exception:  # noqa: BLE001  (a render never fails over its colour tag)
+            space = None
+        if space is not None and space.isValid():
+            image.setColorSpace(space)
         return image
 
     @contextmanager

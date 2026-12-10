@@ -879,3 +879,34 @@ def test_first_save_of_a_fresh_session_registers_the_file_in_the_files_panel():
         assert h.service("files").open_files_list().count(key) == 1
     finally:
         h.close()
+
+
+def test_saving_waits_out_a_reader_holding_the_file():
+    """Windows refuses to replace a file another process has open (a virus scanner, the indexer, our
+    own thumbnail reader): the save retries for a moment instead of failing with "Access is denied"."""
+    import os
+    from pixelref.core import scene_file as sf
+    target = tmp_dir() / "busy.pxref"
+    real, calls = os.replace, []
+
+    def busy_twice(source, destination):
+        if Path(destination) == target:
+            calls.append(source)
+            if len(calls) <= 2:
+                raise PermissionError(5, "Access is denied")
+        real(source, destination)
+
+    h = make()
+    saved = sf.RETRY_REPLACE, sf.time.sleep
+    try:
+        h.add_image("Img", 0, 0, 300, 200)
+        assert h.save_to(target)
+        h.add_image("Second", 400, 0, 100, 100)
+        sf.RETRY_REPLACE, sf.time.sleep, sf.os.replace = True, (lambda _s: None), busy_twice
+        assert h.save_to(target), "a board save (the snapshot writer) retries too"
+    finally:
+        sf.RETRY_REPLACE, sf.time.sleep = saved
+        sf.os.replace = real
+        h.close()
+    assert len(calls) == 3 and "Second" in target.read_text(encoding="utf-8")
+    assert not target.with_name("busy.pxref.tmp").exists()

@@ -24,11 +24,12 @@ from typing import Any
 
 log = logging.getLogger(__name__)
 
-FIELDS = ("mode", "config", "display", "view", "look", "lut", "lut_mode", "lut_space")
+FIELDS = ("mode", "config", "display", "view", "look", "lut", "lut_mode", "lut_space", "apply_view_to",
+          "lut_on_display")
 ENV = "PIXELREF_COLOR_PRESETS"
 PREFS_KEY = "presets"
 DEFAULTS = {"mode": "ocio", "config": "", "display": "", "view": "", "look": "", "lut": "",
-            "lut_mode": "after_view", "lut_space": ""}
+            "lut_mode": "after_view", "lut_space": "", "apply_view_to": "scene", "lut_on_display": ""}
 
 BUILTIN: tuple[tuple[str, dict[str, str]], ...] = (
     ("sRGB curve", {"mode": "builtin"}),
@@ -107,13 +108,34 @@ def write_user(prefs: Any, presets: dict[str, dict[str, str]]) -> None:
     prefs.setValue(PREFS_KEY, json.dumps(presets, sort_keys=True))
 
 
-def all_presets(prefs: Any) -> list[Preset]:
-    """Every preset, built-ins first; a later source replaces an earlier one of the same name
-    (in the earlier one's place)."""
+def contributed_presets(contributions: Any) -> list[tuple[str, dict[str, dict[str, str]]]]:
+    """(source, {name: values}) of ``color.presets`` contributions: (plugin id, value) pairs whose value
+    is ``{name: {field: value}}``, a list of :class:`Preset`, or a callable returning either. The
+    source is ``"plugin:<id>"``; a contribution that fails is logged and left out."""
+    found = []
+    for plugin, value in contributions:
+        try:
+            value = value() if callable(value) else value
+        except Exception:  # noqa: BLE001
+            log.exception("Colour presets of plugin %s failed", plugin)
+            continue
+        if isinstance(value, (list, tuple)):
+            value = {p.name: dict(p.values) for p in value if isinstance(p, Preset)}
+        if isinstance(value, dict):
+            presets = {str(name): clean(values) for name, values in value.items() if clean(values)}
+            if presets:
+                found.append((f"plugin:{plugin or '?'}", presets))
+    return found
+
+
+def all_presets(prefs: Any, contributed: Any = ()) -> list[Preset]:
+    """Every preset, built-ins first, then plugins' (``contributed``: see :func:`contributed_presets`),
+    the studio file's and yours; a later source replaces an earlier one of the same name (in the
+    earlier one's place)."""
     found: dict[str, Preset] = {}
     for name, values in BUILTIN:
         found[name] = Preset(name, "builtin", dict(values))
-    for source, presets in (("studio", read_studio()), ("user", read_user(prefs))):
+    for source, presets in (*contributed, ("studio", read_studio()), ("user", read_user(prefs))):
         for name, values in presets.items():
             found[name] = Preset(name, source, values)
     return list(found.values())

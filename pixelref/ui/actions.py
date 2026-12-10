@@ -221,7 +221,9 @@ def press_key(sequence: str) -> str:
         key, modifiers = combination.key().value, combination.keyboardModifiers()
         if modifiers & Qt.ShiftModifier and (key in _SHIFTED or key in _SHIFTED_SYMBOLS):
             key = _SHIFTED.get(key, key)
-            modifiers &= ~Qt.ShiftModifier
+            # (not ``modifiers &= ~Qt.ShiftModifier``: PySide6 inverts the flag to no modifiers at all,
+            # which dropped Ctrl and Alt too and made Ctrl+Shift+1 the same press as "!")
+            modifiers = Qt.KeyboardModifier(modifiers.value & ~Qt.ShiftModifier.value)
         combinations.append(QKeyCombination(modifiers, Qt.Key(key)))
     return QKeySequence(*combinations).toString(QKeySequence.SequenceFormat.PortableText)
 

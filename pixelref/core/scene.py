@@ -32,6 +32,13 @@ _MAGIC_MIME = (
     (b"II*\x00", "image/tiff"),
     (b"MM\x00*", "image/tiff"),
     (b"\x76\x2f\x31\x01", "image/x-exr"),
+    (b"#?RADIANCE", "image/vnd.radiance"),
+    (b"#?RGBE", "image/vnd.radiance"),
+    (b"PF\n", "image/x-portable-floatmap"),
+    (b"Pf\n", "image/x-portable-floatmap"),
+    (b"SDPX", "image/x-dpx"),
+    (b"XPDS", "image/x-dpx"),
+    (b"\x80\x2a\x5f\xd7", "image/x-cineon"),
 )
 
 

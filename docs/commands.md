@@ -283,7 +283,7 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `color_picker.apply_color(color: Any, nodes: Any = None)` | `apply_color` | yes | Recolor text, shapes, strokes and drawings ([r, g, b] or "#rrggbb"). |
-| `color_picker.copy_color(fmt: str = 'hex')` |  |  | Copy the picked colour as "hex" (#RRGGBB), "rgb" (rgb(r, g, b)) or "hsv" (hsv(h, s%, v%)). |
+| `color_picker.copy_color(fmt: str = 'hex')` |  |  | Copy the picked colour as "hex" (#RRGGBB), "rgb" (rgb(r, g, b)), "hsv" (hsv(h, s%, v%)) or |
 | `color_picker.pick_screen()` | `pick_screen_color` |  | Pick a colour anywhere on the screen, outside pixelRef too (Ctrl+Alt+I); Esc cancels. |
 
 ## color_popover
@@ -669,8 +669,13 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `ocio.add_lut_effect()` |  |  | Add a LUT (.cube) effect to the selected images: pick the LUT file. |
+| `ocio.clear_grade(nodes: Any = None)` |  | yes | Remove the CDL grade of images or backdrops (default: the selection). |
 | `ocio.colorspaces()` |  |  | The colour spaces of the OCIO config in effect. |
+| `ocio.context(nodes: Any = None)` | `color_context` |  | The OCIO context variables in effect: the board's, or with nodes (one image or backdrop) |
 | `ocio.displays()` |  |  | The displays of the OCIO config in effect and their views. |
+| `ocio.edit_context()` |  |  | Ask for the board's OCIO context variables ($SHOT…). |
+| `ocio.edit_rules()` |  |  | Open the Colour Rules dialog (input colour space and role by file name). |
+| `ocio.image_color(node: str)` |  |  | How colour management treats an image: its role and why, input colour space, LUT, its |
 | `ocio.info()` | `color_info` |  | The colour settings in effect, where they come from, and the display shown. |
 | `ocio.install_support()` |  |  | Install the opencolorio and numpy Python packages colour management needs (in the background). |
 | `ocio.looks()` |  |  | The looks of the OCIO config in effect. |
@@ -683,12 +688,18 @@ the rest also work headless (batch mode, scripts).
 | `ocio.preset_save(name: str)` |  |  | Save the colour settings in effect as your preset ``name`` (replacing one of that name). |
 | `ocio.presets()` |  |  | The colour presets (built-in, the studio's $PIXELREF_COLOR_PRESETS, yours), the current one marked. |
 | `ocio.reload()` |  |  | Read the OCIO config and LUT files again (after editing them). |
+| `ocio.rules()` | `color_rules` |  | The board rules in effect, in the order they're tried: pattern (a glob on the file name, |
+| `ocio.sample(node: str, x: int, y: int)` | `color_sample` |  | The stored value of an image pixel (x, y in its own pixels from the top-left): in the |
 | `ocio.save_preset_as()` |  |  | Save the colour settings in effect as a named preset. |
 | `ocio.save_with_board(on: bool = True)` |  | yes | Save the colour settings with this board (on) or use your preferences (off). |
-| `ocio.set(mode: str \| None = None, config: str \| None = None, display: str \| None = None, view: str \| None = None, look: str \| None = None, input: str \| None = None, lut: str \| None = None, lut_mode: str \| None = None, lut_space: str \| None = None)` | `color_set` | yes | Change how EXRs are shown: mode ("builtin" sRGB or "ocio"), config (a path, "ocio://…", |
+| `ocio.set(mode: str \| None = None, config: str \| None = None, display: str \| None = None, view: str \| None = None, look: str \| None = None, input: str \| None = None, lut: str \| None = None, lut_mode: str \| None = None, lut_space: str \| None = None, apply_view_to: str \| None = None, lut_on_display: bool \| None = None)` | `color_set` | yes | Change how EXRs are shown: mode ("builtin" sRGB or "ocio"), config (a path, "ocio://…", |
+| `ocio.set_context(variables: Any = None, nodes: Any = None, **named: str)` | `color_set_context` | yes | Set OCIO context variables, e.g. set_context(SHOT="010"): a LUT path or the config can |
+| `ocio.set_grade(nodes: Any = None, slope: Any = None, offset: Any = None, power: Any = None, sat: float \| None = None, space: str \| None = None, file: str \| None = None)` | `color_grade` | yes | Grade images (and backdrops: everything inside them) with an ASC CDL: slope, offset and |
+| `ocio.set_image_color(nodes: Any = None, role: str \| None = None, colorspace: str \| None = None, lut: str \| None = None, lut_mode: str \| None = None, lut_space: str \| None = None)` | `color_set_image` | yes | Change how images (any format) are colour-managed: role ("auto", "scene": through the |
+| `ocio.set_rules(rules: Any)` | `color_set_rules` | yes | Replace the board's own rules: a list of {"pattern": "*_logc4.*", "colorspace": "ARRI LogC4", |
 | `ocio.show_settings()` |  |  | Show the Colour panel: the Attribute Editor with nothing selected. |
 | `ocio.toggle()` |  |  | Switch EXR images between the built-in sRGB view and OCIO colour management. |
-| `ocio.toggle_tags()` |  |  | Show or hide the input colour space and LUT on each colour-managed EXR. |
+| `ocio.toggle_tags()` |  |  | Show or hide the colour role, input colour space and LUT on each colour-managed image. |
 
 ## order
 

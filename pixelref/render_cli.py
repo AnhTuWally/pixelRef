@@ -6,6 +6,7 @@
                                          [--ocio CONFIG] [--display D] [--view V] [--look L]
                                          [--input-colorspace CS] [--builtin-color]
                                          [--color-preset NAME] [--lut FILE] [--lut-mode M] [--lut-space CS]
+                                         [--apply-view-to scene|all] [--lut-on-display]
 
 Each ``--inputs`` JSON file is one sheet (named after the file unless it says ``"file"``); a
 ``--sheets`` file (JSON, CSV or TSV) holds many; ``--folder`` makes a sheet of each folder in it.
@@ -52,7 +53,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", metavar="PATTERN",
                    help="file names for sheets without one: {{Field}} words, {{#}} the sheet's number")
     p.add_argument("--check", action="store_true", help="only check the inputs; render nothing")
-    color = p.add_argument_group("colour (EXR images; this run only)")
+    color = p.add_argument_group("colour (this run only)")
     color.add_argument("--ocio", metavar="CONFIG",
                        help="render EXRs through this OCIO config (a path or ocio://…; \"\" = $OCIO or the built-in one)")
     color.add_argument("--display", metavar="NAME", help="the OCIO display")
@@ -67,6 +68,11 @@ def parser() -> argparse.ArgumentParser:
     color.add_argument("--lut-mode", choices=("after_view", "replace_view"),
                        help="after_view: on top of the OCIO view; replace_view: from --lut-space through the LUT")
     color.add_argument("--lut-space", metavar="NAME", help="the colour space a replace_view LUT expects")
+    color.add_argument("--apply-view-to", choices=("scene", "all"),
+                       help="scene: EXRs and other scene images go through the view (photos and PNGs as they are); "
+                            "all: every image")
+    color.add_argument("--lut-on-display", action="store_true", default=None,
+                       help="the board's LUT grades display images (photos, PNGs) too")
     return p
 
 
@@ -74,7 +80,9 @@ def set_color(run: Any, args: argparse.Namespace) -> str:
     """Apply the colour options; returns a line saying which view EXRs render through ("" if none given)."""
     given = {"config": args.ocio, "display": args.display, "view": args.view, "look": args.look,
              "input": args.input_colorspace, "lut": getattr(args, "lut", None),
-             "lut_mode": getattr(args, "lut_mode", None), "lut_space": getattr(args, "lut_space", None)}
+             "lut_mode": getattr(args, "lut_mode", None), "lut_space": getattr(args, "lut_space", None),
+             "apply_view_to": getattr(args, "apply_view_to", None),
+             "lut_on_display": getattr(args, "lut_on_display", None)}
     preset = getattr(args, "color_preset", None)
     if args.builtin_color:
         if any(v is not None for v in given.values()) or preset:
@@ -103,7 +111,8 @@ def set_color(run: Any, args: argparse.Namespace) -> str:
         raise ValueError(info["error"])
     return f"colour: OCIO {info['config_used']} · {info['display_used']} / {info['view_used']}" + (
         f" · look {info['look']}" if info.get("look") else "") + (
-        f" · LUT {info['lut_used']}" if info.get("lut_used") else "")
+        f" · LUT {info['lut_used']}" if info.get("lut_used") else "") + (
+        " · view on all images" if info.get("apply_view_to") == "all" else "")
 
 
 def collect_sheets(run: Any, args: argparse.Namespace) -> list[dict[str, Any]]:

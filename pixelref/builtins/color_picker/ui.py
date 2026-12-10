@@ -29,10 +29,12 @@ def hsv_text(color: QColor) -> str:
 COLOR_FORMATS = {"hex": lambda c: c.name().upper(), "rgb": rgb_text, "hsv": hsv_text}
 
 
-def paint_loupe(painter: QPainter, image: QImage, pos: QPoint, width: int, height: int, color: QColor) -> None:
+def paint_loupe(painter: QPainter, image: QImage, pos: QPoint, width: int, height: int, color: QColor,
+                source: str = "") -> None:
     """Magnifier next to ``pos``: enlarged pixels of ``image`` (a picture of the area
     ``width`` × ``height``, at its device pixel ratio), the centre one outlined, plus a
-    swatch and hex/RGB/HSV readout of ``color``."""
+    swatch and hex/RGB/HSV readout of ``color`` and, under it, ``source`` (the image's stored
+    value, see ``ColorApi.sample_text``)."""
     ratio = image.devicePixelRatio() or 1.0
     n, cell = LOUPE_PIXELS, LOUPE_CELL
     size = n * cell
@@ -42,13 +44,14 @@ def paint_loupe(painter: QPainter, image: QImage, pos: QPoint, width: int, heigh
     label = f"{color.name().upper()}   {rgb_text(color)}   {hsv_text(color)}"
     metrics = painter.fontMetrics()
     label_h = metrics.height() + 12
-    panel_w = max(size, metrics.horizontalAdvance(label) + 40)
+    panel_w = max(size, metrics.horizontalAdvance(label) + 40, metrics.horizontalAdvance(source) + 20)
+    source_h = metrics.height() + 8 if source else 0
     # Keep the loupe on screen: flip to the other side of the cursor near edges.
     x, y = pos.x() + 22, pos.y() + 22
     if x + panel_w > width - 4:
         x = pos.x() - 22 - panel_w
-    if y + size + label_h + 4 > height - 4:
-        y = pos.y() - 22 - size - label_h - 4
+    if y + size + label_h + source_h + 4 > height - 4:
+        y = pos.y() - 22 - size - label_h - source_h - 4
     # A panel wider (or taller) than the room on either side must not be flipped off-screen.
     x, y = max(4, x), max(4, y)
     painter.save()
@@ -80,6 +83,13 @@ def paint_loupe(painter: QPainter, image: QImage, pos: QPoint, width: int, heigh
     painter.drawRoundedRect(swatch, 3, 3)
     painter.setPen(theme.TEXT_LIGHT)
     painter.drawText(pill.adjusted(swatch.width() + 14, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft, label)
+    if source:
+        line = QRectF(x, pill.bottom() + 2, panel_w, source_h)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(20, 24, 32, 215))
+        painter.drawRoundedRect(line, 4, 4)
+        painter.setPen(theme.TEXT_LIGHT)
+        painter.drawText(line.adjusted(8, 0, -6, 0), Qt.AlignVCenter | Qt.AlignLeft, source)
     painter.restore()
 
 
@@ -97,6 +107,7 @@ class PickTool(Tool):
     drawing_session = "continue"
     options_title = "Pick a color"
     hint = "Click to pick the color shown in the loupe · it becomes the brush color · Esc to cancel"
+    SAMPLE_DELAY = 40  # ms of rest before the image's stored value under the cursor is read
 
     def __init__(self, ui: Any) -> None:
         super().__init__(ui)
@@ -108,6 +119,63 @@ class PickTool(Tool):
         self._refresh = QTimer()
         self._refresh.setSingleShot(True)
         self._refresh.timeout.connect(self.refresh_snapshots)
+        # The image pixel under the cursor (name, x, y) and its stored value (ocio.sample).
+        self.under: tuple[str, int, int] | None = None
+        self.sample: dict[str, Any] | None = None
+        self.picked_sample: dict[str, Any] | None = None
+        self._sampler = QTimer()
+        self._sampler.setSingleShot(True)
+        self._sampler.timeout.connect(self.read_sample)
+
+    # ---- The image's own value under the cursor (colour management) ------------------------
+
+    def image_pixel(self, item: Any, view: Any, pos: QPointF) -> tuple[str, int, int] | None:
+        """(image node, x, y) of the image pixel under a viewport position, or None."""
+        import math
+
+        name = getattr(item, "node_name", None)
+        if not name or not hasattr(item, "crop_rect"):
+            return None
+        if self.ui.canvas.nodes.get(name, {}).get("type") != "image":
+            return None
+        local = item.mapFromScene(view.to_scene(pos))
+        if not item.crop_rect().contains(local):
+            return None
+        return name, math.floor(local.x()), math.floor(local.y())
+
+    def track(self, under: tuple[str, int, int] | None) -> None:
+        if under == self.under:
+            return
+        self.under = under
+        if under is None:
+            self.sample = None
+            self._sampler.stop()
+        else:
+            self._sampler.start(self.SAMPLE_DELAY)
+
+    def read_sample(self) -> None:
+        color = self.ui.session.services.get("color")
+        found = None
+        if self.under is not None and color is not None and hasattr(color, "sample"):
+            name, x, y = self.under
+            scene = self.ui.session.scene
+            if scene.has(name):
+                try:
+                    found = color.sample(scene.get_node(name), x, y)
+                except Exception:  # noqa: BLE001  (a picker readout never gets in the way)
+                    found = None
+        self.sample = found
+        self.update_live(self.color_at(self.pos_view, self.pos) if self.pos is not None and self.pos_view is not None
+                         else None)
+        if self.pos_view is not None:
+            self.pos_view.viewport().update()
+
+    def sample_text(self, found: dict[str, Any] | None = None) -> str:
+        found = self.sample if found is None else found
+        color = self.ui.session.services.get("color")
+        if not found or color is None:
+            return ""
+        return color.sample_text(found)
 
 
     # ---- Snapshot of what the canvas shows -------------------------------------------------
@@ -153,10 +221,12 @@ class PickTool(Tool):
         self.snapshots = {}
         self.pos = None
         self.pos_view = None
+        self.track(None)
 
     def leave(self, view: Any) -> None:
         if self.pos_view is view:
             self.pos = None
+            self.track(None)
             self.update_live(None)
             view.viewport().update()
 
@@ -165,11 +235,16 @@ class PickTool(Tool):
     def hover(self, e: PointerEvent) -> None:
         self.pos = e.pos.toPoint()
         self.pos_view = e.view
+        self.track(self.image_pixel(e.item, e.view, QPointF(e.pos)))
         self.update_live(self.color_at(e.view, self.pos))
         e.view.viewport().update()
 
     def pointer(self, e: PointerEvent) -> str | None:
         if e.kind == "press" and e.button == Qt.LeftButton:
+            under = self.image_pixel(e.item, e.view, QPointF(e.pos))
+            if under != self.under or self._sampler.isActive():
+                self.under = under
+                self.read_sample()
             self.picked(self.color_at(e.view, e.pos.toPoint()))
             return HANDLED
         if e.kind in ("move", "release", "double"):
@@ -179,6 +254,8 @@ class PickTool(Tool):
     def picked(self, color: QColor) -> None:
         if not color.isValid():
             return
+        self.picked_sample = self.sample if self.app.tools.active is self else None
+        source = self.sample_text(self.picked_sample)
         brush = self.ui.service("brush")
         hex_value = color.name().upper()
         QApplication.clipboard().setText(hex_value)
@@ -196,7 +273,8 @@ class PickTool(Tool):
             owner = f"{target.title}'s color" if target is not None else "the brush color"
             message = f"Picked {hex_value} · copied · now {owner}"
         self.ui.toast(message, color)
-        self.ui.status(f"{message}  ·  {rgb_text(color)}  ·  {hsv_text(color)}")
+        self.ui.status(f"{message}  ·  {rgb_text(color)}  ·  {hsv_text(color)}"
+                       + (f"  ·  stored {source}" if source else ""))
 
     # ---- Painting ------------------------------------------------------------------------
 
@@ -213,7 +291,8 @@ class PickTool(Tool):
         if pos is None or self.pos_view is not view or image is None or image.isNull():
             return
         viewport = view.viewport()
-        paint_loupe(painter, image, pos, viewport.width(), viewport.height(), self.color_at(view, pos))
+        paint_loupe(painter, image, pos, viewport.width(), viewport.height(), self.color_at(view, pos),
+                    self.sample_text())
 
     # ---- Options panel ----------------------------------------------------------------------
 
@@ -240,7 +319,9 @@ class PickTool(Tool):
         layout.addWidget(panel.current_detail)
         panel.copy_buttons = {}
         for key, tip in (("hex", "Copy the hex code (#RRGGBB)"), ("rgb", "Copy as rgb(r, g, b)"),
-                         ("hsv", "Copy as hsv(hue°, saturation %, value %)")):
+                         ("hsv", "Copy as hsv(hue°, saturation %, value %)"),
+                         ("float", "Copy the picked image pixel's stored value (r, g, b, in its own "
+                                   "colour space: linear for EXR and HDR images)")):
             button = w.make_tool_button(key.upper(), tip, width=44, parent=panel)
             button.clicked.connect(lambda _checked=False, k=key: self.copy_color(k))
             panel.copy_buttons[key] = button
@@ -282,7 +363,10 @@ class PickTool(Tool):
             try:
                 w.swatch(panel.current_swatch, color)
                 panel.current_label.setText(color.name().upper())
-                panel.current_detail.setText(f"{rgb_text(color)}   {hsv_text(color)}")
+                source = self.sample_text(self.picked_sample)
+                panel.current_detail.setText(f"{rgb_text(color)}   {hsv_text(color)}"
+                                             + (f"\nStored: {source}" if source else ""))
+                panel.copy_buttons["float"].setEnabled(self.picked_sample is not None)
                 panel.apply_btn.setVisible(bool(targets))
                 panel.apply_btn.setText(f"Apply {color.name().upper()} to selection ({len(targets)})")
             except RuntimeError:
@@ -298,13 +382,22 @@ class PickTool(Tool):
                 else:
                     w.swatch(panel.live_swatch, color)
                     panel.live_label.setText(color.name().upper())
-                    panel.live_detail.setText(f"{rgb_text(color)}   {hsv_text(color)}")
+                    source = self.sample_text()
+                    panel.live_detail.setText(f"{rgb_text(color)}   {hsv_text(color)}"
+                                              + (f"\nStored: {source}" if source else ""))
             except RuntimeError:
                 self.panels.remove(panel)
 
     def copy_color(self, fmt: str = "hex") -> str:
         """Copy the picked colour as hex, rgb(…) or hsv(…)."""
         color = self.ui.service("brush").color
+        if fmt == "float":
+            if self.picked_sample is None:
+                raise CommandError("Pick an image pixel first (its stored value is what Float copies)")
+            text = ", ".join(f"{v:.6g}" for v in self.picked_sample["value"][:3])
+            QApplication.clipboard().setText(text)
+            self.ui.toast(f"Copied {text} ({self.picked_sample['space']})", color)
+            return text
         text = COLOR_FORMATS[fmt](color)
         QApplication.clipboard().setText(text)
         self.ui.toast(f"Copied {text}", color)
@@ -347,8 +440,9 @@ def activate_picker_ui(ui: Any) -> None:
         return True
 
     def copy_color(fmt: str = "hex") -> str:
-        """Copy the picked colour as "hex" (#RRGGBB), "rgb" (rgb(r, g, b)) or "hsv" (hsv(h, s%, v%))."""
-        if fmt not in COLOR_FORMATS:
+        """Copy the picked colour as "hex" (#RRGGBB), "rgb" (rgb(r, g, b)), "hsv" (hsv(h, s%, v%)) or
+        "float" (the picked image pixel's stored value in its own colour space, e.g. linear EXR values)."""
+        if fmt not in COLOR_FORMATS and fmt != "float":
             raise CommandError(f"Unknown colour format '{fmt}' ({', '.join(COLOR_FORMATS)})")
         return tool.copy_color(fmt)
 
@@ -363,6 +457,7 @@ def activate_picker_ui(ui: Any) -> None:
     ui.on_ui("canvas.refreshed", tool.schedule_refresh)
     ui.on_ui("ui.selection_changed", tool.refresh_panels)
     ui.track(tool._refresh.stop)
+    ui.track(tool._sampler.stop)
     brush = ui.service("brush")
     brush.changed.connect(tool.refresh_panels)
     ui.track(lambda: brush.changed.disconnect(tool.refresh_panels))

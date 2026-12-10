@@ -17,7 +17,9 @@ from pixelref.plugin_api.ui import widgets as w
 from . import ARRANGE_GAP, DEFAULT_SIZE, seqscan
 from .items import SequenceItem
 
-VIEW_ATTRS = ("exr_layer", "exposure", "gamma", "channel")  # the exr plugin's view, applied to every frame
+# The exr plugin's view and the ocio plugin's colour attributes, applied to every frame.
+VIEW_ATTRS = ("exr_layer", "exposure", "gamma", "channel", "colorspace", "lut", "lut_mode", "lut_space", "color_role",
+              "cdl", "grade_space", "_context")
 _SCANS: dict[tuple[str, int], seqscan.SeqInfo] = {}  # (pattern, folder mtime) -> frames on disk
 
 
@@ -103,7 +105,8 @@ def activate_sequence_ui(ui: Any) -> None:
         attrs = node.get("attrs", {})
         pattern = api.pattern(attrs)
         info = scan_cached(pattern) if pattern else seqscan.SeqInfo("", [])
-        view = {key: attrs[key] for key in VIEW_ATTRS if key in attrs}
+        looked = cache.color_attrs(node["name"], attrs)  # with the look of a backdrop around it
+        view = {key: looked[key] for key in VIEW_ATTRS if key in looked}
 
         def frame_handle(frame: int) -> Any:
             return cache.shared_handle({"path": seqscan.frame_path(pattern, frame), **view})

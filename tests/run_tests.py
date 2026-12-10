@@ -25,6 +25,7 @@ HERE = Path(__file__).resolve().parent
 # A test file whose process runs longer than this (in a parallel run) is stopped: every thread's stack is
 # printed and the file fails, instead of the run waiting forever. The whole suite takes a few minutes.
 FILE_TIMEOUT_S = 600
+TEST_TIMEOUT_S = 300  # one test, in a single-process run (the default on Windows)
 sys.path.insert(0, str(HERE))
 
 import harness  # noqa: E402  (configures Qt before the test modules import it)
@@ -130,6 +131,8 @@ def main(argv: list[str]) -> int:
     for label, fn in tests:
         scratch = None
         t0 = time.perf_counter()
+        if only is None:  # one process runs everything: never let one test (a stray modal dialog…) hang it
+            faulthandler.dump_traceback_later(TEST_TIMEOUT_S, exit=True)
         try:
             # A test may ask for pytest's ``tmp_path`` fixture; give it a fresh folder, removed afterwards.
             if "tmp_path" in inspect.signature(fn).parameters:
@@ -146,6 +149,8 @@ def main(argv: list[str]) -> int:
             print(f"FAIL  {label}  ({time.perf_counter() - t0:.2f}s)", flush=True)
             traceback.print_exc()
         finally:
+            if only is None:
+                faulthandler.cancel_dump_traceback_later()
             harness.flush_deleted()  # also what tests closed without the harness
             os.chdir(start_dir)
             if scratch is not None:

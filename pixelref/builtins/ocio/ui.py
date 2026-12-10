@@ -12,12 +12,13 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QToolButton, QVBoxLayout, QWidget)
 
-from pixelref.plugin_api.contracts import EmptyPanel
+from pixelref.plugin_api.contracts import EmptyPanel, ImageColor, InspectorSection
 from pixelref.plugin_api.ui import icon
 from pixelref.plugin_api.ui import widgets as w
 
-from . import CHANGED
+from . import BACKDROP_TYPE, CHANGED, COLOR_TYPES, LOOK_ATTR_NAMES
 from . import config as cfg
+from .section import ImageColorSection
 from .widgets import ColorSpaceCombo, fill_colorspaces, pick_lut_file, recent_luts
 
 log = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ def chain_text(api: Any) -> str:
     """The whole display chain in words (the viewer button's tooltip)."""
     settings = api.settings()
     if settings["mode"] != "ocio":
-        return "EXRs: pixelRef's built-in sRGB curve"
+        return "Colour management off: EXRs through pixelRef's sRGB curve, other images as they are"
     display = api.display()
     if display is None:
         return f"OCIO: {api.error or 'not available'}"
@@ -46,7 +47,12 @@ def chain_text(api: Any) -> str:
     if display.input:
         lines.append(f"Default input: {display.input}")
     if display.lut is not None:
-        lines.append(f"LUT: {display.lut.describe()}")
+        lines.append(f"LUT: {display.lut.describe()}" + (" (display images too)" if display.lut_on_display else ""))
+    lines.append("View applies to: " + cfg.APPLY_VIEW_LABELS[display.apply_view_to].lower())
+    counts = api.role_counts()
+    if any(counts.values()):
+        lines.append(f"{counts[cfg.SCENE]} scene · {counts[cfg.DISPLAY]} display image"
+                     f"{'s' if counts[cfg.DISPLAY] != 1 else ''}")
     if api.error:
         lines.append(f"⚠ {api.error}")
     return "\n".join(lines)
@@ -112,9 +118,10 @@ class ColorPanel(QWidget):
         form.addRow("Preset", self.preset_row)
 
         self.mode = w.make_combo((("builtin", "Built-in sRGB"), ("ocio", "OCIO")), self)
-        self.mode.setToolTip("How EXR images are shown: pixelRef's plain sRGB curve, or an OCIO display and view")
+        self.mode.setToolTip("Built-in: EXRs through pixelRef's plain sRGB curve, other images as they are\n"
+                             "OCIO: every image through an OCIO display (scene images also through its view)")
         self.mode.currentIndexChanged.connect(lambda _i: self._set(mode=self.mode.currentData()))
-        form.addRow("EXR view", self.mode)
+        form.addRow("Colour", self.mode)
 
         self.config_row = QWidget(self)
         config_layout = QHBoxLayout(self.config_row)
@@ -143,14 +150,49 @@ class ColorPanel(QWidget):
         form.addRow("Look", self.look)
 
         self.input = ColorSpaceCombo(self)
-        self.input.setToolTip("The colour space of EXRs that don't pick their own (Auto: the config's file rules); "
-                              "type to search")
+        self.input.setToolTip("The colour space of EXRs and other float images that don't pick their own "
+                              "(Auto: the config's file rules); type to search")
         self.input.chosen.connect(lambda name: self._set(input=name))
         form.addRow("Default input", self.input)
 
+        self.rules_row = QWidget(self)
+        rules_layout = QHBoxLayout(self.rules_row)
+        rules_layout.setContentsMargins(0, 0, 0, 0)
+        rules_layout.setSpacing(4)
+        self.rules_label = QLabel(self.rules_row)
+        self.rules_label.setObjectName("dimLabel")
+        rules_layout.addWidget(self.rules_label, 1)
+        self.edit_rules = w.make_tool_button("Edit…", "Input colour space and role by file name "
+                                             "(e.g. *_logc4.* → ARRI LogC4)", width=48, parent=self.rules_row)
+        self.edit_rules.clicked.connect(lambda: ui.app.trigger("ocio.edit_rules"))
+        rules_layout.addWidget(self.edit_rules)
+        form.addRow("Rules", self.rules_row)
+
+        self.context_row = QWidget(self)
+        context_layout = QHBoxLayout(self.context_row)
+        context_layout.setContentsMargins(0, 0, 0, 0)
+        context_layout.setSpacing(4)
+        self.context_label = QLabel(self.context_row)
+        self.context_label.setObjectName("dimLabel")
+        context_layout.addWidget(self.context_label, 1)
+        self.edit_context = w.make_tool_button("Edit…", "OCIO context variables ($SHOT…) for LUT paths and the "
+                                               "config; a backdrop can set its own", width=48, parent=self.context_row)
+        self.edit_context.clicked.connect(lambda: ui.app.trigger("ocio.edit_context"))
+        context_layout.addWidget(self.edit_context)
+        form.addRow("Context", self.context_row)
+
+        self.apply_view_to = w.make_combo(tuple(cfg.APPLY_VIEW_LABELS.items()), self)
+        self.apply_view_to.setToolTip(
+            "Scene images: the view tone-maps EXRs and other scene images; photos, PNGs and other\n"
+            "finished pictures are shown as they are (converted to the display only)\n"
+            "All images: every image goes through the view (an image's own Role still wins)")
+        self.apply_view_to.activated.connect(
+            lambda _i: self._set(apply_view_to=str(self.apply_view_to.currentData())))
+        form.addRow("Apply view to", self.apply_view_to)
+
         self.lut = w.make_combo((), self)
-        self.lut.setToolTip("A LUT for the whole board (.cube and the other formats OCIO reads); "
-                            "an EXR can use its own or none (EXR View)")
+        self.lut.setToolTip("A LUT for the board's scene images (.cube and the other formats OCIO reads); "
+                            "an image can use its own or none (its Colour section)")
         self.lut.activated.connect(self._on_lut)
         form.addRow("LUT", self.lut)
 
@@ -165,6 +207,12 @@ class ColorPanel(QWidget):
         self.lut_space.setToolTip("The colour space the LUT expects (e.g. a log space for a show LUT)")
         self.lut_space.chosen.connect(lambda name: self._set(lut_space=name))
         form.addRow("LUT input", self.lut_space)
+
+        self.lut_on_display = QCheckBox("Also grade display images", self)
+        self.lut_on_display.setToolTip("The board's LUT goes on photos, PNGs and other display images too")
+        self.lut_on_display.toggled.connect(
+            lambda on: None if self._updating else self.ui.app.run_command("ocio.set", lut_on_display=on))
+        form.addRow("", self.lut_on_display)
 
         self.save_with_board = QCheckBox("Save with this board", self)
         self.save_with_board.setToolTip("Keep these colour settings in the board file (else your preferences apply)")
@@ -263,12 +311,27 @@ class ColorPanel(QWidget):
             self._fill_luts(settings["lut"])
             w.set_combo(self.lut_mode, settings["lut_mode"])
             fill_colorspaces(self.lut_space, config, settings["lut_space"])
+            w.set_combo(self.apply_view_to, settings["apply_view_to"])
+            self.lut_on_display.setChecked(bool(settings["lut_on_display"]))
             self.save_with_board.setChecked(self.api.saved_with_scene())
+            rules = self.api.rules(settings)
+            own = sum(1 for r in rules if not r.source)
+            text = f"{own} rule{'s' if own != 1 else ''}" if own else "None"
+            if len(rules) > own:
+                text += f" + {len(rules) - own} from plugins"
+            self.rules_label.setText(text)
+            from .rules_ui import context_text
+
+            self.context_label.setText(context_text(settings.get("context", "")) or "None")
+            self.rules_label.setToolTip("\n".join(
+                f"{r.pattern} → {', '.join(x for x in (r.role, r.colorspace) if x)}" for r in rules))
         finally:
             self._updating = False
         on = managed and available
-        for row in (self.config_row, self.display, self.view, self.look, self.input, self.lut):
+        for row in (self.config_row, self.display, self.view, self.look, self.input, self.rules_row,
+                    self.context_row, self.apply_view_to, self.lut):
             self.form.setRowVisible(row, on)
+        self.form.setRowVisible(self.lut_on_display, on and bool(settings["lut"]))
         self.form.setRowVisible(self.lut_mode, on and bool(settings["lut"]))
         self.form.setRowVisible(self.lut_space, on and bool(settings["lut"])
                                 and settings["lut_mode"] == cfg.REPLACE_VIEW)
@@ -330,7 +393,7 @@ class ColorPanel(QWidget):
             return f"{where} · {display.config.getName() or display.config_spec}{lut}"
         if settings["mode"] == "ocio":
             return where
-        return f"{where} · EXRs shown with the sRGB curve"
+        return f"{where} · EXRs through the sRGB curve, other images as they are"
 
 
 def activate_ocio_ui(ui: Any) -> None:
@@ -465,6 +528,29 @@ def activate_ocio_ui(ui: Any) -> None:
     ui.command("show_settings", show_settings, undoable=False, echo=False)
     ui.command("next_preset", cycle_preset, undoable=False, echo=False)
     ui.command("install_support", install_support, undoable=False)
+
+    def edit_rules() -> bool:
+        """Open the Colour Rules dialog (input colour space and role by file name)."""
+        from .rules_ui import edit_rules as show
+
+        return show(ui)
+
+    ui.command("edit_rules", edit_rules, undoable=False, echo=False)
+    ui.action("ocio.edit_rules", "ocio.edit_rules", "Colour Rules…",
+              keywords="color colour rules pattern file name input colour space role log ocio", category="Image",
+              icon="channels")
+    ui.menu("canvas", "ocio.edit_rules", path="File/Preferences/Colour Management", group="ocio", order=3)
+
+    def edit_context() -> bool:
+        """Ask for the board's OCIO context variables ($SHOT…)."""
+        from .rules_ui import edit_context as ask
+
+        return ask(ui)
+
+    ui.command("edit_context", edit_context, undoable=False, echo=False)
+    ui.action("ocio.edit_context", "ocio.edit_context", "Colour Context…",
+              keywords="color colour context variable shot seq ocio lut per-shot", category="Image", icon="channels")
+    ui.menu("canvas", "ocio.edit_context", path="File/Preferences/Colour Management", group="ocio", order=4)
 
     ui.action("ocio.toggle", "ocio.toggle", "Toggle OCIO Colour Management",
               keywords="color colour management ocio aces display view srgb exr", category="Image",
@@ -606,39 +692,132 @@ def activate_ocio_ui(ui: Any) -> None:
 
     ui.contribute("canvas.header_widgets", header_color_button)
 
-    # ---- Many images at once: Image ▸ Input Colour Space / LUT -----------------------------------
+    # ---- Any image: colour management of the images Qt reads (image.color) --------------------------
 
-    def selected_exrs() -> list[str]:
-        exr = session.services.get("exr")
+    cache = session.services.get("image_cache")
+    if cache is not None:
+        api.image_info = cache.color_info
+        ui.track(lambda: setattr(api, "image_info", None))
+        # Images take the look (grade, LUT) of a backdrop around them that they don't set themselves.
+        cache.look_resolver = api.effective_attrs
+        ui.track(lambda: setattr(cache, "look_resolver", None))
+
+    def look_changed(event: Any) -> None:
+        """A backdrop's look changed: the images inside it decode again. (Joining or leaving a
+        backdrop needs nothing: a new parent rebuilds the image's item anyway.)"""
+        if event.payload.get("attr") not in LOOK_ATTR_NAMES + ("ocio_context",):
+            return
+        node = session.scene.nodes.get(event.payload.get("name"))
+        if node is None or not session.types.inherits(node.node_type, BACKDROP_TYPE):
+            return
+        canvas = getattr(app, "canvas", None)
+        if canvas is not None and node.children:
+            canvas.request_full_refresh()
+
+    for kind in ("node.attr_changed", "node.attr_deleted"):
+        ui.track(session.scene.event_stream.on(kind, look_changed))
+
+    def color_key(attrs: dict[str, Any], info: dict[str, Any]) -> tuple:
+        plan = api.plan_for(attrs, info)
+        return plan.key if plan is not None else ()
+
+    def color_snapshot(attrs: dict[str, Any], info: dict[str, Any]) -> Any:
+        return api.display_for(attrs), api.plan_for(attrs, info)
+
+    def color_apply(image: QImage, state: Any) -> QImage:
+        from .imaging import apply_plan
+
+        display, plan = state
+        if display is None or plan is None:
+            return image
+        return apply_plan(image, (display, plan))
+
+    ui.contribute("image.color", ImageColor(id="ocio", key=color_key, snapshot=color_snapshot, apply=color_apply))
+
+    # Exports carry the display's colour space (an ICC profile) when it isn't sRGB, so a render
+    # made on a Display P3 board opens right elsewhere.
+    def output_color_space() -> Any:
+        from .imaging import qt_space
+
+        spec = api.output_spec()
+        return qt_space(spec) if spec else None
+
+    ui.canvas.output_color_space = output_color_space
+
+    def forget_output() -> None:
+        if ui.canvas.output_color_space is output_color_space:
+            ui.canvas.output_color_space = None
+
+    ui.track(forget_output)
+    # The images Qt reads opened before this contribution (or with other settings) open again.
+    state = {"board": None}
+
+    def board_state() -> tuple:
+        display = api.display()
+        return (display.key, display.apply_view_to, display.lut_on_display) if display is not None else ()
+
+    def sync_images(_event: Any = None) -> None:
+        now = board_state()
+        if now == state["board"]:
+            return
+        state["board"] = now
+        canvas = getattr(app, "canvas", None)
+        if canvas is not None and any(n.node_type in COLOR_TYPES for n in session.scene.nodes.values()):
+            canvas.request_full_refresh()  # new colour keys: images decode again (the old pixels stand in)
+
+    sync_images()
+    ui.on(CHANGED, sync_images)
+    ui.track(lambda: getattr(app, "canvas", None) is not None and app.canvas.request_full_refresh())
+
+    ui.contribute("inspector.sections", InspectorSection(
+        key="image_color", title="Colour", order=32, generic=True,
+        applies=lambda info: info.single and (info.node["type"] in COLOR_TYPES
+                                             or session.types.inherits(info.node["type"], BACKDROP_TYPE)),
+        build=lambda parent, _inspector: ImageColorSection(ui, parent),
+    ))
+
+    # ---- Many images at once: Image ▸ Colour Role / Input Colour Space / LUT ----------------------
+
+    def selected_images() -> list[str]:
         scene = session.scene
-        if exr is None:
-            return []
-        return [n for n in session.selection.names if scene.has(n) and exr.is_exr(scene.get_node(n))]
+        return [n for n in session.selection.names if scene.has(n) and scene.get_node(n).node_type in COLOR_TYPES]
 
     def shared(attr: str) -> str | None:
-        """The value of ``attr`` all the selected EXRs share, else None."""
-        values = {str(session.scene.get_node(n).attrs.get(attr, "") or "") for n in selected_exrs()}
+        """The value of ``attr`` all the selected images share, else None."""
+        values = {str(session.scene.get_node(n).attrs.get(attr, "") or "") for n in selected_images()}
         return values.pop() if len(values) == 1 else None
 
-    def managed_exr_selected() -> bool:
-        return api.settings()["mode"] == "ocio" and api.display() is not None and bool(selected_exrs())
+    def managed_selected() -> bool:
+        return api.settings()["mode"] == "ocio" and api.display() is not None and bool(selected_images())
 
-    def set_selected(**view: Any) -> None:
-        names = selected_exrs()
+    def set_selected(**values: Any) -> None:
+        names = selected_images()
         if names:
-            run("exr.set_view", names, **view)
+            run("ocio.set_image_color", names, **values)
+
+    def role_menu(menu: QMenu) -> None:
+        current = shared("color_role")
+        current = cfg.AUTO if current == "" else current
+        tips = {cfg.AUTO: "Float pixels (EXR, float TIFF) are scene images, the rest display images",
+                cfg.SCENE: "Through the board's view and LUT: renders, plates, textures",
+                cfg.DISPLAY: "A finished picture (photo, concept art): only converted to the display"}
+        for role in cfg.ROLES:
+            action = menu.addAction(cfg.ROLE_LABELS[role], lambda r=role: set_selected(role=r))
+            action.setToolTip(tips[role])
+            action.setCheckable(True)
+            action.setChecked(current == role)
 
     def input_menu(menu: QMenu) -> None:
         display = api.display()
         if display is None:
             return
         current = shared("colorspace")
-        auto = menu.addAction("Auto (board default / file rules)", lambda: set_selected(colorspace=""))
+        auto = menu.addAction("Auto (file rules, board default, sRGB)", lambda: set_selected(colorspace=""))
         auto.setCheckable(True)
         auto.setChecked(current == "")
         menu.addSeparator()
         for family, names in cfg.colorspaces_by_family(display.config).items():
-            sub = menu.addMenu(family)
+            sub = menu.addMenu(icon("palette"), family)
             for name in names:
                 action = sub.addAction(name, lambda n=name: set_selected(colorspace=n))
                 action.setCheckable(True)
@@ -668,11 +847,14 @@ def activate_ocio_ui(ui: Any) -> None:
             if path:
                 set_selected(lut=path, lut_mode=cfg.AFTER_VIEW)
 
-        menu.addAction("Load LUT…", load)
+        menu.addAction(icon("folder"), "Load LUT…", load)
 
-    ui.menu("canvas", builder=input_menu, text="Input Colour Space", icon="palette", path="Image", group="exr", order=7,
-            when=managed_exr_selected)
-    ui.menu("canvas", builder=lut_menu, text="LUT", icon="channels", path="Image", group="exr", order=8, when=managed_exr_selected)
+    ui.menu("canvas", builder=role_menu, text="Colour Role", icon="display", path="Image", group="color", order=6,
+            when=managed_selected)
+    ui.menu("canvas", builder=input_menu, text="Input Colour Space", icon="palette", path="Image", group="color",
+            order=7, when=managed_selected)
+    ui.menu("canvas", builder=lut_menu, text="LUT", icon="channels", path="Image", group="color", order=8,
+            when=managed_selected)
 
     # ---- Colour tags: the input colour space and LUT on each EXR (opt-in) ------------------------
 
@@ -682,7 +864,7 @@ def activate_ocio_ui(ui: Any) -> None:
     ui.on("document.changed", lambda _e: tags.forget())
 
     def toggle_tags() -> bool:
-        """Show or hide the input colour space and LUT on each colour-managed EXR."""
+        """Show or hide the colour role, input colour space and LUT on each colour-managed image."""
         tags.set_shown(not tags.shown)
         return tags.shown
 
@@ -764,8 +946,8 @@ def lut_effect(image: QImage, params: dict[str, Any], _fx: Any) -> QImage:
 
 
 class ColorTags:
-    """canvas.overlays: a small label in the top-left corner of each colour-managed EXR, its
-    input colour space (and LUT), while the switch is on. Drawn over the canvas (never into
+    """canvas.overlays: a small label in the top-left corner of each colour-managed image (its
+    role, input colour space and LUT), while the switch is on. Drawn over the canvas (never into
     exports, the minimap or cached tiles); the texts are worked out once per change."""
 
     HEIGHT = 16.0
@@ -780,24 +962,28 @@ class ColorTags:
         self._texts = None
 
     def texts(self) -> dict[str, str]:
-        """{EXR node name: its tag}, recomputed after a colour or document change."""
+        """{image node name: its tag}, recomputed after a colour or document change. EXRs and other
+        scene images show their input colour space (and LUT); display images only when something is
+        done to them or their role was picked by hand."""
         if self._texts is not None:
             return self._texts
         session = self.ui.session
-        exr = session.services.get("exr")
-        display = self.api.display()
         texts: dict[str, str] = {}
-        if exr is not None and display is not None:
+        if self.api.display() is not None:
             for name, node in session.scene.nodes.items():
-                if node.node_type not in ("image", "sequence") or not exr.is_exr(node):
+                if node.node_type not in ("image", "sequence"):
                     continue
-                source = exr.source(node)
-                attrs = node.attrs
-                space = display.input_for(str(attrs.get("colorspace", "") or ""),
-                                          source if isinstance(source, str) else "")
-                lut = display.lut_for(str(attrs.get("lut", "") or ""), str(attrs.get("lut_mode", "") or ""),
-                                      str(attrs.get("lut_space", "") or ""))
-                texts[name] = f"{space} \u00b7 {lut.name}" if lut is not None else space
+                found = self.api.describe_image(node)
+                lut = f" \u00b7 {os.path.basename(found['lut'])}" if found["lut"] else ""
+                if found["grade_text"]:
+                    lut = " \u00b7 CDL" + lut
+                if found["role_reason"] == "exr":
+                    texts[name] = f"{found['input']}{lut}"
+                elif found["role"] == cfg.SCENE:
+                    texts[name] = f"Scene \u00b7 {found['input']}{lut}"
+                elif found["managed"] or found["role_reason"] == "image":
+                    target = f" \u2192 {found['output']}" if found["output"] else ""
+                    texts[name] = f"{found['profile'] if found['qt'] else 'Display'}{target}{lut}"
         self._texts = texts
         return texts
 
