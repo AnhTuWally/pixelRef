@@ -291,7 +291,8 @@ def view_transform(array: Any, exposure: float = 0.0, gamma: float = 1.0, channe
             index = "rgb".index(channel)
             color = np.repeat(rgb[..., index:index + 1], 3, axis=2)
         elif channel == "luma":
-            kr, kg, kb = display.luma_coefs() if managed else (0.2126, 0.7152, 0.0722)
+            # The weights of the space the pixels are in (their input space), from its primaries.
+            kr, kg, kb = display.luma_coefs(input_space) if managed else (0.2126, 0.7152, 0.0722)
             luma = rgb[..., 0] * kr + rgb[..., 1] * kg + rgb[..., 2] * kb
             color = np.repeat(luma[..., None], 3, axis=2)
         else:

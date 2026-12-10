@@ -41,7 +41,7 @@ def chain_text(api: Any) -> str:
     if display is None:
         return f"OCIO: {api.error or 'not available'}"
     lines = [f"Config: {display.config.getName() or display.config_spec}",
-             f"Display: {display.display}", f"View: {display.view}"]
+             f"Display: {display_label(display.display, display.hdr)}", f"View: {display.view}"]
     if display.look:
         lines.append(f"Look: {display.look}")
     if display.input:
@@ -55,7 +55,14 @@ def chain_text(api: Any) -> str:
                      f"{'s' if counts[cfg.DISPLAY] != 1 else ''}")
     if api.error:
         lines.append(f"⚠ {api.error}")
+    if display.hdr:
+        lines.append(f"⚠ {cfg.HDR_WARNING}")
     return "\n".join(lines)
+
+
+def display_label(name: str, hdr: bool) -> str:
+    """A display's name in menus: HDR ones marked, the board being SDR."""
+    return f"{name} (HDR)" if hdr else name
 
 
 def button_parts(api: Any) -> tuple[str, str]:
@@ -72,6 +79,9 @@ def button_parts(api: Any) -> tuple[str, str]:
     marks = ""
     if settings["mode"] == "ocio" and settings.get("lut"):
         marks += " +LUT"
+    found = api.display() if settings["mode"] == "ocio" else None
+    if found is not None and found.hdr:
+        marks += " HDR"
     if api.error:
         marks += " ⚠"
     return name, marks
@@ -138,6 +148,9 @@ class ColorPanel(QWidget):
         form.addRow("Config", self.config_row)
 
         self.display = w.make_combo((), self)
+        self.display.setToolTip("The display your monitor is calibrated to: on most desktops that's sRGB. "
+                                "HDR displays (marked) show code values meant for an HDR screen: the board "
+                                "is drawn SDR")
         self.display.currentIndexChanged.connect(lambda _i: self._set(display=self.display.currentData() or ""))
         form.addRow("Display", self.display)
 
@@ -305,7 +318,7 @@ class ColorPanel(QWidget):
             self._fill_configs(settings["config"])
             shown_display = display.display if display is not None else settings["display"]
             shown_view = display.view if display is not None else settings["view"]
-            self._fill(self.display, cfg.displays(config) if config else [], shown_display)
+            self._fill_displays(config, shown_display)
             self._fill(self.view, cfg.views(config, shown_display) if config else [], shown_view)
             self._fill(self.look, cfg.looks(config) if config else [], settings["look"], ("", "None"))
             fill_colorspaces(self.input, config, settings["input"], (("", "Auto (file rules)"),))
@@ -374,6 +387,22 @@ class ColorPanel(QWidget):
             self.config.addItem(label, value)
         w.set_combo(self.config, current)
 
+    def _fill_displays(self, config: Any, current: str) -> None:
+        """The config's displays, SDR first; the HDR ones after a separator, marked "(HDR)"."""
+        combo = self.display
+        combo.clear()
+        found = cfg.displays_sdr_first(config) if config else []
+        for name, hdr in found:
+            if hdr and combo.count() and not combo.itemData(combo.count() - 1, Qt.UserRole + 1):
+                combo.insertSeparator(combo.count())
+            combo.addItem(display_label(name, hdr), name)
+            combo.setItemData(combo.count() - 1, hdr, Qt.UserRole + 1)
+            if hdr:
+                combo.setItemData(combo.count() - 1, cfg.HDR_WARNING, Qt.ToolTipRole)
+        if current and combo.findData(current) < 0:
+            combo.addItem(f"{current} (missing)", current)
+        w.set_combo(combo, current)
+
     @staticmethod
     def _fill(combo: Any, names: list[str], current: str, first: tuple[str, str] | None = None) -> None:
         combo.clear()
@@ -391,7 +420,8 @@ class ColorPanel(QWidget):
             return f"⚠ {self.api.error}"
         if display is not None:
             lut = f" · LUT {display.lut.describe()}" if display.lut is not None else ""
-            return f"{where} · {display.config.getName() or display.config_spec}{lut}"
+            hdr = f" · ⚠ {cfg.HDR_WARNING}" if display.hdr else ""
+            return f"{where} · {display.config.getName() or display.config_spec}{lut}{hdr}"
         if settings["mode"] == "ocio":
             return where
         return f"{where} · EXRs through the sRGB curve, other images as they are"
@@ -411,7 +441,7 @@ def activate_ocio_ui(ui: Any) -> None:
 
     ui.contribute("inspector.empty_panels", EmptyPanel("colour", 10, make_panel))
 
-    state = {"error": ""}
+    state: dict[str, Any] = {"error": "", "hdr": ""}
 
     def sync(_event: Any = None) -> None:
         for panel in list(panels):
@@ -419,10 +449,14 @@ def activate_ocio_ui(ui: Any) -> None:
                 panel.refresh()
             except RuntimeError:  # deleted with its inspector
                 panels.remove(panel)
-        api.display()  # brings api.error up to date
+        display = api.display()  # brings api.error up to date
         if api.error and api.error != state["error"]:
             ui.status(f"Colour: {api.error}")
         state["error"] = api.error
+        hdr = display.display if display is not None and display.hdr else ""
+        if hdr and hdr != state["hdr"]:  # once, on switching to it
+            ui.status(f"Colour: {hdr}: {cfg.HDR_WARNING}")
+        state["hdr"] = hdr
         app.actions.refresh_states()
 
     ui.on(CHANGED, sync)
@@ -617,10 +651,17 @@ def activate_ocio_ui(ui: Any) -> None:
         if config is not None:
             shown_display = display.display if display is not None else ""
             displays = menu.addMenu("Display")
-            for name in cfg.displays(config):
-                action = displays.addAction(name, lambda n=name: run("ocio.set", display=n))
+            previous_hdr = True  # no separator before the first entry
+            for name, hdr in cfg.displays_sdr_first(config):
+                if hdr and not previous_hdr:
+                    displays.addSeparator()
+                previous_hdr = hdr
+                action = displays.addAction(display_label(name, hdr), lambda n=name: run("ocio.set", display=n))
                 action.setCheckable(True)
                 action.setChecked(name == shown_display)
+                if hdr:
+                    action.setToolTip(cfg.HDR_WARNING)
+            displays.setToolTipsVisible(True)
             views = menu.addMenu("View")
             for name in cfg.views(config, shown_display):
                 action = views.addAction(name, lambda n=name: run("ocio.set", view=n))

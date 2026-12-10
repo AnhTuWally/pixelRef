@@ -1,6 +1,6 @@
 # Design notes: colour management, where to go next
 
-Status: **plan, not started (revised 2026-12-10).** A pipeline review of the OCIO system found
+Status: **Phase A done (2026-12-10); B, C, D planned.** A pipeline review of the OCIO system found
 eight issues. The four that gave wrong pictures with no way round them are fixed (`80dd861`;
 changelog *Fixed — Colour management*):
 
@@ -15,7 +15,10 @@ The rest is planned below in four phases, cheapest and safest first. Every fact 
 *checked* was measured against OCIO 2.6 and the built-in `cg-config-v5.0.0_aces-v2.1`
 config, not taken from memory.
 
-## Phase A: quick wins (small, low risk; one change each)
+## Phase A: quick wins (done 2026-12-10)
+
+Built as planned, with two changes: the monitor hint is the *Display* list's tooltip (not an
+extra status line), and the viewer button shows *HDR* next to the view name.
 
 ### A1. Mark HDR displays
 
@@ -163,7 +166,7 @@ Resolve's 1D shaper + 3D cubes.
 
 | Phase | Items | Size | Risk |
 | --- | --- | --- | --- |
-| A | A1 HDR displays, A2 bake speed, A3 luma | ~1 day | low |
+| A | A1 HDR displays, A2 bake speed, A3 luma | done | low |
 | B | exposure through OCIO | ~1 day | medium (threads, regressions) |
 | C | one LUT engine | ~1 day | low |
 | D | video range, 16-bit linear, ICC, dither | ½ day each | low |

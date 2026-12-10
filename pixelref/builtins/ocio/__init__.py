@@ -793,6 +793,7 @@ def activate(ctx: Any) -> None:
             "config_used": display.config_spec if display is not None else "",
             "display_used": display.display if display is not None else "",
             "view_used": display.view if display is not None else "",
+            "hdr_display": bool(display is not None and display.hdr),
             "lut_used": display.lut.path if display is not None and display.lut is not None else "",
             "preset": api.current_preset(),
             "available": api.available(),

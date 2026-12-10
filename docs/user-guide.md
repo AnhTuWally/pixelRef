@@ -265,7 +265,8 @@ curve and an extra display gamma.
 - **The EXR View section** of the Attribute Editor picks the **layer** (the
   render's AOVs: `diffuse`, `specular`, `Z`…, from every part of multi-part
   files), the **channel** (RGB, or red, green, blue, alpha or luminance as
-  grey), the **exposure** and the **gamma**. `[` and `]` step the exposure by
+  grey; with OCIO, luminance is weighted by the input colour space's own
+  primaries, e.g. ACEScg's), the **exposure** and the **gamma**. `[` and `]` step the exposure by
   half a stop; *Image → Cycle Channel (EXR)* and *Reset EXR View* are in the
   right-click menu. Each image keeps its own view, saved with the board.
 - **EXRs are always linked** when added, even with *File → Preferences → Embed
@@ -335,7 +336,11 @@ when you switch views:
   shows a **Colour** panel under *Canvas*. Set *Colour* to *OCIO*, then pick
   the *Config*, *Display*, *View*, *Look* and the board's *Default input* colour
   space. The colour-space lists are grouped by family; type in them to search.
-  *Toggle OCIO Colour Management* (right-click an EXR → *Image*, or `Ctrl+K`)
+  Pick the *Display* your monitor is calibrated to: on most desktops that's
+  *sRGB - Display*. The board is drawn as SDR, so HDR displays (PQ, HLG, EDR)
+  are listed last and marked *(HDR)*; choosing one shows a warning in the panel,
+  the status bar and the viewer button (*HDR*), because its picture is meant
+  for an HDR screen. *Toggle OCIO Colour Management* (right-click an EXR → *Image*, or `Ctrl+K`)
   flips between OCIO and the built-in sRGB view.
 - **Packages:** the `opencolorio` and numpy Python packages ship with
   pixelRef. A source install that lacks them shows EXRs through the built-in

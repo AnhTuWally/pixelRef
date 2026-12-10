@@ -140,6 +140,8 @@ def forget_configs() -> None:
     with _processors_lock:
         _processors.clear()
     _identity.clear()
+    _hdr.clear()
+    _luma.clear()
     _conversions.clear()
     with _luts_lock:
         _luts.clear()
@@ -152,6 +154,28 @@ def forget_configs() -> None:
 
 def displays(config: Any) -> list[str]:
     return list(config.getDisplays())
+
+
+HDR_ENCODINGS = ("hdr-video", "edr-video")  # OCIO colour space encodings of HDR displays (PQ, HLG, EDR)
+HDR_WARNING = "This display is HDR, the board is drawn SDR: its picture is meant for an HDR screen"
+
+
+def is_hdr_display(config: Any, display: str) -> bool:
+    """Whether ``display`` is an HDR one: its default view ends in a colour space whose encoding
+    is ``hdr-video`` (PQ, HLG) or ``edr-video`` (Apple EDR). The board is drawn as SDR, so its
+    picture on such a display shows HDR code values on an SDR screen."""
+    try:
+        space = config.getColorSpace(view_colorspace(config, display, config.getDefaultView(display)))
+        return space is not None and str(space.getEncoding() or "") in HDR_ENCODINGS
+    except Exception:  # noqa: BLE001  (OCIO before 2.1: no encodings)
+        return False
+
+
+def displays_sdr_first(config: Any) -> list[tuple[str, bool]]:
+    """(display, is HDR) of the config's displays: the SDR ones first, then the HDR ones, each in
+    the config's order (for menus)."""
+    found = [(name, is_hdr_display(config, name)) for name in displays(config)]
+    return [d for d in found if not d[1]] + [d for d in found if d[1]]
 
 
 def views(config: Any, display: str) -> list[str]:
@@ -244,6 +268,48 @@ def first_space(config: Any, names: tuple[str, ...], display_referred: bool | No
 def srgb_texture(config: Any) -> str:
     """The config's scene-referred sRGB-encoded space (a texture or 8-bit picture), or ""."""
     return first_space(config, SRGB_TEXTURE_NAMES, False)
+
+
+# Y (luminance) row of the ACES2065-1 (AP0) to CIE XYZ matrix, SMPTE ST 2065-1.
+AP0_LUMA = (0.3439664498, 0.7281660966, -0.0721325464)
+_luma: dict[tuple, tuple[float, float, float]] = {}
+
+
+def default_luma(config: Any) -> tuple[float, float, float]:
+    """The config's default luma coefficients (Rec.709's when it has none)."""
+    coefs = list(config.getDefaultLumaCoefs())
+    return (float(coefs[0]), float(coefs[1]), float(coefs[2])) if len(coefs) == 3 else (0.2126, 0.7152, 0.0722)
+
+
+def luma_weights(config: Any, space: str) -> tuple[float, float, float]:
+    """Luminance weights of linear pixels in ``space``, from its real primaries: through the
+    config's ``aces_interchange`` role (scene-referred ACES2065-1) and AP0's XYZ luminance row.
+    The config's default coefficients describe one space only (the built-in config reports
+    Rec.709's for an ACEScg working space). They are used when there's no such role, ``space``
+    isn't linear (log values have no luminance) or the result doesn't look like weights."""
+    key = (str(config.getCacheID()), space)
+    found = _luma.get(key)
+    if found is not None:
+        return found
+    found = default_luma(config)
+    try:
+        import numpy as np
+        import PyOpenColorIO as ocio
+
+        if (space and config.hasRole("aces_interchange") and config.getColorSpace(space) is not None
+                and config.isColorSpaceLinear(space, ocio.REFERENCE_SPACE_SCENE)):
+            rows = np.ascontiguousarray(np.eye(3, dtype=np.float32).reshape(1, 3, 3))
+            target = config.getRoleColorSpace("aces_interchange")
+            config.getProcessor(ocio.ColorSpaceTransform(src=space, dst=target)).getDefaultCPUProcessor().applyRGB(rows)
+            weights = rows[0].astype(np.float64) @ np.array(AP0_LUMA)
+            # Wide primaries have a small negative weight (AP0's blue: -0.072); a sum far from 1
+            # or a large negative weight means the conversion wasn't a plain matrix.
+            if abs(float(weights.sum()) - 1.0) < 0.02 and all(w > -0.2 for w in weights):
+                found = (float(weights[0]), float(weights[1]), float(weights[2]))
+    except Exception:  # noqa: BLE001  (OCIO before 2.2, a space it can't convert)
+        log.debug("Luma weights of %s failed", space, exc_info=True)
+    _luma[key] = found
+    return found
 
 
 def combined_looks(config: Any, display: str, view: str, look: str) -> str:
@@ -994,9 +1060,18 @@ class Display:
         target = plan.output if plan.output != plan.input else ""
         return display_processor(self, plan.input, target, plan.lut, depth, plan.cdl)
 
-    def luma_coefs(self) -> tuple[float, float, float]:
-        coefs = list(self.config.getDefaultLumaCoefs())
-        return (float(coefs[0]), float(coefs[1]), float(coefs[2])) if len(coefs) == 3 else (0.2126, 0.7152, 0.0722)
+    @property
+    def hdr(self) -> bool:
+        """Whether the display shown through is an HDR one (see :func:`is_hdr_display`)."""
+        key = (self.cache_id, self.display)
+        found = _hdr.get(key)
+        if found is None:
+            found = _hdr[key] = is_hdr_display(self.config, self.display)
+        return found
+
+    def luma_coefs(self, space: str = "") -> tuple[float, float, float]:
+        """Luminance weights of pixels in ``space`` (default: scene_linear); see :func:`luma_weights`."""
+        return luma_weights(self.config, space or scene_linear(self.config))
 
     def processor(self, input_space: str, lut: Any = BOARD, cdl: Cdl | None = None) -> Any:
         """The CPU processor taking ``input_space`` to this display/view (cached), with ``lut``
@@ -1081,18 +1156,13 @@ def bake(proc: Any) -> Any:
 
     size = BAKE_SIZE
     steps = np.linspace(0.0, 1.0, size, dtype=np.float32)
-    blue, green, red = np.meshgrid(steps, steps, steps, indexing="ij")  # red changes fastest
+    # Blue changes fastest: the order Lut3DTransform.setData takes (one call, not size³ setValue).
+    red, green, blue = np.meshgrid(steps, steps, steps, indexing="ij")
     grid = np.ascontiguousarray(np.stack([red.ravel(), green.ravel(), blue.ravel()], axis=1).reshape(1, -1, 3))
     proc.getDefaultCPUProcessor().applyRGB(grid)
-    values = grid.reshape(size, size, size, 3).tolist()
     lut = ocio.Lut3DTransform(gridSize=size)
     lut.setInterpolation(ocio.INTERP_TETRAHEDRAL)
-    set_value = lut.setValue
-    for b in range(size):
-        plane = values[b]
-        for g in range(size):
-            for r, (x, y, z) in enumerate(plane[g]):
-                set_value(r, g, b, x, y, z)
+    lut.setData(np.ascontiguousarray(grid.reshape(-1)))
     # Not ``config.getProcessor``: OCIO caches processors by a transform's description, which for
     # an in-memory 3D LUT leaves out its values (two bakes of the same size would share one).
     return ocio.Config.CreateRaw().getProcessor(lut)
@@ -1137,6 +1207,7 @@ def display_processor(display: Display, source: str, target: str, lut: Lut | Non
 
 _with_context: dict[tuple, Display] = {}  # Display.for_attrs
 _identity: dict[tuple, bool] = {}
+_hdr: dict[tuple, bool] = {}  # Display.hdr, by (config cache id, display)
 _conversions: dict[tuple, tuple[str, str, str]] = {}  # Display.display_conversion, by config/display/view
 
 

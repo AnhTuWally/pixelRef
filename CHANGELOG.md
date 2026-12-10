@@ -75,6 +75,16 @@ All notable changes to pixelRef are documented here.
   (for PNG / TIFF it didn't).
 - **A look goes on top of the view's own looks:** picking one used to replace
   a show config's look (*Film (show look)*) instead of adding to it.
+- **HDR displays are marked:** the board is drawn SDR, so displays whose
+  colour space is HDR (PQ, HLG, EDR; by its OCIO encoding) come last in the
+  Display lists, marked *(HDR)*, and choosing one warns in the Colour panel,
+  the status bar, the viewer button (*HDR*) and `ocio.info` (`hdr_display`).
+- **Luminance by the real primaries:** the EXR *Luminance* channel weighs
+  red, green and blue by the input colour space's own primaries (ACEScg:
+  0.272, 0.674, 0.054) instead of the config's one set of coefficients
+  (Rec.709's in the built-in config).
+- 8/16-bit images get their colour transform's 3D LUT about 2.5× faster
+  (720 → 290 ms after a view change).
 
 ### Fixed
 

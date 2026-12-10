@@ -563,6 +563,73 @@ def test_a_look_goes_on_top_of_the_views_own_looks():
     assert abs(shown("plain", "other") - 0.5) < 1e-4
 
 
+def test_hdr_displays_are_marked_and_warned_about():
+    """The board is drawn SDR: HDR displays (PQ, EDR) come last, marked, with a warning."""
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    from pixelref.builtins.ocio import config as cfg
+    from pixelref.builtins.ocio.ui import ColorPanel, button_parts, chain_text
+
+    config = cfg.load_config(cfg.BUILTIN)
+    ordered = cfg.displays_sdr_first(config)
+    hdr = [name for name, is_hdr in ordered if is_hdr]
+    assert sorted(hdr) == ["Display P3 HDR - Display", "Rec.2100-PQ - Display", "ST2084-P3-D65 - Display"], hdr
+    assert [is_hdr for _n, is_hdr in ordered] == sorted(is_hdr for _n, is_hdr in ordered), "SDR first"
+    assert len(ordered) == len(cfg.displays(config))
+    assert not cfg.is_hdr_display(cfg.load_config(_studio_config()), "srgb"), "no encoding: SDR"
+    h = make()
+    try:
+        api = _fresh(h)
+        assert h.run("ocio.info")["hdr_display"] is False
+        assert "HDR" not in button_parts(api)[1]
+        h.run("ocio.set", display="Rec.2100-PQ - Display")
+        assert h.run("ocio.info")["hdr_display"] is True
+        assert " HDR" in button_parts(api)[1], button_parts(api)
+        assert "HDR screen" in chain_text(api), chain_text(api)
+        h.select([])
+        APP.processEvents()
+        panel = h.inspector.findChildren(ColorPanel)[0]
+        panel.refresh()
+        assert "HDR screen" in panel.status.text(), panel.status.text()
+        labels = [panel.display.itemText(i) for i in range(panel.display.count())]
+        assert "Rec.2100-PQ - Display (HDR)" in labels and "sRGB - Display" in labels, labels
+        assert panel.display.currentData() == "Rec.2100-PQ - Display"
+        h.run("ocio.set", display="sRGB - Display")
+        panel.refresh()
+        assert "HDR" not in panel.status.text()
+    finally:
+        _fresh(h)
+        h.close()
+
+
+def test_baked_luts_match_the_transform_and_luma_follows_the_primaries():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    import numpy as np
+    import PyOpenColorIO as ocio
+
+    from pixelref.builtins.ocio import config as cfg
+
+    display = cfg.make_display(cfg.BUILTIN)
+    config = display.config
+    proc = config.getProcessor(ocio.DisplayViewTransform(src="sRGB Encoded Rec.709 (sRGB)",
+                                                         display=display.display, view=display.view))
+    # On the grid points the baked LUT is the transform exactly (the setData order is right).
+    steps = np.linspace(0.0, 1.0, cfg.BAKE_SIZE, dtype=np.float32)[::8]
+    r, g, b = np.meshgrid(steps, steps, steps, indexing="ij")
+    points = np.ascontiguousarray(np.stack([r.ravel(), g.ravel(), b.ravel()], 1).reshape(1, -1, 3))
+    want, got = points.copy(), points.copy()
+    proc.getDefaultCPUProcessor().applyRGB(want)
+    cfg.bake(proc).getDefaultCPUProcessor().applyRGB(got)
+    assert np.abs(want - got).max() < 1e-5, np.abs(want - got).max()
+    # Luma weights from the space's primaries, not the config's one set of coefficients.
+    assert list(np.round(display.luma_coefs(), 4)) == [0.2722, 0.6741, 0.0537], "ACEScg (AP1)"
+    assert list(np.round(display.luma_coefs("ACES2065-1"), 4)) == [0.344, 0.7282, -0.0721], "AP0"
+    assert list(np.round(display.luma_coefs("ACEScct"), 4)) == [0.2126, 0.7152, 0.0722], "log: the config's"
+    studio = cfg.make_display(_studio_config())
+    assert studio.luma_coefs("lin") == cfg.default_luma(studio.config), "no aces_interchange role"
+
+
 def test_log_plates_reach_ocio_as_code_values():
     """A DPX whose input colour space is an encoding (ACEScct here) goes to OCIO as its code
     values, not through the Cineon curve first; a linear input space still gets the curve."""
