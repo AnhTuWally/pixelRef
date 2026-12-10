@@ -1,0 +1,7 @@
+id = "hood"
+name = "Node Editor"
+version = "1.0.0"
+api = 1
+requires = []
+optional = ["effects", "links", "navigation", "playback", "exr", "ocio"]
+description = "Under the hood (Alt+N): the Node Editor shows the board as nodes, Maya style. Every element, data node, effect and colour transform is a node with its attributes as plugs; wire an output plug to an input plug and it drives it live (opacity follows opacity, a Math or Remap node in between, a Time node animating values). Driven attributes are protected until the connection is broken. Connections are saved with the board, undoable, and work in scripts and batch renders too (hood.connect)."

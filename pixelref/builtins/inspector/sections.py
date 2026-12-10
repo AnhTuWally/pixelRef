@@ -319,11 +319,40 @@ class AttributeEditor(w.InspectorSection):
     def _commit(self, attr: str, value: Any) -> None:
         if self._updating or self._name is None:
             return
+        states = [s for s in w.attr_states(self.ui.session, self._name, attr) if s.read_only]
+        if states:
+            # A driven attribute: say so, and offer to break the connection and keep this value.
+            name = self._name
+            state = states[0]
+            entry = self._editors.get(attr)
+
+            def break_and_set() -> None:
+                canvas = self.ui.app.canvas
+                canvas.begin_interaction()
+                try:
+                    for label, fn in state.actions:
+                        if label.lower().startswith("break"):
+                            fn()
+                    self.ui.app.run_command("set_attr", name, attr, value)
+                finally:
+                    canvas.end_interaction(f"Set {attr}")
+
+            self.ui.toast(f"{state.text}", None, 4500, [("Break connection and set", break_and_set)])
+            if entry is not None:  # put the driven value back in the field
+                self._updating = True
+                try:
+                    entry[1].write(self.ui.session.scene.get_node(name).attrs.get(attr, entry[0].default_value()))
+                finally:
+                    self._updating = False
+            return
         self.ui.app.run_command("set_attr", self._name, attr, value)
 
     def _menu(self, spec: Any) -> list[tuple[Any, Any]]:
         """Right-click: reset the value, or make it the default for new nodes of this kind."""
         entries: list[tuple[Any, Any]] = [("Reset to default", lambda: self._commit(spec.name, spec.default_value()))]
+        if self._name is not None:
+            for state in w.attr_states(self.ui.session, self._name, spec.name):
+                entries.extend(state.actions)
         tool = self.ui.tools.creator(self._type) if self._type else None
         if tool is not None and spec.name in tool.options:
             editor = self._editors[spec.name][1]
@@ -343,3 +372,5 @@ class AttributeEditor(w.InspectorSection):
         entry = self._editors.get(spec.name)
         if entry is not None:
             entry[1].write(value)
+            if self._name is not None:
+                w.show_attr_state(entry[1], w.attr_states(self.ui.session, self._name, spec.name))

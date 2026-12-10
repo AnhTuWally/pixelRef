@@ -272,6 +272,23 @@ the rest also work headless (batch mode, scripts).
 | `code.set_attrs(updates: dict[str, Any], nodes: Any = None, label: str = 'Edit code')` |  | yes |  |
 | `code.set_code(name: str, code: str)` |  | yes |  |
 
+## collab
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `collab.become_manager()` |  |  | Take over a board whose manager left (the first one to click wins). |
+| `collab.become_manager_now()` |  |  |  |
+| `collab.join_code(code: str, password: str = '', done: Any = None)` |  |  | Join a shared board with a share code (connects in the background; ``done(ok, reason)``). |
+| `collab.join_dialog()` |  |  |  |
+| `collab.leave()` |  |  |  |
+| `collab.leave_board()` |  |  |  |
+| `collab.make_manager(person: str)` |  |  | Hand the manager role to someone on the board (by name, account or id). |
+| `collab.settings_dialog()` |  |  |  |
+| `collab.share(port: int \| None = None, password: str = '')` |  |  | Share the open board: others can join by opening it from the shared folder, or with a code. |
+| `collab.share_code(renew: bool = False)` |  |  |  |
+| `collab.share_dialog()` |  |  |  |
+| `collab.status()` |  |  |  |
+
 ## color_palette
 
 | Command | Alias | Undo | Description |
@@ -319,6 +336,12 @@ the rest also work headless (batch mode, scripts).
 | `crop.reset(nodes: Any = None)` | `reset_crop` | yes | Remove the crop of the selected images. |
 | `crop.set(node: str, rect: Any = None)` | `set_crop` | yes | Crop an image to [x, y, w, h], [[x, y], ...] points, or {'contours': [...]} in source pixels (None = uncropped). |
 | `crop.start(mode: str \| None = None)` |  |  | Crop the selected image (one unlocked image). |
+
+## edit_trail
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `edit_trail.get(node=None)` | `edit_trail` |  |  |
 
 ## effects
 
@@ -436,6 +459,12 @@ the rest also work headless (batch mode, scripts).
 | `frames.set_ghost(frames: int, nodes: Any = None)` | `set_ghost` | yes | Ghost mode of animations: show pinned annotations faded this many frames either side (0 = off). |
 | `frames.unpin(nodes: Any = None)` | `unpin_from_frame` | yes | Show annotations on every frame again. |
 
+## ghost_ink
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `ghost_ink.clear_mine()` |  |  |  |
+
 ## grouping
 
 | Command | Alias | Undo | Description |
@@ -456,6 +485,30 @@ the rest also work headless (batch mode, scripts).
 | `help.show(search: str = '')` |  |  | Show Keyboard Shortcuts (F1): every action's keys, editable, and the mouse reference. |
 | `help.show_about()` |  |  | Show the About pixelRef dialog (version information). |
 | `help.text()` |  |  | The keyboard shortcut reference as HTML (built from every action and binding). |
+
+## hood
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `hood.add_selected()` |  |  | Add the selected items to the Node Editor's graph. |
+| `hood.connect(source: Any, target: Any, enabled: bool = True)` |  | yes | Drive a plug with another: ``hood.connect("A.opacity", "B.opacity")``. Plugs are |
+| `hood.connections(node: str \| None = None)` |  |  | Every connection (or those into or out of ``node``): name, source, target, enabled, error. |
+| `hood.create_utility(node_type: str, name: str \| None = None, **attrs: Any)` |  | yes | Add a utility node (math, remap, condition, compose2, split2, compose_color, split_color, |
+| `hood.disconnect(target: Any, source: Any = None)` |  | yes | Break the connection driving ``target`` ('Node.plug', or a connection's name). With |
+| `hood.disconnect_all(node: str)` |  | yes | Break every connection into or out of a node. |
+| `hood.driver_of(plug: Any)` |  |  | What drives a plug: 'Source.plug', or None. |
+| `hood.evaluate()` |  | yes | Evaluate every connection now; returns how many values changed. |
+| `hood.focus(on: bool \| None = None)` |  |  | Focus mode: dim what isn't upstream or downstream of the selection. |
+| `hood.graph_connections(direction: str = 'both')` |  |  | Add what is wired into ("in"), out of ("out") or both ways of the graphed selection. |
+| `hood.graph_selected()` |  |  | Open the Node Editor showing the selected items (pop open the hood). |
+| `hood.insert_node(connection: str, node: str)` |  | yes | Put a node into a connection: source → node's first fitting input, its first fitting |
+| `hood.insert_on_wire(connection: str, node_type: str = 'math')` |  |  | Insert a new utility node into a connection. |
+| `hood.layout()` |  |  | Arrange the Node Editor's graph by its wires. |
+| `hood.list_plugs(node: str, components: bool = False)` |  |  | The plugs of a node: path, type, direction, group, and what drives it. |
+| `hood.open()` |  |  | Open the Node Editor (or bring it forward). |
+| `hood.set_connection_enabled(connection: Any, enabled: bool = True)` |  | yes | Switch a connection off (the target keeps its value and can be edited) or back on. |
+| `hood.set_frame(frame: int, node: Any = None)` |  |  | Put time nodes (default: every one) at ``frame`` and update what they drive. Like playing, |
+| `hood.set_plug(plug: Any, value: Any)` |  | yes | Set a plug's value: an attribute, a component (``B.translate.x``) or a facet value |
 
 ## image
 
@@ -571,7 +624,7 @@ the rest also work headless (batch mode, scripts).
 | --- | --- | --- | --- |
 | `magnet.enabled()` |  |  | Whether dragged items snap to the items near them. |
 | `magnet.gaps()` |  |  | The gaps items snap at, in canvas pixels. |
-| `magnet.set_enabled(on: bool = True)` |  |  | Turn the magnet on or off: dragged items snap edge to edge with items near them (a preference). |
+| `magnet.set_enabled(on: bool = True)` |  |  | Turn the magnet on or off: dragged items snap edge to edge with items near them (a preference, on at first). |
 | `magnet.set_gaps(gaps: Any)` |  |  | Set the gaps items snap at, in canvas pixels: a list or text like "0, 10, 20". |
 | `magnet.set_reduced_motion(on: bool = True)` |  |  | Snap at once, with no spring or flash. |
 | `magnet.set_strength(strength: str = 'normal')` |  |  | How strongly the magnet pulls: gentle, normal or strong. |
@@ -798,6 +851,15 @@ the rest also work headless (batch mode, scripts).
 | `playback.prev_frame(nodes: Any = None, count: int = 1)` | `prev_frame` |  | Pause and step back (,), wrapping from the first frame to the last. |
 | `playback.toggle(nodes: Any = None)` | `toggle_playback` |  | Play / pause (K). Returns True when they are now playing. |
 
+## pose_history
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `pose_history.clear(name: str \| None = None)` |  |  | Forget an item's pose history. Returns how many poses were dropped. |
+| `pose_history.get(name: str \| None = None)` | `pose_history` |  | An item's past poses, newest first: ``{"pose", "label", "t"}`` each. |
+| `pose_history.restore(name: str \| None = None, index: int = 0)` | `restore_pose` | yes | Put an item back in a past pose (0 = the one before its last change). One undo step; |
+| `pose_history.toggle()` |  |  | Show or hide the selected item's pose history (Alt+Z): ghosts of where it has been. |
+
 ## pureref
 
 | Command | Alias | Undo | Description |
@@ -871,7 +933,9 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `select.all()` | `select_all` |  | Select every visible, unlocked item. |
+| `select.choose_drag_threshold()` |  |  | Ask how far a press must travel before it moves anything. |
 | `select.invert()` | `invert_selection` |  | Select every selectable item that isn't selected, and deselect the rest. |
+| `select.set_drag_threshold(pixels: int)` |  |  | How far (screen pixels) a press on an item or handle must travel before it moves anything; |
 
 ## sequence
 
@@ -896,6 +960,20 @@ the rest also work headless (batch mode, scripts).
 | `snap.to_grid(nodes: Any = None)` | `snap_to_grid` | yes | Move each item so its nearest edges sit on grid lines. |
 | `snap.toggle()` | `toggle_snap` |  | Turn snapping to the grid on or off. |
 | `snap.toggle_ui()` |  |  | Turn snapping to the grid on or off, and say so. |
+
+## snapshots
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `snapshots.delete(snapshot: str)` | `delete_snapshot` |  | Delete a snapshot (frees images only it still needed, from the next save). Returns how |
+| `snapshots.export_clean(path: str, keep_edit_trail: bool = False)` | `export_clean_copy` |  | Save a copy of the board without snapshots (and, unless kept, without the edit trail): |
+| `snapshots.export_clean_dialog()` |  |  |  |
+| `snapshots.list()` | `snapshots` |  | Snapshots, newest first: ``{"id", "label", "author", "t", "size", "auto", "has_thumbnail"}``. |
+| `snapshots.rename(snapshot: str, label: str)` |  |  |  |
+| `snapshots.restore(snapshot: str)` | `restore_snapshot` | yes | Change the board to match a snapshot (one undo step). A "Before restoring" snapshot of |
+| `snapshots.take(label: str = '', auto: bool = False)` | `take_snapshot` |  | Take a snapshot of the board as it is now. Returns its summary. |
+| `snapshots.take_dialog()` |  |  |  |
+| `snapshots.usage()` |  |  | Bytes the snapshots add to the file: their layouts and pictures, and the images only |
 
 ## steps
 
@@ -1073,3 +1151,10 @@ the rest also work headless (batch mode, scripts).
 | `window_modes.toggle_click_through_auto_off()` |  |  | Turn click-through off automatically when the window is activated again. |
 | `window_modes.toggle_frameless()` | `toggle_frameless` |  | Hide or show the window frame (F11); a frameless window resizes from its edges and moves by its bar or view headers (or Alt+drag). |
 | `window_modes.toggle_on_top()` | `toggle_always_on_top` |  | Keep the window above other applications (Ctrl+T). |
+
+## windows_shell
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `windows_shell.settings()` |  |  | Help → Windows Integration…: see, change or remove the .pxRef association and shortcuts. |
+| `windows_shell.status()` |  |  |  |

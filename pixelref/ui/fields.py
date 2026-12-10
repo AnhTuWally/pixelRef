@@ -711,6 +711,38 @@ def editor_for(attr: "Attr", parent: QWidget | None = None) -> QWidget:
     return editor
 
 
+def attr_states(session: Any, name: str, attr: str) -> list[Any]:
+    """Why an attribute shows differently (``attr.state`` contributions: driven by a connection…)."""
+    out = []
+    for provider in session.extensions.contributions("attr.state"):
+        try:
+            state = provider.state(session, name, attr)
+        except Exception:  # noqa: BLE001  (a broken provider never breaks the Attribute Editor)
+            continue
+        if state is not None:
+            out.append(state)
+    return out
+
+
+DRIVEN_STYLE = "background: rgba(212, 176, 72, 40); border: 1px solid rgba(212, 176, 72, 140); border-radius: 3px;"
+
+
+def show_attr_state(editor: Any, states: list[Any]) -> None:
+    """Tint an editor whose attribute has a state (driven: gold) and say why in its tooltip."""
+    if states:
+        if editor.property("attrStateStyle") is None:
+            editor.setProperty("attrStateStyle", editor.styleSheet())
+        editor.setStyleSheet(DRIVEN_STYLE)
+        lines = [state.text for state in states if state.text]
+        actions = [label for state in states for label, _fn in state.actions]
+        if actions:
+            lines.append("Right-click: " + ", ".join(actions))
+        editor.setToolTip("\n".join(lines))
+    elif editor.property("attrStateStyle") is not None:
+        editor.setStyleSheet(editor.property("attrStateStyle"))
+        editor.setProperty("attrStateStyle", None)
+
+
 def is_live(editor: Any) -> bool:
     """True for editors that preview while dragging."""
     return hasattr(editor, "previewed") and hasattr(editor, "scrub_started")

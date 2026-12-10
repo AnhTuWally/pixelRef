@@ -145,6 +145,7 @@ class App:
         self._disposables.append(Disposable(session.undo.subscribe(self._on_undo_event)))
         session.events.on("revision.changed", lambda _e: self.update_titles())
         session.events.on("scene.opened", lambda _e: self.update_titles())
+        session.events.on("scene.opened", lambda _e: self.warn_inert_connections())
         session.events.on("scene.saved", lambda _e: self.update_titles())
         session.events.on("document.replaced", lambda _e: self.update_titles())
         session.events.on("ui.status", lambda e: self.set_status(str(e.payload.get("text", ""))))
@@ -205,6 +206,8 @@ class App:
             ("canvas.view_hidden", "callable(view) -> set of node names that view doesn't draw or pick, on top "
                                    "of its display filters (e.g. what isn't on the sub-canvas it shows)"),
             ("color.pickers", "ColorPickerProvider: a colour picker for every colour swatch (Qt's is the fallback)"),
+            ("attr.state", "AttrStateProvider: why an attribute shows differently in the Attribute Editor "
+                           "(driven by a connection…), with actions"),
         ):
             self._disposables.append(ext.declare(name, owner="kernel", doc=doc))
         self.canvas.item_hooks = list(ext.contributions("canvas.item_hooks"))
@@ -989,6 +992,19 @@ class App:
         view = self.active_view()
         if view is not None:
             view.show_toast(text, color, duration_ms, actions)
+
+    def warn_inert_connections(self) -> int:
+        """A board with live attribute connections (Node Editor) opened while that plugin is off:
+        say once that they aren't active. They are kept as they are and saved back unchanged."""
+        if "attr_connection" in self.session.types:
+            return 0
+        count = sum(1 for node in self.session.scene.nodes.values() if node.node_type == "attr_connection")
+        if count:
+            plural = "s" if count != 1 else ""
+            verb = "aren't" if count != 1 else "isn't"
+            self.notice(f"This board has {count} live connection{plural} that {verb} active: the Node Editor "
+                        "plugin is off. They are kept, and values stay as they were saved.", [("OK", None)])
+        return count
 
     def notice(self, text: str, actions: list[tuple[str, Any]], on_dismiss: Any = None) -> bool:
         """A non-blocking question in the top-left corner of the active view (see
