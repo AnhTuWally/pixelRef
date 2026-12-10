@@ -841,6 +841,74 @@ class TutorialRecorder:
                     )
                     if atype == "double_click" and "node" in params:
                         smooth_frame_camera([params["node"]], float(params.get("zoom_duration", 0.65)))
+                elif atype == "canvas_drag":
+                    # A real drag through the canvas (press / moves / release on the viewport), so
+                    # interactive feedback such as magnet gap bands or the swap socket appears.
+                    view = self.view()
+                    vp = view.viewport()
+
+                    def _vp_event(kind: Any, win_xy: tuple[float, float], buttons: Any, mods: Any) -> None:
+                        wp = QPoint(int(round(win_xy[0])), int(round(win_xy[1])))
+                        local = vp.mapFrom(self.h.window, wp)
+                        btn = Qt.LeftButton if kind != QEvent.MouseMove else Qt.NoButton
+                        ev = QMouseEvent(kind, QPointF(local), QPointF(vp.mapToGlobal(local)), btn, buttons, mods)
+                        self.APP.sendEvent(vp, ev)
+
+                    start = self._resolve_point(params.get("from"), None, params.get("node"))
+                    move_cursor_smooth(start, float(params.get("move_duration", 0.45)))
+                    _vp_event(QEvent.MouseButtonPress, start, Qt.LeftButton, Qt.NoModifier)
+                    self.APP.processEvents()
+                    pos = start
+                    for step in params.get("path", []):
+                        mods = Qt.ControlModifier if step.get("ctrl") else Qt.NoModifier
+                        if "beside" in step:
+                            # Put the dragged item next to another item's side, `gap` px apart on screen,
+                            # so the magnet has a real gap to catch whatever the zoom.
+                            other = self._find_node_rect(step["beside"])
+                            mine = self._find_node_rect(params["node"]) if params.get("node") else None
+                            hw = mine.width() / 2 if mine is not None else 0.0
+                            hh = mine.height() / 2 if mine is not None else 0.0
+                            gap = float(step.get("gap", 30.0))
+                            cx, cy = other.center().x(), other.center().y()
+                            dest = {
+                                "right": (other.right() + gap + hw, cy),
+                                "left": (other.left() - gap - hw, cy),
+                                "below": (cx, other.bottom() + gap + hh),
+                                "above": (cx, other.top() - gap - hh),
+                            }[str(step.get("side", "right"))]
+                            if mine is not None:  # keep the grab point's offset from the item's centre
+                                dest = (dest[0] + start[0] - mine.center().x(), dest[1] + start[1] - mine.center().y())
+                        elif "node" in step:
+                            dest = self._resolve_point(None, None, step["node"])
+                            off = step.get("offset", [0.0, 0.0])
+                            dest = (dest[0] + float(off[0]), dest[1] + float(off[1]))
+                        elif "to" in step:
+                            dest = (float(step["to"][0]), float(step["to"][1]))
+                        else:
+                            d = step.get("delta", [0.0, 0.0])
+                            dest = (pos[0] + float(d[0]), pos[1] + float(d[1]))
+                        n_mv = min(max(4, int(round(float(step.get("duration", 0.8)) * self.fps))),
+                                   max(0, total_frames - frames_written))
+
+                        def _drag_step(_i: int, t: float, a=pos, b=dest, m=mods) -> Any:
+                            e = _ease_in_out(t)
+                            self.cursor_pos = (a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e)
+                            _vp_event(QEvent.MouseMove, self.cursor_pos, Qt.LeftButton, m)
+                            return self._grab_window_frame(live_tick=True)
+
+                        write_step_frames(n_mv, render_fn=_drag_step, cursor_style="grab")
+                        pos = dest
+                        hold_s = float(step.get("hold", 0.0))
+                        if hold_s > 0:
+                            n_hold = min(int(round(hold_s * self.fps)), max(0, total_frames - frames_written))
+
+                            def _hold_step(_i: int, _t: float, p=pos, m=mods) -> Any:
+                                _vp_event(QEvent.MouseMove, p, Qt.LeftButton, m)
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_hold, render_fn=_hold_step, cursor_style="grab")
+                    _vp_event(QEvent.MouseButtonRelease, pos, Qt.NoButton, Qt.NoModifier)
+                    self.APP.processEvents()
                 elif atype == "minimap_drag":
                     mm = self._find_widget("minimap")
                     waypoints = list(params.get("waypoints", [[0.25, 0.35], [0.75, 0.35], [0.75, 0.75], [0.5, 0.5]]))
@@ -1010,7 +1078,7 @@ class TutorialRecorder:
 
                     query = str(params.get("query", "crop"))
                     type_dur = float(params.get("type_duration", 1.1))
-                    n_type = min(max(len(query) * 3, int(round(type_dur * self.fps))), max(0, total_frames - frames_written))
+                    n_type = min(max(int(round(len(query) * 0.1 * self.fps)), int(round(type_dur * self.fps))), max(0, total_frames - frames_written))  # >= 0.1 s/char at any fps
                     if query and n_type > 0:
                         last_len = [0]
 
@@ -1085,7 +1153,7 @@ class TutorialRecorder:
                     query = str(params.get("query", ""))
                     if query and dlg is not None and hasattr(dlg, "editor"):
                         type_dur = float(params.get("type_duration", 1.2))
-                        n_type = min(max(len(query) * 3, int(round(type_dur * self.fps))), max(0, total_frames - frames_written))
+                        n_type = min(max(int(round(len(query) * 0.1 * self.fps)), int(round(type_dur * self.fps))), max(0, total_frames - frames_written))  # >= 0.1 s/char at any fps
                         last_len = [0]
 
                         def _type_dlg(_i: int, t: float, q: str = query, ed: Any = dlg.editor) -> Any:

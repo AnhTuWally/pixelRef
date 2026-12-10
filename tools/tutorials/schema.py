@@ -64,6 +64,7 @@ SUPPORTED_ACTIONS = frozenset({
     "rename_render_area_tab",
     "click_inspector_control",
     "create_text_typed",
+    "canvas_drag",
 })
 
 # Mouse / pointer gestures that are not registered as QKeySequence shortcuts in Keymap.
