@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Episode 04: Tidying a Messy Moodboard in Seconds — pixelRef</title>
+  <meta
+    name="description"
+    content="Episode 04 of pixelRef for Artists: one-click Arrange Optimally (Ctrl+A, Ctrl+P), rows, columns and grids, Normalize Size, Match Height, align and distribute, Magnet snapping, Swap Mode, and layer order."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a href="../releases/">Releases</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Episode navigation">
+      <h4>On This Page</h4>
+      <ul>
+        <li><a href="#video">Video Walkthrough</a></li>
+        <li><a href="#overview">Episode Description</a></li>
+        <li><a href="#step-1">1. One-Click Tidy</a></li>
+        <li><a href="#step-2">2. Rows, Columns &amp; Grids</a></li>
+        <li><a href="#step-3">3. Same Size &amp; Lined Up</a></li>
+        <li><a href="#step-4">4. Magnet, Swap &amp; Layers</a></li>
+        <li><a href="#shortcuts">Shortcuts From Today</a></li>
+        <li><a href="#practice">Your Turn to Play!</a></li>
+      </ul>
+
+      <hr class="sidebar-divider" />
+      <h4>Series Episodes</h4>
+      <ul>
+        <li><a href="ep01-first-board.html">Ep 01: Your First Board</a></li>
+        <li><a href="ep02-move-resize-crop.html">Ep 02: Move, Resize &amp; Crop</a></li>
+        <li><a href="ep03-never-get-lost.html">Ep 03: Search &amp; Panels</a></li>
+        <li><a class="active" href="ep04-tidy-moodboard.html">Ep 04: Tidy in Seconds</a></li>
+        <li><a href="ep05-notes-doodles-blur.html">Ep 05: Notes, Doodles &amp; Blur</a></li>
+        <li><a href="./">← All Tutorials</a></li>
+        <li>
+          <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">
+            YouTube Playlist ↗
+          </a>
+        </li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <div class="section-eyebrow">Track 1 · Absolute Basics · Episode 04</div>
+      <h1>Tidying a Messy Moodboard in Seconds</h1>
+
+      <div class="tutorial-meta">
+        <span class="meta-pill">⏱ 02:51</span>
+        <span class="meta-pill">Zero tech skills needed</span>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep04_messy.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Practice Board (ep04_messy.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://www.youtube.com/watch?v=Vt4mOkTJYbI&amp;list=PLesaqCvo8Efs"
+          target="_blank"
+          rel="noopener"
+        >
+          ▶ Watch on YouTube ↗
+        </a>
+      </div>
+
+      <section id="video">
+        <div class="video-card">
+          <div class="video-embed">
+            <iframe
+              id="episode-video"
+              data-video-id="Vt4mOkTJYbI"
+              data-playlist-id="PLesaqCvo8Efs"
+              src="https://www.youtube-nocookie.com/embed/Vt4mOkTJYbI?list=PLesaqCvo8Efs&amp;rel=0"
+              title="Tidy a Messy Moodboard in 2 Seconds | pixelRef Ep 04"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          </div>
+          <div class="video-chapters-label">Chapters (click to jump)</div>
+          <div class="video-chapters">
+            <button class="chapter-btn active" type="button" data-start="0">
+              <span class="chapter-time">00:00</span> Welcome Back!
+            </button>
+            <button class="chapter-btn" type="button" data-start="24">
+              <span class="chapter-time">00:24</span> One-Click Tidy
+            </button>
+            <button class="chapter-btn" type="button" data-start="41">
+              <span class="chapter-time">00:41</span> Rows, Columns &amp; Grids
+            </button>
+            <button class="chapter-btn" type="button" data-start="66">
+              <span class="chapter-time">01:06</span> Same Size &amp; Lined Up
+            </button>
+            <button class="chapter-btn" type="button" data-start="114">
+              <span class="chapter-time">01:54</span> Tidying by Hand: Magnet, Swap &amp; Layers
+            </button>
+            <button class="chapter-btn" type="button" data-start="157">
+              <span class="chapter-time">02:37</span> Your Turn!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="overview">
+        <h2>Episode Description</h2>
+        <div class="episode-desc-box">
+          <p>
+            Your moodboard got messy? One shortcut fixes it. In Episode 4 of
+            <strong>pixelRef for Artists</strong>, we take a scattered board — tilted pictures, a wandering
+            tiger, poodles everywhere — and tidy it up in seconds. Then we learn the little tools for getting
+            things <em>just so</em>: rows and grids, same-size pictures, even gaps, and a magnet that clicks
+            pictures neatly into place.
+          </p>
+          <p>
+            No jargon, no fiddly menus — just right-click, type what you want, and go.
+          </p>
+          <div class="episode-desc-links">
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/releases"
+              target="_blank"
+              rel="noopener"
+            >
+              Download pixelRef (free) ↗
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep04_messy.pxref"
+              target="_blank"
+              rel="noopener"
+            >
+              ep04_messy.pxref
+            </a>
+            <a
+              class="meta-pill"
+              href="https://github.com/AnhTuWally/pixelRef/blob/main/docs/tutorials/episodes/ep04-tidy-moodboard/tutorial.md"
+              target="_blank"
+              rel="noopener"
+            >
+              Markdown Source ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="step-1">
+        <h2>1. One-Click Tidy (Arrange Optimally)</h2>
+        <ul>
+          <li>
+            <strong>Select everything:</strong> Press <kbd>Ctrl+A</kbd> so every scattered picture — even any
+            stragglers off in the corner — is included.
+          </li>
+          <li>
+            <strong>Pack the board neatly:</strong> Right-click, type <code>arrange</code>, and pick
+            <strong>Arrange Optimally</strong> (or just press <kbd>Ctrl+P</kbd>). Every single picture packs
+            together snug as a bug!
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/01_pack_optimal.gif"
+            alt="Packing a messy moodboard neatly with Arrange Optimally (Ctrl+A, Ctrl+P)"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Selecting all with <kbd>Ctrl+A</kbd> and packing everything neatly with Arrange Optimally (<kbd>Ctrl+P</kbd>).</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-2">
+        <h2>2. Rows, Columns &amp; Grids</h2>
+        <p>Want a neat line or a clean grid instead of a tight pack?</p>
+        <ul>
+          <li>
+            <strong>Line up in a row:</strong> Select a few pictures (like the three poodles) and press
+            <kbd>Ctrl+Alt+H</kbd>.
+          </li>
+          <li>
+            <strong>Stack in a column:</strong> Press <kbd>Ctrl+Alt+V</kbd> to stack your selection vertically.
+          </li>
+          <li>
+            <strong>Tidy grid of the whole board:</strong> Clear your selection and press <kbd>Ctrl+Alt+G</kbd>.
+            When nothing is selected, Arrange tidies the entire board at once!
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/02_rows_columns.gif"
+            alt="Arranging selected pictures into a horizontal row and vertical column"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Arranging selected pictures into a row (<kbd>Ctrl+Alt+H</kbd>) and column (<kbd>Ctrl+Alt+V</kbd>).</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/03_grid.gif"
+            alt="Arranging the entire board into a clean grid with Ctrl+Alt+G"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Pressing <kbd>Ctrl+Alt+G</kbd> with nothing selected arranges the whole board into a tidy grid.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-3">
+        <h2>3. Same Size &amp; Lined Up</h2>
+        <ul>
+          <li>
+            <strong>Normalize Size:</strong> Select pictures with similar proportions, right-click, type
+            <code>normalize</code>, and pick <strong>Normalize Size</strong> so they share the same size.
+            (Best on pictures with similar aspect ratios so nothing stretches!)
+          </li>
+          <li>
+            <strong>Match Height to Last Picked:</strong> Select your pictures and <kbd>Shift</kbd>-click your
+            favourite picture last. Right-click, type <code>match</code>, and choose
+            <strong>Match Height to Last Picked</strong>, then press <kbd>Ctrl+↑</kbd> to line up their tops.
+          </li>
+          <li>
+            <strong>Align &amp; Distribute:</strong> Use <kbd>Ctrl</kbd> with <kbd>↑</kbd> <kbd>↓</kbd>
+            <kbd>←</kbd> <kbd>→</kbd> to line up edges, or right-click and type <code>distribute</code>
+            (<strong>Distribute Horizontally</strong>) to make every gap even.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/04_normalize_size.gif"
+            alt="Using Normalize Size to make selected square pictures the same size"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Right-clicking and typing <code>normalize</code> to give pictures the same size.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/05_match_height.gif"
+            alt="Matching height to the last-picked frog card and aligning tops with Ctrl+Up"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption><kbd>Shift</kbd>-clicking a favourite last, choosing Match Height to Last Picked, and aligning tops with <kbd>Ctrl+↑</kbd>.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/06_align_distribute.gif"
+            alt="Evening out gaps with Distribute Horizontally"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Using Distribute Horizontally to make the spacing between pictures perfectly even.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-4">
+        <h2>4. Tidying by Hand: Magnet, Swap &amp; Layers</h2>
+        <ul>
+          <li>
+            <strong>Magnet snapping:</strong> Drag a picture close to another and feel it snap into place with a
+            neat gap. Keep pushing to hop to the next gap, hold <kbd>Ctrl</kbd> while dragging to move freely, or
+            press <kbd>Alt+;</kbd> to toggle the Magnet on and off.
+          </li>
+          <li>
+            <strong>Swap Mode (<kbd>Alt+S</kbd>):</strong> Drag one picture onto another's swap circle and hold
+            until it fills up — let go and they trade places! Press <kbd>Esc</kbd> when you're done.
+          </li>
+          <li>
+            <strong>Layer order:</strong> When pictures overlap, press <kbd>]</kbd> to bring the selection to the
+            front, or <kbd>[</kbd> to send it to the back.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/07_magnet.gif"
+            alt="Magnet snapping pictures into tidy gaps, and holding Ctrl to move freely"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Magnet snapping into tidy gaps, or holding <kbd>Ctrl</kbd> to slide freely.</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/08_swap_mode.gif"
+            alt="Trading places between two pictures using Swap Mode (Alt+S)"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Trading places effortlessly with Swap Mode (<kbd>Alt+S</kbd>).</figcaption>
+        </figure>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep04/09_layers.gif"
+            alt="Bringing a picture to the front with ] and sending it to the back with ["
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Bringing overlapping pictures to the front (<kbd>]</kbd>) or sending them to the back (<kbd>[</kbd>).</figcaption>
+        </figure>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Shortcuts From This Episode</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>Ctrl+A</kbd>, then <kbd>Ctrl+P</kbd></td>
+              <td>Pack the whole board neatly (Arrange Optimally)</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Alt+H</kbd> / <kbd>Ctrl+Alt+V</kbd></td>
+              <td>Line pictures up in a row / stack in a column</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+Alt+G</kbd></td>
+              <td>Arrange into a tidy grid (with nothing selected: the whole board)</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></td>
+              <td>Line up top, bottom, left, or right edges</td>
+            </tr>
+            <tr>
+              <td><strong>Right-Click → <code>normalize</code> / <code>match</code> / <code>distribute</code></strong></td>
+              <td>Same size, same height as last picked, or even gaps</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd> while dragging (<kbd>Alt+;</kbd> toggle)</td>
+              <td>Move freely without the Magnet (or toggle Magnet on/off)</td>
+            </tr>
+            <tr>
+              <td><kbd>Alt+S</kbd> (<kbd>Esc</kbd> to exit)</td>
+              <td>Swap Mode: drag into a picture's socket and hold to trade places</td>
+            </tr>
+            <tr>
+              <td><kbd>]</kbd> / <kbd>[</kbd></td>
+              <td>Bring to front / send to back</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="practice" class="practice-callout">
+        <h2>Your Turn to Play! (1-Minute Practice)</h2>
+        <ol>
+          <li>
+            Open
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep04_messy.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep04_messy.pxref</code></a>
+            in <strong>pixelRef</strong>.
+          </li>
+          <li>Press <kbd>Ctrl+A</kbd>, then <kbd>Ctrl+P</kbd> to pack the entire board in one click.</li>
+          <li>Select the three poodles and line them up into a row with <kbd>Ctrl+Alt+H</kbd>.</li>
+          <li>
+            Turn on Swap Mode with <kbd>Alt+S</kbd>, trade two pictures' places, then press <kbd>Esc</kbd>!
+          </li>
+        </ol>
+      </section>
+
+      <nav class="episode-pager" aria-label="Episode pagination">
+        <a class="pager-card" href="ep03-never-get-lost.html">
+          <span class="pager-label">← Previous · Episode 03</span>
+          <span class="pager-title">Never Get Lost: Right-Click Search, Clean Canvas &amp; Multiple Boards</span>
+        </a>
+        <a class="pager-card pager-next" href="ep05-notes-doodles-blur.html">
+          <span class="pager-label">Next · Episode 05 →</span>
+          <span class="pager-title">Notes, Arrows, Freehand Sketching &amp; Hiding Details</span>
+        </a>
+      </nav>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Tutorials</a>
+        <a href="../docs/">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>
