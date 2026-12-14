@@ -1,0 +1,595 @@
+id: "wf02"
+track: 4
+number: 2
+title: "Holiday Commission Kanban & Info System"
+short_title: "Holiday Commission Kanban"
+subtitle: "Survive the Christmas commission rush with one calm, colour-coded visual board"
+board: "wf02_holiday_start.pxref"
+summary: >
+  Survive the Christmas commission rush without losing a single client message,
+  reference link, or project file: wrap each holiday commission inside a Backdrop,
+  organise across colour-coded Kanban columns (Inbox / Wish List, Painting Workshop,
+  Waiting on Client, Wrapped & Delivered), link client feedback with W, find waiting
+  cards in two seconds with Ctrl+F, and collapse finished gifts into tidy evergreen pills.
+tags:
+  - pixelRef
+  - pixelRef workflow
+  - christmas
+  - holiday commissions
+  - kanban
+  - commissions
+  - art organization
+  - freelance artist
+  - visual project management
+
+youtube:
+  title: "Surviving the Christmas Commission Rush 🎄 Visual Kanban for Artists in pixelRef"
+  titles:
+    - "Holiday Commission Kanban ✨ Organise Client Briefs, Links & Files in pixelRef"
+    - "Stop Losing Client Feedback Before Christmas | Visual Kanban in pixelRef"
+  description: |-
+    December commission rush hitting hard? Client DMs buried in chat, reference links scattered across twenty tabs, and three files called gingerbread_FINAL_v3.psd? 🎄✨
+
+    Your brain shouldn't have to juggle all of that at once. In this cosy Christmas workflow guide we turn pixelRef into a calm visual Kanban and information system — following one holiday commission ("Snowy Gingerbread Cabin") from messy brief to wrapped-and-delivered artwork.
+
+    ⏱️ Chapters
+    {chapters}
+
+    ⌨️ Shortcuts from today
+    {shortcuts}
+
+    🎁 Practice along
+    Grab the starter holiday Kanban template (wf02_kanban_template.pxref) and drop your own commissions right in!
+
+    {pinned}
+
+    #pixelRef #digitalart #christmasart #commissions #kanban #artworkflow
+  shortcuts:
+    - "`K` — Wrap a commission's refs, brief, and files into one Backdrop card"
+    - "`T` + `Ctrl + K` — Add clickable reference URLs and `.psd`/`.clip` file links (`Ctrl + click` to open)"
+    - "Right-click note → `Checklist` — Clickable revision checkboxes right on the canvas"
+    - "`W` — Link tool (connect a commission to client feedback or blocking tasks)"
+    - "`Ctrl + F` — Find `#waiting` or any client name in two seconds (`Alt + Left` hops back)"
+    - "`−` on a Backdrop title bar — Collapse wrapped commissions into tidy evergreen pills"
+  pinned: "How many holiday commissions or art gifts are you juggling right now — and how do you keep track of them? 🎄🎨"
+  tags:
+    - pixelRef
+    - pixelRef tutorial
+    - christmas art
+    - holiday commissions
+    - kanban board
+    - artist workflow
+    - freelance illustrator
+    - digital art
+    - reference board
+
+chapters:
+  - id: intro
+    title: "The Holiday Commission Rush"
+  - id: home
+    title: "Give Each Commission One Cosy Home"
+  - id: kanban
+    title: "Festive Colour-Coded Kanban Columns"
+  - id: waiting
+    title: "Tracking Revisions & Client Feedback"
+  - id: find
+    title: "Find Waiting Gifts in 2 Seconds"
+  - id: finish
+    title: "Wrapped, Evergreen & Collapsed"
+  - id: outro
+    title: "A Calmer Holiday Studio"
+
+# Narration lives in script.md (one `## <beat id>` section per beat).
+# Every beat replays from wf02_holiday_start.pxref so the whole workflow is one continuous board.
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "Holiday Commission Kanban"
+    director_note: "Cosy Christmas pastel title slate introducing the Holiday Commission Kanban workflow."
+    step_md: |
+      Welcome! In this cosy holiday workflow guide you'll turn **pixelRef** into a calm visual
+      Kanban and information system so every Christmas commission's brief, reference URLs,
+      project file links, and client revisions live together in one tidy place.
+    pause_before: 0.25
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "HOLIDAY WORKFLOW  ·  KANBAN & INFO SYSTEM"
+        heading: "Holiday Commission Kanban"
+        subheading: "Survive the Christmas commission rush with one calm, colour-coded board"
+
+  - id: b02_commission_chaos
+    chapter: intro
+    title: "The Holiday Commission Rush"
+    director_note: "Stays zoomed out on the full 4-column Kanban overview throughout the intro narration, only zooming into the scattered XMAS-04 pile right at the end to hand off smoothly to b03."
+    step_md: |
+      During the December rush, references hide in browser tabs, client feedback gets buried in
+      DMs, and files pile up in folders. Your brain burns energy just remembering where each piece
+      lives — let the board hold the mess for you.
+    pause_before: 0.3
+    pause_after: 0.8
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+      - type: smooth_frame
+        nodes: ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"]
+        zoom_scale: 0.80
+        duration: 1.5
+        at: 20.8
+
+  - id: b03_backdrop_home
+    chapter: home
+    title: "Step 1 · Give Each Commission One Cosy Home"
+    director_note: "Continues zoomed on XMAS-04 pile; wraps with K into narrow neutral grey Backdrop fitting inside columns, Ctrl+clicks mock reference URL to show CozyRefs website preview, turns XMAS04_Raw_Notes into a Checklist, then moves mouse to click and un-click item 1."
+    step_md: |
+      1. Select a holiday commission's brief, references, and notes, then press **`K`** to wrap
+         them into a **Backdrop** (e.g. `XMAS-04 · Snowy Gingerbread Cabin`).
+      2. Press **`T`** to drop in a links note — paste reference URLs and local `.psd`/`.clip`
+         file paths (or use **`Ctrl+K`** while typing to label them). **`Ctrl+click`** opens any
+         web page or file straight from the board.
+      3. Right-click your revision list and pick **Checklist** for clickable checkboxes right on
+         the canvas.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"]
+        zoom_scale: 0.80
+      - type: marquee_select
+        at: "Select the gingerbread"
+        nodes: ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"]
+        duration: 1.0
+      - type: command
+        at: "press K"
+        keycap: "K"
+        name: "backdrops.wrap"
+        args: [["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"], 14.0, "XMAS-04 · Snowy Gingerbread Cabin"]
+        kwargs:
+          base_name: "Card_XMAS04"
+          color: [128, 134, 144]
+          title_size: 18.0
+      - type: mock_browser_open
+        at: "Ctrl+click"
+        node: "XMAS04_Raw_Links"
+        keycap: "Ctrl + Click"
+        url: "https://cozyrefs.example/winter-cabin"
+        title: "CozyRefs · Winter Gingerbread Cabin"
+        images: ["holiday/Ref_Gingerbread_Textures.png", "holiday/Snow_Flicker_Ref.gif", "holiday/Cabin_Sketch_WIP.png"]
+        duration: 2.1
+      - type: select
+        nodes: ["XMAS04_Raw_Notes"]
+        at: "right-click"
+      - type: context_menu_search
+        at: "right-click"
+        node: "XMAS04_Raw_Notes"
+        open_hold: 0.25
+        query: "checklist"
+        type_duration: 0.55
+        result_hold: 0.4
+        match_text: "checklist"
+        click_first: true
+        execute_action: "text.toggle_checklist"
+      - type: click_checklist_item
+        node: "XMAS04_Raw_Notes"
+        index: 0
+        label: "Click to tick"
+        move_duration: 0.35
+        hold: 0.35
+        at: "clickable Checklist"
+      - type: click_checklist_item
+        node: "XMAS04_Raw_Notes"
+        index: 0
+        label: "Click to untick"
+        move_duration: 0.15
+        hold: 0.25
+
+  - id: b04_kanban_columns
+    chapter: kanban
+    title: "Step 2 · Festive Colour-Coded Kanban Columns"
+    director_note: "Continues from narrow neutral grey Card_XMAS04 in Inbox; zooms out to 4 columns, glides cursor & highlights across each column as named, drags Card_XMAS04 into Painting Workshop, then clicks Quick Edit Color swatch live to flip to Winter Blue."
+    step_md: |
+      Backdrops in **pixelRef** nest: set up four locked holiday columns — **Inbox / Wish List**
+      (Frost Slate), **Painting Workshop** (Winter Blue), **Waiting on Client** (Cranberry Red),
+      and **Wrapped & Delivered** (Evergreen). Drag a card's title bar into a column and every
+      screenshot, link, and checklist glides right along with it.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"], 14.0, "XMAS-04 · Snowy Gingerbread Cabin"]
+        kwargs:
+          base_name: "Card_XMAS04"
+          color: [128, 134, 144]
+          title_size: 18.0
+      - type: command
+        name: "text.toggle_checklist"
+        args: [["XMAS04_Raw_Notes"]]
+      - type: frame
+        nodes: ["Card_XMAS04"]
+        zoom_scale: 0.80
+      - type: smooth_frame
+        all: true
+        duration: 1.3
+        at: "four festive columns"
+      - type: move_cursor
+        node: "Col_Inbox"
+        duration: 0.45
+        at: "Inbox Wish List"
+      - type: highlight_node
+        node: "Col_Inbox"
+        label: "1 · Inbox / Wish List"
+      - type: move_cursor
+        node: "Col_Painting"
+        duration: 0.45
+        at: "Painting Workshop"
+      - type: highlight_node
+        node: "Col_Painting"
+        label: "2 · Painting Workshop"
+      - type: move_cursor
+        node: "Col_Waiting"
+        duration: 0.45
+        at: "Waiting on Client"
+      - type: highlight_node
+        node: "Col_Waiting"
+        label: "3 · Waiting on Client"
+      - type: move_cursor
+        node: "Col_Delivered"
+        duration: 0.45
+        at: "Wrapped and Delivered"
+      - type: highlight_node
+        node: "Col_Delivered"
+        label: "4 · Wrapped & Delivered"
+      - type: highlight_node
+        clear: true
+        at: "Because Backdrops"
+      - type: smooth_move
+        node: "Card_XMAS04"
+        delta: [555.0, -330.0]
+        duration: 1.5
+        at: "title bar into Painting"
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: quick_edit_color
+        at: "winter blue"
+        node: "Card_XMAS04"
+        color: [46, 134, 222]
+        label: "Quick Edit · Winter Blue"
+        keycap: "Winter Blue"
+        open_hold: 0.6
+        hold: 0.85
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "tags", ["wip"]]
+      - type: select
+        clear: true
+
+  - id: b05_waiting_link
+    chapter: waiting
+    title: "Step 3 · Track Revisions & Client Feedback"
+    director_note: "Continues from full board with Winter Blue Card_XMAS04 in Painting; moves into Waiting on Client, clicks Quick Edit Color swatch live to Cranberry Red, draws W link to Client_DM_Feedback, zooms into Client DM so viewers can read it, zooms back out, and nudges card."
+    step_md: |
+      Sent the holiday sketch for approval? Flip the card to **Cranberry Red**, slide it into
+      **Waiting on Client**, tag it `#waiting`, and press **`W`** to draw a **Link** to the
+      client's feedback screenshot. Even when you rearrange the board, the feedback stays attached.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"], 14.0, "XMAS-04 · Snowy Gingerbread Cabin"]
+        kwargs:
+          base_name: "Card_XMAS04"
+          color: [46, 134, 222]
+          title_size: 18.0
+      - type: command
+        name: "text.toggle_checklist"
+        args: [["XMAS04_Raw_Notes"]]
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "translate", [588.943, 115.922]]
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: frame
+        all: true
+      - type: smooth_move
+        node: "Card_XMAS04"
+        delta: [555.0, 0.0]
+        duration: 1.3
+        at: 1.5
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: quick_edit_color
+        at: 3.4
+        node: "Card_XMAS04"
+        color: [166, 58, 75]
+        label: "Quick Edit · Cranberry Red"
+        keycap: "Cranberry Red"
+        move_duration: 0.55
+        open_hold: 0.75
+        hold: 0.90
+      - type: add_tag_live
+        at: 6.6
+        node: "Card_XMAS04"
+        tag: "waiting"
+        label: "Tag · #waiting"
+        type_duration: 1.0
+        hold: 1.2
+      - type: command
+        name: "tools.set"
+        args: ["link"]
+        keycap: "W"
+        at: 10.6
+      - type: command
+        name: "tools.set_options"
+        args: ["link"]
+        kwargs:
+          color: [255, 224, 138]
+          thickness: 2.0
+      - type: canvas_drag
+        at: 11.8
+        from_scene: [1550.0, 505.0]
+        cursor_style: "cross"
+        path:
+          - {node: "Client_DM_Feedback", duration: 1.1, hold: 0.25}
+      - type: command
+        name: "links.set_end"
+        args: [null, "source", "Card_XMAS04", "auto"]
+      - type: command
+        name: "links.set_end"
+        args: [null, "target", "Client_DM_Feedback", "auto"]
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+      - type: smooth_frame
+        nodes: ["Client_DM_Feedback"]
+        zoom_scale: 0.72
+        duration: 0.9
+        at: 13.8
+      - type: smooth_frame
+        all: true
+        duration: 0.9
+        at: 19.2
+      - type: smooth_move
+        node: "Card_XMAS04"
+        delta: [28.0, 22.0]
+        duration: 0.65
+        at: "rearrange the board"
+      - type: smooth_move
+        node: "Card_XMAS04"
+        delta: [-28.0, -22.0]
+        duration: 0.65
+      - type: select
+        clear: true
+
+  - id: b06_find_waiting
+    chapter: find
+    title: "Step 4 · Find Waiting Gifts in 2 Seconds"
+    director_note: "Continues from full board (no premature zoom); opens real Ctrl+F Find panel, types #waiting live, glides straight to XMAS-04, Alt+Left hops back, then glides to XMAS-04 and spotlights the .psd file link."
+    step_md: |
+      When the print deadline is looming, press **`Ctrl+F`** and type **`#waiting`** (or any
+      client name, tag, or filename) to glide straight to the matching card. Press **`Alt+Left`**
+      to hop back, or **`Ctrl+click`** the `.psd` link inside the card to jump right into painting.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"], 14.0, "XMAS-04 · Snowy Gingerbread Cabin"]
+        kwargs:
+          base_name: "Card_XMAS04"
+          color: [166, 58, 75]
+          title_size: 18.0
+      - type: command
+        name: "text.toggle_checklist"
+        args: [["XMAS04_Raw_Notes"]]
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "translate", [1143.943, 115.922]]
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "tags", ["waiting"]]
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: command
+        name: "links.connect"
+        args: ["Card_XMAS04", "Client_DM_Feedback"]
+        kwargs:
+          color: [255, 224, 138]
+      - type: frame
+        all: true
+      - type: find_search
+        at: "Ctrl+F"
+        query: "#waiting"
+        keycap: "Ctrl + F"
+        type_duration: 1.0
+        result_hold: 1.0
+        locate: "Card_XMAS04"
+      - type: command
+        name: "links.back"
+        keycap: "Alt + ←"
+        at: "Alt+Left"
+      - type: command
+        name: "find.locate"
+        args: ["Card_XMAS04"]
+        at: "Ctrl+click"
+      - type: highlight_node
+        node: "XMAS04_Raw_Links"
+        label: "Ctrl+click → open cabin_v03.psd"
+        keycap: "Ctrl + Click"
+        at: "file link"
+
+  - id: b07_done_collapse
+    chapter: finish
+    title: "Step 5 · Tick Off, Turn Evergreen & Collapse"
+    director_note: "Continues from Card_XMAS04 framed in Waiting; moves cursor & clicks all 3 checklist items with ripple, drops in Cabin_Final_Glowing.png, clicks Quick Edit Color swatch live to Evergreen, moves to Wrapped & Delivered, moves cursor & clicks the minus button to collapse into a pill, and zooms out to full board."
+    step_md: |
+      Client loves it! Tick off your **Checklist** right on the board, drop in the finished
+      holiday card artwork, flip the backdrop **Evergreen**, slide it into **Wrapped & Delivered**,
+      and click **`−`** on its title bar to **collapse it into a tidy evergreen pill**.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"], 14.0, "XMAS-04 · Snowy Gingerbread Cabin"]
+        kwargs:
+          base_name: "Card_XMAS04"
+          color: [166, 58, 75]
+          title_size: 18.0
+      - type: command
+        name: "text.toggle_checklist"
+        args: [["XMAS04_Raw_Notes"]]
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "translate", [1143.943, 115.922]]
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "tags", ["waiting"]]
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: command
+        name: "links.connect"
+        args: ["Card_XMAS04", "Client_DM_Feedback"]
+        kwargs:
+          color: [255, 224, 138]
+      - type: frame
+        nodes: ["Card_XMAS04"]
+        zoom_scale: 0.80
+      - type: click_checklist_item
+        node: "XMAS04_Raw_Notes"
+        index: 0
+        move_duration: 0.30
+        hold: 0.22
+        at: "fairy lights"
+      - type: click_checklist_item
+        node: "XMAS04_Raw_Notes"
+        index: 1
+        move_duration: 0.25
+        hold: 0.22
+        at: "Santa hat"
+      - type: click_checklist_item
+        node: "XMAS04_Raw_Notes"
+        index: 2
+        move_duration: 0.25
+        hold: 0.25
+        at: "print export"
+      - type: import_image
+        asset: "holiday/Cabin_Final_Glowing.png"
+        translate: [1158.0, 170.0]
+        width: 220.0
+        drag_drop: true
+        drag_duration: 1.4
+        at: "finished holiday card"
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: quick_edit_color
+        at: "evergreen"
+        node: "Card_XMAS04"
+        color: [46, 111, 82]
+        label: "Quick Edit · Evergreen"
+        keycap: "Evergreen"
+        open_hold: 0.45
+        hold: 0.55
+      - type: select
+        clear: true
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "tags", ["done"]]
+      - type: smooth_frame
+        nodes: ["Col_Waiting", "Col_Delivered"]
+        duration: 0.7
+        at: "slide it into"
+      - type: smooth_move
+        node: "Card_XMAS04"
+        delta: [555.0, 100.0]
+        duration: 1.15
+        at: "Wrapped and Delivered"
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: click_backdrop_collapse
+        node: "Card_XMAS04"
+        collapsed: true
+        keycap: "−"
+        move_duration: 0.45
+        hold: 0.4
+        at: "minus button"
+      - type: smooth_frame
+        all: true
+        duration: 0.9
+
+  - id: b08_outro_card
+    chapter: outro
+    title: "A Calmer Holiday Studio"
+    director_note: "Continues on full calm holiday Kanban board, hits Ctrl+S gently, stays on the finished board until 'starter holiday template', then transitions to festive outro card."
+    step_md: |
+      Hit **`Ctrl+S`** to save your calm studio board, and download the starter Kanban template
+      to organise your own festive projects.
+    pause_before: 0.35
+    pause_after: 1.6
+    actions:
+      - type: open_board
+        board: "wf02_holiday_start.pxref"
+      - type: hide_panels
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Ref_Gingerbread_Textures", "XMAS04_Raw_Notes", "XMAS04_Raw_Links"], 14.0, "XMAS-04 · Snowy Gingerbread Cabin"]
+        kwargs:
+          base_name: "Card_XMAS04"
+          color: [46, 111, 82]
+          title_size: 18.0
+      - type: command
+        name: "set_attr"
+        args: ["Card_XMAS04", "translate", [1698.943, 215.922]]
+      - type: command
+        name: "backdrops.settle"
+        args: [["Card_XMAS04"]]
+      - type: command
+        name: "links.connect"
+        args: ["Card_XMAS04", "Client_DM_Feedback"]
+        kwargs:
+          color: [255, 224, 138]
+      - type: command
+        name: "backdrops.collapse"
+        args: [["Card_XMAS04"], true]
+      - type: frame
+        all: true
+      - type: set_keycap
+        text: "Ctrl + S"
+        at: 2.0
+      - type: status_toast
+        text: "Saved · wf02_holiday_start.pxref"
+        at: 2.2
+      - type: set_keycap
+        clear: true
+        at: 4.5
+      - type: outro_card
+        at: "starter holiday template"
+        heading: "Happy Holiday Creating!"
+        try_it: "Try it: open wf02_kanban_template.pxref and wrap your next gift or commission with K"
+        next_ep: "Less tab chaos, more cosy creating — one calm board that helps you finish."

@@ -1,0 +1,733 @@
+id: "ep05"
+track: 2
+number: 5
+title: "Notes, Arrows, Freehand Sketching & Hiding Details"
+short_title: "Notes, Doodles & Blur"
+subtitle: "Turn your board into an active murder-mystery investigation with clues, arrows, doodles & redactions"
+board: "ep05_study.pxref"
+summary: >
+  Turn a reference board into an active detective investigation without touching
+  the original evidence: pin sticky clue notes and clickable case checklists with
+  T, label suspect and exhibit photos with Shift+N, link leads with arrows (A),
+  cordon off crime scenes with rectangles and circles (R / O), reconstruct the
+  sequence of events with numbered steps (N), sketch a question mark freehand (P),
+  clear dead ends safely (E), blur a suspect's face live (B), and pixelate a
+  protected witness's name (X).
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - annotations
+  - reference board workflow
+  - sketching
+  - digital art beginner
+
+youtube:
+  title: "Notes, Arrows, Freehand Doodles & Live Blur ✨ pixelRef Ep 5"
+  titles:
+    - "Build a Detective Evidence Board in pixelRef | Ep 5"
+    - "Sticky Notes, Arrows, Doodles & Blur in pixelRef (Ep 5)"
+  description: |-
+    Evening, detective — midnight at the manor, and we've got a murder case to crack. 🕵️‍♀️✨
+
+    In this cosy mystery episode we turn a pixelRef board into an active investigation board: pinning sticky forensic notes and clickable checklists, labelling suspect and exhibit photos, linking leads with arrows and numbered timeline steps, sketching a question mark freehand over a suspect, blurring a face right inside a portrait, and pixelating a protected witness's name.
+
+    ⏱️ Chapters
+    {chapters}
+
+    ⌨️ Shortcuts from today
+    {shortcuts}
+
+    🎨 Practice along
+    Open the case board (ep05_study.pxref) and solve the mystery yourself!
+
+    📺 Up next, Episode 6: Perspective Lines & Measuring Proportions
+
+    {pinned}
+
+    #pixelRef #digitalart #artreferences #sketchbook
+  shortcuts:
+    - "`T` — Pin a forensic note (right-click for Sticky note & Checklist)"
+    - "`Shift + N` — Toggle a scaling Name Label on a suspect, exhibit or location photo"
+    - "`W` — Link tool (attaches clues & photos so links follow when you move them; `R` Rect, `O` Ellipse)"
+    - "`N` — Numbered Step markers (click to drop, drag for a pointer)"
+    - "`P` — Freehand Pen (`Esc` finishes the Drawing; `Shift + P` edits it later)"
+    - "`E` — Eraser (clears strokes, arrows & shapes — never photos or notes)"
+    - "`B` / `X` — Live Blur (hide a face) / Pixelate (protect a witness name)"
+  pinned: "What's your verdict on the manor case — Professor Plum with the brass candlestick in the conservatory, or another theory? 🕵️‍♀️🕯️"
+  tags:
+    - pixelRef
+    - pixelRef tutorial
+    - art references
+    - annotations
+    - digital art
+    - sketching
+    - moodboard
+    - artist tools
+
+chapters:
+  - id: intro
+    title: "The Case Begins"
+  - id: notes_labels
+    title: "Forensic Notes, Checklists & Photo Labels"
+  - id: shapes_steps
+    title: "Arrows, Crime-Scene Shapes & Timeline Steps"
+  - id: doodles
+    title: "Freehand Question Marks & Dead-End Eraser"
+  - id: hide_details
+    title: "Blurring Faces & Witness Protection"
+  - id: outro
+    title: "Case Cracked!"
+
+# Narration lives in script.md (one `## <beat id>` section per beat).
+# Actions are timed by what the narrator says (`at:` phrases); see `timeline ep05 --words`.
+# Every beat sets itself up from ep05_study.pxref so any beat can be re-recorded on its own.
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "Notes, Doodles & Blur"
+    director_note: "Title card."
+    pause_before: 0.4
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "EPISODE 05  ·  MARK UP & ORGANISE"
+        heading: "Notes, Doodles & Blur"
+        subheading: "Turn your board into a detective investigation of clues, arrows & redactions"
+
+  - id: b02_text_notes
+    chapter: notes_labels
+    title: "Step 1 · Forensic Notes & Sticky Presets"
+    director_note: "T drops a forensic note in the central gap, types 'Wax drips on the tiles!', then right-click search 'preset' -> Sticky note."
+    step_md: |
+      Press **`T`**, click anywhere on the board and jot down a forensic note. **Right-click** the
+      note, type **`preset`** and pick **Sticky note** (or Title, Label, Callout, Highlighter) to make
+      your lead jump off the board.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: frame
+        all: true
+      - type: create_text_typed
+        at: "Press T"
+        node: "Study_Note"
+        keycap: "T"
+        text: "Wax drips on the tiles!"
+        duration: 1.4
+        attrs:
+          translate: [960.0, 475.0]
+          font_size: 24.0
+          color: [248, 245, 240]
+      - type: select
+        nodes: ["Study_Note"]
+        at: "jump right off"
+      - type: context_menu_search
+        at: "Right-click"
+        node: "Study_Note"
+        open_hold: 0.35
+        query: "preset"
+        type_duration: 0.7
+        result_hold: 0.7
+        match_text: "sticky note"
+        click_first: true
+        execute_action: "text.apply_preset"
+        execute_args: ["Sticky note"]
+
+  - id: b03_checklists_labels
+    chapter: notes_labels
+    title: "Step 2 · Investigation Checklists & Photo Labels"
+    director_note: "Carries forward Study_Note; places Study_Checklist in the centre of vision, toggles Checklist and ticks item 1; Shift+N adds a Name Label to Lady_Scarlet."
+    step_md: |
+      Turn any multi-line case note into a clickable **Checklist** (right-click → **Checklist**) and
+      tick off tasks with the Select tool. Select a suspect, exhibit, or location photo and press
+      **`Shift + N`** to attach a **Name Label** that moves and scales with it.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Checklist"]
+        kwargs:
+          attrs:
+            text: "Verify alibis\nTest wax residue\nSweep conservatory"
+            translate: [460.0, 455.0]
+            font_size: 20.0
+            color: [45, 38, 56]
+            background_color: [255, 224, 138, 245]
+            padding: 12.0
+            corner_radius: 10.0
+      - type: frame
+        nodes: ["Lady_Scarlet", "Brass_Candlestick", "Study_Checklist"]
+      - type: select
+        nodes: ["Study_Checklist"]
+        at: "clickable Checklist"
+      - type: context_menu_search
+        at: "right-click"
+        node: "Study_Checklist"
+        open_hold: 0.35
+        query: "checklist"
+        type_duration: 0.7
+        result_hold: 0.6
+        match_text: "checklist"
+        click_first: true
+        execute_action: "text.toggle_checklist"
+      - type: command
+        name: "text.toggle_check"
+        args: ["Study_Checklist", 0]
+        at: "tick off"
+      - type: select
+        nodes: ["Lady_Scarlet"]
+        at: "select a file photo"
+      - type: command
+        name: "name_labels.toggle"
+        keycap: "Shift+N"
+        at: "Shift+N"
+      - type: highlight_node
+        node: "Lady_Scarlet_label"
+        label: "Name Label"
+        at: "onto its corner"
+      - type: smooth_move
+        node: "Lady_Scarlet"
+        delta: [28.0, 0.0]
+        duration: 0.7
+        at: "stays attached"
+      - type: highlight_node
+        clear: true
+        at: "scales with"
+
+  - id: b04_arrows
+    chapter: shapes_steps
+    title: "Step 3 · Connecting Leads with Links"
+    director_note: "Carries forward Study_Note, Study_Checklist & Lady_Scarlet Name Label; W activates Link tool and connects Study_Note to Brass_Candlestick and The_Conservatory; Esc; drags Study_Note to prove links stay attached."
+    step_md: |
+      Press **`W`** for the **Link** tool and drag from a clue note to the evidence and location.
+      Unlike plain arrows (**`A`**), links stay attached and follow whenever you move the note or
+      photo. Press **`Esc`** or **`V`** when you're done.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Checklist"]
+        kwargs:
+          attrs:
+            text: "☑ Verify alibis\n☐ Test wax residue\n☐ Sweep conservatory"
+            translate: [460.0, 455.0]
+            font_size: 20.0
+            color: [45, 38, 56]
+            background_color: [255, 224, 138, 245]
+            padding: 12.0
+            corner_radius: 10.0
+      - type: command
+        name: "name_labels.show"
+        args: [["Lady_Scarlet"]]
+      - type: frame
+        all: true
+      - type: command
+        name: "tools.set"
+        args: ["link"]
+        keycap: "W"
+        at: "Press W"
+      - type: canvas_drag
+        at: "drag from your clue"
+        node: "Study_Note"
+        cursor_style: "cross"
+        path:
+          - {node: "Brass_Candlestick", duration: 1.0, hold: 0.25}
+      - type: canvas_drag
+        at: "second lead"
+        node: "Study_Note"
+        cursor_style: "cross"
+        path:
+          - {node: "The_Conservatory", duration: 1.0, hold: 0.25}
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+        at: "Press Escape"
+      - type: smooth_move
+        node: "Study_Note"
+        delta: [-210.0, 35.0]
+        duration: 0.9
+        at: "drag the sticky note"
+      - type: smooth_move
+        node: "Study_Note"
+        delta: [210.0, -35.0]
+        duration: 0.9
+        at: "follow right along"
+
+  - id: b05_shapes
+    chapter: shapes_steps
+    title: "Step 4 · Crime-Scene Rectangles & Circles"
+    director_note: "Carries forward b02-b04; R draws a rectangle around The_Library; O with Shift draws a circle around Professor_Plum."
+    step_md: |
+      Press **`R`** for a **Rectangle** or **`O`** for an **Ellipse** to cordon off a crime scene or
+      suspect. Hold **`Shift`** while dragging with the Ellipse tool to draw a neat circle.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Checklist"]
+        kwargs:
+          attrs:
+            text: "☑ Verify alibis\n☐ Test wax residue\n☐ Sweep conservatory"
+            translate: [460.0, 455.0]
+            font_size: 20.0
+            color: [45, 38, 56]
+            background_color: [255, 224, 138, 245]
+            padding: 12.0
+            corner_radius: 10.0
+      - type: command
+        name: "name_labels.show"
+        args: [["Lady_Scarlet"]]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "Brass_Candlestick"]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "The_Conservatory"]
+      - type: frame
+        all: true
+      - type: command
+        name: "tools.set"
+        args: ["rect"]
+        keycap: "R"
+        at: "press R"
+      - type: canvas_drag
+        at: "drag a box"
+        from_scene: [1180.0, 100.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [1680.0, 485.0], duration: 1.1, hold: 0.3}
+      - type: command
+        name: "tools.set"
+        args: ["oval"]
+        keycap: "O"
+        at: "press O"
+      - type: canvas_drag
+        at: "hold Shift"
+        from_scene: [120.0, 540.0]
+        cursor_style: "cross"
+        shift: true
+        path:
+          - {scene: [500.0, 920.0], duration: 1.1, hold: 0.3, shift: true}
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+        at: {at: "prime suspect", edge: end}
+
+  - id: b06_steps
+    chapter: shapes_steps
+    title: "Step 5 · Reconstructing the Timeline"
+    director_note: "Carries forward b02-b05 (including Rectangle around The_Library & Ellipse around Professor_Plum); N places 1, 2, and 3 with pointer aimed at The_Conservatory."
+    step_md: |
+      Press **`N`** for **Numbered Steps** to reconstruct the sequence of events: click to drop
+      `1`, `2`, `3` in order, or **drag** instead of clicking to aim a pointer straight at a photo.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Checklist"]
+        kwargs:
+          attrs:
+            text: "☑ Verify alibis\n☐ Test wax residue\n☐ Sweep conservatory"
+            translate: [460.0, 455.0]
+            font_size: 20.0
+            color: [45, 38, 56]
+            background_color: [255, 224, 138, 245]
+            padding: 12.0
+            corner_radius: 10.0
+      - type: command
+        name: "name_labels.show"
+        args: [["Lady_Scarlet"]]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "Brass_Candlestick"]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "The_Conservatory"]
+      - type: command
+        name: "rect.create"
+        args: [1180.0, 100.0, 500.0, 385.0]
+      - type: command
+        name: "rect.create_ellipse"
+        args: [120.0, 540.0, 380.0, 380.0]
+      - type: frame
+        all: true
+      - type: command
+        name: "tools.set"
+        args: ["step"]
+        keycap: "N"
+        at: "press N"
+      - type: command
+        name: "steps.create"
+        args: [120.0, 600.0]
+        at: "drop 1"
+      - type: command
+        name: "steps.create"
+        args: [680.0, 160.0]
+        at: "and 2"
+      - type: canvas_drag
+        at: "drag to place"
+        from_scene: [1380.0, 700.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [1240.0, 590.0], duration: 1.1, hold: 0.35}
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+        at: {at: "crime scene", edge: end}
+
+  - id: b07_freehand_pen
+    chapter: doodles
+    title: "Step 6 · Freehand Question Mark"
+    director_note: "Carries forward b02-b06 (notes, arrows, shapes, steps 1-3); P sketches a question mark ? over Professor_Plum, Esc finishes the Drawing, then slides the whole ? together."
+    step_md: |
+      Press **`P`** for the **Pen** tool and sketch right over a suspect photo — like a big **`?`**
+      for an open question. Every stroke until **`Esc`** joins one **Drawing** object you can slide
+      around together. Double-click it (or press **`Shift + P`**) to add more strokes later.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Checklist"]
+        kwargs:
+          attrs:
+            text: "☑ Verify alibis\n☐ Test wax residue\n☐ Sweep conservatory"
+            translate: [460.0, 455.0]
+            font_size: 20.0
+            color: [45, 38, 56]
+            background_color: [255, 224, 138, 245]
+            padding: 12.0
+            corner_radius: 10.0
+      - type: command
+        name: "name_labels.show"
+        args: [["Lady_Scarlet"]]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "Brass_Candlestick"]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "The_Conservatory"]
+      - type: command
+        name: "rect.create"
+        args: [1180.0, 100.0, 500.0, 385.0]
+      - type: command
+        name: "rect.create_ellipse"
+        args: [120.0, 540.0, 380.0, 380.0]
+      - type: command
+        name: "steps.create"
+        args: [120.0, 600.0, 1]
+      - type: command
+        name: "steps.create"
+        args: [680.0, 160.0, 2]
+      - type: command
+        name: "steps.create"
+        args: [1240.0, 590.0, 3]
+        kwargs:
+          tail: [140.0, 110.0]
+      - type: frame
+        all: true
+      - type: command
+        name: "tools.set"
+        args: ["pen"]
+        keycap: "P"
+        at: "press P"
+      - type: canvas_drag
+        at: "sketch a big question mark"
+        from_scene: [255.0, 650.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [272.0, 610.0], duration: 0.16}
+          - {scene: [325.0, 600.0], duration: 0.16}
+          - {scene: [370.0, 628.0], duration: 0.16}
+          - {scene: [364.0, 676.0], duration: 0.16}
+          - {scene: [315.0, 712.0], duration: 0.16}
+          - {scene: [315.0, 760.0], duration: 0.18, hold: 0.12}
+      - type: canvas_drag
+        at: "Every stroke"
+        from_scene: [311.0, 792.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [321.0, 792.0], duration: 0.08}
+          - {scene: [321.0, 802.0], duration: 0.08}
+          - {scene: [311.0, 802.0], duration: 0.08}
+          - {scene: [311.0, 792.0], duration: 0.08, hold: 0.15}
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+        at: "press Escape"
+      - type: canvas_drag
+        at: "slide them around"
+        from_scene: [315.0, 710.0]
+        path:
+          - {scene: [415.0, 710.0], duration: 0.9, hold: 0.25}
+      - type: set_keycap
+        text: "Shift+P"
+        pulse: true
+        at: "Shift+P"
+
+  - id: b08_eraser
+    chapter: doodles
+    title: "Step 7 · Erasing Dead Ends"
+    director_note: "Carries forward b02-b06 plus a stray stroke and arrow over Iron_Wrench; E activates Eraser, swipes away only the stray stroke and arrow, then swipes over Lady_Scarlet which stays untouched."
+    step_md: |
+      Chased a dead end? Press **`E`** for the **Eraser** and drag across any pen stroke, arrow,
+      shape or blur box to remove it. Evidence photos and case notes are never erased.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Checklist"]
+        kwargs:
+          attrs:
+            text: "☑ Verify alibis\n☐ Test wax residue\n☐ Sweep conservatory"
+            translate: [460.0, 455.0]
+            font_size: 20.0
+            color: [45, 38, 56]
+            background_color: [255, 224, 138, 245]
+            padding: 12.0
+            corner_radius: 10.0
+      - type: command
+        name: "name_labels.show"
+        args: [["Lady_Scarlet"]]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "Brass_Candlestick"]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "The_Conservatory"]
+      - type: command
+        name: "rect.create"
+        args: [1180.0, 100.0, 500.0, 385.0]
+      - type: command
+        name: "rect.create_ellipse"
+        args: [120.0, 540.0, 380.0, 380.0]
+      - type: command
+        name: "steps.create"
+        args: [120.0, 600.0, 1]
+      - type: command
+        name: "steps.create"
+        args: [680.0, 160.0, 2]
+      - type: command
+        name: "steps.create"
+        args: [1240.0, 590.0, 3]
+        kwargs:
+          tail: [140.0, 110.0]
+      - type: command
+        name: "pen.add_stroke"
+        args:
+          - [[680.0, 660.0], [820.0, 720.0], [960.0, 650.0]]
+      - type: command
+        name: "arrow.create"
+        args: [540.0, 260.0, 680.0, 580.0]
+      - type: frame
+        all: true
+      - type: command
+        name: "tools.set"
+        args: ["eraser"]
+        keycap: "E"
+        at: "Press E"
+      - type: canvas_drag
+        at: "swipe right through"
+        from_scene: [600.0, 440.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [660.0, 560.0], duration: 0.7}
+          - {scene: [940.0, 690.0], duration: 0.8, hold: 0.2}
+      - type: canvas_drag
+        at: "completely untouched"
+        from_scene: [160.0, 290.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [460.0, 290.0], duration: 0.9, hold: 0.25}
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+        at: {at: "completely untouched", edge: end}
+
+  - id: b09_blur
+    chapter: hide_details
+    title: "Step 8 · Live Blur Over a Suspect's Face"
+    director_note: "Carries forward Lady_Scarlet's Name Label; frame Lady_Scarlet close-up; B activates Blur and drags a box over her face; V switches to Select and slides the blur box across and back."
+    step_md: |
+      Want to hide a suspect's face before sharing a case photo? Press **`B`** for **Blur** and drag
+      a box right over their portrait. It updates live as you slide it around with **`V`** and never
+      harms the original photo.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "name_labels.show"
+        args: [["Lady_Scarlet"]]
+      - type: frame
+        nodes: ["Lady_Scarlet"]
+      - type: command
+        name: "tools.set"
+        args: ["blur"]
+        keycap: "B"
+        at: "Press B"
+      - type: canvas_drag
+        at: "drag a box"
+        from_scene: [245.0, 195.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [395.0, 318.0], duration: 1.2, hold: 0.4}
+      - type: command
+        name: "tools.set"
+        args: ["select"]
+        keycap: "V"
+        at: "with V"
+      - type: canvas_drag
+        at: "slide it around"
+        from_scene: [320.0, 256.0]
+        path:
+          - {scene: [415.0, 256.0], duration: 0.8}
+          - {scene: [320.0, 256.0], duration: 0.8, hold: 0.3}
+
+  - id: b10_pixelate
+    chapter: hide_details
+    title: "Step 9 · Witness-Protection Pixelate"
+    director_note: "Carries forward the Conservatory arrow & Step 3; frame The_Conservatory + Witness_Tag; X activates Pixelate and drags a mosaic box over ONLY 'Clara Vance' in Witness_Tag."
+    step_md: |
+      Keeping a key informant under witness protection? Press **`X`** for **Pixelate** and drag a
+      mosaic box over the witness's name to keep their identity under wraps.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep05_study.pxref"
+      - type: hide_panels
+      - type: command
+        name: "create_node"
+        args: ["annotation_text", "Study_Note"]
+        kwargs:
+          attrs:
+            text: "Wax drips on the tiles!"
+            translate: [960.0, 495.0]
+      - type: command
+        name: "text.apply_preset"
+        args: ["Sticky note", ["Study_Note"]]
+      - type: command
+        name: "links.connect"
+        args: ["Study_Note", "The_Conservatory"]
+      - type: command
+        name: "steps.create"
+        args: [1240.0, 590.0, 3]
+        kwargs:
+          tail: [140.0, 110.0]
+      - type: frame
+        nodes: ["The_Conservatory", "Witness_Tag"]
+      - type: command
+        name: "tools.set"
+        args: ["pixelate"]
+        keycap: "X"
+        at: "Press X"
+      - type: canvas_drag
+        at: "drag a mosaic box"
+        from_scene: [1472.0, 932.0]
+        cursor_style: "cross"
+        path:
+          - {scene: [1622.0, 984.0], duration: 1.2, hold: 0.6}
+      - type: command
+        name: "escape"
+        keycap: "Esc"
+        at: {at: "under wraps", edge: end}
+
+  - id: b11_outro_card
+    chapter: outro
+    title: "Case Cracked!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.6
+    actions:
+      - type: outro_card
+        heading: "Case Cracked!"
+        try_it: "Try it: T for a clue note, W to link leads, P for ?, B to blur a face, X to protect a witness."
+        next_ep: "Up Next in Ep 06: Perspective Lines & Measuring Proportions"

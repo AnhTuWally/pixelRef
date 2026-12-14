@@ -1,0 +1,200 @@
+{
+  "episode": "ep06",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b02_infinite_vp": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 17.4,
+          "text": "actually show the motion of drawing the lines and re-colour them",
+          "state": "done",
+          "fix": "Live drawing & re-colouring in b02, unobstructed VP crosshair aiming in b03, live polyline tracing of the awning shade in b04, and fixed Measure unit toggle + synced live calliper drags in b05"
+        },
+        {
+          "id": "n5",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 16.83,
+          "text": "there is still not enough animation to show what's going on. Make sure to do it manually so people can see the actual option.",
+          "state": "done",
+          "fix": "Manual Infinite checkbox click & re-colour in b02, flashing Vanishing Point beacon in b03, QCheckBox-aligned cursor click on Measure unit + 1 Unit Reference highlight box in b05"
+        },
+        {
+          "id": "n9",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.15,
+          "text": "the action and the voice doesn't match",
+          "state": "done",
+          "fix": "Synced b02 Infinite click & line draws to narration, synced b03 Vanishing Point pulse strictly to Ctrl drags, and aligned QCheckBox cursor to SE_CheckBoxIndicator in b05"
+        },
+        {
+          "id": "n12",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.22,
+          "text": "the shift L and turn on infinite does not shown with the video",
+          "state": "done",
+          "fix": ""
+        },
+        {
+          "id": "n13",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 0.0,
+          "text": "the shift L and turn on infinite does not shown with the video",
+          "state": "done",
+          "fix": "Used Quick Editor Infinite checkbox in b02, started Ctrl VP drawing earlier in b03, and used Quick Editor Measure & Measure unit checkboxes synced to narration in b05"
+        },
+        {
+          "id": "n16",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 12.32,
+          "text": "make sure that the keyboard say Shift instead of Shift + L when talking about hold shift",
+          "state": "done",
+          "fix": "Switched on-screen keycap pill to Shift at Hold Shift in b02_infinite_vp"
+        }
+      ]
+    },
+    "b03_ctrl_aim": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n4",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 13.27,
+          "text": "what is the feature that create the vanishing point? I can't replicate it on my end.",
+          "state": "done",
+          "fix": "Live drawing & re-colouring in b02, unobstructed VP crosshair aiming in b03, live polyline tracing of the awning shade in b04, and fixed Measure unit toggle + synced live calliper drags in b05"
+        },
+        {
+          "id": "n6",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.0,
+          "text": "overlay some flashing animation so people can see where the vanishing point is",
+          "state": "done",
+          "fix": "Manual Infinite checkbox click & re-colour in b02, flashing Vanishing Point beacon in b03, QCheckBox-aligned cursor click on Measure unit + 1 Unit Reference highlight box in b05"
+        },
+        {
+          "id": "n10",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 7.27,
+          "text": "the vanishing point hilight appear too soon. make sure that it only appear as the cross appear",
+          "state": "done",
+          "fix": "Synced b02 Infinite click & line draws to narration, synced b03 Vanishing Point pulse strictly to Ctrl drags, and aligned QCheckBox cursor to SE_CheckBoxIndicator in b05"
+        },
+        {
+          "id": "n14",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.52,
+          "text": "start the drawing animation earler so that hold control can actually show the vanishing point",
+          "state": "done",
+          "fix": "Used Quick Editor Infinite checkbox in b02, started Ctrl VP drawing earlier in b03, and used Quick Editor Measure & Measure unit checkboxes synced to narration in b05"
+        }
+      ]
+    },
+    "b04_polyline": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n2",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 14.2,
+          "text": "actually trace the shape of the shade",
+          "state": "done",
+          "fix": "Live drawing & re-colouring in b02, unobstructed VP crosshair aiming in b03, live polyline tracing of the awning shade in b04, and fixed Measure unit toggle + synced live calliper drags in b05"
+        }
+      ]
+    },
+    "b05_measure_unit": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n3",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 20.6,
+          "text": "the image and the voice narration does not match",
+          "state": "done",
+          "fix": "Live drawing & re-colouring in b02, unobstructed VP crosshair aiming in b03, live polyline tracing of the awning shade in b04, and fixed Measure unit toggle + synced live calliper drags in b05"
+        },
+        {
+          "id": "n7",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 20.6,
+          "text": "the crusor is not align to the measure unit checkbox when you check it.",
+          "state": "done",
+          "fix": "Manual Infinite checkbox click & re-colour in b02, flashing Vanishing Point beacon in b03, QCheckBox-aligned cursor click on Measure unit + 1 Unit Reference highlight box in b05"
+        },
+        {
+          "id": "n8",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.0,
+          "text": "include a a box or something to hilght where the unit is",
+          "state": "done",
+          "fix": "Manual Infinite checkbox click & re-colour in b02, flashing Vanishing Point beacon in b03, QCheckBox-aligned cursor click on Measure unit + 1 Unit Reference highlight box in b05"
+        },
+        {
+          "id": "n11",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 10.53,
+          "text": "the mouse click doesn't exactly align with the checkbox",
+          "state": "done",
+          "fix": "Synced b02 Infinite click & line draws to narration, synced b03 Vanishing Point pulse strictly to Ctrl drags, and aligned QCheckBox cursor to SE_CheckBoxIndicator in b05"
+        },
+        {
+          "id": "n15",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 14.72,
+          "text": "the animation does not match with what is being talked about here. also use the quick menu instead of the side menu to turn on measure and unit",
+          "state": "done",
+          "fix": "Used Quick Editor Infinite checkbox in b02, started Ctrl VP drawing earlier in b03, and used Quick Editor Measure & Measure unit checkboxes synced to narration in b05"
+        }
+      ]
+    },
+    "b06_outro_card": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    }
+  },
+  "publish": {
+    "status": "pending",
+    "notes": "",
+    "items": []
+  }
+}

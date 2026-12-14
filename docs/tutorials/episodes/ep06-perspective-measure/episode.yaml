@@ -1,0 +1,415 @@
+id: "ep06"
+track: 2
+number: 6
+title: "Perspective Lines & Measuring Proportions"
+short_title: "Perspective & Measure"
+subtitle: "Prep a comic page in two minutes: find the street's vanishing point, aim guides with Ctrl, and measure in head units"
+board: "ep06_comic.pxref"
+summary: >
+  Prep a comic page or art study without touching your reference images: press
+  Shift+L and turn on Infinite to locate a street's vanishing point, snap a level
+  dashed horizon line with Shift, hold Ctrl to aim new perspective guides straight
+  at the vanishing point, trace multi-corner shapes with Polylines, and mark a
+  character's head as 1 unit with Measure & Measure unit to check proportions
+  in head multiples.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - perspective
+  - vanishing points
+  - character proportions
+  - comic art
+  - digital art beginner
+
+youtube:
+  title: "Perspective Lines, Vanishing Points & Head Proportions ✨ pixelRef Ep 6"
+  titles:
+    - "Comic Page Prep in pixelRef: Vanishing Points & Proportions | Ep 6"
+    - "1-Point Perspective & Measuring Proportions in pixelRef (Ep 6)"
+  description: |-
+    Before drawing page one of a comic, let's do a quick two-minute prep on our reference board! 📐✨
+
+    In this cosy walkthrough we use Shift+L and Infinite lines to find the street's vanishing point, snap a level dashed horizon line with Shift, hold Ctrl to aim new perspective guides straight at the vanishing point, outline an awning with a Polyline, and set our hero's head as 1 unit (Measure unit) to check how many heads tall they are.
+
+    ⏱️ Chapters
+    {chapters}
+
+    ⌨️ Shortcuts from today
+    {shortcuts}
+
+    🎨 Practice along
+    Open the comic board (ep06_comic.pxref) and try it yourself!
+
+    📺 Up next, Episode 7: Keeping Big Art Projects Organised
+
+    {pinned}
+
+    #pixelRef #digitalart #perspective #comicart
+  shortcuts:
+    - "`Shift + L` — Line tool (`Shift` snaps angles; `Click, click… + Enter` draws a Polyline)"
+    - "`Infinite` — Extend lines across the view to find vanishing points"
+    - "`Ctrl` (while drawing a Line) — Light up vanishing-point crosshairs and aim straight at them"
+    - "`Measure` & `Measure unit` — Show live px/° readouts and relative multiples (`1 unit`)"
+  pinned: "How many heads tall do you usually draw your main characters — 6, 7, or classic 8? ✏️📐"
+  tags:
+    - pixelRef
+    - pixelRef tutorial
+    - perspective lines
+    - vanishing points
+    - character proportions
+    - comic art
+    - digital art
+    - artist tools
+
+chapters:
+  - id: intro
+    title: "Comic Page Prep"
+  - id: perspective
+    title: "Vanishing Point, Ctrl Aim & Polylines"
+  - id: proportions
+    title: "Measuring in Head Units"
+  - id: outro
+    title: "Page One Ready!"
+
+# Narration lives in script.md (one `## <beat id>` section per beat).
+# Actions are timed by what the narrator says (`at:` phrases); see `timeline ep06 --words`.
+# Every beat sets itself up from ep06_comic.pxref so any beat can be re-recorded on its own.
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "Perspective & Measure"
+    director_note: "Title card."
+    pause_before: 0.4
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "EPISODE 06  ·  MARK UP & ORGANISE"
+        heading: "Perspective & Measure"
+        subheading: "Find vanishing points, aim perspective guides & measure proportions"
+
+  - id: b02_infinite_vp
+    chapter: perspective
+    title: "Step 1 · Infinite Lines, Vanishing Point & Horizon"
+    director_note: "Frames Comic_Alley; Shift+L + Infinite traces left and right shopfront cornices crossing at centre VP [498.7, 483.6], then Shift-drags a dashed horizon line across."
+    step_md: |
+      Press **`Shift + L`** for the **Line** tool and turn on **Infinite** in the options. Trace
+      two receding street edges — they cross right at the **vanishing point**. Hold **`Shift`**
+      to snap a dead-level dashed **horizon line** through that intersection.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep06_comic.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["Comic_Alley"]
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          extend: 0
+          stroke_style: "solid"
+          color: [255, 130, 110]
+          thickness: 2.5
+          measure: 0
+          start_marker: "none"
+          end_marker: "none"
+      - type: command
+        name: "tools.activate"
+        args: ["line"]
+        keycap: "Shift+L"
+        at: "Press Shift+L"
+      - type: canvas_drag
+        at: "turn on Infinite"
+        cursor_style: "cross"
+        from_scene: [127.4, 322.7]
+        path:
+          - scene: [460.6, 467.1]
+            duration: 1.0
+      - type: click_inspector_control
+        section: "quick_edit"
+        control: "extend"
+        select: "Line"
+        toggle: true
+        label: "Infinite"
+        at: "Trace"
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          extend: 1
+          color: [110, 200, 235]
+        at: "shoot right past"
+      - type: canvas_drag
+        cursor_style: "cross"
+        from_scene: [880.6, 322.7]
+        path:
+          - scene: [537.9, 467.1]
+            duration: 1.4
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          extend: 0
+          stroke_style: "dash"
+          color: [255, 224, 138]
+          thickness: 3.0
+      - type: set_keycap
+        text: "Shift"
+        at: "Hold Shift"
+      - type: canvas_drag
+        at: "Hold Shift"
+        keycap: "Shift"
+        cursor_style: "cross"
+        from_scene: [80.0, 483.6]
+        path:
+          - scene: [920.0, 483.6]
+            shift: true
+            duration: 1.0
+      - type: select
+        nodes: []
+
+  - id: b03_ctrl_aim
+    chapter: perspective
+    title: "Step 2 · Aiming New Guides with Ctrl"
+    director_note: "Frames Comic_Alley; clears selection so VP is unobstructed, then holds Ctrl while drawing with Line tool so VP crosshair lights up and two new guides snap straight to [498.7, 483.6]."
+    step_md: |
+      Hold **`Ctrl`** while drawing with **`Shift + L`** — a crosshair lights up on your vanishing
+      point and your new line snaps straight toward it.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep06_comic.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["Comic_Alley"]
+      - type: command
+        name: "arrow.line"
+        args: [127.4, 322.7, 460.6, 467.1]
+        kwargs:
+          extend: 1
+          color: [255, 130, 110]
+          thickness: 2.0
+      - type: command
+        name: "arrow.line"
+        args: [880.6, 322.7, 537.9, 467.1]
+        kwargs:
+          extend: 1
+          color: [110, 200, 235]
+          thickness: 2.0
+      - type: command
+        name: "arrow.line"
+        args: [80.0, 483.6, 920.0, 483.6]
+        kwargs:
+          stroke_style: "dash"
+          color: [255, 224, 138]
+          thickness: 2.5
+      - type: select
+        nodes: []
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          extend: 0
+          stroke_style: "solid"
+          color: [255, 143, 171]
+          thickness: 3.0
+          measure: 0
+          start_marker: "none"
+          end_marker: "none"
+      - type: command
+        name: "tools.activate"
+        args: ["line"]
+        at: "hold Control"
+      - type: canvas_drag
+        at: "while you draw"
+        keycap: "Ctrl"
+        cursor_style: "cross"
+        pulse_scene: [498.7, 483.6]
+        pulse_label: "Vanishing Point"
+        from_scene: [189.4, 207.5]
+        path:
+          - scene: [440.0, 360.0]
+            ctrl: true
+            duration: 2.6
+      - type: canvas_drag
+        at: "your new line"
+        keycap: "Ctrl"
+        cursor_style: "cross"
+        pulse_scene: [498.7, 483.6]
+        pulse_label: "Vanishing Point"
+        from_scene: [794.6, 222.1]
+        path:
+          - scene: [560.0, 360.0]
+            ctrl: true
+            duration: 1.8
+      - type: select
+        nodes: []
+
+  - id: b04_polyline
+    chapter: perspective
+    title: "Step 3 · Outlining Shapes with a Polyline"
+    director_note: "Frames Comic_Alley; click-click-clicks a closed Polyline visibly tracing the left shopfront awning shade, finishing with Enter."
+    step_md: |
+      Click corner to corner with **`Shift + L`** to draw a multi-segment **Polyline** (great
+      for awnings or rooflines). Press **`Backspace`** to undo a corner, and **`Enter`** (or
+      double-click) to finish.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep06_comic.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["Comic_Alley"]
+      - type: command
+        name: "arrow.line"
+        args: [80.0, 483.6, 920.0, 483.6]
+        kwargs:
+          stroke_style: "dash"
+          color: [255, 224, 138]
+          thickness: 2.0
+      - type: select
+        nodes: []
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          extend: 0
+          stroke_style: "solid"
+          color: [168, 230, 207]
+          thickness: 3.5
+          measure: 0
+          start_marker: "dot"
+          end_marker: "dot"
+      - type: command
+        name: "tools.activate"
+        args: ["line"]
+      - type: canvas_polyline
+        at: "click corner to corner"
+        keycap: "Enter"
+        cursor_style: "cross"
+        step_duration: 0.48
+        click_hold: 0.1
+        points_scene:
+          - [154.4, 392.7]
+          - [282.7, 429.2]
+          - [318.4, 456.9]
+          - [317.7, 466.4]
+          - [207.6, 448.1]
+          - [206.9, 432.1]
+          - [154.4, 392.7]
+      - type: select
+        nodes: []
+
+  - id: b05_measure_unit
+    chapter: proportions
+    title: "Step 4 · Measuring Proportions in Head Units"
+    director_note: "Frames Hero_Sheet; visibly draws head-height calliper with Measure + bar markers, ticks Measure unit (1 unit) in Inspector, then visibly draws full height (x6.50) and shoulder width (x1.81)."
+    step_md: |
+      Draw a **`Shift`**-snapped line beside your character's head, turn on **Measure** with
+      **bar** end markers, and tick **Measure unit** in the Inspector (`1 unit`). Every other
+      measured line then shows its size in head multiples (`×6.50`, `×1.81`).
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: open_board
+        board: "ep06_comic.pxref"
+      - type: hide_panels
+      - type: frame
+        nodes: ["Hero_Sheet"]
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          extend: 0
+          stroke_style: "solid"
+          color: [255, 224, 138]
+          thickness: 3.0
+          measure: 0
+          start_marker: "none"
+          end_marker: "none"
+      - type: command
+        name: "tools.activate"
+        args: ["line"]
+      - type: set_keycap
+        text: "Shift"
+        at: "Hold Shift"
+      - type: canvas_drag
+        at: "Hold Shift"
+        keycap: "Shift"
+        cursor_style: "cross"
+        from_scene: [1116.7, 176.7]
+        path:
+          - scene: [1116.7, 261.1]
+            shift: true
+            duration: 2.0
+      - type: click_inspector_control
+        section: "quick_edit"
+        control: "measure"
+        select: "Line"
+        toggle: true
+        at: "turn on Measure"
+      - type: command
+        name: "set_attr"
+        args: ["Line", "start_marker", "bar"]
+        at: "bar end markers"
+      - type: command
+        name: "set_attr"
+        args: ["Line", "end_marker", "bar"]
+      - type: command
+        name: "tools.set_options"
+        args: ["line"]
+        kwargs:
+          measure: 1
+          start_marker: "bar"
+          end_marker: "bar"
+      - type: click_inspector_control
+        section: "quick_edit"
+        control: "measure_unit"
+        select: "Line"
+        toggle: true
+        at: "tick Measure unit"
+      - type: highlight_node
+        node: "Line"
+        label: "1 Unit Reference"
+        at: "one unit"
+      - type: command
+        name: "tools.set_option"
+        args: ["line", "color", [168, 230, 207]]
+      - type: canvas_drag
+        at: "when we measure"
+        keycap: "Shift"
+        cursor_style: "cross"
+        from_scene: [1377.8, 176.7]
+        path:
+          - scene: [1377.8, 725.6]
+            shift: true
+            duration: 1.4
+      - type: command
+        name: "tools.set_option"
+        args: ["line", "color", [255, 180, 162]]
+      - type: canvas_drag
+        at: "and shoulders"
+        keycap: "Shift"
+        cursor_style: "cross"
+        from_scene: [1163.9, 295.0]
+        path:
+          - scene: [1316.7, 295.0]
+            shift: true
+            duration: 0.9
+      - type: select
+        nodes: []
+
+  - id: b06_outro_card
+    chapter: outro
+    title: "Page One Ready!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.6
+    actions:
+      - type: outro_card
+        heading: "Page One Prepped!"
+        try_it: "Try it: Shift+L + Infinite for VPs · Ctrl to aim · Measure unit for head scale"
+        next_ep: "Up Next in Ep 07: Keeping Big Art Projects Organised"

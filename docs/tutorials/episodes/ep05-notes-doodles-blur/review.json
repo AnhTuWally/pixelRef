@@ -1,0 +1,238 @@
+{
+  "episode": "ep05",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n4",
+          "stage": "voice",
+          "kind": "voice",
+          "t": 1.1,
+          "text": "The starting \"Evening\" is a bit too abrupt and not natural. It sounds like it was cut too early. Make it sounds more natural",
+          "state": "done",
+          "fix": "Changed opening to 'Hey there, detective! Welcome back.' with a 0.4s lead-in and re-voiced."
+        }
+      ]
+    },
+    "b02_text_notes": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n6",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 16.0,
+          "text": "the note is outside of the video",
+          "state": "done",
+          "fix": "Moved Study_Note to [960, 475] inside the framed board so it stays visible."
+        },
+        {
+          "id": "n12",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 14.03,
+          "text": "the sticky note preset did not get shown",
+          "state": "done",
+          "fix": "Fixed context_menu_search in recorder.py to pass execute_args so text.apply_preset('Sticky note') applies."
+        }
+      ]
+    },
+    "b03_checklists_labels": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n7",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 13.71,
+          "text": "make sure that the note is in the center of vision to make it more noticable",
+          "state": "done",
+          "fix": "Centered Study_Checklist at [460, 455] and framed it with Lady_Scarlet and Brass_Candlestick."
+        },
+        {
+          "id": "n13",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 17.51,
+          "text": "move the mouse or highlight the area to show that the label is shown on the image",
+          "state": "done",
+          "fix": "Added highlight_node on Lady_Scarlet and a smooth_move nudge so the attached Name Label clearly shows and moves with the photo."
+        },
+        {
+          "id": "n15",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 20.09,
+          "text": "the highlight should be focused on the name label instead of the whole image.",
+          "state": "done",
+          "fix": "Focused highlight_node on Lady_Scarlet_label instead of the full portrait."
+        }
+      ]
+    },
+    "b04_arrows": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n8",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 15.13,
+          "text": "make sure to move the picture or the text to demonstrate that the link is attached and will follow its element",
+          "state": "done",
+          "fix": "Switched b04_arrows to the Link tool (W) and moved Study_Note to show both links stay attached."
+        },
+        {
+          "id": "n14",
+          "stage": "picture",
+          "kind": "motion",
+          "t": 14.02,
+          "text": "demonstrate that you can move the sticky note and the link will still stay connected",
+          "state": "done",
+          "fix": "Moved Study_Note after linking in b04_arrows to demonstrate both links staying connected."
+        },
+        {
+          "id": "n16",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 14.39,
+          "text": "the link show up very weird",
+          "state": "done",
+          "fix": "Moved Study_Note down-left instead of up into Brass_Candlestick so both links stretch cleanly without overlapping the note."
+        }
+      ]
+    },
+    "b05_shapes": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b06_steps": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n9",
+          "stage": "picture",
+          "kind": "script",
+          "t": 14.63,
+          "text": "keep the rectable and elipse from the previous stage",
+          "state": "done",
+          "fix": "Carried forward the Rectangle (The_Library) and Circle (Professor_Plum) plus earlier notes and arrows into b06_steps."
+        }
+      ]
+    },
+    "b07_freehand_pen": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "script",
+          "kind": "visual",
+          "t": 0.0,
+          "text": "the sketch need to be a bit like a question mark ? or something meaningful.",
+          "state": "done",
+          "fix": "Pen now sketches a clear question mark (hook + dot) over Professor Plum and slides it as one Drawing."
+        },
+        {
+          "id": "n10",
+          "stage": "picture",
+          "kind": "script",
+          "t": 9.98,
+          "text": "keep the visual from the previous stage khere",
+          "state": "done",
+          "fix": "Carried forward notes, arrows, shapes, and Steps 1-3 into b07_freehand_pen."
+        }
+      ]
+    },
+    "b08_eraser": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b09_blur": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n2",
+          "stage": "script",
+          "kind": "script",
+          "t": 0.0,
+          "text": "hide something in the picture instead of text.",
+          "state": "done",
+          "fix": "Blur now hides Lady Scarlet's face directly in her portrait and slides live with V."
+        }
+      ]
+    },
+    "b10_pixelate": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n3",
+          "stage": "script",
+          "kind": "script",
+          "t": 0.0,
+          "text": "I like this witness-potention angle and it's fun so we need to protect the witness name instead.",
+          "state": "done",
+          "fix": "Pixelate now protects the confidential witness name (Witness_Tag: Clara Vance)."
+        },
+        {
+          "id": "n11",
+          "stage": "picture",
+          "kind": "glitch",
+          "t": 9.0,
+          "text": "make sure that it only go over the Cara Vance name",
+          "state": "done",
+          "fix": "Tightened the Pixelate box to [1472, 932] -> [1622, 984] so it covers only 'Clara Vance'."
+        }
+      ]
+    },
+    "b11_outro_card": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n5",
+          "stage": "voice",
+          "kind": "script",
+          "t": 0.35,
+          "text": "no need to talk about the crime scene on the next lesson",
+          "state": "done",
+          "fix": "Removed crime-scene mention from the next-episode tease and re-voiced."
+        }
+      ]
+    }
+  },
+  "publish": {
+    "status": "pending"
+  }
+}
