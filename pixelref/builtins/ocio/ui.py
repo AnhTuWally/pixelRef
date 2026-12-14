@@ -792,7 +792,7 @@ def activate_ocio_ui(ui: Any) -> None:
 
     ui.track(forget_output)
     # The images Qt reads opened before this contribution (or with other settings) open again.
-    state = {"board": None}
+    board_cache = {"board": None}
 
     def board_state() -> tuple:
         display = api.display()
@@ -800,9 +800,9 @@ def activate_ocio_ui(ui: Any) -> None:
 
     def sync_images(_event: Any = None) -> None:
         now = board_state()
-        if now == state["board"]:
+        if now == board_cache["board"]:
             return
-        state["board"] = now
+        board_cache["board"] = now
         canvas = getattr(app, "canvas", None)
         if canvas is not None and any(n.node_type in COLOR_TYPES for n in session.scene.nodes.values()):
             canvas.request_full_refresh()  # new colour keys: images decode again (the old pixels stand in)
