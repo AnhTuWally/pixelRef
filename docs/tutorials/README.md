@@ -116,7 +116,10 @@ Notes in the review page are a **Fix**, a **Change** or a **Question**, with an 
 and notes too short or vague to act on. The bar above the beats lists what needs you: notes the agent marked
 fixed (check them with **✓ Works** / **✗ Still wrong**), questions, open notes and beats ready to approve; the
 **To check** filter shows only beats with fixes to check. Each beat shows its Script · Voice · Picture status,
-with a warning when an earlier stage isn't approved. A beat can't be approved while it has **open** notes.
+with a warning when an earlier stage isn't approved.
+**✏️ Mark up** (`M`, Picture and Publish) pauses the player and lets you draw boxes, arrows and pen strokes on
+the frame; the marked frame is saved with the note under `build/tutorials/<ep>/notes/`, shown as a thumbnail,
+and `notes` prints its path and where the marks are (as fractions of the frame) for the agent. A beat can't be approved while it has **open** notes.
 `python -m tools.tutorials notes ep04` lists them with the words being said and the action running at
 that moment; after a fix, `notes ep04 --fixed n3="what changed" n4="…"` marks each for re-checking with its
 own fix text (a bare id takes `--fix "…"`). A note at `0:00.0` was not stamped and usually means the whole beat.

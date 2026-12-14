@@ -21,7 +21,11 @@
           "t": 0.26,
           "text": "start out zoom out so that we can have a high level overview of the kanban board",
           "state": "done",
-          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity"
+          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n7",
@@ -30,7 +34,11 @@
           "t": 23.75,
           "text": "stay zoomed out until when you are about to move to the next step",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     },
@@ -47,7 +55,11 @@
           "t": 20.43,
           "text": "make sure that the note turned into a check list. then demonstrate by tick and untick the first item",
           "state": "done",
-          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity"
+          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n8",
@@ -56,7 +68,11 @@
           "t": 15.14,
           "text": "change the link to some mock link and actually ctrl click it and mock open a reference website",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n16",
@@ -65,7 +81,11 @@
           "t": 21.15,
           "text": "make sure that every items start out unticked. Move the mouse and perform click an un-click for desmostration",
           "state": "done",
-          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07"
+          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     },
@@ -82,7 +102,11 @@
           "t": 18.96,
           "text": "actually click on the colour and change it live so people can see.",
           "state": "done",
-          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity"
+          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n9",
@@ -91,7 +115,11 @@
           "t": 23.82,
           "text": "the colour was already winter blue before. change it after you moved and use the quick menu option to do it",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n17",
@@ -100,7 +128,11 @@
           "t": 24.16,
           "text": "the backdrop is a bit bigger than the kanban board. make it narrower to make it fit.",
           "state": "done",
-          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07"
+          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n18",
@@ -109,7 +141,11 @@
           "t": 3.0,
           "text": "move the mouse over the 4 kanban board as you talk about it",
           "state": "done",
-          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07"
+          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n21",
@@ -118,7 +154,11 @@
           "t": 20.23,
           "text": "click on the blue quick colour using the mouse and some mouse clicking animation",
           "state": "done",
-          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement"
+          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n27",
@@ -127,7 +167,11 @@
           "t": 22.15,
           "text": "the color picker is way out of where it should be which is next to the quick menu",
           "state": "done",
-          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor"
+          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     },
@@ -144,7 +188,11 @@
           "t": 5.26,
           "text": "flip the card colour after you move to wating for client live.",
           "state": "done",
-          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity"
+          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n10",
@@ -153,7 +201,11 @@
           "t": 7.53,
           "text": "use the quick menu option to change the colour instead of the side menu",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n11",
@@ -162,7 +214,11 @@
           "t": 19.25,
           "text": "zoom into the client feedback so that people can see",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n22",
@@ -171,7 +227,11 @@
           "t": 4.23,
           "text": "the colour picker is way off from where it should be.",
           "state": "done",
-          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement"
+          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n23",
@@ -180,7 +240,11 @@
           "t": 0.0,
           "text": "click on the red quick colour using the mouse and some mouse clicking animation",
           "state": "done",
-          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement"
+          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n24",
@@ -189,7 +253,11 @@
           "t": 7.57,
           "text": "the visual did not show how to tag",
           "state": "done",
-          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement"
+          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n28",
@@ -198,7 +266,11 @@
           "t": 4.89,
           "text": "the color picker is way out of where it should be which is next to the quick menu",
           "state": "done",
-          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor"
+          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n29",
@@ -207,7 +279,11 @@
           "t": 6.81,
           "text": "actually say adding tag into the attribute editor",
           "state": "done",
-          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor"
+          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n31",
@@ -216,7 +292,11 @@
           "t": 5.94,
           "text": "slow down a bit more to make sure that user can follow with the changing of the backdrop color and the adding tag in the attribute editor",
           "state": "done",
-          "fix": "Slowed down Cranberry Red Quick Edit colour click and Attribute Editor #waiting tag typing across the full 10.5s window before Link tool"
+          "fix": "Slowed down Cranberry Red Quick Edit colour click and Attribute Editor #waiting tag typing across the full 10.5s window before Link tool",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n32",
@@ -225,7 +305,11 @@
           "t": 8.42,
           "text": "the waiting text is cut off a bit at the begining and I can only see aiting",
           "state": "done",
-          "fix": "Widened Inspector to 340px and reset horizontal scrollbar to 0 in add_tag_live so the full word 'waiting' is never clipped"
+          "fix": "Widened Inspector to 340px and reset horizontal scrollbar to 0 in add_tag_live so the full word 'waiting' is never clipped",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n33",
@@ -234,7 +318,11 @@
           "t": 17.31,
           "text": "the pill on revision note did not expand the full text",
           "state": "done",
-          "fix": "Auto-sized REVISION NOTE and DUE: FRIDAY pills in Client_DM_Feedback.png using textbbox and rebuilt wf02_holiday_start.pxref + b05_waiting_link"
+          "fix": "Auto-sized REVISION NOTE and DUE: FRIDAY pills in Client_DM_Feedback.png using textbbox and rebuilt wf02_holiday_start.pxref + b05_waiting_link",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     },
@@ -251,7 +339,11 @@
           "t": 8.57,
           "text": "do not zoom in prematurely actually show the Ctrl + f menu and the typing",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n13",
@@ -260,7 +352,11 @@
           "t": 17.87,
           "text": "review the animation here",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     },
@@ -277,7 +373,11 @@
           "t": 0.0,
           "text": "there is a missing step before this where you create the link.",
           "state": "done",
-          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity"
+          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n14",
@@ -286,7 +386,11 @@
           "t": 13.24,
           "text": "show the animation for chancging the colour",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n19",
@@ -295,7 +399,11 @@
           "t": 7.16,
           "text": "move the crusor over the item to check them with a click animation",
           "state": "done",
-          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07"
+          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n20",
@@ -304,7 +412,11 @@
           "t": 18.97,
           "text": "actually move the crusor and a click animation over to the minus butoton",
           "state": "done",
-          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07"
+          "fix": "Narrowed Card_XMAS04 to 479px to fit cleanly inside 510px columns, added live cursor hover + highlights across all 4 columns in b04, added live cursor move + click ripple for checklist tick/untick in b03 and all 3 ticks in b07, and added live cursor move + click ripple on the backdrop minus button in b07",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n25",
@@ -313,7 +425,11 @@
           "t": 6.27,
           "text": "the mouse click is still off from the actual checkboxes",
           "state": "done",
-          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement"
+          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n26",
@@ -322,7 +438,11 @@
           "t": 11.22,
           "text": "click on the green quick colour in the colour picker",
           "state": "done",
-          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement"
+          "fix": "Anchored ColorPopover beside Quick Edit swatch, moved cursor to click the matching Blue/Red/Green quick colour swatch with ripple, added live #waiting tagging in Inspector Tags section (b05), and used Qt blockBoundingRect for exact checkbox cursor placement",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n30",
@@ -331,7 +451,11 @@
           "t": 12.38,
           "text": "the color picker is way out of where it should be which is next to the quick menu",
           "state": "done",
-          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor"
+          "fix": "Anchored ColorPopover directly beside the Quick Edit colour swatch instead of QCursor.pos(), and updated b05 narration to say adding the waiting tag in the Attribute Editor",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     },
@@ -348,7 +472,11 @@
           "t": 0.0,
           "text": "the snapshot here is a bit too arubpt. Just say save for now",
           "state": "done",
-          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity"
+          "fix": "Fixed overview zoom-out, live checklist tick/untick, live inspector colour clicks, live W link drag, smooth Ctrl+S save outro, and seamless beat-to-beat continuity",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         },
         {
           "id": "n15",
@@ -357,7 +485,11 @@
           "t": 15.03,
           "text": "stay on the actual board a little bit longer and only switch when you talk about the starter template",
           "state": "done",
-          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template"
+          "fix": "Stayed zoomed out in b02 until end, added mock CozyRefs browser open on Ctrl+click in b03, switched b04/b05/b07 colour changes to live Quick Edit bar with neutral grey Inbox, added Client DM zoom-in in b05, added live Ctrl+F Find typing in b06, kept b08 on finished board until starter template",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
         }
       ]
     }
@@ -373,7 +505,11 @@
         "t": 13.93,
         "text": "the text is very jittery here",
         "state": "fixed",
-        "fix": "Re-recorded b01_intro_card with bob=0.0 in art.py so title card text is completely static."
+        "fix": "Re-recorded b01_intro_card with bob=0.0 in art.py so title card text is completely static.",
+        "type": "fix",
+        "whole": false,
+        "sketch": "",
+        "marks": []
       },
       {
         "id": "n35",
@@ -382,7 +518,11 @@
         "t": 71.26,
         "text": "the checkbox texbox is slightly out of bound of the backdrop here",
         "state": "fixed",
-        "fix": "Adjusted XMAS04_Raw_Notes in board_builder.py (font_size 10.8, padding 7.0, translate [212, 695]) and rebuilt boards so the checklist stays inside Card_XMAS04."
+        "fix": "Adjusted XMAS04_Raw_Notes in board_builder.py (font_size 10.8, padding 7.0, translate [212, 695]) and rebuilt boards so the checklist stays inside Card_XMAS04.",
+        "type": "fix",
+        "whole": false,
+        "sketch": "",
+        "marks": []
       },
       {
         "id": "n36",
@@ -391,7 +531,11 @@
         "t": 98.21,
         "text": "the link tool here appear a bit different than what I would expect. Make sure that it is properly linked",
         "state": "fixed",
-        "fix": "Configured link tool options (color [255, 224, 138], thickness 2.0) and started b05_waiting_link canvas_drag at [1550, 505] inside Card_XMAS04 so it connects from Card_XMAS04 to Client_DM_Feedback."
+        "fix": "Configured link tool options (color [255, 224, 138], thickness 2.0) and started b05_waiting_link canvas_drag at [1550, 505] inside Card_XMAS04 so it connects from Card_XMAS04 to Client_DM_Feedback.",
+        "type": "fix",
+        "whole": false,
+        "sketch": "",
+        "marks": []
       },
       {
         "id": "n37",
@@ -400,7 +544,11 @@
         "t": 109.53,
         "text": "for the note of at 1:38.2 the link should look like this.",
         "state": "fixed",
-        "fix": "Configured link tool options (color [255, 224, 138], thickness 2.0) and started b05_waiting_link canvas_drag at [1550, 505] inside Card_XMAS04 so it connects from Card_XMAS04 to Client_DM_Feedback."
+        "fix": "Configured link tool options (color [255, 224, 138], thickness 2.0) and started b05_waiting_link canvas_drag at [1550, 505] inside Card_XMAS04 so it connects from Card_XMAS04 to Client_DM_Feedback.",
+        "type": "fix",
+        "whole": false,
+        "sketch": "",
+        "marks": []
       },
       {
         "id": "n38",
@@ -408,8 +556,12 @@
         "kind": "video",
         "t": 105.39,
         "text": "the link is still bad, make sure that it is consistent with the later stage.",
-        "state": "open",
-        "fix": ""
+        "state": "fixed",
+        "fix": "Used links.set_end with auto anchors on Card_XMAS04 and Client_DM_Feedback in b05_waiting_link so the link snaps cleanly to the borders matching b06-b08.",
+        "type": "fix",
+        "whole": false,
+        "sketch": "",
+        "marks": []
       }
     ]
   }

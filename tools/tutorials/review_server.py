@@ -31,6 +31,9 @@ NOTE_STATES = frozenset({"open", "fixed", "done"})
 NOTE_TYPES = ("fix", "change", "question")
 RULES_PATH = TUTORIALS_DIR / "review_rules.md"
 _RULES_ADDED_HEADING = "## Added from reviews"
+MARK_TYPES = ("box", "arrow", "pen")
+_SKETCH_MAX_BYTES = 12 * 1024 * 1024
+SKETCH_DIR = "notes"  # under build/tutorials/<ep>/: marked-up frames, one per note
 _REVIEW_LOCK = threading.Lock()
 
 
@@ -50,6 +53,74 @@ def _norm_status(value: Any) -> str:
     return st if st in VALID_STATUSES else "pending"
 
 
+def clean_marks(raw: Any) -> list[dict[str, Any]]:
+    """Validate a sketch's marks: box / arrow (x0, y0, x1, y1) or pen (pts), as fractions 0..1 of the frame."""
+    out: list[dict[str, Any]] = []
+    if not isinstance(raw, list):
+        return out
+
+    def frac(v: Any) -> float:
+        return round(min(1.0, max(0.0, float(v))), 4)
+
+    for m in raw[:40]:
+        try:
+            kind = str(m.get("type"))
+            if kind in ("box", "arrow"):
+                out.append({"type": kind, **{k: frac(m[k]) for k in ("x0", "y0", "x1", "y1")}})
+            elif kind == "pen":
+                pts = [[frac(x), frac(y)] for x, y in list(m.get("pts", []))[:200]]
+                if len(pts) >= 2:
+                    out.append({"type": "pen", "pts": pts})
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def marks_text(marks: list[dict[str, Any]]) -> str:
+    """Marks in words for the agent: where on the frame (0..1, from the top left) the reviewer drew."""
+    parts = []
+    for m in marks:
+        if m["type"] == "box":
+            parts.append(f"box x {min(m['x0'], m['x1']):.2f}-{max(m['x0'], m['x1']):.2f}, "
+                         f"y {min(m['y0'], m['y1']):.2f}-{max(m['y0'], m['y1']):.2f}")
+        elif m["type"] == "arrow":
+            parts.append(f"arrow from ({m['x0']:.2f}, {m['y0']:.2f}) pointing at ({m['x1']:.2f}, {m['y1']:.2f})")
+        else:
+            xs, ys = [p[0] for p in m["pts"]], [p[1] for p in m["pts"]]
+            parts.append(f"scribble around x {min(xs):.2f}-{max(xs):.2f}, y {min(ys):.2f}-{max(ys):.2f}")
+    return "; ".join(parts)
+
+
+def save_note_sketch(
+    ep: EpisodeSpec, note_id: str, data: bytes, marks: Any = None, *, out_root: Path | None = None
+) -> dict[str, Any]:
+    """Store a marked-up frame (JPEG or PNG) for a note under build/<ep>/notes/ and link it to the note."""
+    if data[:3] == b"\xff\xd8\xff":
+        ext = "jpg"
+    elif data[:8] == b"\x89PNG\r\n\x1a\n":
+        ext = "png"
+    else:
+        raise ValueError("Sketch must be a JPEG or PNG image")
+    if len(data) > _SKETCH_MAX_BYTES:
+        raise ValueError("Sketch image is too large")
+    if not re.fullmatch(r"n\d+", note_id):
+        raise ValueError(f"Bad note id {note_id!r}")
+    rel = f"{SKETCH_DIR}/{note_id}.{ext}"
+    target = (out_root or BUILD_DIR) / ep.id / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    with _REVIEW_LOCK:
+        review = load_review(ep)
+        items = [i for ch in review["chunks"].values() for i in ch["items"]] + review["publish"]["items"]
+        item = next((i for i in items if i["id"] == note_id), None)
+        if item is None:
+            raise ValueError(f"Unknown note {note_id!r}")
+        item["sketch"] = rel
+        item["marks"] = clean_marks(marks)
+        save_review(ep, review)
+        return item
+
+
 def _norm_item(raw: dict[str, Any]) -> dict[str, Any] | None:
     try:
         stage = str(raw.get("stage", "picture"))
@@ -66,6 +137,8 @@ def _norm_item(raw: dict[str, Any]) -> dict[str, Any] | None:
             "fix": str(raw.get("fix", "")),
             "type": str(raw.get("type", "fix")) if raw.get("type") in NOTE_TYPES else "fix",
             "whole": bool(raw.get("whole", False)),
+            "sketch": str(raw.get("sketch", "")),
+            "marks": clean_marks(raw.get("marks")),
         }
     except (KeyError, TypeError, ValueError):
         return None
@@ -203,6 +276,8 @@ def add_note(
             "fix": "",
             "type": note_type,
             "whole": bool(whole),
+            "sketch": "",
+            "marks": [],
         }
         if stage == "publish":
             data["publish"]["items"].append(item)
@@ -412,6 +487,16 @@ def note_context(t: float, words: list[dict[str, Any]], actions: list[dict[str, 
     return {"said": said, "doing": doing}
 
 
+def _sketch_fields(item: dict[str, Any], ep_build: Path) -> dict[str, str]:
+    """URL and absolute path of a note's marked-up frame, when it has one on disk."""
+    if not item.get("sketch"):
+        return {}
+    path = ep_build / item["sketch"]
+    if not path.is_file():
+        return {}
+    return {"sketch_url": f"/media/{item['sketch']}?v={int(path.stat().st_mtime)}", "sketch_path": str(path)}
+
+
 def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> dict[str, Any]:
     """Build complete state payload (metadata, review state, timelines, media URLs)."""
     from .align import beat_words
@@ -483,7 +568,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         items = []
         for it in rev["items"]:
             ctx = {} if it.get("whole") else note_context(it["t"], words, actions if it["stage"] == "picture" else [])
-            items.append({**it, **ctx})
+            items.append({**it, **ctx, **_sketch_fields(it, ep_build)})
 
         qual = beat_quality.get(beat.id, "hq" if (muxed_p.exists() or clip_p.exists()) else "missing")
         sb_entry = sb_map.get(beat.id, {})
@@ -541,7 +626,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         "default_description": default_description(ep),
         "status": review["publish"]["status"],
         "notes": review["publish"]["notes"],
-        "items": review["publish"]["items"],
+        "items": [{**it, **_sketch_fields(it, ep_build)} for it in review["publish"]["items"]],
         "thumbnail_url": _url(thumb_p) if thumb_p.exists() else "",
         "youtube_md": str(ep.path.parent / "youtube.md"),
         "check": load_upload_check(ep, out_root),
@@ -567,6 +652,16 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         "publish": publish,
         "beats": beats_out,
     }
+
+
+def _sketch_lines(item: dict[str, Any]) -> list[str]:
+    """Report lines pointing the agent at a note's marked-up frame (open the image before fixing)."""
+    out = []
+    if item.get("sketch_path"):
+        out.append(f"    sketch: {item['sketch_path']}  (open it: the reviewer drew on this frame)")
+    if item.get("marks"):
+        out.append(f"    marks: {marks_text(item['marks'])}  (fractions of the frame from top left)")
+    return out
 
 
 def _note_label(item: dict[str, Any]) -> str:
@@ -609,6 +704,7 @@ def open_notes_report(ep_id_or_slug: str, *, stage: str | None = None, out_root:
                 lines.append(f"    doing: {i['doing']}")
             if i.get("fix"):
                 lines.append(f"    fix:   {i['fix']}")
+            lines.extend(_sketch_lines(i))
     if stage is None or stage == "publish":
         pub_items = [i for i in state["publish"]["items"] if i["state"] != "done"]
         if pub_items:
@@ -617,6 +713,7 @@ def open_notes_report(ep_id_or_slug: str, *, stage: str | None = None, out_root:
                 lines.append(f"- {i['id']} [{_note_when(i['t'], i.get('whole'))}] {_note_label(i)}: {i['text']}")
                 if i.get("fix"):
                     lines.append(f"    fix:   {i['fix']}")
+                lines.extend(_sketch_lines(i))
     if len(lines) == 2:
         lines.append("\nNo open notes.")
     return "\n".join(lines)
@@ -713,6 +810,27 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .card .cp, .note .cp, .pub .cp { opacity:0; transition:opacity .15s; }
   .card:hover .cp, .note:hover .cp, .pub:hover .cp, .cp:focus-visible, .cp.ok { opacity:1; }
   .btn.sm { padding:2px 8px; font-size:.72rem; }
+  /* mark-up layer */
+  .markup-host { position:relative; }
+  .markup-layer { position:absolute; z-index:30; border-radius:10px; overflow:hidden; cursor:crosshair;
+    box-shadow:0 0 0 2px #ff3d68, 0 12px 40px rgba(0,0,0,.5); touch-action:none; }
+  .markup-layer canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .markup-bar { position:absolute; top:8px; left:50%; transform:translateX(-50%); display:flex; gap:4px; align-items:center;
+    background:rgba(17,19,25,.88); backdrop-filter:blur(8px); border:1px solid var(--border); border-radius:10px;
+    padding:4px; cursor:default; white-space:nowrap; }
+  .markup-bar .btn { padding:3px 9px; font-size:.74rem; }
+  .markup-bar .btn.active { background:rgba(255,61,104,.18); border-color:#ff3d68; color:#fff; }
+  .markup-bar .sep { width:1px; height:18px; background:var(--border); margin:0 2px; }
+  .markup-bar .btn.done { background:#ff3d68; border-color:#ff6b8b; color:#fff; }
+  .markup-tip { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); font-size:.72rem; color:#fff;
+    background:rgba(0,0,0,.55); padding:2px 8px; border-radius:6px; pointer-events:none; white-space:nowrap; }
+  .sketch-chip { display:inline-flex; align-items:center; gap:4px; background:rgba(255,61,104,.12); border:1px solid #ff3d68;
+    border-radius:8px; padding:2px 4px; }
+  .sketch-chip img { height:26px; border-radius:4px; display:block; }
+  .sketch-chip button { background:none; border:none; color:#fda4af; cursor:pointer; font-size:.8rem; padding:0 2px; }
+  .sketch-chip:empty { display:none; }
+  .btn.markup-btn { border-color:rgba(255,61,104,.5); }
+  .note .sketch-thumb { display:block; margin-top:6px; max-width:220px; border-radius:6px; border:1px solid #ff3d68; cursor:zoom-in; }
   .chapter-heading { color:#9fb0cc; display:flex; align-items:center; gap:8px; }
   .chapter-heading::before { content:""; width:14px; height:2px; background:var(--accent); border-radius:2px; }
   .toast { border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.4); }
@@ -928,6 +1046,7 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
     <kbd>←</kbd> / <kbd>→</kbd><span>Back / forward 2 s</span>
     <kbd>,</kbd> / <kbd>.</kbd><span>Step back / forward one frame (paused)</span>
     <kbd>N</kbd><span>New note at the current time</span>
+    <kbd>M</kbd><span>Mark up: draw a box, arrow or pen stroke on the paused frame</span>
     <kbd>A</kbd><span>Approve the focused beat, then go to the next one to review</span>
     <kbd>E</kbd><span>Open / fold the focused beat</span>
     <kbd>1</kbd>–<kbd>4</kbd><span>Script · Voice · Picture · Publish</span>
@@ -1190,7 +1309,8 @@ function render(force) {
   header();
   const root = document.getElementById("root");
   if (stage === "publish") {
-    if (!force && root.dataset.stage === "publish" && (pubDirty || root.contains(document.activeElement))) return; // keep edits
+    if (!force && root.dataset.stage === "publish" && (pubDirty || root.contains(document.activeElement)
+        || root.querySelector(".markup-layer, [data-busy]"))) return; // keep edits and unsent mark-up
     const job = checkJob(), yj = ytUploadJob(), aj = ytAuthJob();
     const sig = JSON.stringify([S.publish, S.final_url, job && [job.id, job.state], yj && [yj.id, yj.state], aj && [aj.id, aj.state]]);
     if (!force && root.dataset.stage === "publish" && sig === pubSig) return;   // don't restart the video for nothing
@@ -1215,6 +1335,7 @@ function render(force) {
     let card = root.querySelector(`[data-card="${b.id}"]`);
     if (card && cardSig[b.id] === sig) { card.style.display = visible(b) ? "" : "none"; return; }
     if (card && card.contains(document.activeElement) && document.activeElement.tagName !== "BUTTON") return; // don't clobber typing
+    if (card && (card.dataset.busy || card.querySelector(".markup-layer"))) return;   // unsent mark-up
     const oldM = card && card.querySelector(".media");
     const keep = oldM && oldM.currentTime > 0 ? {t: oldM.currentTime, rate: oldM.playbackRate} : null;
     const fresh = isCompact(b) ? buildCompact(b, i) : buildCard(b, i, job);
@@ -1331,6 +1452,8 @@ function buildCard(b, idx, job) {
       <div class="addnote">
         ${S.note_types.map((t) => `<button class="btn kind ntype ${t === "question" ? "q" : ""} ${t === "fix" ? "active" : ""}" data-type="${t}" title="${TYPE_HELP[t]}">${TYPE_LABEL[t]}</button>`).join("")}
         <button class="btn kind ntype" data-whole title="The note is about the whole beat, not one moment">⟷ Whole beat</button>
+        ${!isVoice && !isScript && mediaUrl ? `<button class="btn kind markup-btn" data-markup title="Pause and draw on this frame: box, arrow, pen (M)">✏️ Mark up</button>` : ""}
+        <span class="sketch-chip" data-sketchchip></span>
         <span class="stamp" data-stamp>@0:00.0</span>
         <select data-kindsel title="Area">${kinds.map((k) => `<option value="${k}">${k}</option>`).join("")}</select>
         <input type="text" placeholder="${TYPE_PLACEHOLDER.fix}" data-noteinput />
@@ -1385,7 +1508,21 @@ function buildCard(b, idx, job) {
   const kindSel = card.querySelector("[data-kindsel]");
   const wholeBtn = card.querySelector("[data-whole]");
   const suggest = card.querySelector("[data-suggest]");
-  let ntype = "fix", whole = false;
+  let ntype = "fix", whole = false, sketch = null;
+  const chip = card.querySelector("[data-sketchchip]");
+  const setSketch = (res) => {
+    sketch = res;
+    if (res) card.dataset.busy = "1"; else delete card.dataset.busy;
+    chip.innerHTML = res ? `<img src="${res.dataUrl}" alt="marked frame"><button title="Remove the mark-up">✕</button>` : "";
+    input.placeholder = res ? "Say what's wrong in the marked area (Enter)" : TYPE_PLACEHOLDER[ntype];
+    if (res) chip.querySelector("button").addEventListener("click", () => setSketch(null));
+  };
+  const markBtn = card.querySelector("[data-markup]");
+  if (markBtn && m) markBtn.addEventListener("click", async () => {
+    if (!whole) { stampT = beatTime(); showStamp(); }
+    const res = await openMarkup(m);
+    if (res) { setSketch(res); input.focus(); }
+  });
   kindSel.addEventListener("change", () => { kind = kindSel.value; input.focus(); });
   card.querySelectorAll("[data-type]").forEach((btn) => btn.addEventListener("click", () => {
     ntype = btn.dataset.type; card.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("active", x === btn));
@@ -1393,7 +1530,7 @@ function buildCard(b, idx, job) {
   }));
   const showStamp = () => (stampEl.textContent = whole ? "whole beat" : "@" + fmt(stampT));
   wholeBtn.addEventListener("click", () => { whole = !whole; wholeBtn.classList.toggle("active", whole); showStamp(); input.focus(); });
-  input.addEventListener("focus", () => { if (m) m.pause(); if (!whole) stampT = beatTime(); showStamp(); });
+  input.addEventListener("focus", () => { if (m) m.pause(); if (!whole && !sketch) stampT = beatTime(); showStamp(); });
   let sgt = null;
   input.addEventListener("input", () => { clearTimeout(sgt); sgt = setTimeout(() => (suggest.innerHTML = suggestHtml(input.value)), 150); });
   suggest.addEventListener("click", async (ev) => {
@@ -1405,8 +1542,9 @@ function buildCard(b, idx, job) {
   input.addEventListener("keydown", async (ev) => {
     if (ev.key === "Escape") { input.value = ""; suggest.innerHTML = ""; input.blur(); return; }
     if (ev.key !== "Enter" || !input.value.trim()) return;
-    await api("/api/note", {beat_id: b.id, stage, kind, t: whole ? 0 : stampT, text: input.value.trim(), type: ntype, whole});
-    input.value = ""; suggest.innerHTML = ""; input.blur(); fetchState(false);
+    await api("/api/note", {beat_id: b.id, stage, kind, t: whole ? 0 : stampT, text: input.value.trim(), type: ntype, whole,
+      sketch: sketch ? sketch.dataUrl : "", marks: sketch ? sketch.marks : []});
+    input.value = ""; suggest.innerHTML = ""; setSketch(null); input.blur(); fetchState(false);
   });
   card.querySelectorAll("[data-note-state]").forEach((btn) => btn.addEventListener("click", async () => {
     await api("/api/note_state", {ids: [btn.dataset.id], state: btn.dataset.noteState}); fetchState(false);
@@ -1704,6 +1842,8 @@ function buildPublish(P) {
       <p class="hint">Length ${fmt(P.total_duration)} · saved to <code>youtube.md</code> too</p>
       <ul class="notes">${pubItems.map(noteHtml).join("")}</ul>
       <div class="addnote">
+        ${S.final_url ? `<button class="btn kind markup-btn" data-pub-markup title="Pause and draw on this frame: box, arrow, pen">✏️ Mark up</button>` : ""}
+        <span class="sketch-chip" data-pub-sketchchip></span>
         <span class="stamp" data-pub-stamp>@0:00.0</span>
         ${pubKinds.map((k, i) => `<button class="btn kind ${i === 0 ? "active" : ""}" data-pub-kind="${k}">${k}</button>`).join("")}
         <input type="text" placeholder="Feedback on final cut, thumbnail, or metadata… (Enter to add)" data-pub-noteinput />
@@ -1787,15 +1927,32 @@ function buildPublish(P) {
     el.querySelectorAll("[data-pub-kind]").forEach((x) => x.classList.toggle("active", x === btn));
     pubInput.focus();
   }));
+  let pubSketch = null;
+  const pubChip = el.querySelector("[data-pub-sketchchip]");
+  const setPubSketch = (res) => {
+    pubSketch = res;
+    if (res) el.dataset.busy = "1"; else delete el.dataset.busy;
+    pubChip.innerHTML = res ? `<img src="${res.dataUrl}" alt="marked frame"><button title="Remove the mark-up">✕</button>` : "";
+    if (res) pubChip.querySelector("button").addEventListener("click", () => setPubSketch(null));
+  };
+  const pubMark = el.querySelector("[data-pub-markup]");
+  if (pubMark && pv) pubMark.addEventListener("click", async () => {
+    pubStampT = pv.currentTime; el.querySelector("[data-pub-stamp]").textContent = "@" + fmt(pubStampT);
+    const res = await openMarkup(pv);
+    if (res) { setPubSketch(res); pubInput.focus(); }
+  });
   pubInput.addEventListener("focus", () => {
     if (pv) pv.pause();
+    if (pubSketch) return;
     pubStampT = pv ? pv.currentTime : 0;
     pubStampEl.textContent = "@" + fmt(pubStampT);
   });
   pubInput.addEventListener("keydown", async (ev) => {
     if (ev.key === "Escape") { pubInput.value = ""; pubInput.blur(); return; }
     if (ev.key !== "Enter" || !pubInput.value.trim()) return;
-    await api("/api/note", {beat_id: "publish", stage: "publish", kind: pubKind, t: pubStampT, text: pubInput.value.trim()});
+    await api("/api/note", {beat_id: "publish", stage: "publish", kind: pubKind, t: pubStampT, text: pubInput.value.trim(),
+      sketch: pubSketch ? pubSketch.dataUrl : "", marks: pubSketch ? pubSketch.marks : []});
+    setPubSketch(null);
     pubInput.value = ""; pubInput.blur(); fetchState(false);
   });
   el.querySelectorAll("[data-ts]").forEach((x) => x.addEventListener("click", () => {
@@ -1874,7 +2031,8 @@ function noteHtml(it) {
       : `<button class="btn" data-note-state="done" data-id="${it.id}" title="Drop this note">dismiss</button>`;
   const rule = `<button class="btn" data-rule="${it.id}" title="Make this a house rule: the agent applies it to every beat and every episode">📌 Rule</button>`;
   const line = noteLine(it) +
-    (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    fix: ${it.fix}` : "");
+    (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    fix: ${it.fix}` : "") +
+    (it.sketch_path ? `\n    sketch: ${it.sketch_path} (open it: the reviewer drew on this frame)` : "");
   const statePill = it.state === "open" ? `<span class="pill changes">${q ? "waiting for answer" : "open"}</span>`
     : it.state === "fixed" ? `<span class="pill rebuilt">${q ? "answered" : "fixed · check it"}</span>` : `<span class="pill">done</span>`;
   const reply = it.state === "fixed"
@@ -1886,7 +2044,127 @@ function noteHtml(it) {
     ${q ? `<span class="pill q">? question</span>` : it.type === "change" ? `<span class="pill chg">change</span>` : ""}<span class="pill dim">${esc(it.kind)}</span>
     ${statePill} ${esc(it.text)}
     ${it.said ? `<div class="ctx">“${esc(it.said)}”${it.doing ? " · " + esc(it.doing) : ""}</div>` : ""}
+    ${it.sketch_url ? `<img class="sketch-thumb" src="${it.sketch_url}" data-zoom="${it.sketch_url}" data-zoom-cap="${esc(`${it.id} · ${noteWhen(it)} · ${it.text}`)}" alt="Marked-up frame" loading="lazy">` : ""}
     ${reply}</li>`;
+}
+
+// ---- Mark-up: draw on the paused frame -----------------------------------------------------------
+// Marks are fractions (0..1) of the frame, so the saved image (full video resolution) and the agent's
+// "box x 0.52-0.70" text agree whatever size the player was on screen.
+const MARK_COLOR = "#ff3d68";
+function drawMarks(ctx, marks, w, h) {
+  const lw = Math.max(3, w / 300);
+  const pass = (style, width) => {
+    ctx.strokeStyle = style; ctx.lineWidth = width; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    marks.forEach((mk) => {
+      ctx.beginPath();
+      if (mk.type === "box") {
+        ctx.rect(Math.min(mk.x0, mk.x1) * w, Math.min(mk.y0, mk.y1) * h, Math.abs(mk.x1 - mk.x0) * w, Math.abs(mk.y1 - mk.y0) * h);
+      } else if (mk.type === "arrow") {
+        const x0 = mk.x0 * w, y0 = mk.y0 * h, x1 = mk.x1 * w, y1 = mk.y1 * h;
+        const a = Math.atan2(y1 - y0, x1 - x0), hl = lw * 5;
+        ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        ctx.moveTo(x1, y1); ctx.lineTo(x1 - hl * Math.cos(a - 0.45), y1 - hl * Math.sin(a - 0.45));
+        ctx.moveTo(x1, y1); ctx.lineTo(x1 - hl * Math.cos(a + 0.45), y1 - hl * Math.sin(a + 0.45));
+      } else if (mk.type === "pen" && mk.pts.length) {
+        ctx.moveTo(mk.pts[0][0] * w, mk.pts[0][1] * h);
+        mk.pts.slice(1).forEach(([x, y]) => ctx.lineTo(x * w, y * h));
+      }
+      ctx.stroke();
+    });
+  };
+  pass("rgba(0,0,0,.55)", lw + 3);
+  pass(MARK_COLOR, lw);
+}
+function openMarkup(video) {
+  return new Promise((resolve) => {
+    video.pause();
+    const hadControls = video.controls;
+    video.controls = false;     // the player's own bar would sit under the drawing
+    const host = video.parentElement;
+    host.classList.add("markup-host");
+    const vr = video.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    const layer = document.createElement("div");
+    layer.className = "markup-layer";
+    Object.assign(layer.style, {left: `${vr.left - hr.left}px`, top: `${vr.top - hr.top}px`, width: `${vr.width}px`, height: `${vr.height}px`});
+    layer.innerHTML = `<canvas></canvas>
+      <div class="markup-bar">
+        <button class="btn active" data-tool="box" title="Box (B)">▭ Box</button>
+        <button class="btn" data-tool="arrow" title="Arrow (A)">↗ Arrow</button>
+        <button class="btn" data-tool="pen" title="Pen (P)">✎ Pen</button><span class="sep"></span>
+        <button class="btn" data-act="undo" title="Undo (Ctrl+Z)">↶</button>
+        <button class="btn" data-act="clear" title="Clear">Clear</button><span class="sep"></span>
+        <button class="btn" data-act="cancel" title="Cancel (Esc)">Cancel</button>
+        <button class="btn done" data-act="done" title="Attach to the note (Enter)">✓ Attach</button>
+      </div>
+      <div class="markup-tip">Drag to draw · B box · A arrow · P pen · Enter attach · Esc cancel</div>`;
+    host.appendChild(layer);
+    const cv = layer.querySelector("canvas"), ctx = cv.getContext("2d");
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(vr.width * dpr); cv.height = Math.round(vr.height * dpr);
+    const marks = [];
+    let tool = "box", cur = null;
+    const redraw = () => {
+      ctx.clearRect(0, 0, cv.width, cv.height);
+      drawMarks(ctx, cur ? [...marks, cur] : marks, cv.width, cv.height);
+    };
+    const pos = (ev) => {
+      const r = cv.getBoundingClientRect();
+      return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
+    };
+    const setTool = (t) => { tool = t; layer.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("active", b.dataset.tool === t)); };
+    cv.addEventListener("pointerdown", (ev) => {
+      try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+      const [x, y] = pos(ev);
+      cur = tool === "pen" ? {type: "pen", pts: [[x, y]]} : {type: tool, x0: x, y0: y, x1: x, y1: y};
+    });
+    cv.addEventListener("pointermove", (ev) => {
+      if (!cur) return;
+      const [x, y] = pos(ev);
+      if (cur.type === "pen") cur.pts.push([x, y]); else { cur.x1 = x; cur.y1 = y; }
+      redraw();
+    });
+    cv.addEventListener("pointerup", () => {
+      if (!cur) return;
+      const big = cur.type === "pen" ? cur.pts.length > 2 : Math.hypot(cur.x1 - cur.x0, cur.y1 - cur.y0) > 0.01;
+      if (big) {
+        if (cur.type === "pen" && cur.pts.length > 120) { const step = cur.pts.length / 120; cur.pts = cur.pts.filter((_, i) => i % Math.ceil(step) === 0); }
+        marks.push(cur);
+      }
+      cur = null; redraw();
+    });
+    const close = (result) => {
+      document.removeEventListener("keydown", onKey, true);
+      layer.remove(); host.classList.remove("markup-host"); video.controls = hadControls;
+      resolve(result);
+    };
+    const finish = () => {
+      const w = video.videoWidth || cv.width, h = video.videoHeight || cv.height;
+      const out = document.createElement("canvas"); out.width = w; out.height = h;
+      const octx = out.getContext("2d");
+      try { octx.drawImage(video, 0, 0, w, h); } catch (e) { octx.fillStyle = "#000"; octx.fillRect(0, 0, w, h); }
+      drawMarks(octx, marks, w, h);
+      close({dataUrl: out.toDataURL("image/jpeg", 0.9), marks: marks.map((mk) => ({...mk}))});
+    };
+    const onKey = (ev) => {
+      const k = ev.key.toLowerCase();
+      if (ev.key === "Escape") close(null);
+      else if (ev.key === "Enter") finish();
+      else if ((ev.ctrlKey || ev.metaKey) && k === "z") { marks.pop(); redraw(); }
+      else if (k === "b") setTool("box");
+      else if (k === "a") setTool("arrow");
+      else if (k === "p") setTool("pen");
+      else return;
+      ev.preventDefault(); ev.stopPropagation();
+    };
+    document.addEventListener("keydown", onKey, true);
+    layer.querySelector(".markup-bar").addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    layer.querySelectorAll("[data-tool]").forEach((b) => b.addEventListener("click", () => setTool(b.dataset.tool)));
+    layer.querySelector('[data-act="undo"]').addEventListener("click", () => { marks.pop(); redraw(); });
+    layer.querySelector('[data-act="clear"]').addEventListener("click", () => { marks.length = 0; redraw(); });
+    layer.querySelector('[data-act="cancel"]').addEventListener("click", () => close(null));
+    layer.querySelector('[data-act="done"]').addEventListener("click", finish);
+  });
 }
 
 // ---- Focus, folding and keyboard ----------------------------------------------------------------
@@ -1932,6 +2210,7 @@ const keysModal = document.getElementById("keysModal");
 document.getElementById("keysBtn").addEventListener("click", () => keysModal.classList.add("open"));
 keysModal.addEventListener("click", () => keysModal.classList.remove("open"));
 document.addEventListener("keydown", (ev) => {
+  if (document.querySelector(".markup-layer")) return;   // the mark-up layer has its own keys
   const tag = (ev.target.tagName || "").toLowerCase();
   if (ev.ctrlKey || ev.metaKey || ev.altKey || ["input", "textarea", "select"].includes(tag) || ev.target.isContentEditable) return;
   if (ev.key === "Escape") { keysModal.classList.remove("open"); return; }
@@ -1965,6 +2244,11 @@ document.addEventListener("keydown", (ev) => {
     if (!b || statusOf(b) === "approved") return;
     if (b.items.some((it) => it.stage === stage && it.state === "open")) { toast("This beat still has open notes"); return; }
     approveBeat(focusId);
+  } else if (k === "m" && focusId) {
+    const b = S.beats.find((x) => x.id === focusId);
+    if (b && isCompact(b)) { expanded.add(stage + ":" + b.id); render(false); }
+    const mb = document.querySelector(`[data-card="${focusId}"] [data-markup]`);
+    if (mb) { ev.preventDefault(); mb.click(); }
   } else if (k === "e" && focusId) {
     const key = stage + ":" + focusId;
     expanded.has(key) ? expanded.delete(key) : expanded.add(key);
@@ -2149,9 +2433,10 @@ document.getElementById("copyNotes").addEventListener("click", async (ev) => {
   const lines = [];
   S.beats.forEach((b) => b.items.filter((it) => it.state === "open").forEach((it) =>
     lines.push(`- ${b.id} ${noteLine(it)}` +
-      (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    last fix: ${it.fix}` : ""))));
+      (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    last fix: ${it.fix}` : "") +
+      (it.sketch_path ? `\n    sketch: ${it.sketch_path} (open it: the reviewer drew on this frame)` : ""))));
   (S.publish && S.publish.items || []).filter((it) => it.state === "open").forEach((it) =>
-    lines.push(`- publish ${noteLine(it)}`));
+    lines.push(`- publish ${noteLine(it)}` + (it.sketch_path ? `\n    sketch: ${it.sketch_path} (open it: the reviewer drew on this frame)` : "")));
   const head = `Open review notes for ${S.episode.id}. Follow docs/tutorials/review_rules.md; reply per note: ` +
     `notes ${S.episode.id} --fixed n3="what changed; check b02 4.1s". A question gets an answer, not a fix.`;
   await copyText(lines.length ? [head, ...lines].join("\n") : "No open notes.");
@@ -2388,6 +2673,14 @@ def make_review_handler(
                         note_type=str(payload.get("type", "fix")),
                         whole=bool(payload.get("whole", False)),
                     )}
+                    sketch = str(payload.get("sketch") or "")
+                    if sketch:
+                        import base64
+
+                        raw = base64.b64decode(sketch.split(",", 1)[-1], validate=True)
+                        result["item"] = save_note_sketch(
+                            cur_ep, result["item"]["id"], raw, payload.get("marks"), out_root=out_root
+                        )
                 elif route == "/api/rule":
                     result = {"line": add_rule(str(payload.get("text", "")), source=str(payload.get("source", "")))}
                 elif route == "/api/note_state":

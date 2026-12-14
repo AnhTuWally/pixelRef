@@ -44,6 +44,9 @@ should not have to write it as a note again. When the same note comes up twice, 
   Never give one summary for a whole round.
 - **A question gets an answer, not a fix.** Reply with the answer, for example
   `--fixed n4="Answer: Ctrl while drawing a line snaps it to the vanishing point; the script now says so"`.
+- **If a note has a sketch, open the image first.** The reviewer drew a box, arrow or scribble on that
+  frame; `marks:` gives the same places as fractions of the frame (x left→right, y top→bottom). Fix
+  what is marked, and say in the reply what is there now.
 - **If a note is vague, ask** in the terminal before changing anything, and suggest a clearer wording.
 - **Before marking a note fixed,** look at the new render at the note's time and check it worked.
   If it is only partly fixed, say so.
@@ -57,5 +60,7 @@ should not have to write it as a note again. When the same note comes up twice, 
 - If a fixed note is still wrong, press **✗ Still wrong** rather than filing a new note, so the history stays
   in one place. When a new note looks like an old one, the studio offers **Reopen nN instead**.
 - Stamp the note at the moment, or press **Whole beat**.
+- When the problem is *where* something is (a popover, a cursor, clipped text, something out of bounds,
+  "it should look like this"), press **✏️ Mark up** (`M`) and draw on the frame before typing.
 - Pick **Question** for questions: the agent answers instead of changing things.
 - When a note applies everywhere, press **📌 Rule** on it to add it below.

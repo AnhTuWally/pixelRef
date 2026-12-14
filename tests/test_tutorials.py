@@ -535,6 +535,40 @@ def test_note_types_whole_beat_and_house_rules(tmp_path: Path) -> None:
     assert read_rules(tmp_path / "missing.md") == ""
 
 
+def test_note_sketch_marks_and_report(tmp_path: Path) -> None:
+    from tools.tutorials.review_server import add_note, clean_marks, load_review, marks_text, save_note_sketch
+
+    marks = clean_marks([
+        {"type": "box", "x0": 0.7, "y0": 0.48, "x1": 0.52, "y1": 0.33},
+        {"type": "arrow", "x0": -1, "y0": 0.5, "x1": 0.6, "y1": 2},          # clamped to the frame
+        {"type": "pen", "pts": [[0.1, 0.1], [0.2, 0.15], [0.3, 0.1]]},
+        {"type": "pen", "pts": [[0.1, 0.1]]},                                 # too short: dropped
+        {"type": "laser", "x0": 0, "y0": 0, "x1": 1, "y1": 1},                # unknown: dropped
+        "junk",
+    ])
+    assert [m["type"] for m in marks] == ["box", "arrow", "pen"]
+    assert marks[1] == {"type": "arrow", "x0": 0.0, "y0": 0.5, "x1": 0.6, "y1": 1.0}
+    text = marks_text(marks)
+    assert "box x 0.52-0.70, y 0.33-0.48" in text and "pointing at (0.60, 1.00)" in text and "scribble" in text
+
+    ep = _tmp_episode()
+    b1 = ep.beats[0].id
+    item = add_note(ep, b1, stage="picture", kind="glitch", t=4.2, text="picker should sit by the swatch")
+    jpeg = b"\xff\xd8\xff\xe0" + b"0" * 64
+    saved = save_note_sketch(ep, item["id"], jpeg, marks, out_root=tmp_path)
+    assert saved["sketch"] == f"notes/{item['id']}.jpg" and saved["marks"] == marks
+    assert (tmp_path / ep.id / "notes" / f"{item['id']}.jpg").read_bytes() == jpeg
+    stored = load_review(ep)["chunks"][b1]["items"][0]
+    assert stored["sketch"] == saved["sketch"] and stored["marks"] == marks
+    for bad, msg in ((b"GIF89a", "JPEG or PNG"), (jpeg, "Bad note id")):
+        try:
+            save_note_sketch(ep, "n1" if msg != "Bad note id" else "../x", bad, out_root=tmp_path)
+        except ValueError as exc:
+            assert msg in str(exc)
+        else:
+            raise AssertionError(f"expected {msg!r}")
+
+
 def test_review_notes_block_approval_and_track_rebuilds() -> None:
     from tools.tutorials.review_server import (
         add_note,
