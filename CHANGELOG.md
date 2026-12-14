@@ -4,6 +4,24 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-14
+
+### Added
+
+- **Custom text style presets**: save a note's style as a preset with **+** or
+  **Save as Preset…**; presets are kept across restarts. Right-click
+  **Text ▸ Style Preset** lists the built-ins plus your pinned and most recent
+  presets, and **Manage Presets…** searches, pins, updates, renames and deletes them.
+
+### Changed
+
+- **One Measure unit at a time**: marking a line as the **Measure unit** replaces the
+  previous one and turns **Measure** on; turning Measure off clears the unit. The unit
+  is in the quick menu, its label is gold with a ★, and the Inspector names the
+  current unit.
+- **Easier small adjustments**: resize handles and line endpoints start dragging after
+  a shorter movement, so small resizes and endpoint tweaks respond sooner.
+
 ## [1.7.1] - 2026-12-14
 
 ### Fixed
