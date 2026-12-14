@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workflow 02: Holiday Commission Kanban &amp; Info System — pixelRef</title>
+  <meta
+    name="description"
+    content="A pixelRef workflow guide for artists: a calm, colour-coded holiday commission Kanban with Backdrop cards, clickable links and checklists, client-feedback links, #tag search and collapsible finished cards."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a href="../releases/">Releases</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+    <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Episode navigation">
+      <h4>On This Page</h4>
+      <ul>
+        <li><a href="#video">Video</a></li>
+        <li><a href="#overview">Workflow Description</a></li>
+        <li><a href="#step-1">1. The 4 Kanban Columns</a></li>
+        <li><a href="#step-2">2. One Cosy Home per Commission</a></li>
+        <li><a href="#step-3">3. Move Cards &amp; Link Feedback</a></li>
+        <li><a href="#step-4">4. Find Waiting Gifts</a></li>
+        <li><a href="#step-5">5. Wrapped &amp; Collapsed</a></li>
+        <li><a href="#shortcuts">Shortcuts From This Workflow</a></li>
+        <li><a href="#practice">Your Turn to Play!</a></li>
+      </ul>
+
+      <hr class="sidebar-divider" />
+      <h4>Series Episodes</h4>
+      <ul>
+        <li><a href="ep01-first-board.html">Ep 01: Your First Board</a></li>
+        <li><a href="ep02-move-resize-crop.html">Ep 02: Move, Resize &amp; Crop</a></li>
+        <li><a href="ep03-never-get-lost.html">Ep 03: Search &amp; Panels</a></li>
+        <li><a href="ep04-tidy-moodboard.html">Ep 04: Tidy in Seconds</a></li>
+        <li><a href="ep05-notes-doodles-blur.html">Ep 05: Notes, Doodles &amp; Blur</a></li>
+        <li><a href="ep06-perspective-measure.html">Ep 06: Perspective &amp; Measure</a></li>
+        <li><a href="./">← All Tutorials</a></li>
+        <li>
+          <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">
+            YouTube Playlist ↗
+          </a>
+        </li>
+      </ul>
+      <hr class="sidebar-divider" />
+      <h4>Workflow Deep-Dives</h4>
+      <ul>
+        <li><a href="../docs/aov-contact-sheets.html">WF 01: Asset Look Dev Contact Sheets</a></li>
+        <li><a class="active" href="wf02-commission-kanban.html">WF 02: Holiday Commission Kanban</a></li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <div class="section-eyebrow">Workflow Deep-Dive · Workflow 02 · Holiday Special</div>
+      <h1>Holiday Commission Kanban &amp; Info System</h1>
+
+      <div class="tutorial-meta">
+        <span class="meta-pill">⏱ 02:52</span>
+        <span class="meta-pill">Cosy visual task board for artists</span>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/wf02_holiday_start.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Practice Board (wf02_holiday_start.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/wf02_kanban_template.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Blank Kanban Template
+        </a>
+      </div>
+
+      <section id="video">
+        <div class="video-card">
+          <figure class="docs-figure" style="margin:0">
+            <img src="../assets/img/tutorials/wf02/thumbnail.png" alt="Holiday Commission Kanban thumbnail" loading="lazy" data-zoomable />
+            <figcaption>🎬 The video is coming soon to the <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">YouTube playlist</a>. Until then, every step is below with animated GIFs.</figcaption>
+          </figure>
+          <div class="video-chapters-label">What the video covers</div>
+          <ul class="workflow-chapters">
+            <li><span class="chapter-time">00:00</span> The Holiday Commission Rush</li>
+            <li><span class="chapter-time">00:38</span> Give Each Commission One Cosy Home</li>
+            <li><span class="chapter-time">01:00</span> Festive Colour-Coded Kanban Columns</li>
+            <li><span class="chapter-time">01:24</span> Tracking Revisions &amp; Client Feedback</li>
+            <li><span class="chapter-time">01:49</span> Find Waiting Gifts in 2 Seconds</li>
+            <li><span class="chapter-time">02:07</span> Wrapped, Evergreen &amp; Collapsed</li>
+            <li><span class="chapter-time">02:30</span> A Calmer Holiday Studio</li>
+          </ul>
+        </div>
+      </section>
+
+      <section id="overview">
+        <h2>Workflow Description</h2>
+        <div class="episode-desc-box">
+          <p>
+            December commission rush hitting hard? Client DMs buried in chat, reference links scattered across twenty
+            tabs, and three files called <code>gingerbread_FINAL_v3.psd</code>? Your brain shouldn't have to juggle all
+            of that at once.
+          </p>
+          <p>
+            In this cosy Christmas workflow guide we turn <strong>pixelRef</strong> into a calm visual Kanban and
+            information system, following one holiday commission ("Snowy Gingerbread Cabin") from messy brief to
+            wrapped-and-delivered artwork. Every commission lives in its own <strong>Backdrop</strong> card: easy to scan
+            at a glance, searchable in two seconds, and collapsible into a tidy evergreen pill once it's delivered.
+          </p>
+          <div class="episode-desc-links">
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/releases"
+          target="_blank"
+          rel="noopener"
+        >
+          Download pixelRef (free) ↗
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/wf02_holiday_start.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          wf02_holiday_start.pxref
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/wf02_kanban_template.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          wf02_kanban_template.pxref
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/blob/main/docs/tutorials/episodes/wf02-commission-kanban/tutorial.md"
+          target="_blank"
+          rel="noopener"
+        >
+          Markdown Source ↗
+        </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="step-1">
+        <h2>1. The 4 Festive Kanban Columns</h2>
+        <p>
+          Create four locked <strong>Column Backdrops</strong> side by side and colour-code each commission card as it
+          moves across your holiday studio:
+        </p>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>Festive Colour</th>
+              <th>Tag</th>
+              <th>When to Use It</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Inbox / Wish List</strong></td><td>Frost Slate</td><td><code>#inbox</code></td><td>New holiday inquiries, gift ideas, unstarted briefs</td></tr>
+            <tr><td><strong>Painting Workshop</strong></td><td>Winter Blue</td><td><code>#wip</code></td><td>Active commissions currently on your easel</td></tr>
+            <tr><td><strong>Waiting on Client</strong></td><td>Cranberry Red</td><td><code>#waiting</code></td><td>Sent for approval, blocked, or waiting on feedback</td></tr>
+            <tr><td><strong>Wrapped &amp; Delivered</strong></td><td>Evergreen <em>(collapse with <kbd>−</kbd>)</em></td><td><code>#done</code></td><td>Approved, exported, and delivered</td></tr>
+          </tbody>
+        </table>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/wf02/02_kanban_columns.gif"
+            alt="Zooming out to the four colour-coded Kanban columns and moving a commission into Painting Workshop"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>The four festive columns: drag a commission's title bar into <strong>Painting Workshop</strong> and colour it Winter Blue from the quick menu.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-2">
+        <h2>2. Give Each Commission One Cosy Home (<kbd>K</kbd>)</h2>
+        <p>
+          Select everything belonging to one project (the client brief screenshot, snowy cabin references, and notes)
+          and press <kbd>K</kbd> to wrap them in a named <strong>Backdrop</strong>, for example
+          <code>XMAS-04 · Snowy Gingerbread Cabin</code>. Inside each card, keep three simple pieces:
+        </p>
+        <ol>
+          <li>
+            <strong>Links &amp; file paths (<kbd>T</kbd>):</strong> Paste reference URLs and local project paths
+            (<code>.psd</code>, <code>.clip</code>, <code>.kra</code>, <code>.blend</code>, <code>.pxref</code>). Use
+            <kbd>Ctrl+K</kbd> while typing to turn any word into a clean link; <kbd>Ctrl</kbd>+click opens web links in
+            your browser and project files in their app.
+          </li>
+          <li>
+            <strong>Revision checklist:</strong> Right-click a multi-line note and pick <strong>Checklist</strong> to add
+            clickable <code>☐</code> / <code>☑</code> checkboxes you can tick right on the canvas.
+          </li>
+          <li>
+            <strong>Visual evidence:</strong> Keep the client DM screenshot, WIP grabs, and festive references visible
+            right beside your checklist.
+          </li>
+        </ol>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/wf02/01_backdrop_home.gif"
+            alt="Wrapping a commission in a Backdrop with K, opening a reference link with Ctrl+click and ticking a checklist"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Wrapping XMAS-04 in a Backdrop with <kbd>K</kbd>, opening its reference link with <kbd>Ctrl</kbd>+click, and turning the revision notes into a Checklist.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-3">
+        <h2>3. Move Cards &amp; Link Client Feedback (<kbd>W</kbd>)</h2>
+        <ul>
+          <li>
+            <strong>Backdrops nest:</strong> Dragging a commission card's title bar from <strong>Inbox / Wish List</strong>
+            → <strong>Painting Workshop</strong> → <strong>Waiting on Client</strong> carries every screenshot, link, and
+            checklist along as one unit.
+          </li>
+          <li>
+            <strong>Link tool (<kbd>W</kbd>):</strong> Connect a commission card to a separate client feedback screenshot
+            or a shared colour-palette card. Links stay attached whenever either card moves, even when a finished card
+            collapses into a pill.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/wf02/03_waiting_link.gif"
+            alt="Moving the card to Waiting on Client, colouring it Cranberry Red, tagging it #waiting and linking it to the client feedback with W"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Sliding the card into <strong>Waiting on Client</strong>, flipping it Cranberry Red, tagging it <code>#waiting</code>, and linking it to the client's feedback with <kbd>W</kbd>.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-4">
+        <h2>4. Find Waiting Gifts in 2 Seconds (<kbd>Ctrl+F</kbd>)</h2>
+        <ul>
+          <li>
+            Press <kbd>Ctrl+F</kbd> and type <code>#waiting</code> (or <code>#wip</code>, <code>-#done</code>, or any client
+            or project name) to list every matching card before print deadlines hit.
+          </li>
+          <li>
+            Press <kbd>Enter</kbd> to glide straight to a card, <kbd>Shift+Enter</kbd> to select all matches, and
+            <kbd>Alt+Left</kbd> to jump right back to where you were.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/wf02/04_find_waiting.gif"
+            alt="Finding every #waiting card with Ctrl+F and hopping back with Alt+Left"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Finding <code>#waiting</code> cards with <kbd>Ctrl+F</kbd>, then hopping back with <kbd>Alt+Left</kbd>.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-5">
+        <h2>5. Wrapped, Evergreen &amp; Collapsed</h2>
+        <p>When a holiday commission is approved and sent off:</p>
+        <ol>
+          <li>Tick off the final <strong>Checklist</strong> items (<code>☑</code>).</li>
+          <li>Drop in the finished illustration for your holiday archive.</li>
+          <li>Flip the backdrop colour to <strong>Evergreen</strong> and slide it into <strong>Wrapped &amp; Delivered</strong>.</li>
+          <li>
+            Click the <kbd>−</kbd> button on the backdrop's title bar to collapse it into a compact evergreen pill, right
+            alongside earlier gifts like <code>XMAS-03 · Snowman Family Portrait</code>.
+          </li>
+          <li>Save a <strong>Snapshot</strong> before signing off for the holidays.</li>
+        </ol>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/wf02/05_done_collapse.gif"
+            alt="Ticking the last checklist items, colouring the card Evergreen and collapsing it into a pill"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Ticking the last items, turning the card Evergreen, and collapsing it into a tidy pill with <kbd>−</kbd>.</figcaption>
+        </figure>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Shortcuts From This Workflow</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>K</kbd></td>
+              <td>Wrap selected items into a commission Backdrop card</td>
+            </tr>
+            <tr>
+              <td><kbd>T</kbd></td>
+              <td>Create a text note for links, file paths, or revision checklists</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+K</kbd> <em>(while typing)</em></td>
+              <td>Turn selected words into a clickable URL or file link</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd>+click <em>(on a link)</em></td>
+              <td>Open a URL in your browser or a project file in its app</td>
+            </tr>
+            <tr>
+              <td>Right-click → <strong>Checklist</strong></td>
+              <td>Turn a note's lines into clickable <code>☐</code> / <code>☑</code> checkboxes</td>
+            </tr>
+            <tr>
+              <td><kbd>W</kbd></td>
+              <td>Link tool: connect cards to client feedback or dependencies</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl+F</kbd> / <kbd>Alt+Left</kbd></td>
+              <td>Find cards by <code>#tag</code> or keyword / jump back to the previous view</td>
+            </tr>
+            <tr>
+              <td><kbd>−</kbd> <em>(on a Backdrop title bar)</em></td>
+              <td>Collapse or expand a wrapped commission pill</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="practice" class="practice-callout">
+        <h2>Your Turn to Play!</h2>
+        <ol>
+          <li>
+            Open
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/wf02_holiday_start.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>wf02_holiday_start.pxref</code></a>
+            and press <kbd>K</kbd> to give the scattered XMAS-04 pieces one cosy home.
+          </li>
+          <li>Drag it into <strong>Waiting on Client</strong>, tag it <code>#waiting</code>, and link it to the client feedback with <kbd>W</kbd>.</li>
+          <li>Find it again with <kbd>Ctrl+F</kbd> → <code>#waiting</code>.</li>
+          <li>
+            Start your own board from the blank
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/wf02_kanban_template.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>wf02_kanban_template.pxref</code></a>!
+          </li>
+        </ol>
+      </section>
+
+      <nav class="episode-pager" aria-label="Episode pagination">
+        <a class="pager-card" href="../docs/aov-contact-sheets.html">
+          <span class="pager-label">← Previous · Workflow 01</span>
+          <span class="pager-title">Asset Look Dev Contact Sheets</span>
+        </a>
+        <a class="pager-card pager-next" href="./">
+          <span class="pager-label">Series Hub →</span>
+          <span class="pager-title">Back to All Tutorials</span>
+        </a>
+      </nav>
+    </article>
+</main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Tutorials</a>
+        <a href="../docs/">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>

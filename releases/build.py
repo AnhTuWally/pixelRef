@@ -18,6 +18,7 @@ from pathlib import Path
 REPO = "https://github.com/AnhTuWally/pixelRef"
 
 FLAIR = {
+    "1.7.2": ("💅", "Style Points", "Save your favourite note looks, and only one ruler gets to be the boss."),
     "1.7.0": ("🧪", "Colour Scientist Arc",
               "A Node Editor, scopes, CDL grades and OCIO on every pixel. We got very, very nerdy."),
     "1.6.0": ("🧲", "Magnet Season", "Swap things, snap things, pull things. Groups finally look like groups."),

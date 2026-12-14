@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Episode 06: Perspective Lines &amp; Measuring Proportions — pixelRef</title>
+  <meta
+    name="description"
+    content="Episode 06 of pixelRef for Artists: find a vanishing point with Infinite lines, aim guides at it with Ctrl, outline shapes with polylines, and measure character proportions in head units."
+  />
+  <link rel="icon" href="../assets/img/logo.ico" />
+  <link rel="apple-touch-icon" href="../assets/img/logo_128.png" />
+  <link rel="stylesheet" href="../assets/css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="../">
+        <img src="../assets/img/logo_64.png" alt="pixelRef logo" />
+        <span>pixelRef</span>
+      </a>
+      <button class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="../#why">Why pixelRef</a>
+        <a href="../#features">Features</a>
+        <a href="../#scripting">Scripting &amp; Plugins</a>
+        <a href="../#quickstart">Quick Start</a>
+        <a class="active" href="./">Tutorials</a>
+        <a href="../docs/">Docs</a>
+        <a href="../releases/">Releases</a>
+        <a class="nav-cta" href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+    <main class="container docs-layout">
+    <aside class="docs-sidebar" aria-label="Episode navigation">
+      <h4>On This Page</h4>
+      <ul>
+        <li><a href="#video">Video Walkthrough</a></li>
+        <li><a href="#overview">Episode Description</a></li>
+        <li><a href="#step-1">1. Infinite Lines &amp; Horizon</a></li>
+        <li><a href="#step-2">2. Aiming at Vanishing Points</a></li>
+        <li><a href="#step-3">3. Polylines</a></li>
+        <li><a href="#step-4">4. Measuring Proportions</a></li>
+        <li><a href="#shortcuts">Shortcuts From Today</a></li>
+        <li><a href="#practice">Your Turn to Play!</a></li>
+      </ul>
+
+      <hr class="sidebar-divider" />
+      <h4>Series Episodes</h4>
+      <ul>
+        <li><a href="ep01-first-board.html">Ep 01: Your First Board</a></li>
+        <li><a href="ep02-move-resize-crop.html">Ep 02: Move, Resize &amp; Crop</a></li>
+        <li><a href="ep03-never-get-lost.html">Ep 03: Search &amp; Panels</a></li>
+        <li><a href="ep04-tidy-moodboard.html">Ep 04: Tidy in Seconds</a></li>
+        <li><a href="ep05-notes-doodles-blur.html">Ep 05: Notes, Doodles &amp; Blur</a></li>
+        <li><a class="active" href="ep06-perspective-measure.html">Ep 06: Perspective &amp; Measure</a></li>
+        <li><a href="./">← All Tutorials</a></li>
+        <li>
+          <a href="https://www.youtube.com/playlist?list=PLesaqCvo8Efs" target="_blank" rel="noopener">
+            YouTube Playlist ↗
+          </a>
+        </li>
+      </ul>
+      <hr class="sidebar-divider" />
+      <h4>Workflow Deep-Dives</h4>
+      <ul>
+        <li><a href="../docs/aov-contact-sheets.html">WF 01: Asset Look Dev Contact Sheets</a></li>
+        <li><a href="wf02-commission-kanban.html">WF 02: Holiday Commission Kanban</a></li>
+      </ul>
+    </aside>
+
+    <article class="docs-content">
+      <div class="section-eyebrow">Track 2 · Mark Up &amp; Organise · Episode 06</div>
+      <h1>Perspective Lines &amp; Measuring Proportions</h1>
+
+      <div class="tutorial-meta">
+        <span class="meta-pill">⏱ 01:44</span>
+        <span class="meta-pill">Zero tech skills needed</span>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep06_comic.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ⬇ Practice Board (ep06_comic.pxref)
+        </a>
+        <a
+          class="meta-pill"
+          href="https://www.youtube.com/watch?v=p46mXE1Sm-Y&amp;list=PLesaqCvo8Efs"
+          target="_blank"
+          rel="noopener"
+        >
+          ▶ Watch on YouTube ↗
+        </a>
+      </div>
+
+      <section id="video">
+        <div class="video-card">
+          <div class="video-embed">
+            <iframe
+              id="episode-video"
+              data-video-id="p46mXE1Sm-Y"
+              data-playlist-id="PLesaqCvo8Efs"
+              src="https://www.youtube-nocookie.com/embed/p46mXE1Sm-Y?list=PLesaqCvo8Efs&amp;rel=0"
+              title="Perspective Lines, Vanishing Points &amp; Head Proportions | pixelRef Ep 06"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allowfullscreen
+            ></iframe>
+          </div>
+          <div class="video-chapters-label">Chapters (click to jump)</div>
+          <div class="video-chapters">
+            <button class="chapter-btn active" type="button" data-start="0">
+              <span class="chapter-time">00:00</span> Comic Page Prep
+            </button>
+            <button class="chapter-btn" type="button" data-start="14">
+              <span class="chapter-time">00:14</span> Vanishing Point, Ctrl Aim &amp; Polylines
+            </button>
+            <button class="chapter-btn" type="button" data-start="62">
+              <span class="chapter-time">01:02</span> Measuring in Head Units
+            </button>
+            <button class="chapter-btn" type="button" data-start="82">
+              <span class="chapter-time">01:22</span> Page One Ready!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section id="overview">
+        <h2>Episode Description</h2>
+        <div class="episode-desc-box">
+          <p>
+            Before drawing page one of a comic, let's do a quick two-minute prep on our reference board! In
+            Episode 6 of <strong>pixelRef for Artists</strong>, we use <kbd>Shift+L</kbd> and Infinite lines to find
+            the street's vanishing point, snap a level horizon with <kbd>Shift</kbd>, hold <kbd>Ctrl</kbd> to aim new
+            perspective guides straight at the vanishing point, outline an awning with a Polyline, and set our hero's
+            head as <strong>1 unit</strong> to check how many heads tall they are.
+          </p>
+          <p>
+            Every guide and measurement sits on top of your references, so the pictures themselves are never touched.
+          </p>
+          <div class="episode-desc-links">
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/releases"
+          target="_blank"
+          rel="noopener"
+        >
+          Download pixelRef (free) ↗
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep06_comic.pxref"
+          target="_blank"
+          rel="noopener"
+        >
+          ep06_comic.pxref
+        </a>
+        <a
+          class="meta-pill"
+          href="https://github.com/AnhTuWally/pixelRef/blob/main/docs/tutorials/episodes/ep06-perspective-measure/tutorial.md"
+          target="_blank"
+          rel="noopener"
+        >
+          Markdown Source ↗
+        </a>
+          </div>
+        </div>
+      </section>
+
+      <section id="step-1">
+        <h2>1. Infinite Lines &amp; Horizon</h2>
+        <ul>
+          <li>
+            <strong>Line tool (<kbd>Shift+L</kbd>):</strong> Turn on <strong>Infinite</strong> in the Line options so
+            your lines extend across the whole view.
+          </li>
+          <li>
+            <strong>Find the vanishing point:</strong> Trace two receding street edges (like shopfront cornices or
+            curbs). Where they cross is your <strong>vanishing point</strong>.
+          </li>
+          <li>
+            <strong>Level horizon (<kbd>Shift</kbd>):</strong> Hold <kbd>Shift</kbd> while dragging (or moving a point
+            handle) to snap to <code>15°</code>, <code>30°</code>, <code>45°</code> or <code>90°</code> for a dead-level
+            horizon or plumb line.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep06/01_infinite_lines.gif"
+            alt="Tracing two street edges with Infinite lines to find the vanishing point"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Tracing two receding edges with Infinite lines (<kbd>Shift+L</kbd>) to find the vanishing point.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-2">
+        <h2>2. Aiming at Vanishing Points</h2>
+        <ul>
+          <li>
+            <strong>Hold <kbd>Ctrl</kbd> while drawing:</strong> With Infinite lines on the board, a crosshair lights up
+            on every vanishing point and your new line snaps straight toward the nearest one.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep06/02_ctrl_aim.gif"
+            alt="Holding Ctrl to aim a new perspective guide at the vanishing point"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Holding <kbd>Ctrl</kbd> lights up the vanishing point and aims each new guide straight at it.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-3">
+        <h2>3. Polylines</h2>
+        <ul>
+          <li>
+            <strong>Click, click, click:</strong> With <kbd>Shift+L</kbd>, click corner after corner to draw a
+            multi-segment <strong>Polyline</strong> (such as an awning or roofline).
+          </li>
+          <li>
+            <strong>Fix and finish:</strong> Press <kbd>Backspace</kbd> to take a corner back, and <kbd>Enter</kbd> (or
+            double-click / <kbd>Esc</kbd>) to finish.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep06/03_polyline.gif"
+            alt="Outlining the shop awning with a click-click Polyline"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Outlining the awning with a Polyline, one click per corner.</figcaption>
+        </figure>
+      </section>
+
+      <section id="step-4">
+        <h2>4. Measuring Proportions in Head Units</h2>
+        <ul>
+          <li>
+            <strong>Measure:</strong> Turn on <strong>Measure</strong> to show a line's live length in pixels and its
+            angle beside it.
+          </li>
+          <li>
+            <strong>Measure unit:</strong> Select your reference line (like a character's head) and tick
+            <strong>Measure unit</strong> in the quick menu or Inspector to make it <code>1 unit</code>. Every other
+            measured line then shows its size as a multiple, such as <code>×6.50</code> heads tall. Only one line is the
+            unit at a time: marking another replaces it.
+          </li>
+        </ul>
+        <figure class="docs-figure">
+          <img
+            src="../assets/img/tutorials/ep06/04_measure_unit.gif"
+            alt="Setting the head as the 1-unit reference and measuring the hero's height in heads"
+            loading="lazy"
+            data-zoomable
+          />
+          <figcaption>Making the head <code>1 unit</code> and measuring the hero's height in heads.</figcaption>
+        </figure>
+      </section>
+
+      <section id="shortcuts">
+        <h2>Shortcuts From This Episode</h2>
+        <table class="shortcut-table">
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>Shift+L</kbd></td>
+              <td>Line tool: drag for a straight line, or click, click… and <kbd>Enter</kbd> for a Polyline</td>
+            </tr>
+            <tr>
+              <td><strong>Infinite</strong></td>
+              <td>Extend lines across the whole view to find vanishing points</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift</kbd> (while drawing)</td>
+              <td>Snap the angle for level horizons and plumb lines</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd> (while drawing)</td>
+              <td>Light up vanishing-point crosshairs and aim straight at them</td>
+            </tr>
+            <tr>
+              <td><kbd>Backspace</kbd> / <kbd>Enter</kbd></td>
+              <td>Take a Polyline corner back / finish the Polyline</td>
+            </tr>
+            <tr>
+              <td><strong>Measure</strong> &amp; <strong>Measure unit</strong></td>
+              <td>Show live length and angle / make one line the 1-unit reference</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="practice" class="practice-callout">
+        <h2>Your Turn to Play! (1-Minute Practice)</h2>
+        <ol>
+          <li>
+            Open
+            <a
+              href="https://github.com/AnhTuWally/pixelRef/raw/main/docs/tutorials/boards/ep06_comic.pxref"
+              target="_blank"
+              rel="noopener"
+            ><code>ep06_comic.pxref</code></a>
+            in <strong>pixelRef</strong>.
+          </li>
+          <li>Trace two street edges with Infinite lines and find where they meet.</li>
+          <li>Hold <kbd>Ctrl</kbd> and draw two more guides straight into the vanishing point.</li>
+          <li>Make the hero's head <code>1 unit</code> and measure how many heads tall they are!</li>
+        </ol>
+      </section>
+
+      <nav class="episode-pager" aria-label="Episode pagination">
+        <a class="pager-card" href="ep05-notes-doodles-blur.html">
+          <span class="pager-label">← Previous · Episode 05</span>
+          <span class="pager-title">Notes, Arrows, Freehand Sketching &amp; Hiding Details</span>
+        </a>
+        <a class="pager-card pager-next" href="./">
+          <span class="pager-label">Series Hub →</span>
+          <span class="pager-title">Back to All Tutorials</span>
+        </a>
+      </nav>
+    </article>
+</main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>pixelRef</strong> · MIT License
+      </div>
+      <div class="footer-links">
+        <a href="../">Home</a>
+        <a href="./">Tutorials</a>
+        <a href="../docs/">Documentation</a>
+        <a href="https://github.com/AnhTuWally/pixelRef" target="_blank" rel="noopener">GitHub Repository</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close preview">✕ Close</button>
+    <img id="lightbox-img" src="" alt="" />
+  </div>
+
+  <script src="../assets/js/main.js"></script>
+</body>
+</html>
