@@ -16,7 +16,7 @@ from typing import Any, Iterator
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF
-from PySide6.QtWidgets import QGraphicsItem, QWidget
+from PySide6.QtWidgets import QGraphicsItem, QLabel, QWidget
 from shiboken6 import isValid
 
 from pixelref.plugin_api import Attr
@@ -615,24 +615,34 @@ def _paint_extension(view: Any, painter: QPainter, item: SegmentItem, points: li
         painter.drawLine(start, start + d * (reach + _length(start, area.center())))
 
 
-def _paint_label(view: Any, painter: QPainter, text: str, points: list[QPointF], offset: float) -> None:
+def _paint_label(view: Any, painter: QPainter, text: str, points: list[QPointF], offset: float,
+                 is_unit: bool = False) -> None:
+    if is_unit:
+        text = f"★ {text}"
     mid, d = point_at(points, 0.5)
     n = QPointF(-d.y(), d.x())
     if n.y() > 0 or (abs(n.y()) < 1e-6 and n.x() < 0):
         n = -n  # above the line
     font = painter.font()
     font.setPixelSize(11)
+    font.setBold(is_unit)
     painter.setFont(font)
     metrics = painter.fontMetrics()
-    width, height = metrics.horizontalAdvance(text) + 10, metrics.height() + 4
+    width, height = metrics.horizontalAdvance(text) + 12, metrics.height() + 4
     # Far enough along the normal that the box clears the line, whatever its slope.
     clearance = width / 2.0 * abs(n.x()) + height / 2.0 * abs(n.y())
     anchor = mid + n * (offset + clearance + 4.0)
-    box = QRectF(anchor.x() - width / 2.0, anchor.y() - height / 2.0, width, height)
-    painter.setPen(Qt.NoPen)
-    painter.setBrush(QColor(20, 20, 24, 210))
-    painter.drawRoundedRect(box, 4.0, 4.0)
-    painter.setPen(QColor("#f2f2f2"))
+    box = QRectF(round(anchor.x() - width / 2.0), round(anchor.y() - height / 2.0), width, height)
+    if is_unit:
+        painter.setPen(QPen(QColor("#FFE08A"), 1.5))
+        painter.setBrush(QColor(46, 36, 16, 238))
+        painter.drawRoundedRect(box, 4.0, 4.0)
+        painter.setPen(QColor("#FFE08A"))
+    else:
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(20, 20, 24, 210))
+        painter.drawRoundedRect(box, 4.0, 4.0)
+        painter.setPen(QColor("#f2f2f2"))
     painter.drawText(box, Qt.AlignCenter, text)
 
 
@@ -643,7 +653,8 @@ def paint_segments_overlay(view: Any, painter: QPainter) -> None:
              if (item.style["extend"] or item.style["measure"]) and item.isVisible() and item.paint_allowed(viewport)]
     if not items:
         return
-    unit = next((item for item in live_items(qscene) if item.style["measure_unit"]), None)
+    unit = next((item for item in live_items(qscene)
+                 if item.style["measure_unit"] and item.style["measure"] and item.isVisible()), None)
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing, True)
     for item in items:
@@ -654,7 +665,7 @@ def paint_segments_overlay(view: Any, painter: QPainter) -> None:
         if item.style["measure"]:
             points = [view.to_viewport(p) for p in item.scene_points()]
             offset = item.thickness * _scale_of(item) * view.zoom_level() / 2.0
-            _paint_label(view, painter, measure_text(item, unit), points, offset)
+            _paint_label(view, painter, measure_text(item, unit), points, offset, is_unit=(item is unit))
     painter.restore()
 
 
@@ -679,6 +690,10 @@ class LineSection(_widgets.InspectorSection):
                                 f"Set {spec.nice_name.lower()}")
             self.editors[name] = editor
             self.form.addRow(_widgets.attr_label(ui.session, spec, editor, NODE_TYPE, False, self.body), editor)
+        self._unit_hint = QLabel(self.body)
+        self._unit_hint.setWordWrap(True)
+        self._unit_hint.hide()
+        self.form.addRow("", self._unit_hint)
 
     def _commit(self, name: str, value: Any) -> None:
         if not self._updating and self._name is not None:
@@ -690,8 +705,27 @@ class LineSection(_widgets.InspectorSection):
         try:
             for name, editor in self.editors.items():
                 editor.write(info.attrs.get(name))
+            self._refresh_unit_hint(info)
         finally:
             self._updating = False
+
+    def _refresh_unit_hint(self, info: Any) -> None:
+        if bool(info.attrs.get("measure_unit")):
+            self._unit_hint.setText("★ Active 1-unit reference")
+            self._unit_hint.setStyleSheet("color: #FFE08A; font-size: 11px;")
+            self._unit_hint.show()
+            return
+        unit_node = next(
+            (n for n in self.ui.session.scene.nodes.values()
+             if n.node_type == NODE_TYPE and n.name != self._name and n.attrs.get("measure_unit")),
+            None,
+        )
+        if unit_node is not None:
+            self._unit_hint.setText(f"Current unit: {unit_node.name}")
+            self._unit_hint.setStyleSheet("color: #A0A0AA; font-size: 11px;")
+            self._unit_hint.show()
+        else:
+            self._unit_hint.hide()
 
 
 def activate_segment_ui(ui: Any) -> None:

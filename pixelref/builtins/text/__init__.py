@@ -27,6 +27,7 @@ DEFAULT_STYLE_KEYS = (
 FILL_STYLES = ("solid", "dense", "sparse", "diagonal", "cross", "horizontal", "vertical", "grid", "none")
 DEFAULT_PASTE_WIDTH = 400.0  # where pasted text wraps until the user picks another width
 LINE_STYLES = ("solid", "dash", "dot", "dashdot", "none")
+CONTEXT_MENU_CUSTOM_LIMIT = 6  # max custom presets shown directly in the right-click submenu
 
 TEXT_PRESETS: dict[str, dict[str, Any]] = {
     "Plain": {
@@ -313,13 +314,155 @@ def activate(ctx: Any) -> None:
             store_chars(name, chars)
         return names
 
+    def custom_presets() -> dict[str, dict[str, Any]]:
+        """User-saved note style presets (stored in settings; invalid keys are skipped)."""
+        stored = ctx.settings.json_value("style_presets", {})
+        if not isinstance(stored, dict):
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        for name, raw in stored.items():
+            clean = str(name or "").strip()
+            if not clean or not isinstance(raw, dict):
+                continue
+            style: dict[str, Any] = {}
+            for key, value in raw.items():
+                if key in DEFAULT_STYLE_KEYS:
+                    try:
+                        style[key] = specs[key].validate(value)
+                    except SceneError:
+                        continue
+            if style:
+                out[clean] = style
+        return out
+
+    def _load_meta(valid: set[str]) -> dict[str, list[str]]:
+        raw = ctx.settings.json_value("style_preset_meta", {})
+        if not isinstance(raw, dict):
+            return {"pinned": [], "recent": []}
+        out: dict[str, list[str]] = {}
+        for key in ("pinned", "recent"):
+            seen: set[str] = set()
+            items: list[str] = []
+            for item in raw.get(key, ()) if isinstance(raw.get(key), list) else ():
+                name = str(item or "").strip()
+                if name and name in valid and name not in seen:
+                    seen.add(name)
+                    items.append(name)
+            out[key] = items
+        return out
+
+    def _save_meta(meta: dict[str, list[str]]) -> None:
+        cleaned = {"pinned": list(meta.get("pinned", [])), "recent": list(meta.get("recent", []))[:30]}
+        if cleaned["pinned"] or cleaned["recent"]:
+            ctx.settings.set_json("style_preset_meta", cleaned)
+        else:
+            ctx.settings.remove("style_preset_meta")
+
+    def preset_meta() -> dict[str, list[str]]:
+        """Pinned and recently used custom style preset names."""
+        return _load_meta(set(custom_presets()))
+
+    def ordered_custom_presets() -> list[str]:
+        """Custom preset names ordered by pinned first, then most recently used, then remaining."""
+        custom = custom_presets()
+        meta = _load_meta(set(custom))
+        ordered: list[str] = []
+        seen: set[str] = set()
+        for name in meta["pinned"] + meta["recent"] + list(custom):
+            if name in custom and name not in seen:
+                seen.add(name)
+                ordered.append(name)
+        return ordered
+
+    def list_presets() -> dict[str, dict[str, Any]]:
+        """All available note style presets (built-in presets plus user-saved ones)."""
+        presets = {k: fast_copy(v) for k, v in TEXT_PRESETS.items()}
+        presets.update(custom_presets())
+        return presets
+
     def apply_preset(preset: str, nodes: Any = None) -> list[str]:
-        """Apply a style preset (Plain, Title, Label, Sticky note, Callout, Highlighter)."""
-        if preset not in TEXT_PRESETS:
-            raise CommandError(f"Unknown preset '{preset}' ({', '.join(TEXT_PRESETS)})")
-        values = dict(TEXT_PRESETS[preset])
+        """Apply a style preset (built-in or user-saved)."""
+        presets = list_presets()
+        if preset not in presets:
+            raise CommandError(f"Unknown preset '{preset}' ({', '.join(presets)})")
+        values = dict(presets[preset])
         strip = tuple(key for key in TEXT_STYLE_KEYS if key in values)
-        return set_text_attrs(values, nodes, strip)
+        result = set_text_attrs(values, nodes, strip)
+        custom = custom_presets()
+        if preset in custom:
+            meta = _load_meta(set(custom))
+            meta["recent"] = [preset] + [n for n in meta["recent"] if n != preset]
+            _save_meta(meta)
+        return result
+
+    def save_preset(name: str, node: str | None = None) -> dict[str, Any]:
+        """Save the selected note's style as a reusable preset; kept across restarts."""
+        clean = str(name or "").strip()
+        if not clean:
+            raise CommandError("Preset name cannot be empty")
+        names = text_names(node)
+        if not names:
+            raise CommandError("Select a text note")
+        attrs = scene.get_node(names[0]).attrs
+        style = {k: fast_copy(attrs[k]) for k in DEFAULT_STYLE_KEYS if k in attrs}
+        presets = custom_presets()
+        presets[clean] = style
+        ctx.settings.set_json("style_presets", presets)
+        meta = _load_meta(set(presets))
+        meta["recent"] = [clean] + [n for n in meta["recent"] if n != clean]
+        _save_meta(meta)
+        return style
+
+    def delete_preset(name: str) -> bool:
+        """Delete a user-saved style preset."""
+        clean = str(name or "").strip()
+        presets = custom_presets()
+        if clean not in presets:
+            raise CommandError(f"No custom preset named '{clean}'")
+        del presets[clean]
+        if presets:
+            ctx.settings.set_json("style_presets", presets)
+        else:
+            ctx.settings.remove("style_presets")
+        meta = _load_meta(set(presets))
+        _save_meta(meta)
+        return True
+
+    def pin_preset(name: str, pinned: bool = True) -> bool:
+        """Pin or unpin a custom style preset in the right-click Style Preset menu."""
+        clean = str(name or "").strip()
+        custom = custom_presets()
+        if clean not in custom:
+            raise CommandError(f"No custom preset named '{clean}'")
+        meta = _load_meta(set(custom))
+        if pinned:
+            if clean not in meta["pinned"]:
+                meta["pinned"].insert(0, clean)
+        else:
+            meta["pinned"] = [n for n in meta["pinned"] if n != clean]
+        _save_meta(meta)
+        return bool(pinned)
+
+    def rename_preset(old_name: str, new_name: str) -> str:
+        """Rename a user-saved style preset."""
+        old_clean = str(old_name or "").strip()
+        new_clean = str(new_name or "").strip()
+        if not new_clean:
+            raise CommandError("Preset name cannot be empty")
+        presets = custom_presets()
+        if old_clean not in presets:
+            raise CommandError(f"No custom preset named '{old_clean}'")
+        if new_clean == old_clean:
+            return new_clean
+        if new_clean in presets or new_clean in TEXT_PRESETS:
+            raise CommandError(f"A preset named '{new_clean}' already exists")
+        renamed = {(new_clean if k == old_clean else k): v for k, v in presets.items()}
+        ctx.settings.set_json("style_presets", renamed)
+        meta = _load_meta(set(presets))
+        meta["pinned"] = [new_clean if n == old_clean else n for n in meta["pinned"]]
+        meta["recent"] = [new_clean if n == old_clean else n for n in meta["recent"]]
+        _save_meta(meta)
+        return new_clean
 
     def clear_formatting(nodes: Any = None) -> list[str]:
         """Remove character formatting from text notes (keeps the text)."""
@@ -352,6 +495,14 @@ def activate(ctx: Any) -> None:
     ctx.command("set_default_width", set_default_width, undoable=False)
     ctx.command("set_attrs", set_text_attrs, label=lambda updates, nodes=None, strip=(), label="Edit text": label)
     ctx.command("commit", commit_text, label="Edit text")
+    ctx.command("presets", list_presets, undoable=False, echo=False)
+    ctx.command("custom_presets", custom_presets, undoable=False, echo=False)
+    ctx.command("preset_meta", preset_meta, undoable=False, echo=False)
+    ctx.command("ordered_custom_presets", ordered_custom_presets, undoable=False, echo=False)
+    ctx.command("save_preset", save_preset, undoable=False)
+    ctx.command("delete_preset", delete_preset, undoable=False)
+    ctx.command("pin_preset", pin_preset, undoable=False)
+    ctx.command("rename_preset", rename_preset, undoable=False)
     ctx.command("apply_preset", apply_preset, label=lambda preset, nodes=None: f"Style preset: {preset}")
     ctx.command("clear_formatting", clear_formatting, label="Clear formatting")
     ctx.command("toggle_check", toggle_check, label="Tick checklist item")

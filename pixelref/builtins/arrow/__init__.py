@@ -59,7 +59,7 @@ SEGMENT_TYPE = NodeType(
              doc="Extend the line past both ends across the whole view (a guide; perspective lines)"),
         Attr("measure", "flag", 0, group="Line", doc="Show the line's length (and angle) beside it"),
         Attr("measure_unit", "flag", 0, group="Line",
-             doc="Other measured lines show their length as a multiple of this line's"),
+             doc="Use this line as the 1-unit reference; other measured lines show multiples of its length (only one line can be the unit)"),
         Attr("color", "color", [255, 0, 0], group="Stroke"),
         Attr("thickness", "float", 2.0, minimum=0.5, soft_min=0.5, soft_max=40.0, step=0.5, precision=1, unit="px",
              group="Stroke"),
@@ -68,7 +68,7 @@ SEGMENT_TYPE = NodeType(
         Attr("start_marker", "enum", "none", choices=MARKERS, group="Stroke", doc="A dot or bar on the first point"),
         Attr("end_marker", "enum", "none", choices=MARKERS, group="Stroke", doc="A dot or bar on the last point"),
     ),
-    quick_attrs=("color", "thickness", "stroke_style", "extend", "measure"),
+    quick_attrs=("color", "thickness", "stroke_style", "extend", "measure", "measure_unit"),
 )
 
 # The attributes the Line tool's options carry over to new lines.
@@ -82,6 +82,38 @@ def activate(ctx: Any) -> None:
     ctx.register_node_type(LINE_TYPE)
     ctx.register_node_type(SEGMENT_TYPE)
     session = ctx.session
+    guard = False
+
+    def _clear_other_units(keep_name: str) -> None:
+        for other in list(session.scene.nodes.values()):
+            if other.node_type == "annotation_segment" and other.name != keep_name and other.attrs.get("measure_unit"):
+                session.scene.set_attr(other.name, "measure_unit", 0)
+
+    def _on_attr_changed(event: Any) -> None:
+        nonlocal guard
+        if guard:
+            return
+        payload = event.payload if hasattr(event, "payload") else event
+        name = payload.get("name", "")
+        attr = payload.get("attr", "")
+        if attr not in ("measure_unit", "measure"):
+            return
+        node = session.scene.nodes.get(name)
+        if node is None or node.node_type != "annotation_segment":
+            return
+        guard = True
+        try:
+            if attr == "measure_unit" and bool(payload.get("value")):
+                _clear_other_units(name)
+                if not node.attrs.get("measure"):
+                    session.scene.set_attr(name, "measure", 1)
+            elif attr == "measure" and not bool(payload.get("value")):
+                if node.attrs.get("measure_unit"):
+                    session.scene.set_attr(name, "measure_unit", 0)
+        finally:
+            guard = False
+
+    ctx.track(session.scene.event_stream.on("node.attr_changed", _on_attr_changed))
 
     def create_line(x1: float, y1: float, x2: float, y2: float, name: str = "Arrow", arrow: int = 1,
                     arrow_start: int = 0, **attrs: Any) -> str:
@@ -107,6 +139,9 @@ def activate(ctx: Any) -> None:
         values = {key: value for key, value in attrs.items() if key not in ("arrow", "arrow_start", "angle_step")}
         values["translate"] = [round(x0, 3), round(y0, 3)]
         values["points"] = [[round(x - x0, 3), round(y - y0, 3)] for x, y in pts]
+        if bool(values.get("measure_unit")):
+            _clear_other_units("")
+            values["measure"] = 1
         final = session.scene.unique_name("Line")
         session.scene.create_node("annotation_segment", final, attrs=values)
         session.selection.set([final])

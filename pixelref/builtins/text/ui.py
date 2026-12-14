@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, QTimer, QUrl, Qt
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QPainter, QTransform
-from PySide6.QtWidgets import QApplication, QColorDialog, QComboBox, QFileDialog, QFontComboBox, QInputDialog, QLabel
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtWidgets import (QApplication, QColorDialog, QComboBox, QDialog, QFileDialog, QFontComboBox,
+                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+                               QPushButton, QVBoxLayout)
 from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError, fast_copy
@@ -16,11 +18,193 @@ from pixelref.plugin_api.contracts import IngestHandler, InspectorSection, Palet
 from pixelref.plugin_api.ui import HANDLED, InputHandler, PointerEvent, icon, theme
 from pixelref.plugin_api.ui import widgets as w
 
-from . import DEFAULT_STYLE_KEYS, NO_HIGHLIGHT, TEXT_PRESETS, TEXT_STYLE_KEYS
+from . import CONTEXT_MENU_CUSTOM_LIMIT, DEFAULT_STYLE_KEYS, NO_HIGHLIGHT, TEXT_PRESETS, TEXT_STYLE_KEYS
 from .items import EDITING, TextItem
 
 # What Copy Text Style takes from a whole note: its look, not its size or text.
 COPIED_NOTE_KEYS = tuple(key for key in DEFAULT_STYLE_KEYS if key != "text_width")
+
+
+def _preset_swatch_icon(style: dict[str, Any]) -> QIcon:
+    """Paint a compact 18x18 swatch previewing a note style preset's box, border, highlight and text."""
+    pix = QPixmap(18, 18)
+    pix.fill(Qt.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    bg = w.color_from(style.get("background_color", [0, 0, 0, 0]), (0, 0, 0, 0))
+    fill = bg if bg.alpha() > 0 else QColor(42, 45, 52)
+    border_w = float(style.get("border_width", 0.0) or 0.0)
+    border = w.color_from(style.get("border_color", [220, 220, 220, 255]), (220, 220, 220, 255))
+    p.setBrush(fill)
+    p.setPen(QPen(border, 1.5) if border_w > 0 else QPen(QColor(80, 84, 96, 140), 1.0))
+    p.drawRoundedRect(1, 1, 16, 16, 3.0, 3.0)
+    hl = w.color_from(style.get("highlight_color", list(NO_HIGHLIGHT)), tuple(NO_HIGHLIGHT))
+    if hl.alpha() > 0:
+        p.setPen(Qt.NoPen)
+        p.setBrush(hl)
+        p.drawRect(3, 12, 12, 3)
+    fg = w.color_from(style.get("color", [220, 220, 220]))
+    font = QFont()
+    font.setPixelSize(11)
+    font.setBold(bool(style.get("bold", False)))
+    p.setFont(font)
+    p.setPen(fg)
+    p.drawText(QRectF(1, 1, 16, 16), Qt.AlignCenter, "A")
+    p.end()
+    return QIcon(pix)
+
+
+class PresetManagerDialog(QDialog):
+    """Search, apply, save, update, pin, rename and delete note style presets."""
+
+    def __init__(self, ui: Any, service: TextService, parent: Any = None) -> None:
+        super().__init__(parent)
+        self.ui = ui
+        self.service = service
+        self.setWindowTitle("Style Presets")
+        self.resize(460, 440)
+
+        root = QVBoxLayout(self)
+        self.filter_edit = QLineEdit(self)
+        self.filter_edit.setPlaceholderText("Filter presets…")
+        self.filter_edit.setClearButtonEnabled(True)
+        root.addWidget(self.filter_edit)
+
+        self.list_widget = QListWidget(self)
+        root.addWidget(self.list_widget, 1)
+
+        row1 = QHBoxLayout()
+        self.apply_btn = QPushButton("Apply", self)
+        self.save_btn = QPushButton("Save New…", self)
+        self.update_btn = QPushButton("Update", self)
+        self.pin_btn = QPushButton("Pin", self)
+        self.rename_btn = QPushButton("Rename…", self)
+        self.delete_btn = QPushButton("Delete", self)
+        self.close_btn = QPushButton("Close", self)
+        for btn in (self.apply_btn, self.save_btn, self.update_btn, self.pin_btn, self.rename_btn, self.delete_btn):
+            row1.addWidget(btn)
+        root.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        row2.addStretch(1)
+        row2.addWidget(self.close_btn)
+        root.addLayout(row2)
+
+        self.filter_edit.textChanged.connect(self._rebuild_list)
+        self.list_widget.currentItemChanged.connect(lambda _c, _p: self._update_buttons())
+        self.list_widget.itemDoubleClicked.connect(lambda _item: self._apply_selected())
+        self.apply_btn.clicked.connect(self._apply_selected)
+        self.save_btn.clicked.connect(self._save_new)
+        self.update_btn.clicked.connect(self._update_selected)
+        self.pin_btn.clicked.connect(self._toggle_pin)
+        self.rename_btn.clicked.connect(self._rename_selected)
+        self.delete_btn.clicked.connect(self._delete_selected)
+        self.close_btn.clicked.connect(self.accept)
+
+        self._rebuild_list()
+
+    def _selected_entry(self) -> tuple[str, bool, bool] | None:
+        item = self.list_widget.currentItem()
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def _rebuild_list(self) -> None:
+        prev = self._selected_entry()
+        prev_name = prev[0] if prev else None
+        query = self.filter_edit.text().strip().lower()
+        app = self.ui.app
+        custom = app.run_command("text.custom_presets") or {}
+        ordered = app.run_command("text.ordered_custom_presets") or []
+        pinned = set((app.run_command("text.preset_meta") or {}).get("pinned", []))
+
+        self.list_widget.clear()
+        entries: list[tuple[str, dict[str, Any], bool, bool]] = []
+        for name in ordered:
+            if name in custom:
+                entries.append((name, custom[name], True, name in pinned))
+        for name, style in TEXT_PRESETS.items():
+            if name not in custom:
+                entries.append((name, style, False, False))
+
+        restore_row = 0
+        for name, style, is_custom, is_pinned in entries:
+            if query and query not in name.lower():
+                continue
+            label = f"★ {name}" if is_pinned else (name if is_custom else f"{name}  (built-in)")
+            item = QListWidgetItem(_preset_swatch_icon(style), label)
+            item.setData(Qt.UserRole, (name, is_custom, is_pinned))
+            self.list_widget.addItem(item)
+            if name == prev_name:
+                restore_row = self.list_widget.count() - 1
+        if self.list_widget.count():
+            self.list_widget.setCurrentRow(restore_row)
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        has_note = bool(selected_notes(self.ui))
+        entry = self._selected_entry()
+        is_custom = bool(entry and entry[1])
+        is_pinned = bool(entry and entry[2])
+        self.apply_btn.setEnabled(entry is not None and has_note)
+        self.save_btn.setEnabled(has_note)
+        self.update_btn.setEnabled(is_custom and has_note)
+        self.pin_btn.setEnabled(is_custom)
+        self.pin_btn.setText("Unpin" if is_pinned else "Pin")
+        self.rename_btn.setEnabled(is_custom)
+        self.delete_btn.setEnabled(is_custom)
+
+    def _apply_selected(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or not selected_notes(self.ui):
+            return
+        self.ui.app.run_command("text.apply_preset", entry[0])
+        self._rebuild_list()
+
+    def _save_new(self) -> None:
+        if self.ui.app.run_command("text.save_preset_dialog"):
+            self._rebuild_list()
+
+    def _update_selected(self) -> None:
+        entry = self._selected_entry()
+        notes = selected_notes(self.ui)
+        if entry is None or not entry[1] or not notes:
+            return
+        self.ui.app.run_command("text.save_preset", entry[0], notes[0])
+        self.service.presets_changed()
+        self.ui.toast(f"Updated preset “{entry[0]}”")
+        self._rebuild_list()
+
+    def _toggle_pin(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or not entry[1]:
+            return
+        self.ui.app.run_command("text.pin_preset", entry[0], not entry[2])
+        self.service.presets_changed()
+        self._rebuild_list()
+
+    def _rename_selected(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or not entry[1]:
+            return
+        new_name, ok = QInputDialog.getText(self, "Rename style preset", "New name:", text=entry[0])
+        clean = new_name.strip() if ok else ""
+        if not clean or clean == entry[0]:
+            return
+        try:
+            self.ui.app.run_command("text.rename_preset", entry[0], clean)
+        except CommandError as exc:
+            self.ui.toast(str(exc))
+            return
+        self.service.presets_changed()
+        self._rebuild_list()
+
+    def _delete_selected(self) -> None:
+        entry = self._selected_entry()
+        if entry is None or not entry[1]:
+            return
+        self.ui.app.run_command("text.delete_preset", entry[0])
+        self.service.presets_changed()
+        self.ui.toast(f"Deleted preset “{entry[0]}”")
+        self._rebuild_list()
 
 
 class TextService:
@@ -55,6 +239,14 @@ class TextService:
             except RuntimeError:
                 self.sections.remove(section)
 
+    def presets_changed(self) -> None:
+        for section in list(self.sections):
+            if hasattr(section, "_refresh_presets"):
+                try:
+                    section._refresh_presets()
+                except RuntimeError:
+                    self.sections.remove(section)
+
 
 class TextSection(w.InspectorSection):
     def __init__(self, ui: Any, service: TextService, parent: Any) -> None:
@@ -69,9 +261,16 @@ class TextSection(w.InspectorSection):
         self.text_preset_combo = QComboBox(body)
         self.text_preset_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.text_preset_combo.setMinimumContentsLength(8)
-        self.text_preset_combo.addItem("Apply a style preset…")
-        for name in TEXT_PRESETS:
-            self.text_preset_combo.addItem(name)
+        self.save_preset_btn = w.make_tool_button(
+            "+", "Save this note's style as a preset…",
+            width=28, parent=body)
+        self.save_preset_btn.clicked.connect(lambda: self.ui.app.run_command("text.save_preset_dialog"))
+        w.install_context_menu(self.save_preset_btn, self._preset_button_menu)
+        self.manage_presets_btn = w.make_tool_button(
+            "…", "Manage style presets (search, pin, rename, delete)…",
+            width=28, parent=body)
+        self.manage_presets_btn.clicked.connect(lambda: self.ui.app.run_command("text.manage_presets"))
+        self._refresh_presets()
         self.font_combo = QFontComboBox(body)
         self.font_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.font_combo.setMinimumContentsLength(8)
@@ -109,7 +308,7 @@ class TextSection(w.InspectorSection):
             ("Use this note's style for new notes", self._save_default_style),
             ("New notes: plain style", self._clear_default_style)])
         form = self.form
-        form.addRow(self.text_preset_combo)
+        form.addRow(w.hrow(body, self.text_preset_combo, self.save_preset_btn, self.manage_presets_btn))
         form.addRow(self.text_edit)
         form.addRow("Font", self.font_combo)
         form.addRow("Size", w.hrow(body, self.font_size_spin, self.font_smaller_btn, self.font_bigger_btn))
@@ -239,11 +438,35 @@ class TextSection(w.InspectorSection):
         # Retyping the whole text from the inspector drops per-word formatting.
         self.set_attrs({"text": text, "runs": None}, "Edit text")
 
+    def _refresh_presets(self) -> None:
+        self.text_preset_combo.blockSignals(True)
+        try:
+            self.text_preset_combo.clear()
+            self.text_preset_combo.addItem("Apply a style preset…")
+            for name, style in TEXT_PRESETS.items():
+                self.text_preset_combo.addItem(_preset_swatch_icon(style), name)
+            custom = self.ui.app.run_command("text.custom_presets") or {}
+            ordered = self.ui.app.run_command("text.ordered_custom_presets") or []
+            extra = [name for name in ordered if name in custom and name not in TEXT_PRESETS]
+            if extra:
+                self.text_preset_combo.insertSeparator(self.text_preset_combo.count())
+                for name in extra:
+                    self.text_preset_combo.addItem(_preset_swatch_icon(custom[name]), name)
+            self.text_preset_combo.setCurrentIndex(0)
+        finally:
+            self.text_preset_combo.blockSignals(False)
+
+    def _preset_button_menu(self) -> list[Any]:
+        return [
+            ("Save current style as preset…", lambda: self.ui.app.run_command("text.save_preset_dialog")),
+            ("Manage style presets…", lambda: self.ui.app.run_command("text.manage_presets")),
+        ]
+
     def _apply_preset(self, index: int) -> None:
-        self.text_preset_combo.setCurrentIndex(0)
-        if index <= 0 or not self._names:
-            return
         name = self.text_preset_combo.itemText(index)
+        self.text_preset_combo.setCurrentIndex(0)
+        if index <= 0 or not name or not self._names:
+            return
         self.ui.app.run_command("text.apply_preset", name, self._names)
 
     def _clear_formatting(self) -> None:
@@ -291,6 +514,7 @@ class TextSection(w.InspectorSection):
         attrs = info.nodes[0]["attrs"] if info.nodes else {}
         self._updating = True
         try:
+            self._refresh_presets()
             self.text_edit.setEnabled(not multi)
             self.text_edit.setText("" if multi else str(attrs.get("text", "")))
             family = str(attrs.get("font_family", "") or "")
@@ -761,7 +985,52 @@ def activate_note_extras(ui: Any, service: TextService) -> None:
 
     ui.command("copy_text", copy_text, alias="copy_note_text", undoable=False, echo=False)
 
+    def save_preset_dialog() -> str | None:
+        names = selected_notes(ui)
+        if not names:
+            raise CommandError("Select a text note")
+        name, ok = QInputDialog.getText(ui.app.main_window(), "Save style preset", "Preset name:")
+        clean = name.strip() if ok else ""
+        if not clean:
+            return None
+        app.run_command("text.save_preset", clean, names[0])
+        service.presets_changed()
+        ui.toast(f"Saved preset “{clean}”")
+        return clean
+
+    ui.command("save_preset_dialog", save_preset_dialog, undoable=False, echo=False)
+
+    def manage_presets() -> None:
+        PresetManagerDialog(ui, service, ui.app.main_window()).exec()
+
+    ui.command("manage_presets", manage_presets, undoable=False, echo=False)
+
+    def presets_menu(menu: QMenu) -> None:
+        for preset, style in TEXT_PRESETS.items():
+            menu.addAction(_preset_swatch_icon(style), preset,
+                           lambda _=False, p=preset: app.run_command("text.apply_preset", p))
+        custom = app.run_command("text.custom_presets") or {}
+        ordered = app.run_command("text.ordered_custom_presets") or []
+        extra = [name for name in ordered if name in custom and name not in TEXT_PRESETS]
+        if extra:
+            menu.addSeparator()
+            for preset in extra[:CONTEXT_MENU_CUSTOM_LIMIT]:
+                menu.addAction(_preset_swatch_icon(custom[preset]), preset,
+                               lambda _=False, p=preset: app.run_command("text.apply_preset", p))
+            if len(extra) > CONTEXT_MENU_CUSTOM_LIMIT:
+                menu.addAction(
+                    f"More Presets… (+{len(extra) - CONTEXT_MENU_CUSTOM_LIMIT})",
+                    lambda: app.run_command("text.manage_presets"),
+                )
+        menu.addSeparator()
+        menu.addAction("Save as Preset…", lambda: app.run_command("text.save_preset_dialog"))
+        menu.addAction("Manage Presets…", lambda: app.run_command("text.manage_presets"))
+
     a = ui.action
+    a("text.save_preset", "text.save_preset_dialog", "Save Style Preset…",
+      keywords="preset style note template sticky save new custom", category="Text", icon="plus")
+    a("text.manage_presets", "text.manage_presets", "Manage Style Presets…",
+      keywords="preset style note template manage pin rename delete custom", category="Text", icon="style")
     a("text.link", "text.link_dialog", "Link…", keywords="hyperlink url web address file open note", category="Text",
       icon="link")
     a("text.link_file", "text.link_file_dialog", "Link to File…", keywords="hyperlink file board scene pur note",
@@ -779,6 +1048,8 @@ def activate_note_extras(ui: Any, service: TextService) -> None:
     ui.bind("Ctrl+Alt+T", "text.copy_text")
     ui.bind("Ctrl+C", "text.copy_text", when="text.selected")
     ui.context_key("text.selected", lambda: bool(selected_notes(ui)))
+    ui.menu("canvas", builder=presets_menu, text="Style Preset", icon="style",
+            path="Text", group="text.presets", order=-1, when="text.selected")
     for order, key in enumerate(("text.link", "text.link_file", "text.checklist", "text.copy_text",
                                  "text.copy_style", "text.paste_style")):
         ui.menu("canvas", key, path="Text", group="text.extras", order=order, when="text.selected")

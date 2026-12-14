@@ -653,6 +653,42 @@ def test_line_settings_in_inspector():
         h.close()
 
 
+def test_single_measure_unit_and_inspector_hint():
+    h = make()
+    try:
+        from pixelref.builtins.arrow import SEGMENT_TYPE
+
+        assert "measure_unit" in SEGMENT_TYPE.quick_attrs
+        first = h.run("arrow.polyline", [[0, 0], [100, 0]], measure_unit=1)
+        assert h.attr(first, "measure") == 1, "marking a line as measure_unit enables measure"
+        second = h.run("arrow.polyline", [[0, 50], [200, 50]], measure=1)
+        h.run("set_attr", second, "measure_unit", 1)
+        assert h.attr(second, "measure_unit") == 1
+        assert h.attr(first, "measure_unit") == 0, "only one line can be the measure unit"
+
+        # Switching unit undoes in one step.
+        h.undo()
+        assert h.attr(first, "measure_unit") == 1
+        assert h.attr(second, "measure_unit") == 0
+        h.redo()
+        assert h.attr(second, "measure_unit") == 1
+        assert h.attr(first, "measure_unit") == 0
+
+        # Turning off measure on the unit line clears measure_unit too.
+        h.run("set_attr", second, "measure", 0)
+        assert h.attr(second, "measure_unit") == 0
+
+        # Inspector hint reflects the active unit.
+        h.run("set_attr", first, "measure_unit", 1)
+        h.select([first])
+        section = next(w for w in h.inspector.findChildren(QWidget) if getattr(w, "key", None) == "line")
+        assert not section._unit_hint.isHidden() and "Active 1-unit" in section._unit_hint.text()
+        h.select([second])
+        assert not section._unit_hint.isHidden() and first in section._unit_hint.text()
+    finally:
+        h.close()
+
+
 def test_arrow_tool_arrowhead_options_are_separate_from_pen():
     h = make()
     try:
@@ -1219,4 +1255,129 @@ def test_tool_options_follow_the_active_tool():
         h.set_tool("select")
         assert not palette.tool_options.isVisible()
     finally:
+        h.close()
+
+
+def test_custom_text_style_presets_round_trip():
+    h = make()
+    try:
+        h.create(
+            "annotation_text",
+            "Styled",
+            text="Warm study",
+            color=[48, 40, 16],
+            background_color=[255, 226, 110, 255],
+            border_color=[196, 160, 52, 255],
+            border_width=2.0,
+            corner_radius=8.0,
+            bold=True,
+            font_size=18.0,
+        )
+        h.select(["Styled"])
+        h.run("text.save_preset", "My Cozy Card", "Styled")
+        assert "My Cozy Card" in h.run("text.presets")
+        assert "My Cozy Card" in h.run("text.custom_presets")
+
+        section = h.section("text")
+        section._refresh_presets()
+        combo_items = [section.text_preset_combo.itemText(i) for i in range(section.text_preset_combo.count())]
+        assert "My Cozy Card" in combo_items
+
+        h.create("annotation_text", "PlainNote", text="Second note")
+        h.select(["PlainNote"])
+        h.run("text.apply_preset", "My Cozy Card", ["PlainNote"])
+        attrs = h.attrs("PlainNote")
+        assert attrs["color"] == [48, 40, 16]
+        assert attrs["background_color"] == [255, 226, 110, 255]
+        assert attrs["border_width"] == 2.0
+        assert attrs["corner_radius"] == 8.0
+        assert attrs["bold"] is True
+        assert attrs["font_size"] == 18.0
+
+        assert h.run("text.pin_preset", "My Cozy Card", True) is True
+        assert "My Cozy Card" in (h.run("text.preset_meta") or {}).get("pinned", [])
+        assert h.run("text.rename_preset", "My Cozy Card", "Renamed Card") == "Renamed Card"
+        assert "Renamed Card" in h.run("text.custom_presets")
+        assert "My Cozy Card" not in h.run("text.custom_presets")
+        assert "Renamed Card" in (h.run("text.preset_meta") or {}).get("pinned", [])
+
+        assert h.run("text.delete_preset", "Renamed Card") is True
+        assert "Renamed Card" not in h.run("text.custom_presets")
+        try:
+            h.run("text.delete_preset", "Sticky note")
+            raise AssertionError("Expected deleting built-in preset to fail")
+        except Exception:
+            pass
+    finally:
+        for name in ("My Cozy Card", "Renamed Card"):
+            if name in (h.run("text.custom_presets") or {}):
+                h.run("text.delete_preset", name)
+        h.close()
+
+
+def test_text_presets_in_right_click_menu_and_search():
+    h = make()
+    created = [f"Custom_{i}" for i in range(8)]
+    try:
+        h.create("annotation_text", "Note", text="Check lighting")
+        h.select(["Note"])
+        for name in created:
+            h.run("text.save_preset", name, "Note")
+        # Pin the oldest one so it rises to the front despite being saved first.
+        h.run("text.pin_preset", "Custom_0", True)
+
+        menu = h.app.menus.build("canvas")
+        text_act = next((a for a in menu.actions() if a.text() == "Text" and a.menu() is not None), None)
+        assert text_act is not None, [a.text() for a in menu.actions()]
+        preset_act = next(
+            (a for a in text_act.menu().actions() if a.text() == "Style Preset" and a.menu() is not None), None
+        )
+        assert preset_act is not None, [a.text() for a in text_act.menu().actions()]
+        preset_labels = [a.text() for a in preset_act.menu().actions() if not a.isSeparator()]
+        assert "Sticky note" in preset_labels
+        assert "Delete Preset" not in preset_labels
+        assert "Save as Preset…" in preset_labels
+        assert "Manage Presets…" in preset_labels
+        assert "More Presets… (+2)" in preset_labels
+        shown_custom = [lbl for lbl in preset_labels if lbl.startswith("Custom_")]
+        assert len(shown_custom) == 6 and shown_custom[0] == "Custom_0", shown_custom
+
+        menu.search("sticky")
+        sticky_hits = [a.text() for a in menu.results()]
+        assert "Sticky note" in sticky_hits, sticky_hits
+    finally:
+        for name in created:
+            if name in (h.run("text.custom_presets") or {}):
+                h.run("text.delete_preset", name)
+        h.close()
+
+
+def test_preset_manager_dialog():
+    from pixelref.builtins.text.ui import PresetManagerDialog
+
+    h = make()
+    try:
+        h.create("annotation_text", "Note", text="Filter me", color=[120, 220, 180], bold=True)
+        h.select(["Note"])
+        h.run("text.save_preset", "Mint Header", "Note")
+        h.run("text.save_preset", "Dark Card", "Note")
+
+        section = h.section("text")
+        dlg = PresetManagerDialog(section.ui, section.service)
+        try:
+            assert dlg.list_widget.count() >= 8
+            dlg.filter_edit.setText("mint")
+            assert dlg.list_widget.count() == 1
+            dlg.list_widget.setCurrentRow(0)
+            dlg._toggle_pin()
+            assert "Mint Header" in (h.run("text.preset_meta") or {}).get("pinned", [])
+            assert dlg.list_widget.item(0).text().startswith("★ ")
+            dlg._delete_selected()
+            assert "Mint Header" not in (h.run("text.custom_presets") or {})
+        finally:
+            dlg.close()
+    finally:
+        for name in ("Mint Header", "Dark Card"):
+            if name in (h.run("text.custom_presets") or {}):
+                h.run("text.delete_preset", name)
         h.close()

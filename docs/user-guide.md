@@ -508,7 +508,7 @@ adjusted by its handles without leaving the tool.
 | Rectangle | `R` | reshape points, a corner-radius handle, dashed/dotted lines, hatch fills |
 | Ellipse | `O` | `Shift` draws a circle; the same points, lines and fills as rectangles |
 | Arrow | `A` | a handle on each end (`Shift` snaps to 45°), arrowheads on either or both ends |
-| Line | `Shift+L` | drag for a straight line, or click, click… for a polyline (`Enter` / double-click ends it). A handle on every point; `Shift` snaps the angle, `Ctrl` aims at a vanishing point. Options (also in the Inspector's Line section): ends and end markers, **Infinite** (a guide across the view) and **Measure** (length, angle, or a multiple of the line marked as the measure unit). Never arrowheads |
+| Line | `Shift+L` | drag for a straight line, or click, click… for a polyline (`Enter` / double-click ends it). A handle on every point; `Shift` snaps the angle, `Ctrl` aims at a vanishing point. Options (also in the Inspector's Line section): ends and end markers, **Infinite** (a guide across the view) and **Measure** (length, angle, or a multiple of the single line marked as **Measure unit** — marking a new line replaces the previous one). Never arrowheads |
 | Blur | `B` | blurs whatever is under it, see [Blur and pixelate](#blur-and-pixelate) |
 | Pixelate | `X` | shows whatever is under it as blocks |
 | Step | `N` | numbered markers, see [Steps](#steps) |
@@ -550,8 +550,12 @@ Font, size, bold/italic/underline/strikethrough, alignment, and text and
 highlighter colours apply to the whole note, or to the selected words while
 editing (`Ctrl+B` / `Ctrl+I` / `Ctrl+U`, `Ctrl+Shift+X`, `Ctrl+Shift+<` `>`).
 The box has fill, border, corner radius, padding, presets (Title, Label,
-Sticky note, Callout, Highlighter) and side handles to set its width
-(double-click one to fit the text again).
+Sticky note, Callout, Highlighter, plus any custom presets you save with
+**+** or **Save as Preset…**), and side handles to set its width
+(double-click one to fit the text again). Presets are in the Inspector's
+Text section and under right-click **Text ▸ Style Preset** (showing the
+built-ins plus your pinned and most recent custom ones; use **Manage
+Presets…** or **…** to search, pin, update, rename or delete presets).
 
 - **Links:** web addresses and file paths in a note (`https://…`, `www.…`,
   `/path/to/file.png`, `~/refs/board.pur`) become links. To link any words, or
