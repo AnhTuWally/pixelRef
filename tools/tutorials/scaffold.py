@@ -79,11 +79,14 @@ _SCRIPT_MD = """\
 
 <!--
   HOW THIS EPISODE IS MADE (python -m tools.tutorials ...):
-    M1 Script   edit the paragraphs below (lines starting with `>` are visual cues, not spoken)
+    M1 Script   edit the paragraphs below (lines starting with `>` are visual cues, not spoken).
+                Read docs/tutorials/review_rules.md first. A cue says HOW: which control (quick
+                menu / shortcut), the cursor action and the camera, e.g.
+                > [cursor sweeps the 4 columns; Quick Edit swatch -> Winter Blue (click)]
     M2 Voice    `tts {id}` then `review {id}` -> Voice tab: listen, edit, re-voice, approve
     M4 Picture  `chunk {id} <beat> --draft` or Rebuild in the review page -> Picture tab
     M5 Final    `edit {id}`
-  Open notes from the review page: `notes {id}`.
+  Open notes from the review page: `notes {id}`; reply per note: `notes {id} --fixed n3="what changed"`.
   Do NOT rename the `## bXX_...` headings: they tie the audio to the video.
 -->
 
