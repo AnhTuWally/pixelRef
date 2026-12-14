@@ -44,6 +44,7 @@ Welcome! This series is made for **artists, illustrators, and creatives** — ze
 | ID | Workflow | Storyboard Website | Practice Board | Status |
 | --- | --- | --- | --- | --- |
 | WF01 | **Asset Look Dev Contact Sheet (Interactive + Batch OCIO)** | [Open Storyboard](site/wf01-aov-contact-sheets/index.html) | [wf01_template.pxref](boards/wf01_template.pxref) | Ready |
+| WF02 | **Holiday Commission Kanban & Info System (Christmas Commission Rush)** | [Read Guide](episodes/wf02-commission-kanban/tutorial.md) | — | Planned |
 
 ---
 
@@ -89,12 +90,12 @@ alignment of the audio if `faster-whisper` is installed (`pip install faster-whi
 
 | Milestone | Command | Review |
 | --- | --- | --- |
-| M0/M1 Outline & script | `python -m tools.tutorials new ep04`, then edit `script.md` + `episode.yaml` | read it |
+| M0/M1 Script & storyboard | `python -m tools.tutorials new ep05`, edit `script.md` + `episode.yaml`, then `frames ep05` | `review ep05` → **Script** tab: read narration next to storyboard screenshots & planned actions, edit/save without TTS, approve |
 | M2 Voice | `tts ep04`, then `review ep04` → **Voice** tab | listen; edit narration in the page and **Save & re-voice**; approve to lock beat lengths |
 | M3 Board | `boards ep04` (add a builder to `board_builder.py` first) | open the `.pxref` |
 | M4 Picture | **Rebuild draft** in the page (or `chunk ep04 <beat> --draft`) → **Picture** tab | watch; add notes; approve |
 | M5 Final | `edit ep04` | full cut at the top of the Picture tab |
-| M6 Publish | **Publish** tab (or `check ep04`) | thumbnail, final cut, YouTube text; **Upload check** must pass on the current cut before Approve; upload as Unlisted and listen once |
+| M6 Publish | **Publish** tab (or `check ep04`) | thumbnail, final cut, YouTube text; **Upload check** must pass on the current cut before Approve or direct **Upload to YouTube** (`youtube-auth` / `upload ep04 --privacy unlisted`) |
 
 The **Upload check** (`python -m tools.tutorials check ep04`, or the button in the Publish tab) tests the
 file YouTube will get: format, audio/video sync, loudness (about −14 LUFS, true peak ≤ −1 dBTP), that every
@@ -109,10 +110,19 @@ Narration never starts on a cut: a beat whose TTS audio is loud from its first s
 silence first, whatever its `pause_before` (`tts` prints which), and every narration fades in over 5 ms.
 Without that, YouTube's re-encode can clip the first syllable even though the local file sounds fine.
 
-Notes in the review page are typed (`script`, `voice`, `timing`, `motion`, `glitch`) and stamped with the
-playback time when you click into the note box. A beat can't be approved while it has **open** notes.
+Notes in the review page are a **Fix**, a **Change** or a **Question**, with an area (`script`, `voice`, `timing`,
+`motion`, `glitch`), and are stamped with the playback time when you click into the note box, or marked
+**Whole beat**. While you type, the page points out a note that looks like an earlier one (offering to reopen it)
+and notes too short or vague to act on. The bar above the beats lists what needs you: notes the agent marked
+fixed (check them with **✓ Works** / **✗ Still wrong**), questions, open notes and beats ready to approve; the
+**To check** filter shows only beats with fixes to check. Each beat shows its Script · Voice · Picture status,
+with a warning when an earlier stage isn't approved. A beat can't be approved while it has **open** notes.
 `python -m tools.tutorials notes ep04` lists them with the words being said and the action running at
-that moment; after a fix, `notes ep04 --fixed n3 n4 --fix "what changed"` marks them for re-checking.
+that moment; after a fix, `notes ep04 --fixed n3="what changed" n4="…"` marks each for re-checking with its
+own fix text (a bare id takes `--fix "…"`). A note at `0:00.0` was not stamped and usually means the whole beat.
+**Copy open notes** copies them with the same context, headed by how to reply. Standing preferences that apply
+to every beat live in [review_rules.md](review_rules.md): read it before scripting or recording, and add to it
+when a note comes up a second time instead of writing the note again.
 Rebuilding moves a beat from *changes* to *rebuilt*; re-voicing an approved beat sends its voice and
 picture back to *pending*, since the recording no longer matches the audio.
 

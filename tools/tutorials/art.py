@@ -397,8 +397,8 @@ def render_title_card(
     p.setRenderHint(QPainter.SmoothPixmapTransform, True)
     _draw_dot_notebook_bg(p, width, height, theme)
 
-    # Gentle card float
-    bob = math.sin(t * math.pi * 2.0) * 6.0
+    # Keep card anchored to integer pixels so text baselines never shimmer
+    bob = 0.0
     card_rect = QRectF(width * 0.10, height * 0.15 + bob, width * 0.80, height * 0.70)
 
     # Shadow + main rounded paper card
@@ -492,7 +492,7 @@ def render_chapter_card(
     p.setRenderHint(QPainter.Antialiasing, True)
     _draw_dot_notebook_bg(p, width, height, theme)
 
-    bob = math.sin(t * math.pi) * 5.0
+    bob = 0.0
     pill = QRectF(width * 0.22, height * 0.34 + bob, width * 0.56, height * 0.32)
     p.setPen(Qt.NoPen)
     p.setBrush(QColor(45, 38, 56, 30))
@@ -651,6 +651,7 @@ def paint_overlays(
     keycap_pulse_t: float | None = None,
     spotlight_rect: QRectF | None = None,
     spotlight_label: str = "",
+    pulse_point: dict[str, Any] | None = None,
     theme: dict[str, str] | None = None,
 ) -> QImage:
     """Draw cute virtual cursor, click sparkles, keycap pill HUD and spotlight callouts."""
@@ -681,6 +682,40 @@ def paint_overlays(
             p.drawRoundedRect(tag_rect, 18, 18)
             p.setPen(_c(theme, "charcoal"))
             p.drawText(tag_rect, Qt.AlignCenter, spotlight_label)
+
+    # 1b. Flashing / pulsing target ring (e.g., Vanishing Point beacon)
+    if pulse_point is not None and pulse_point.get("pos") is not None:
+        px, py = pulse_point["pos"]
+        phase = float(pulse_point.get("phase", 0.0))
+        pulse = 0.5 + 0.5 * math.sin(phase * 2.0 * math.pi)
+        outer_r = 16.0 + 18.0 * pulse
+        inner_r = 9.0 + 6.0 * (1.0 - pulse)
+        p.save()
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(_c(theme, "berry", int(90 + 160 * (1.0 - pulse))), 4.0))
+        p.drawEllipse(QPointF(px, py), outer_r, outer_r)
+        p.setPen(QPen(_c(theme, "butter", int(180 + 75 * pulse)), 3.0))
+        p.setBrush(_c(theme, "butter", int(35 + 45 * pulse)))
+        p.drawEllipse(QPointF(px, py), inner_r, inner_r)
+        lbl = str(pulse_point.get("label", ""))
+        if lbl:
+            lf = _font(14, bold=True)
+            p.setFont(lf)
+            fm = QFontMetrics(lf)
+            lw = fm.horizontalAdvance(lbl) + 22
+            lh = 28
+            tag_rect = QRectF(
+                round(max(12.0, min(frame.width() - lw - 12.0, px - lw / 2.0))),
+                round(max(12.0, py - 40.0 - lh - 6.0)),
+                lw,
+                lh,
+            )
+            p.setPen(QPen(_c(theme, "charcoal"), 2.0))
+            p.setBrush(_c(theme, "butter"))
+            p.drawRoundedRect(tag_rect, 14, 14)
+            p.setPen(_c(theme, "charcoal"))
+            p.drawText(tag_rect, Qt.AlignCenter, lbl)
+        p.restore()
 
     # 2. Keycap HUD pill (bottom-center)
     if keycap_text and keycap_alpha > 0.02:

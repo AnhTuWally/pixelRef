@@ -65,6 +65,14 @@ SUPPORTED_ACTIONS = frozenset({
     "click_inspector_control",
     "create_text_typed",
     "canvas_drag",
+    "canvas_polyline",
+    "pulse_point",
+    "quick_edit_color",
+    "find_search",
+    "mock_browser_open",
+    "click_checklist_item",
+    "click_backdrop_collapse",
+    "add_tag_live",
 })
 
 # Mouse / pointer gestures that are not registered as QKeySequence shortcuts in Keymap.

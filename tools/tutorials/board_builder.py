@@ -937,12 +937,299 @@ def _build_ep04(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     return (messy_path,)
 
 
+def _build_ep05(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 5: a Cluedo-style mystery corkboard (Who / What / Where) for notes, arrows, doodles & redactions."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    study_path = out_dir / "ep05_study.pxref"
+    cluedo_dir = ASSETS_DIR / "cluedo"
+
+    h.run("file.new")
+    h.refresh()
+
+    # Left column (WHO?): Lady Scarlet & Professor Plum
+    _add_picture(h, cluedo_dir / "Lady_Scarlet.png", 80, 120, 460, rotate=0.0)
+    _add_picture(h, cluedo_dir / "Professor_Plum.png", 80, 560, 460, rotate=0.0)
+
+    # Middle column (WHAT?): Brass Candlestick & Iron Wrench
+    _add_picture(h, cluedo_dir / "Brass_Candlestick.png", 640, 120, 460, rotate=0.0)
+    _add_picture(h, cluedo_dir / "Iron_Wrench.png", 640, 560, 460, rotate=0.0)
+
+    # Right column (WHERE?): The Library & The Conservatory
+    _add_picture(h, cluedo_dir / "The_Library.png", 1200, 120, 460, rotate=0.0)
+    _add_picture(h, cluedo_dir / "The_Conservatory.png", 1200, 560, 460, rotate=0.0)
+
+    # Unlocked protected witness tag below The Conservatory for Pixelate (X)
+    h.run(
+        "create_node",
+        "annotation_text",
+        "Witness_Tag",
+        attrs={
+            "text": "PROTECTED WITNESS · Clara Vance · Case 05",
+            "translate": [1200.0, 935.0],
+            "font_size": 19.0,
+            "color": [255, 224, 138],
+            "background_color": [45, 38, 56, 240],
+            "padding": 10.0,
+            "corner_radius": 8.0,
+        },
+    )
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(study_path))
+    return (study_path,)
+
+
+def _build_ep06(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 6: comic page prep — a 1-point perspective street alley and a front-on hero turnaround."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    comic_path = out_dir / "ep06_comic.pxref"
+    comic_dir = ASSETS_DIR / "comic"
+
+    h.run("file.new")
+    h.refresh()
+
+    # Left: 1-point perspective alley (840 x 630); Right: front-on hero sheet (480 x 640)
+    _add_picture(h, comic_dir / "Comic_Alley.png", 80, 120, 840, rotate=0.0)
+    _add_picture(h, comic_dir / "Hero_Sheet.png", 1000, 120, 480, rotate=0.0)
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(comic_path))
+    return (comic_path,)
+
+
+def _build_wf02(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path, Path]:
+    """Workflow 02: Holiday Commission Kanban & Info System (start board + blank starter template)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    start_path = out_dir / "wf02_holiday_start.pxref"
+    template_path = out_dir / "wf02_kanban_template.pxref"
+    hol_dir = ASSETS_DIR / "holiday"
+
+    def _build_chrome() -> dict[str, str]:
+        h.run("file.new")
+        h.refresh()
+
+        # Decorative festive header (locked animated GIFs + title banner)
+        g_left = _add_picture(h, hol_dir / "Fairy_Lights_Garland.gif", 20, -145, 640)
+        h.run("set_attr", g_left, "locked", 1)
+        g_right = _add_picture(h, hol_dir / "Fairy_Lights_Garland.gif", 1320, -145, 640)
+        h.run("set_attr", g_right, "locked", 1)
+        reindeer = _add_picture(h, hol_dir / "Reindeer_Sticker.gif", 1985, -190, 215)
+        h.run("set_attr", reindeer, "locked", 1)
+
+        _add_note(
+            h,
+            "Studio_Title",
+            "Holiday Commission Studio  ·  Dec 2026",
+            690,
+            -110,
+            width=600.0,
+            scale=1.55,
+            color=[255, 232, 168],
+            bold=True,
+            locked=True,
+        )
+
+        # 4 locked festive Kanban columns
+        cols = {}
+        col_specs = [
+            ("Col_Inbox",     20.0,   "1 · Inbox / Wish List",   [128, 134, 144]),
+            ("Col_Painting",  575.0,  "2 · Painting Workshop",   [46, 134, 222]),
+            ("Col_Waiting",   1130.0, "3 · Waiting on Client",   [166, 58, 75]),
+            ("Col_Delivered", 1685.0, "4 · Wrapped & Delivered", [46, 111, 82]),
+        ]
+        for base_name, x, title, color in col_specs:
+            bd = h.run(
+                "backdrops.create",
+                x, 40.0, 510.0, 1020.0,
+                title=title,
+                base_name=base_name,
+                color=color,
+                title_size=24.0,
+                fill_opacity=0.22,
+            )
+            h.run("set_attr", bd, "locked", 1)
+            cols[base_name] = bd
+
+        dock = h.run(
+            "backdrops.create",
+            1130.0, 1100.0, 510.0, 275.0,
+            title="Client DMs & Feedback",
+            base_name="Dock_Client_DMs",
+            color=[116, 94, 138],
+            title_size=20.0,
+            fill_opacity=0.20,
+        )
+        h.run("set_attr", dock, "locked", 1)
+        cols["Dock_Client_DMs"] = dock
+        return cols
+
+    # 1) Build wf02_holiday_start.pxref (exact Beat 2 starting state)
+    _build_chrome()
+
+    # Supporting card 1: XMAS-05 in Inbox (Frost Slate)
+    nut_img = _add_picture(h, hol_dir / "Nutcracker_Tag_Ref.png", 62, 168, 165)
+    nut_note = h.run(
+        "create_node",
+        "annotation_text",
+        "XMAS05_Note",
+        attrs={
+            "text": "Client: Clara\nHoliday gift-tag set\nDue: Dec 21",
+            "translate": [244.0, 180.0],
+            "font_size": 17.0,
+            "color": [245, 248, 252],
+            "background_color": [45, 52, 64, 235],
+            "padding": 10.0,
+            "corner_radius": 8.0,
+        },
+    )
+    h.refresh()
+    xmas05 = h.run(
+        "backdrops.wrap",
+        [nut_img, nut_note],
+        20.0,
+        "XMAS-05 · Nutcracker Gift Tags",
+        base_name="Card_XMAS05",
+        color=[128, 134, 144],
+        title_size=18.0,
+    )
+    h.run("set_attr", xmas05, "tags", ["inbox"])
+
+    # Supporting card 2: XMAS-03 in Wrapped & Delivered (Evergreen, collapsed pill)
+    snow_img = _add_picture(h, hol_dir / "Snowman_Portrait_Final.png", 1720, 170, 290)
+    snow_note = h.run(
+        "create_node",
+        "annotation_text",
+        "XMAS03_Note",
+        attrs={
+            "text": "Delivered Dec 10\n300 DPI print PNG sent!",
+            "translate": [1720.0, 400.0],
+            "font_size": 16.0,
+            "color": [238, 252, 244],
+            "background_color": [36, 74, 56, 235],
+            "padding": 8.0,
+            "corner_radius": 8.0,
+        },
+    )
+    h.refresh()
+    xmas03 = h.run(
+        "backdrops.wrap",
+        [snow_img, snow_note],
+        18.0,
+        "XMAS-03 · Snowman Family Portrait",
+        base_name="Card_XMAS03",
+        color=[46, 111, 82],
+        title_size=18.0,
+    )
+    h.run("set_attr", xmas03, "tags", ["done"])
+    h.run("backdrops.collapse", [xmas03], True)
+
+    # Client DM screenshot sitting cleanly inside the Client DMs dock
+    _add_picture(h, hol_dir / "Client_DM_Feedback.png", 1155, 1152, 460)
+
+    # Hero Commission loose pile (XMAS-04) scattered in lower Inbox ready to wrap with K!
+    _add_picture(h, hol_dir / "Cabin_Sketch_WIP.png", 48, 500, 220, rotate=-2.0)
+    _add_picture(h, hol_dir / "Snow_Flicker_Ref.gif", 282, 508, 180, rotate=1.5)
+    _add_picture(h, hol_dir / "Ref_Gingerbread_Textures.png", 52, 695, 155, rotate=1.5)
+    h.run(
+        "create_node",
+        "annotation_text",
+        "XMAS04_Raw_Notes",
+        attrs={
+            "text": "Warmer fairy lights in windows\nTiny Santa hat on sleeping cat\nExport 300 DPI print PNG",
+            "translate": [212.0, 695.0],
+            "font_size": 10.8,
+            "color": [45, 38, 56],
+            "background_color": [255, 224, 138, 245],
+            "padding": 7.0,
+            "corner_radius": 8.0,
+        },
+    )
+    h.run(
+        "create_node",
+        "annotation_text",
+        "XMAS04_Raw_Links",
+        attrs={
+            "text": "Refs: https://cozyrefs.example/winter-cabin\nFile: cabin_v03.psd",
+            "translate": [52.0, 880.0],
+            "font_size": 14.0,
+            "color": [235, 242, 255],
+            "background_color": [46, 52, 68, 240],
+            "padding": 9.0,
+            "corner_radius": 8.0,
+        },
+    )
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(start_path))
+
+    # 2) Build wf02_kanban_template.pxref (clean reusable holiday starter template)
+    _build_chrome()
+    tmpl_note = h.run(
+        "create_node",
+        "annotation_text",
+        "Sample_Links",
+        attrs={
+            "text": "Brief & Links:\n- Reference URL (Ctrl+K)\n- Project file path (Ctrl+click)",
+            "translate": [68.0, 172.0],
+            "font_size": 16.0,
+            "color": [235, 242, 255],
+            "background_color": [46, 52, 68, 240],
+            "padding": 10.0,
+            "corner_radius": 8.0,
+        },
+    )
+    tmpl_chk = h.run(
+        "create_node",
+        "annotation_text",
+        "Sample_Checklist",
+        attrs={
+            "text": "☐ Sketch approved\n☐ Colour pass\n☐ Export final PNG",
+            "translate": [68.0, 295.0],
+            "font_size": 16.0,
+            "color": [45, 38, 56],
+            "background_color": [255, 224, 138, 245],
+            "padding": 10.0,
+            "corner_radius": 8.0,
+        },
+    )
+    h.refresh()
+    sample_card = h.run(
+        "backdrops.wrap",
+        [tmpl_note, tmpl_chk],
+        20.0,
+        "SAMPLE · Duplicate Me (Ctrl+D)",
+        base_name="Card_Sample",
+        color=[106, 126, 148],
+        title_size=18.0,
+    )
+    h.run("set_attr", sample_card, "tags", ["inbox"])
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(template_path))
+
+    return (start_path, template_path)
+
+
 BUILDERS = {
     "ep01": _build_ep01,
     "ep02": _build_ep02,
     "ep03": _build_ep03,
     "ep04": _build_ep04,
+    "ep05": _build_ep05,
+    "ep06": _build_ep06,
     "wf01": _build_wf01,
+    "wf02": _build_wf02,
 }
 
 

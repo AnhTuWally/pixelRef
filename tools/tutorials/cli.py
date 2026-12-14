@@ -10,9 +10,10 @@ from . import EPISODES_DIR
 from .board_builder import BUILDERS, build_episode_boards
 from .editor import build_audio_preview, edit_episode, mux_beats
 from .recorder import record_episode
-from .review_server import mark_rebuilt, open_notes_report, serve_review_studio, set_note_state
+from .review_server import mark_rebuilt, open_notes_report, parse_note_fixes, serve_review_studio, set_note_state
 from .scaffold import scaffold_episode
 from .schema import collect_live_shortcuts, load_episode, validate_episode
+from .script_board import build_storyboard
 from .storyboard import generate_storyboard
 from .tts import audition_voices, select_audition_voice, synthesize_episode
 
@@ -96,19 +97,36 @@ def main(argv: list[str] | None = None) -> int:
 
     p_notes = sub.add_parser("notes", help="List open review notes with what was said/done at each time; mark fixes")
     p_notes.add_argument("episode", help="Episode ID or slug")
-    p_notes.add_argument("--stage", choices=("voice", "picture"), help="Only one review stage")
-    p_notes.add_argument("--fixed", nargs="+", metavar="NOTE", help="Mark note id(s) fixed (reviewer re-checks them)")
+    p_notes.add_argument("--stage", choices=("script", "voice", "picture"), help="Only one review stage")
+    p_notes.add_argument("--fixed", nargs="+", metavar="NOTE", help='Mark note(s) fixed for the reviewer to re-check; give each its own fix: n3="what changed"')
     p_notes.add_argument("--done", nargs="+", metavar="NOTE", help="Mark note id(s) done")
     p_notes.add_argument("--reopen", nargs="+", metavar="NOTE", help="Mark note id(s) open again")
-    p_notes.add_argument("--fix", default="", help="With --fixed: what was changed (shown to the reviewer)")
+    p_notes.add_argument("--fix", default="", help="With --fixed: fix text for ids given without their own (prefer n3=\"...\" per note)")
 
     p_chk = sub.add_parser("check", help="Upload check: is the final cut ready for YouTube? (format, loudness, lead-ins, re-encode)")
     p_chk.add_argument("episode", help="Episode ID or slug")
+
+    p_yta = sub.add_parser("youtube-auth", help="Connect (or disconnect) a YouTube account via Google OAuth 2.0")
+    p_yta.add_argument("--no-browser", action="store_true", help="Print the auth URL instead of opening a browser")
+    p_yta.add_argument("--disconnect", action="store_true", help="Remove the saved YouTube token")
+
+    p_up = sub.add_parser("upload", help="Upload the episode's final cut, thumbnail and captions to YouTube")
+    p_up.add_argument("episode", help="Episode ID or slug")
+    p_up.add_argument("--privacy", choices=("unlisted", "private", "public"), default="unlisted")
+    p_up.add_argument("--language", default="", help="BCP-47 video & captions language (default: series locale, e.g. en-AU)")
+    p_up.add_argument("--playlist", default="", help="YouTube playlist URL or ID to add the video to")
+    p_up.add_argument("--no-thumbnail", action="store_true", help="Skip uploading the custom thumbnail")
+    p_up.add_argument("--no-captions", action="store_true", help="Skip uploading the .srt captions")
 
     p_tl = sub.add_parser("timeline", help="Show action times against narration words; suggest phrase anchors")
     p_tl.add_argument("episode", help="Episode ID or slug")
     p_tl.add_argument("--beat", action="append", dest="beats", help="Only these beat ID(s)")
     p_tl.add_argument("--words", action="store_true", help="Also list every narration word with its time")
+
+    p_fr = sub.add_parser("frames", help="Build offline storyboard screenshots for M1 Script review (no TTS needed)")
+    p_fr.add_argument("episode", help="Episode ID or slug (e.g. ep05)")
+    p_fr.add_argument("beats", nargs="*", help="Optional beat ID(s) to rebuild (default: all)")
+    p_fr.add_argument("--mode", choices=("offscreen", "window"), default="offscreen")
 
     p_sb = sub.add_parser("storyboard", help="Build Stage-1 GIF storyboard website (validate -> boards -> record -> GIFs -> HTML)")
     p_sb.add_argument("episode", help="Episode ID or slug (e.g. wf01)")
@@ -261,9 +279,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "notes":
         ep = load_episode(args.episode)
-        for ids, state in ((args.fixed, "fixed"), (args.done, "done"), (args.reopen, "open")):
+        for note_id, fix in parse_note_fixes(args.fixed or [], args.fix):
+            for item in set_note_state(ep, [note_id], "fixed", fix=fix):
+                print(f"{item['id']} -> fixed" + (f": {fix}" if fix else " (no fix text: say what changed)"))
+        for ids, state in ((args.done, "done"), (args.reopen, "open")):
             if ids:
-                for item in set_note_state(ep, ids, state, fix=args.fix if state == "fixed" else ""):
+                for item in set_note_state(ep, ids, state):
                     print(f"{item['id']} -> {state}")
         if not (args.fixed or args.done or args.reopen):
             print(open_notes_report(ep.id, stage=args.stage))
@@ -295,6 +316,44 @@ def main(argv: list[str] | None = None) -> int:
                 print(line)
             if args.words:
                 print("    " + "  ".join(f"{w['word']}@{w['start']:.2f}" for w in beat_words(entries[beat.id], beat.narration)))
+        return 0
+
+    if args.cmd == "frames":
+        sel_beats = [b.strip() for raw in args.beats for b in raw.split(",") if b.strip()] or None
+        out = build_storyboard(args.episode, beats=sel_beats, mode=args.mode)
+        if out["recorded"]:
+            mark_rebuilt(load_episode(args.episode), out["recorded"], "script")
+        print(f"storyboard frames: {out['storyboard']} ({len(out['recorded'])} beat(s))")
+        return 0
+
+    if args.cmd == "youtube-auth":
+        from .youtube_upload import disconnect_youtube, run_oauth_flow
+
+        if args.disconnect:
+            disconnect_youtube()
+            print("YouTube token removed.")
+            return 0
+        run_oauth_flow(open_browser=not args.no_browser)
+        print("YouTube connected.")
+        return 0
+
+    if args.cmd == "upload":
+        from .youtube_upload import upload_episode
+
+        rec = upload_episode(
+            args.episode,
+            privacy=args.privacy,
+            language=args.language,
+            playlist=args.playlist,
+            upload_thumbnail=not args.no_thumbnail,
+            upload_captions=not args.no_captions,
+        )
+        print(f"uploaded: {rec['url']} ({rec['privacy']})")
+        print(f"studio:   {rec['studio_url']}")
+        if rec.get("playlist_url") and rec.get("playlist_added"):
+            print(f"playlist: {rec['playlist_url']}")
+        for w in rec.get("warnings", []):
+            print(f"warning:  {w}")
         return 0
 
     if args.cmd == "storyboard":

@@ -15,16 +15,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import BUILD_DIR
+from . import BUILD_DIR, TUTORIALS_DIR
 from .schema import EpisodeSpec, load_episode, write_script_narration
 
 VALID_STATUSES = frozenset({"pending", "changes", "rebuilt", "approved"})
-STAGES = ("voice", "picture")
+STAGES = ("script", "voice", "picture")
 NOTE_KINDS = {
+    "script": ("script", "visual", "pacing"),
     "voice": ("script", "voice"),
     "picture": ("timing", "motion", "glitch", "script"),
+    "publish": ("video", "thumbnail", "metadata", "audio"),
 }
 NOTE_STATES = frozenset({"open", "fixed", "done"})
+# What the reviewer wants: fix a mistake, change something that works, or a question that needs an answer.
+NOTE_TYPES = ("fix", "change", "question")
+RULES_PATH = TUTORIALS_DIR / "review_rules.md"
+_RULES_ADDED_HEADING = "## Added from reviews"
 _REVIEW_LOCK = threading.Lock()
 
 
@@ -36,7 +42,7 @@ def review_path_for(ep: EpisodeSpec) -> Path:
 def _status_key(stage: str) -> str:
     if stage not in STAGES:
         raise ValueError(f"Unknown review stage {stage!r}; expected one of {STAGES}")
-    return "status" if stage == "picture" else "voice_status"
+    return {"script": "script_status", "voice": "voice_status", "picture": "status"}[stage]
 
 
 def _norm_status(value: Any) -> str:
@@ -47,7 +53,7 @@ def _norm_status(value: Any) -> str:
 def _norm_item(raw: dict[str, Any]) -> dict[str, Any] | None:
     try:
         stage = str(raw.get("stage", "picture"))
-        if stage not in STAGES:
+        if stage not in NOTE_KINDS:
             return None
         state = str(raw.get("state", "open"))
         return {
@@ -58,6 +64,8 @@ def _norm_item(raw: dict[str, Any]) -> dict[str, Any] | None:
             "text": str(raw.get("text", "")),
             "state": state if state in NOTE_STATES else "open",
             "fix": str(raw.get("fix", "")),
+            "type": str(raw.get("type", "fix")) if raw.get("type") in NOTE_TYPES else "fix",
+            "whole": bool(raw.get("whole", False)),
         }
     except (KeyError, TypeError, ValueError):
         return None
@@ -69,18 +77,24 @@ def _normalize_review_data(ep: EpisodeSpec, raw: dict[str, Any] | None) -> dict[
     for beat in ep.beats:
         prev = raw_chunks.get(beat.id) or {}
         st = _norm_status(prev.get("status"))
-        # Episodes reviewed before the voice stage existed: an approved picture implies an approved voice.
+        # Episodes reviewed before the voice/script stages existed: later approval implies earlier stages were approved.
         voice_default = "approved" if st == "approved" else "pending"
+        voice_st = _norm_status(prev.get("voice_status", voice_default))
+        script_default = "approved" if (voice_st == "approved" or st == "approved") else "pending"
         items = [i for i in (_norm_item(x) for x in prev.get("items", []) if isinstance(x, dict)) if i]
         chunks[beat.id] = {
             "status": st,
-            "voice_status": _norm_status(prev.get("voice_status", voice_default)),
+            "voice_status": voice_st,
+            "script_status": _norm_status(prev.get("script_status", script_default)),
             "notes": str(prev.get("notes", "")),
             "items": items,
         }
-    publish = (raw or {}).get("publish") or {}
+    publish_raw = (raw or {}).get("publish") if isinstance((raw or {}).get("publish"), dict) else {}
+    publish_items = [i for i in (_norm_item(x) for x in publish_raw.get("items", []) if isinstance(x, dict)) if i]
     return {"episode": ep.id, "chunks": chunks,
-            "publish": {"status": _norm_status(publish.get("status") if isinstance(publish, dict) else None)}}
+            "publish": {"status": _norm_status(publish_raw.get("status")),
+                        "notes": str(publish_raw.get("notes", "")),
+                        "items": publish_items}}
 
 
 def load_review(ep: EpisodeSpec) -> dict[str, Any]:
@@ -150,11 +164,27 @@ def set_chunk_review(
         return data
 
 
-def add_note(ep: EpisodeSpec, beat_id: str, *, stage: str, kind: str, t: float, text: str) -> dict[str, Any]:
-    """Add an open note item to a beat; the stage moves to ``changes``. Returns the item."""
-    _status_key(stage)
-    if beat_id not in {b.id for b in ep.beats}:
-        raise ValueError(f"Unknown beat id {beat_id!r} in episode {ep.id!r}")
+def add_note(
+    ep: EpisodeSpec,
+    beat_id: str,
+    *,
+    stage: str,
+    kind: str,
+    t: float,
+    text: str,
+    note_type: str = "fix",
+    whole: bool = False,
+) -> dict[str, Any]:
+    """Add an open note item to a beat (or ``publish``); the stage moves to ``changes``. Returns the item.
+
+    ``note_type`` is fix / change / question; ``whole`` means the note is about the whole beat, not one moment.
+    """
+    if note_type not in NOTE_TYPES:
+        raise ValueError(f"Note type {note_type!r} is not one of {NOTE_TYPES}")
+    if stage != "publish":
+        _status_key(stage)
+        if beat_id not in {b.id for b in ep.beats}:
+            raise ValueError(f"Unknown beat id {beat_id!r} in episode {ep.id!r}")
     if kind not in NOTE_KINDS[stage]:
         raise ValueError(f"Note kind {kind!r} is not valid for stage {stage!r}; use one of {NOTE_KINDS[stage]}")
     if not str(text).strip():
@@ -162,20 +192,65 @@ def add_note(ep: EpisodeSpec, beat_id: str, *, stage: str, kind: str, t: float, 
     with _REVIEW_LOCK:
         data = load_review(ep)
         used = [int(i["id"][1:]) for ch in data["chunks"].values() for i in ch["items"] if i["id"][1:].isdigit()]
+        used.extend(int(i["id"][1:]) for i in data["publish"]["items"] if i["id"][1:].isdigit())
         item = {
             "id": f"n{max(used, default=0) + 1}",
             "stage": stage,
             "kind": kind,
-            "t": round(max(0.0, float(t)), 2),
+            "t": 0.0 if whole else round(max(0.0, float(t)), 2),
             "text": str(text).strip(),
             "state": "open",
             "fix": "",
+            "type": note_type,
+            "whole": bool(whole),
         }
-        entry = data["chunks"][beat_id]
-        entry["items"].append(item)
-        entry[_status_key(stage)] = "changes"
+        if stage == "publish":
+            data["publish"]["items"].append(item)
+            data["publish"]["status"] = "changes"
+        else:
+            entry = data["chunks"][beat_id]
+            entry["items"].append(item)
+            entry[_status_key(stage)] = "changes"
         save_review(ep, data)
         return item
+
+
+def read_rules(path: Path | None = None) -> str:
+    """The house rules markdown (standing review preferences), or "" when there is none yet."""
+    p = path or RULES_PATH
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+def add_rule(text: str, *, source: str = "", path: Path | None = None) -> str:
+    """Append a rule under "Added from reviews" in the house rules file; returns the line added."""
+    rule = " ".join(str(text).split())
+    if not rule:
+        raise ValueError("Rule text is empty")
+    p = path or RULES_PATH
+    with _REVIEW_LOCK:
+        body = p.read_text(encoding="utf-8") if p.exists() else "# Review rules for tutorial episodes\n"
+        line = f"- {rule}" + (f" *(from {source})*" if source else "")
+        if _RULES_ADDED_HEADING not in body:
+            body = body.rstrip("\n") + f"\n\n{_RULES_ADDED_HEADING}\n\n"
+        elif not body.endswith("\n"):
+            body += "\n"
+        p.write_text(body + line + "\n", encoding="utf-8")
+    return line
+
+
+def parse_note_fixes(args: list[str], default_fix: str = "") -> list[tuple[str, str]]:
+    """Split ``notes --fixed`` arguments into (note id, fix text) pairs.
+
+    ``n22="what changed"`` gives that note its own fix text; a bare ``n22`` uses ``default_fix``.
+    """
+    out: list[tuple[str, str]] = []
+    for arg in args:
+        note_id, sep, fix = arg.partition("=")
+        note_id = note_id.strip()
+        if not note_id:
+            raise ValueError(f"Missing note id in {arg!r}; use n3 or n3=\"what changed\"")
+        out.append((note_id, fix.strip() if sep else default_fix))
+    return out
 
 
 def set_note_state(ep: EpisodeSpec, note_ids: list[str], state: str, *, fix: str = "") -> list[dict[str, Any]]:
@@ -195,6 +270,14 @@ def set_note_state(ep: EpisodeSpec, note_ids: list[str], state: str, *, fix: str
                     changed.append(item)
                     if state == "open":
                         entry[_status_key(item["stage"])] = "changes"
+        for item in data["publish"]["items"]:
+            if item["id"] in wanted:
+                item["state"] = state
+                if fix:
+                    item["fix"] = fix
+                changed.append(item)
+                if state == "open":
+                    data["publish"]["status"] = "changes"
         missing = wanted - {i["id"] for i in changed}
         if missing:
             raise ValueError(f"Unknown note id(s): {', '.join(sorted(missing))}")
@@ -227,9 +310,11 @@ def mark_rebuilt(ep: EpisodeSpec, beat_ids: list[str], stage: str) -> dict[str, 
     return out
 
 
-def set_publish_status(ep: EpisodeSpec, status: str, out_root: Path | None = None) -> str:
-    """M6: approve (or reopen) the episode's publishing text."""
-    if status not in VALID_STATUSES:
+def set_publish_status(
+    ep: EpisodeSpec, status: str | None = None, out_root: Path | None = None, *, notes: str | None = None
+) -> str:
+    """M6: approve (or reopen) the episode's publishing text and/or update freeform publish notes."""
+    if status is not None and status not in VALID_STATUSES:
         raise ValueError(f"Invalid status {status!r}")
     if status == "approved":  # the file YouTube will get must have passed a check made on it
         from .upload_check import load_upload_check
@@ -240,10 +325,24 @@ def set_publish_status(ep: EpisodeSpec, status: str, out_root: Path | None = Non
         if check["overall"] == "fail":
             failed = ", ".join(c["label"] for c in check["checks"] if c["status"] == "fail")
             raise ValueError(f"The upload check failed: {failed}")
-    data = load_review(ep)
-    data["publish"]["status"] = status
-    save_review(ep, data)
-    return status
+    with _REVIEW_LOCK:
+        data = load_review(ep)
+        if status == "approved":
+            still_open = [i for i in data["publish"]["items"] if i["state"] == "open"]
+            if still_open:
+                raise ValueError(
+                    f"publish: {len(still_open)} open publish note(s) "
+                    f"({', '.join(i['id'] for i in still_open)}); resolve them before approving"
+                )
+            for item in data["publish"]["items"]:
+                if item["state"] == "fixed":
+                    item["state"] = "done"
+        if status is not None:
+            data["publish"]["status"] = status
+        if notes is not None:
+            data["publish"]["notes"] = str(notes)
+        save_review(ep, data)
+        return data["publish"]["status"]
 
 
 def save_publish(ep: EpisodeSpec, payload: dict[str, Any]) -> dict[str, Any]:
@@ -316,10 +415,21 @@ def note_context(t: float, words: list[dict[str, Any]], actions: list[dict[str, 
 def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> dict[str, Any]:
     """Build complete state payload (metadata, review state, timelines, media URLs)."""
     from .align import beat_words
+    from .script_board import (
+        beat_signature,
+        estimate_duration,
+        load_storyboard,
+        parse_script_cues,
+        planned_actions,
+        storyboard_dir,
+    )
 
     ep = load_episode(ep_id_or_slug)
     ep_build = (out_root or BUILD_DIR) / ep.id
     review = load_review(ep)
+    cues = parse_script_cues(ep.path.parent / "script.md")
+    sb_map = load_storyboard(ep, out_root)
+    sb_dir = storyboard_dir(ep, out_root)
 
     timings_map: dict[str, dict[str, Any]] = {}
     tpath = ep_build / "audio" / "timings.json"
@@ -372,10 +482,22 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         rev = review["chunks"][beat.id]
         items = []
         for it in rev["items"]:
-            ctx = note_context(it["t"], words, actions if it["stage"] == "picture" else [])
+            ctx = {} if it.get("whole") else note_context(it["t"], words, actions if it["stage"] == "picture" else [])
             items.append({**it, **ctx})
 
         qual = beat_quality.get(beat.id, "hq" if (muxed_p.exists() or clip_p.exists()) else "missing")
+        sb_entry = sb_map.get(beat.id, {})
+        sb_frames: list[dict[str, Any]] = []
+        for fr in sb_entry.get("frames", []) if isinstance(sb_entry, dict) else ():
+            fpath = sb_dir / str(fr.get("file", ""))
+            if fpath.is_file():
+                sb_frames.append({
+                    "url": _url(fpath),
+                    "t": float(fr.get("t", 0.0)),
+                    "label": str(fr.get("label", "")),
+                    "at": str(fr.get("at", "")),
+                })
+        sb_stale = bool(sb_entry) and sb_entry.get("signature") != beat_signature(beat)
         beats_out.append({
             "index": idx,
             "id": beat.id,
@@ -384,6 +506,11 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
             "title": beat.title or beat.id,
             "narration": beat.narration,
             "director_note": beat.director_note,
+            "script_cue": cues.get(beat.id, ""),
+            "est_duration": estimate_duration(beat),
+            "planned": planned_actions(beat),
+            "sb_frames": sb_frames,
+            "sb_stale": sb_stale,
             "duration": round(dur, 2),
             "media_url": media_url,
             "audio_url": audio_url,
@@ -395,6 +522,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
             "quality": qual,
             "status": rev["status"],
             "voice_status": rev["voice_status"],
+            "script_status": rev["script_status"],
             "notes": rev["notes"],
             "items": items,
             "actions": actions,
@@ -405,15 +533,20 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
 
     from .publish import default_description, publish_fields
     from .upload_check import load_upload_check
+    from .youtube_upload import auth_status, load_upload_record
 
     thumb_p = ep_build / f"{ep.id}_thumbnail.png"
     publish = {
         **publish_fields(ep, out_root),
         "default_description": default_description(ep),
         "status": review["publish"]["status"],
+        "notes": review["publish"]["notes"],
+        "items": review["publish"]["items"],
         "thumbnail_url": _url(thumb_p) if thumb_p.exists() else "",
         "youtube_md": str(ep.path.parent / "youtube.md"),
         "check": load_upload_check(ep, out_root),
+        "youtube_auth": auth_status(),
+        "upload": load_upload_record(ep, out_root),
     }
 
     return {
@@ -427,6 +560,8 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         },
         "counts": {stage: _stage_counts(review["chunks"], stage) for stage in STAGES},
         "note_kinds": NOTE_KINDS,
+        "note_types": NOTE_TYPES,
+        "rules_file": str(RULES_PATH),
         "total_beats": len(beats_out),
         "final_url": final_url,
         "publish": publish,
@@ -434,25 +569,55 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
     }
 
 
+def _note_label(item: dict[str, Any]) -> str:
+    """``QUESTION picture/timing (open)``: the type leads when it isn't a plain fix."""
+    head = f"{item['type'].upper()} " if item.get("type", "fix") != "fix" else ""
+    return f"{head}{item['stage']}/{item['kind']} ({item['state']})"
+
+
+def _note_when(t: float, whole: bool | None = False) -> str:
+    """A note's time as m:ss.s; an unstamped note (t=0) usually means the whole beat."""
+    if whole:
+        return "whole beat"
+    if not t:
+        return "0:00.0 whole beat?"
+    m, sec = divmod(t, 60)
+    return f"{int(m)}:{sec:04.1f}"
+
+
 def open_notes_report(ep_id_or_slug: str, *, stage: str | None = None, out_root: Path | None = None) -> str:
     """Markdown list of open/fixed note items with what was said and done at each time."""
     state = build_review_state(ep_id_or_slug, out_root=out_root)
-    lines = [f"# Open review notes: {state['episode']['id']}"]
+    ep_id = state["episode"]["id"]
+    lines = [
+        f"# Open review notes: {ep_id}",
+        "House rules: docs/tutorials/review_rules.md. Reply per note: "
+        f'notes {ep_id} --fixed n3="what changed; check b02 4.1s". A question gets an answer, not a fix.',
+    ]
     for b in state["beats"]:
         items = [i for i in b["items"] if i["state"] != "done" and (stage is None or i["stage"] == stage)]
         if not items:
             continue
-        lines.append(f"\n## {b['id']}  (voice: {b['voice_status']}, picture: {b['status']})")
+        lines.append(
+            f"\n## {b['id']}  (script: {b['script_status']}, voice: {b['voice_status']}, picture: {b['status']})"
+        )
         for i in items:
-            m, sec = divmod(i["t"], 60)
-            lines.append(f"- {i['id']} [{int(m)}:{sec:04.1f}] {i['stage']}/{i['kind']} ({i['state']}): {i['text']}")
+            lines.append(f"- {i['id']} [{_note_when(i['t'], i.get('whole'))}] {_note_label(i)}: {i['text']}")
             if i.get("said"):
                 lines.append(f"    said:  {i['said']}")
             if i.get("doing"):
                 lines.append(f"    doing: {i['doing']}")
             if i.get("fix"):
                 lines.append(f"    fix:   {i['fix']}")
-    if len(lines) == 1:
+    if stage is None or stage == "publish":
+        pub_items = [i for i in state["publish"]["items"] if i["state"] != "done"]
+        if pub_items:
+            lines.append(f"\n## publish  (status: {state['publish']['status']})")
+            for i in pub_items:
+                lines.append(f"- {i['id']} [{_note_when(i['t'], i.get('whole'))}] {_note_label(i)}: {i['text']}")
+                if i.get("fix"):
+                    lines.append(f"    fix:   {i['fix']}")
+    if len(lines) == 2:
         lines.append("\nNo open notes.")
     return "\n".join(lines)
 
@@ -495,6 +660,63 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .btn:hover { border-color:#64748b; } .btn:disabled { opacity:.45; cursor:not-allowed; }
   .btn.active { background:#2d364b; border-color:var(--blue); color:#fff; }
   .btn.stage { font-size:.9rem; padding:6px 14px; }
+  /* ---- polish & layout v2 ---- */
+  body { background:radial-gradient(1200px 500px at 10% -10%, rgba(96,165,250,.07), transparent 60%),
+    radial-gradient(900px 400px at 100% 0%, rgba(249,115,22,.06), transparent 60%), var(--bg); background-attachment:fixed; }
+  .topbar { padding:10px 24px 8px; box-shadow:0 1px 0 rgba(255,255,255,.02), 0 8px 24px rgba(0,0,0,.25); }
+  .topbar::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:1px;
+    background:linear-gradient(90deg, transparent, rgba(96,165,250,.5), rgba(249,115,22,.5), transparent); }
+  .topbar-inner { flex-wrap:nowrap; }
+  .topbar-sub { max-width:1320px; margin:8px auto 0; display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; }
+  .brand { min-width:0; } .brand h1 { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stepper { display:flex; align-items:center; gap:4px; background:rgba(255,255,255,.03); border:1px solid var(--border);
+    border-radius:12px; padding:4px; }
+  .stepper .arrow { color:#3b4357; font-size:1rem; }
+  .step { position:relative; display:flex; align-items:center; gap:7px; background:transparent; border:1px solid transparent;
+    color:var(--muted); border-radius:9px; padding:5px 12px 8px; cursor:pointer; font:inherit; font-weight:600; font-size:.88rem;
+    transition:background .15s, color .15s, border-color .15s; }
+  .step:hover { background:rgba(255,255,255,.04); color:var(--text); }
+  .step.active { background:linear-gradient(180deg, #2a3348, #222a3b); border-color:#3d4a66; color:#fff; box-shadow:0 2px 10px rgba(0,0,0,.3); }
+  .step .ic { font-size:1.05rem; } .step .lb { display:flex; flex-direction:column; line-height:1.1; text-align:left; }
+  .step small { font-family:var(--mono); font-size:.64rem; font-weight:500; color:var(--muted); margin-top:2px; }
+  .step.done small { color:var(--green); }
+  .step .bar { position:absolute; left:10px; right:10px; bottom:3px; height:2px; border-radius:2px; background:#2a3142; overflow:hidden; }
+  .step .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#4ade80,#22d3ee); transition:width .3s; }
+  .btn.next { white-space:nowrap; }
+  .btn { transition:border-color .15s, background .15s, color .15s, transform .1s; }
+  .btn:active:not(:disabled) { transform:translateY(1px); }
+  .btn.ghost { background:transparent; }
+  .chipf { border-radius:99px; padding:4px 11px; }
+  .chipf .n { font-family:var(--mono); font-size:.68rem; color:var(--muted); margin-left:2px; }
+  .chipf .n:empty { display:none; } .chipf.active .n { color:#bfdbfe; }
+  .sub-summary { font-family:var(--mono); font-size:.7rem; color:var(--muted); margin-right:4px; }
+  details.help { margin:0 0 12px; } details.help summary { cursor:pointer; color:var(--muted); font-size:.8rem; list-style:none; }
+  details.help summary::-webkit-details-marker { display:none; }
+  details.help summary:hover { color:var(--text); } details.help p { margin:6px 0 0; }
+  .kbdhint kbd, .keygrid kbd { font-family:var(--mono); font-size:.72rem; background:#12151d; border:1px solid var(--border);
+    border-bottom-width:2px; border-radius:5px; padding:0 5px; color:#e2e8f0; }
+  .keygrid { display:grid; grid-template-columns:auto 1fr; gap:8px 14px; margin-top:12px; align-items:center; }
+  .keygrid span { color:#cbd5e1; }
+  .rules-box.keys { max-width:520px; }
+  .card { transition:box-shadow .2s, border-color .2s; scroll-margin-top:120px; }
+  .card:hover { border-color:#3a4358; }
+  .card.focus { box-shadow:0 0 0 2px rgba(96,165,250,.45), 0 12px 32px rgba(0,0,0,.35); }
+  .card.compact { display:flex; align-items:center; gap:10px; padding:8px 14px; margin-bottom:8px; cursor:pointer; opacity:.88; }
+  .card.compact:hover { opacity:1; }
+  .card.compact .idx { font-family:var(--mono); color:var(--muted); font-size:.78rem; }
+  .card.compact .ttl { font-weight:600; font-size:.9rem; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .card.compact .ok { color:var(--green); font-weight:700; }
+  .card.compact .muted { color:var(--muted); font-size:.75rem; }
+  .btn-approve.cta { background:linear-gradient(180deg,#22c55e,#16a34a); border-color:#4ade80; color:#04210f; box-shadow:0 4px 14px rgba(34,197,94,.25); }
+  .btn-approve.cta:hover { filter:brightness(1.08); }
+  .btn-changes:not(.active), .btn-pending:not(.active) { background:transparent; color:var(--muted); }
+  .card .cp, .note .cp, .pub .cp { opacity:0; transition:opacity .15s; }
+  .card:hover .cp, .note:hover .cp, .pub:hover .cp, .cp:focus-visible, .cp.ok { opacity:1; }
+  .btn.sm { padding:2px 8px; font-size:.72rem; }
+  .chapter-heading { color:#9fb0cc; display:flex; align-items:center; gap:8px; }
+  .chapter-heading::before { content:""; width:14px; height:2px; background:var(--accent); border-radius:2px; }
+  .toast { border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.4); }
+  @media (max-width:1100px) { .topbar-inner { flex-wrap:wrap; } .step .lb small { display:none; } }
   .btn-approve.active { background:var(--green-bg); border-color:var(--green); color:var(--green); }
   .btn-changes.active { background:var(--amber-bg); border-color:var(--amber); color:var(--amber); }
   .btn-pending.active { background:var(--slate-bg); border-color:var(--slate); }
@@ -504,7 +726,7 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .help kbd { font-family:var(--mono); background:var(--card); border:1px solid var(--border); border-radius:4px; padding:0 4px; }
   details.fullcut { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:18px; }
   .fullcut video { width:100%; max-height:520px; margin-top:10px; border-radius:8px; background:#000; }
-  .chapter-heading { margin:24px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--border); font-size:.95rem;
+  .chapter-heading { margin:18px 0 8px; padding-bottom:6px; border-bottom:1px solid var(--border); font-size:.95rem;
     color:#cbd5e1; text-transform:uppercase; letter-spacing:.04em; }
   .card { display:grid; grid-template-columns:minmax(340px,52%) 1fr; gap:18px; background:var(--panel);
     border:1px solid var(--border); border-left-width:4px; border-radius:14px; padding:14px; margin-bottom:14px; }
@@ -538,6 +760,7 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .note .fix { font-size:.78rem; color:#93c5fd; margin-top:2px; }
   .note .acts { float:right; display:flex; gap:4px; }
   .note .acts .btn { padding:1px 7px; font-size:.72rem; }
+  details.resolved .notes { margin-top:6px; }
   .addnote { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px; }
   .addnote input { flex:1; min-width:180px; background:#12151d; color:var(--text); border:1px solid var(--border);
     border-radius:8px; padding:6px 9px; font:inherit; font-size:.86rem; }
@@ -584,52 +807,189 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .check li .ic { font-weight:700; } .check li.pass .ic { color:var(--green); } .check li.warn .ic { color:var(--amber); }
   .check li.fail .ic { color:var(--red); } .check li.info .ic { color:var(--muted); }
   .check li .dt { color:var(--muted); font-size:.76rem; } .check .seek { color:var(--blue); cursor:pointer; font-family:var(--mono); }
+  .pub select { background:#12151d; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:5px 8px; font:inherit; font-size:.82rem; }
+  .pub a.ytlink { color:var(--blue); font-weight:600; text-decoration:none; } .pub a.ytlink:hover { text-decoration:underline; }
   .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#3b1d1d; border:1px solid var(--red);
     color:#fecaca; padding:8px 14px; border-radius:8px; font-size:.85rem; display:none; z-index:99; }
+  .sb-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(175px,1fr)); gap:8px; }
+  .sb-frame { margin:0; background:#12151d; border:1px solid var(--border); border-radius:9px; overflow:hidden; display:flex; flex-direction:column; }
+  .sb-frame img { width:100%; aspect-ratio:16/9; object-fit:cover; display:block; cursor:zoom-in; background:#090b10; }
+  .sb-cap { padding:5px 7px; font-size:.73rem; color:#cbd5e1; line-height:1.35; }
+  .sb-cap .ts { font-family:var(--mono); color:var(--blue); margin-right:4px; }
+  .sb-at { display:block; font-size:.69rem; color:var(--muted); margin-top:2px; font-style:italic; }
+  .planned { list-style:none; margin:8px 0 0; padding:0; display:flex; flex-direction:column; gap:4px; }
+  .planned li { background:#12151d; border:1px solid var(--border); border-radius:7px; padding:4px 8px; font-size:.78rem; color:#cbd5e1; }
+  .planned li.setup { opacity:.6; }
+  .planned .at { font-family:var(--mono); font-size:.71rem; color:var(--amber); margin-left:6px; }
+  .sb-bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between;
+    background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:14px; }
+  .lightbox { position:fixed; inset:0; background:rgba(7,9,14,.88); display:none; align-items:center; justify-content:center;
+    flex-direction:column; gap:10px; padding:24px; z-index:120; cursor:zoom-out; }
+  .lightbox.open { display:flex; }
+  /* Needs-you bar, stage dots, note types, house rules */
+  .todo { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:14px;
+    display:flex; flex-direction:column; gap:6px; font-size:.84rem; }
+  .todo .grp { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .todo .lbl { min-width:190px; color:var(--muted); } .todo .lbl b { color:var(--text); }
+  .todo .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; }
+  .todo .chip { font-family:var(--mono); font-size:.74rem; }
+  .todo.clear { color:var(--green); border-color:rgba(74,222,128,.4); }
+  .stages { display:inline-flex; gap:3px; } .sd { font-size:.78rem; height:22px; padding:0 6px; display:inline-flex; gap:3px;
+    align-items:center; justify-content:center; border-radius:99px; border:1px solid var(--border); color:var(--muted); }
+  .sd i { font-style:normal; font-size:.72rem; font-weight:700; }
+  .sd.approved { background:var(--green-bg); border-color:var(--green); color:var(--green); }
+  .sd.changes { background:var(--amber-bg); border-color:var(--amber); color:var(--amber); }
+  .sd.rebuilt { background:var(--blue-bg); border-color:var(--blue); color:var(--blue); }
+  .sd.cur { outline:1px solid #fff3; outline-offset:1px; }
+  .warnline { font-size:.78rem; color:var(--amber); margin:0 0 8px; }
+  .pill.q { background:rgba(192,132,252,.15); border-color:#c084fc; color:#d8b4fe; }
+  .pill.chg { border-color:#64748b; color:#cbd5e1; }
+  .pill.dim { opacity:.7; }
+  .note.q.open { border-left-color:#c084fc; }
+  .note .ts.beat { color:var(--muted); cursor:default; }
+  .note .reply { font-size:.8rem; margin-top:4px; padding:4px 8px; border-radius:6px; background:var(--blue-bg); color:#bfdbfe; }
+  .note .reply.none { background:var(--amber-bg); color:var(--amber); }
+  .note .fix.prev { color:#fca5a5; } .note.done .fix { color:var(--muted); }
+  .note.flash { animation:flash 1.4s ease-out; } @keyframes flash { 0% { box-shadow:0 0 0 3px var(--accent); } 100% { box-shadow:0 0 0 0 transparent; } }
+  .ntype.active { background:var(--blue-bg); border-color:var(--blue); color:#fff; }
+  .ntype.q.active { background:rgba(192,132,252,.18); border-color:#c084fc; }
+  .addnote select { background:#12151d; color:var(--muted); border:1px solid var(--border); border-radius:8px; padding:4px 6px; font:inherit; font-size:.74rem; }
+  .suggest { font-size:.78rem; margin-top:4px; display:flex; flex-direction:column; gap:3px; }
+  .suggest .dup { color:#fcd34d; } .suggest .vague { color:var(--muted); } .suggest .btn { padding:0 7px; font-size:.72rem; margin-left:6px; }
+  .rules-modal { position:fixed; inset:0; background:rgba(7,9,14,.8); display:none; align-items:flex-start; justify-content:center; z-index:110; padding:6vh 16px; }
+  .rules-modal.open { display:flex; }
+  .rules-box { background:var(--panel); border:1px solid var(--border); border-radius:14px; max-width:760px; width:100%; max-height:84vh; overflow:auto; padding:16px 20px; font-size:.86rem; }
+  .rules-box h4 { margin:14px 0 4px; font-size:.95rem; } .rules-box h4:first-child { margin-top:0; }
+  .rules-box div { margin:2px 0; color:#d6dbe6; } .rules-box code { font-family:var(--mono); font-size:.78rem; color:#cbd5e1; }
+  .lightbox img { max-width:94vw; max-height:84vh; border-radius:10px; border:1px solid var(--border); box-shadow:0 20px 60px rgba(0,0,0,.6); }
+  .lightbox .lb-cap { font-size:.86rem; color:#e2e8f0; text-align:center; }
+  .job-banner { background:var(--panel); border:1px solid var(--blue); border-radius:12px; padding:10px 14px; margin-bottom:14px; }
+  .job-banner.failed { border-color:var(--red); background:#241418; }
+  .job-top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .job-left { display:flex; align-items:center; gap:10px; font-size:.88rem; }
+  .spinner { width:16px; height:16px; border:2.5px solid #334155; border-top-color:var(--blue); border-radius:50%;
+    animation:spin .8s linear infinite; flex:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .job-bar { position:relative; height:3px; background:#1e293b; border-radius:99px; overflow:hidden; margin-top:8px; }
+  .job-bar::after { content:""; position:absolute; top:0; bottom:0; left:-40%; width:40%; background:var(--blue);
+    border-radius:99px; animation:indet 1.4s ease-in-out infinite; }
+  @keyframes indet { 0% { left:-40%; } 100% { left:100%; } }
+  .job-log { margin:8px 0 0; font-family:var(--mono); font-size:.74rem; color:#fecaca; white-space:pre-wrap;
+    max-height:120px; overflow:auto; }
 </style>
 </head>
 <body>
 <header class="topbar"><div class="topbar-inner">
   <div class="brand"><h1>Review Studio · __TITLE__</h1><p>__SUBTITLE__</p></div>
-  <div class="row">
-    <button class="btn stage" data-stage="voice" title="M2: listen to each beat and lock the voice">🎙 Voice</button>
-    <button class="btn stage" data-stage="picture" title="M4: watch each recorded beat">🎬 Picture</button>
-    <button class="btn stage" data-stage="publish" title="M6: YouTube title, description, tags and pinned comment">📣 Publish</button>
-  </div>
-  <div class="row">
-    <div class="progress-wrap"><div id="progBar" class="progress-bar"></div></div>
-    <span id="summary" class="pill">Loading…</span>
-    <span id="jobsPill" class="pill" style="display:none"></span>
-  </div>
+  <nav class="stepper">
+    <button class="step stage" data-stage="script" title="M1: review script, planned actions and storyboard frames before voice (key 1)"><span class="ic">📝</span><span class="lb">Script<small data-stepcount="script"></small></span><span class="bar"><i data-stepbar="script"></i></span></button>
+    <span class="arrow">›</span>
+    <button class="step stage" data-stage="voice" title="M2: listen to each beat and lock the voice (key 2)"><span class="ic">🎙️</span><span class="lb">Voice<small data-stepcount="voice"></small></span><span class="bar"><i data-stepbar="voice"></i></span></button>
+    <span class="arrow">›</span>
+    <button class="step stage" data-stage="picture" title="M4: watch each recorded beat (key 3)"><span class="ic">🎬</span><span class="lb">Picture<small data-stepcount="picture"></small></span><span class="bar"><i data-stepbar="picture"></i></span></button>
+    <span class="arrow">›</span>
+    <button class="step stage" data-stage="publish" title="M6: YouTube title, description, tags and pinned comment (key 4)"><span class="ic">📣</span><span class="lb">Publish<small data-stepcount="publish"></small></span><span class="bar"><i data-stepbar="publish"></i></span></button>
+  </nav>
+  <button class="btn btn-accent next" id="nextStageBtn" style="display:none"></button>
+</div>
+<div class="topbar-sub">
   <div class="row" id="filters">
-    <button class="btn active" data-filter="all">All</button>
-    <button class="btn" data-filter="todo">To review</button>
-    <button class="btn" data-filter="changes">Changes</button>
-    <button class="btn" data-filter="approved">Approved</button>
-    <button class="btn" id="autoAdv" title="When a beat ends, play the next one still to review">Auto-advance: Off</button>
+    <button class="btn chipf active" data-filter="all">All <span class="n" data-fcount="all"></span></button>
+    <button class="btn chipf" data-filter="todo">To review <span class="n" data-fcount="todo"></span></button>
+    <button class="btn chipf" data-filter="check" title="Beats where the agent marked notes fixed: check them">To check <span class="n" data-fcount="check"></span></button>
+    <button class="btn chipf" data-filter="changes">Changes <span class="n" data-fcount="changes"></span></button>
+    <button class="btn chipf" data-filter="approved">Approved <span class="n" data-fcount="approved"></span></button>
+    <button class="btn chipf" id="autoAdv" title="When a beat ends, play the next one still to review">Auto-advance: Off</button>
+  </div>
+  <div class="row">
+    <span id="summary" class="sub-summary">Loading…</span>
+    <span id="jobsPill" class="pill" style="display:none"></span>
+    <button class="btn ghost" id="rulesBtn" title="Standing preferences the agent follows on every beat (docs/tutorials/review_rules.md)">📌 House rules</button>
+    <button class="btn ghost" id="keysBtn" title="Keyboard shortcuts (?)">⌨ Shortcuts</button>
     <button class="btn btn-accent" id="copyNotes" title="Copy open notes as text (or run: python -m tools.tutorials notes EP)">Copy open notes</button>
-    <button class="btn" id="refresh">↻</button>
+    <button class="btn ghost" id="refresh" title="Reload">↻</button>
   </div>
 </div></header>
 <main>
-  <p class="help" id="help"></p>
+  <div class="job-banner" id="jobBanner" style="display:none"></div>
+  <details class="help" id="helpBox"><summary>ⓘ How to review this stage <span class="kbdhint">· press <kbd>?</kbd> for shortcuts</span></summary><p id="help"></p></details>
+  <div class="todo" id="todoBar" style="display:none"></div>
+  <div class="sb-bar" id="sbBar" style="display:none">
+    <span class="hint" style="margin:0">Storyboard frames are captured offline from draft recordings using estimated word timing — no TTS needed.</span>
+    <button class="btn btn-accent" id="buildAllFrames">🖼 Build all storyboard frames</button>
+  </div>
   <details class="fullcut" id="fullcut" style="display:none"><summary>Full assembled video</summary><video id="fullVid" controls preload="metadata"></video><canvas class="wave" id="fullWave"></canvas></details>
   <div id="root"></div>
 </main>
+<div class="rules-modal" id="keysModal"><div class="rules-box keys"><b>Keyboard shortcuts</b>
+  <div class="keygrid">
+    <kbd>J</kbd> / <kbd>K</kbd><span>Next / previous beat</span>
+    <kbd>Space</kbd><span>Play / pause the focused beat</span>
+    <kbd>←</kbd> / <kbd>→</kbd><span>Back / forward 2 s</span>
+    <kbd>,</kbd> / <kbd>.</kbd><span>Step back / forward one frame (paused)</span>
+    <kbd>N</kbd><span>New note at the current time</span>
+    <kbd>A</kbd><span>Approve the focused beat, then go to the next one to review</span>
+    <kbd>E</kbd><span>Open / fold the focused beat</span>
+    <kbd>1</kbd>–<kbd>4</kbd><span>Script · Voice · Picture · Publish</span>
+    <kbd>?</kbd><span>This list</span>
+    <kbd>Esc</kbd><span>Leave the note box / close</span>
+  </div></div></div>
+<div class="rules-modal" id="rulesModal"><div class="rules-box"><div class="cphead"><b>House rules</b><span class="hint" id="rulesPath" style="margin:0"></span></div><div id="rulesBody">Loading…</div></div></div>
+<div class="lightbox" id="lightbox"><img alt="Storyboard frame" /><div class="lb-cap"></div></div>
 <div class="toast" id="toast"></div>
 <script>
 const EP_ID = __EP_ID_JSON__;
 const qs = new URLSearchParams(location.search);
-let stage = qs.get("stage") || localStorage.getItem("rs-stage") || "voice";
+let stage = qs.get("stage") || localStorage.getItem("rs-stage") || "script";
+if (!["script", "voice", "picture", "publish"].includes(stage)) stage = "script";
 let filter = "all";
 let autoAdv = false;
 let S = null;            // state from /api/state
 let JOBS = [];
 const cardSig = {};      // beat id -> JSON signature of what the card shows
+const seenJobs = new Map();
+const BASE_TITLE = document.title;
+let lastFailedJob = null;
+let jobTicker = null;
+let lastBannerSig = "";
+
+function jobLabel(j) {
+  return `${j.kind}${j.beat ? " · " + j.beat : ""}`;
+}
+
+function playDoneChime() {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    [523.25, 659.25].forEach((freq, idx) => {
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.type = "sine"; osc.frequency.value = freq;
+      const t0 = ctx.currentTime + idx * 0.11;
+      gain.gain.setValueAtTime(0.001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.08, t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.22);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(t0); osc.stop(t0 + 0.24);
+    });
+  } catch (e) {}
+}
+
+function notifyBrowser(title, body) {
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification(title, {body});
+    }
+  } catch (e) {}
+}
+
+window.addEventListener("focus", () => {
+  if (!JOBS.some((j) => j.state === "queued" || j.state === "running")) document.title = BASE_TITLE;
+});
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = (t) => { const m = Math.floor(t / 60); return `${m}:${(t % 60).toFixed(1).padStart(4, "0")}`; };
-const statusOf = (b) => stage === "voice" ? b.voice_status : b.status;
+const statusOf = (b) => stage === "script" ? b.script_status : stage === "voice" ? b.voice_status : b.status;
 
 function toast(msg) {
   const el = document.getElementById("toast");
@@ -653,9 +1013,36 @@ async function pollJobs() {
   try {
     const prev = JSON.stringify(JOBS.map((j) => [j.id, j.state]));
     JOBS = (await (await fetch("/api/jobs")).json()).jobs;
+    let anyDone = false, anyFailed = false;
+    JOBS.forEach((j) => {
+      const was = seenJobs.get(j.id);
+      if (was === "queued" || was === "running") {
+        if (j.state === "done") {
+          anyDone = true;
+          toastOk("✓ Done: " + jobLabel(j));
+        } else if (j.state === "failed") {
+          anyFailed = true;
+          lastFailedJob = j;
+          toast("✗ Failed: " + jobLabel(j));
+          notifyBrowser("Review Studio · Failed", jobLabel(j) + " failed");
+        }
+      }
+      seenJobs.set(j.id, j.state);
+    });
+    const busyNow = JOBS.some((j) => j.state === "queued" || j.state === "running");
+    if (anyDone && !busyNow && !anyFailed) {
+      const lastDone = [...JOBS].reverse().find((j) => j.state === "done");
+      const label = lastDone ? jobLabel(lastDone) : "Stage";
+      playDoneChime();
+      notifyBrowser("Review Studio · Done", label + " finished");
+      document.title = "✓ " + BASE_TITLE;
+    }
     if (JSON.stringify(JOBS.map((j) => [j.id, j.state])) !== prev) {
       const finished = JOBS.some((j) => j.state === "done" || j.state === "failed");
-      if (finished) await fetchState(false); else render(false);
+      const ytRunning = JOBS.some((j) => j.kind === "yt_auth" && j.state === "running");
+      if (finished || ytRunning) await fetchState(anyDone || anyFailed); else render(false);
+    } else if (JOBS.some((j) => j.kind === "yt_auth" && j.state === "running") && !(S?.publish?.youtube_auth?.pending_auth_url)) {
+      await fetchState(false);
     }
   } catch (e) {}
   const busy = JOBS.some((j) => j.state === "queued" || j.state === "running");
@@ -665,30 +1052,115 @@ async function pollJobs() {
 function header() {
   document.querySelectorAll("[data-stage]").forEach((b) => b.classList.toggle("active", b.dataset.stage === stage));
   document.getElementById("filters").style.display = stage === "publish" ? "none" : "";
+  document.getElementById("autoAdv").style.display = stage === "script" ? "none" : "";
+  const n = S.total_beats;
+  STAGE_ORDER.forEach((s) => {
+    const c = S.counts[s], done = n && c.approved === n;
+    document.querySelector(`[data-stepcount="${s}"]`).textContent = done ? "✓ done" : `${c.approved}/${n}`;
+    document.querySelector(`[data-stepbar="${s}"]`).style.width = `${n ? Math.round((c.approved / n) * 100) : 0}%`;
+    document.querySelector(`.step[data-stage="${s}"]`).classList.toggle("done", !!done);
+  });
+  const pubOk = S.publish.status === "approved";
+  document.querySelector('[data-stepcount="publish"]').textContent = pubOk ? "✓ done" : S.publish.status;
+  document.querySelector('[data-stepbar="publish"]').style.width = pubOk ? "100%" : "0%";
+  document.querySelector('.step[data-stage="publish"]').classList.toggle("done", pubOk);
   if (stage === "publish") {
-    document.getElementById("progBar").style.width = S.publish.status === "approved" ? "100%" : "0%";
-    document.getElementById("summary").textContent = `publish: ${S.publish.status}`;
+    document.getElementById("summary").textContent = "";
   } else {
-    const c = S.counts[stage], n = S.total_beats;
-    document.getElementById("progBar").style.width = `${n ? Math.round((c.approved / n) * 100) : 0}%`;
-    document.getElementById("summary").textContent =
-      `${stage}: ${c.approved}/${n} approved · ${c.rebuilt} rebuilt · ${c.changes} changes · ${c.pending} pending`;
+    const c = S.counts[stage];
+    document.getElementById("summary").textContent = `${c.rebuilt} rebuilt · ${c.changes} changes · ${c.pending} pending`;
+    const fc = {all: n, todo: 0, check: 0, changes: 0, approved: 0};
+    S.beats.forEach((b) => {
+      const st = statusOf(b);
+      if (st !== "approved") fc.todo++;
+      if (st === "changes") fc.changes++;
+      if (st === "approved") fc.approved++;
+      if (b.items.some((it) => it.stage === stage && it.state === "fixed")) fc.check++;
+    });
+    Object.entries(fc).forEach(([k, v]) => { const e = document.querySelector(`[data-fcount="${k}"]`); if (e) e.textContent = v || ""; });
   }
   const active = JOBS.filter((j) => j.state === "queued" || j.state === "running");
   const jp = document.getElementById("jobsPill");
   jp.style.display = active.length ? "" : "none";
-  jp.textContent = active.map((j) => `${j.state === "running" ? "⟳" : "…"} ${j.kind} ${j.kind === "voice" ? "" : j.beat}`).join("  ");
+  jp.textContent = active.map((j) => `${j.state === "running" ? "⟳" : "…"} ${j.kind} ${j.kind === "voice" ? "" : (j.beat || "all")}`).join("  ");
+  const jb = document.getElementById("jobBanner");
+  if (jb) {
+    if (active.length) {
+      lastFailedJob = null;
+      const cur = active.find((j) => j.state === "running") || active[0];
+      const queued = active.filter((j) => j !== cur);
+      const qText = queued.length ? ` · +${queued.length} queued (${queued.map(jobLabel).join(", ")})` : "";
+      const sig = `active:${cur.id}:${cur.state}:${queued.map((j) => j.id).join(",")}`;
+      if (lastBannerSig !== sig) {
+        lastBannerSig = sig;
+        jb.className = "job-banner";
+        jb.style.display = "";
+        jb.innerHTML = `<div class="job-top"><div class="job-left"><div class="spinner"></div><div><b>Working in background:</b> ${esc(jobLabel(cur))}<span id="jobElapsed"></span>${esc(qText)}</div></div><span class="pill">Working…</span></div><div class="job-bar"></div>`;
+      }
+      const elSpan = jb.querySelector("#jobElapsed");
+      if (elSpan) elSpan.textContent = cur.started ? ` (${Math.max(0, Math.round(Date.now() / 1000 - cur.started))}s)` : "";
+      document.title = "⟳ " + BASE_TITLE;
+      if (!jobTicker) jobTicker = setInterval(() => {
+        const curNow = JOBS.find((j) => j.state === "running") || JOBS.find((j) => j.state === "queued");
+        const sp = document.getElementById("jobElapsed");
+        if (curNow && sp) sp.textContent = curNow.started ? ` (${Math.max(0, Math.round(Date.now() / 1000 - curNow.started))}s)` : "";
+      }, 1000);
+    } else {
+      if (jobTicker) { clearInterval(jobTicker); jobTicker = null; }
+      if (lastFailedJob) {
+        const sig = `failed:${lastFailedJob.id}`;
+        if (lastBannerSig !== sig) {
+          lastBannerSig = sig;
+          jb.className = "job-banner failed";
+          jb.style.display = "";
+          jb.innerHTML = `<div class="job-top"><div class="job-left"><span>✗</span><div><b>Job failed:</b> ${esc(jobLabel(lastFailedJob))}</div></div><button class="btn" id="dismissJobErr">Dismiss</button></div>${lastFailedJob.log ? `<pre class="job-log">${esc(lastFailedJob.log)}</pre>` : ""}`;
+          jb.querySelector("#dismissJobErr")?.addEventListener("click", () => { lastFailedJob = null; header(); });
+        }
+      } else {
+        lastBannerSig = "";
+        jb.style.display = "none";
+      }
+    }
+  }
+  const nextMeta = {
+    script: {next: "voice", label: "Next: Generate Voice →", title: "Run TTS voice generation for all beats and switch to Voice"},
+    voice: {next: "picture", label: "Next: Record Draft Picture →", title: "Record & mux draft picture clips and switch to Picture"},
+    picture: {next: "publish", label: "Next: Render Final & Publish →", title: "Record full 30fps video, assemble final cut, run upload check and switch to Publish"},
+  }[stage];
+  const nextBtn = document.getElementById("nextStageBtn");
+  if (nextBtn) {
+    if (nextMeta) {
+      nextBtn.style.display = "";
+      nextBtn.disabled = active.length > 0;
+      nextBtn.textContent = active.length > 0 ? "⟳ Running stage…" : nextMeta.label;
+      nextBtn.title = nextMeta.title;
+    } else {
+      nextBtn.style.display = "none";
+    }
+  }
   document.getElementById("help").innerHTML = stage === "publish"
-    ? "The YouTube text for this episode. <b>Save</b> writes it to <code>episode.yaml</code> (the <code>youtube:</code> block) " +
-      "and rewrites <code>youtube.md</code>. Approve when it's ready to post."
+    ? "Review the final cut, thumbnail, and YouTube text. Click in the note box to stamp the video time and leave feedback, " +
+      "or click <b>Save</b> to write to <code>episode.yaml</code> and <code>youtube.md</code>. Approve when it's ready to post."
+    : stage === "script"
+    ? "Review the spoken script beside storyboard screenshots and planned actions before generating voice. Edit a beat and click " +
+      "<b>Save script</b> (no TTS), or click any frame to zoom in. Approve once the flow reads well."
     : stage === "voice"
     ? "Listen to each beat. Click a word to jump to it. Edit the narration and <b>Save &amp; re-voice</b> to hear the change. " +
       "Approve once the voice is right: this locks the beat's length for recording."
-    : "Watch each beat. Click in the note box: the video pauses and the time is stamped. Pick a kind, type, <kbd>Enter</kbd>. " +
-      "<b>Rebuild draft</b> re-records one beat. A beat can only be approved when it has no open notes.";
+    : "Watch each beat. Click in the note box: the video pauses and the time is stamped (or press <b>Whole beat</b>). " +
+      "Pick <b>Fix</b>, <b>Change</b> or <b>Question</b>, type, <kbd>Enter</kbd>. Check the agent's fixes with <b>✓ Works</b> / <b>✗ Still wrong</b>; " +
+      "<b>📌 Rule</b> makes a note a house rule for every beat. A beat can only be approved when it has no open notes.";
+  const sbBar = document.getElementById("sbBar");
+  sbBar.style.display = stage === "script" ? "" : "none";
+  const sbBusy = active.some((j) => j.kind === "script" && !j.beat);
+  const sbBtn = document.getElementById("buildAllFrames");
+  if (sbBtn) {
+    sbBtn.disabled = sbBusy;
+    sbBtn.textContent = sbBusy ? "⟳ Building storyboard frames…" : "🖼 Build all storyboard frames";
+  }
   const fc = document.getElementById("fullcut");
   fc.style.display = stage === "picture" && S.final_url ? "" : "none";
-  if (stage === "publish") fc.style.display = "none";
+  if (stage === "publish" || stage === "script") fc.style.display = "none";
   if (S.final_url && document.getElementById("fullVid").getAttribute("src") !== S.final_url) {
     const fv = document.getElementById("fullVid");
     fv.setAttribute("src", S.final_url);
@@ -696,16 +1168,21 @@ function header() {
   }
 }
 
+const helpBox = document.getElementById("helpBox");
+helpBox.open = localStorage.getItem("rs-help") === "open";
+helpBox.addEventListener("toggle", () => localStorage.setItem("rs-help", helpBox.open ? "open" : "closed"));
+
 function visible(b) {
   const st = statusOf(b);
   if (filter === "all") return true;
   if (filter === "todo") return st !== "approved";
+  if (filter === "check") return b.items.some((it) => it.stage === stage && it.state === "fixed");
   return st === filter;
 }
 
 function jobFor(b) {
-  const kind = stage === "voice" ? "voice" : "picture";
-  return [...JOBS].reverse().find((j) => j.kind === kind && (kind === "voice" || j.beat === b.id));
+  const kind = stage === "script" ? "script" : stage === "voice" ? "voice" : "picture";
+  return [...JOBS].reverse().find((j) => j.kind === kind && (kind === "voice" || j.beat === b.id || (kind === "script" && !j.beat)));
 }
 
 function render(force) {
@@ -714,13 +1191,16 @@ function render(force) {
   const root = document.getElementById("root");
   if (stage === "publish") {
     if (!force && root.dataset.stage === "publish" && (pubDirty || root.contains(document.activeElement))) return; // keep edits
-    const job = checkJob(), sig = JSON.stringify([S.publish, S.final_url, job && [job.id, job.state]]);
+    const job = checkJob(), yj = ytUploadJob(), aj = ytAuthJob();
+    const sig = JSON.stringify([S.publish, S.final_url, job && [job.id, job.state], yj && [yj.id, yj.state], aj && [aj.id, aj.state]]);
     if (!force && root.dataset.stage === "publish" && sig === pubSig) return;   // don't restart the video for nothing
     pubSig = sig;
+    document.getElementById("todoBar").style.display = "none";
     root.dataset.stage = "publish"; for (const k in cardSig) delete cardSig[k];
     root.innerHTML = ""; root.appendChild(buildPublish(S.publish));
     return;
   }
+  renderTodo();
   if (force || root.dataset.stage !== stage) { root.innerHTML = ""; root.dataset.stage = stage; for (const k in cardSig) delete cardSig[k]; }
   let lastChapter = null;
   S.beats.forEach((b, i) => {
@@ -731,11 +1211,21 @@ function render(force) {
     }
     lastChapter = b.chapter;
     const job = jobFor(b);
-    const sig = JSON.stringify([stage, b, job && [job.id, job.state]]);
+    const sig = JSON.stringify([stage, b, job && [job.id, job.state], isCompact(b)]);
     let card = root.querySelector(`[data-card="${b.id}"]`);
     if (card && cardSig[b.id] === sig) { card.style.display = visible(b) ? "" : "none"; return; }
     if (card && card.contains(document.activeElement) && document.activeElement.tagName !== "BUTTON") return; // don't clobber typing
-    const fresh = buildCard(b, i, job);
+    const oldM = card && card.querySelector(".media");
+    const keep = oldM && oldM.currentTime > 0 ? {t: oldM.currentTime, rate: oldM.playbackRate} : null;
+    const fresh = isCompact(b) ? buildCompact(b, i) : buildCard(b, i, job);
+    const newM = keep && fresh.querySelector(".media");
+    if (newM) {   // a rebuilt card (e.g. after adding a note) keeps its playhead and speed, paused, so review carries on
+      const apply = () => { newM.currentTime = keep.t; newM.playbackRate = keep.rate; };
+      newM.readyState >= 1 ? apply() : newM.addEventListener("loadedmetadata", apply, {once: true});
+      fresh.querySelectorAll("[data-rate]").forEach((x) => x.classList.toggle("active", parseFloat(x.dataset.rate) === keep.rate));
+    }
+    if (b.id === focusId) fresh.classList.add("focus");
+    fresh.addEventListener("mousedown", () => focusBeat(b.id), true);
     if (card) card.replaceWith(fresh); else root.appendChild(fresh);
     cardSig[b.id] = sig;
     fresh.style.display = visible(b) ? "" : "none";
@@ -751,6 +1241,7 @@ function buildCard(b, idx, job) {
   card.dataset.card = b.id;
   card.dataset.cpScope = "";
   const kinds = S.note_kinds[stage];
+  const isScript = stage === "script";
   const isVoice = stage === "voice";
   const mediaUrl = isVoice ? b.audio_url : b.media_url;
   const offset = isVoice ? b.audio_offset : 0;   // word times are beat-relative; the audio file starts after pause_before
@@ -762,44 +1253,89 @@ function buildCard(b, idx, job) {
   const jobHtml = job ? `<div class="job ${job.state === "failed" ? "failed" : ""}">${job.state === "running" ? "⟳ running…" :
       job.state === "queued" ? "… queued" : job.state === "failed" ? "✗ failed" + cpText(job.log || "", "Copy the log") + "\n" + esc(job.log) : "✓ rebuilt"}</div>` : "";
   const quality = b.quality === "draft" ? "DRAFT" : b.quality === "hq" ? "HQ" : "—";
+  const sbFrames = b.sb_frames || [];
+  const sbGrid = sbFrames.length
+    ? `<div class="sb-grid">${sbFrames.map((f) => `<figure class="sb-frame">
+        <img src="${f.url}" data-zoom="${f.url}" data-zoom-cap="${esc(`${b.id} · ${fmt(f.t)} · ${f.label}`)}" alt="${esc(f.label)}" loading="lazy" />
+        <figcaption class="sb-cap"><span class="ts">${fmt(f.t)}</span>${esc(f.label)}${f.at ? `<span class="sb-at">at “${esc(f.at)}”</span>` : ""}</figcaption>
+      </figure>`).join("")}</div>`
+    : `<div class="nomedia">No storyboard frames yet — click <b>Build frames</b> to capture key screenshots</div>`;
+  const mainPlanned = (b.planned || []).filter((p) => !p.setup);
+  const setupPlanned = (b.planned || []).filter((p) => p.setup);
+  const plannedHtml = mainPlanned.length
+    ? `<ul class="planned">${mainPlanned.map((p) => `<li>${esc(p.summary)}${p.at ? `<span class="at">@ “${esc(p.at)}”</span>` : ""}</li>`).join("")}</ul>`
+    : "";
+  const setupHtml = setupPlanned.length
+    ? `<details class="more"><summary>Setup actions (${setupPlanned.length})</summary><ul class="planned">${setupPlanned.map((p) => `<li class="setup">${esc(p.summary)}</li>`).join("")}</ul></details>`
+    : "";
 
-  card.innerHTML = `
-    <div>
+  const leftCol = isScript ? `
+      ${sbGrid}
+      <div class="row" style="margin-top:8px;justify-content:space-between">
+        <div class="row">
+          <span class="pill">${sbFrames.length} frame(s)</span>
+          ${b.sb_stale ? '<span class="pill warn">script/actions changed — rebuild frames</span>' : ""}
+        </div>
+        <button class="btn btn-accent" data-rebuild>${sbFrames.length ? "⟳ Rebuild frames" : "🖼 Build frames"}</button>
+      </div>
+      ${jobHtml}
+      ${plannedHtml}
+      ${setupHtml}` : `
       ${media}
       ${mediaUrl ? '<canvas class="wave" data-wave title="Click to seek"></canvas>' : ""}
-      ${isVoice ? `<div class="cphead" style="margin-top:8px"><span class="hint">Narration</span>${cpBtn("textarea.narr", "Copy narration")}</div>
-        <textarea class="narr" spellcheck="true" style="margin-top:2px">${esc(b.narration)}</textarea>
-        <div class="row" style="margin-top:6px">
-          <button class="btn btn-accent" data-revoice disabled>Save &amp; re-voice</button>
-          ${b.voice_stale ? '<span class="pill warn">narration edited, not re-voiced yet</span>' : ""}
-          <span class="pill">${esc(b.word_timing || "no timing")}</span>
+      ${isVoice ? `<div class="row" style="margin-top:8px;justify-content:space-between">
+          <button class="btn ghost sm" data-edit-narr>✎ Edit narration</button>
+          <div class="row">${b.voice_stale ? '<span class="pill warn">narration edited, not re-voiced yet</span>' : ""}
+          <span class="pill">${esc(b.word_timing || "no timing")}</span>${cpBtn("textarea.narr", "Copy narration")}</div></div>
+        <div class="narr-edit" ${b.voice_stale ? "" : "hidden"}>
+          <textarea class="narr" spellcheck="true" style="margin-top:6px">${esc(b.narration)}</textarea>
+          <div class="row" style="margin-top:6px"><button class="btn btn-accent" data-revoice disabled>Save &amp; re-voice</button>
+          <span class="hint" style="margin:0">Re-voicing an approved beat sends voice and picture back to pending</span></div>
         </div>`
       : `<div class="row" style="margin-top:6px;justify-content:space-between">
           <div class="row"><button class="btn" data-rate="0.75">0.75×</button><button class="btn active" data-rate="1">1×</button>
           <button class="btn" data-rate="1.5">1.5×</button><button class="btn" data-loop>Loop</button></div>
           <button class="btn btn-accent" data-rebuild>⟳ Rebuild draft</button></div>`}
       ${jobHtml}
-      <div class="words">${words}</div>
-    </div>
+      <div class="words">${words}</div>`;
+
+  const durLabel = isScript ? `~${(b.est_duration || 0).toFixed(1)}s` : `${b.duration.toFixed(1)}s`;
+  const cueText = b.script_cue || b.director_note;
+
+  card.innerHTML = `
+    <div>${leftCol}</div>
     <div>
       <div class="head">
         <h3 class="title">${String(b.index).padStart(2, "0")}. ${esc(b.title)}${cpText(b.id, "Copy beat id")}</h3>
-        <div class="row"><span class="pill">${esc(b.id)}</span><span class="pill">${b.duration.toFixed(1)}s</span>
-          ${isVoice ? "" : `<span class="pill">${quality}</span>`}<span class="pill ${st}">${st.toUpperCase()}</span></div>
+        <div class="row">${stageDots(b)}<span class="pill">${esc(b.id)}</span><span class="pill">${durLabel}</span>
+          ${(isVoice || isScript) ? "" : `<span class="pill">${quality}</span>`}<span class="pill ${st}">${st.toUpperCase()}</span></div>
       </div>
-      ${!isVoice && b.director_note ? `<p class="director">🎬 <span data-director>${esc(b.director_note)}</span>${cpBtn("[data-director]", "Copy director note")}</p>` : ""}
-      ${!isVoice ? `<div class="narration"><div class="cphead"><span data-narr>${esc(b.narration)}</span>${cpBtn("[data-narr]", "Copy narration")}</div></div>` : ""}
+      ${!isVoice && cueText ? `<p class="director">🎬 <span data-director>${esc(cueText)}</span>${cpBtn("[data-director]", "Copy stage direction")}</p>` : ""}
+      ${isScript ? `<div class="cphead" style="margin-top:4px"><span class="hint">Spoken script</span>${cpBtn("textarea.narr", "Copy script")}</div>
+        <textarea class="narr" spellcheck="true" style="margin-top:2px;margin-bottom:6px">${esc(b.narration)}</textarea>
+        <div class="row" style="margin-bottom:10px">
+          <button class="btn btn-accent" data-save-script disabled>Save script</button>
+          <span class="hint" style="margin:0">Saves to <code>script.md</code> without running TTS</span>
+        </div>`
+      : !isVoice ? `<div class="narration"><div class="cphead"><span data-narr>${esc(b.narration)}</span>${cpBtn("[data-narr]", "Copy narration")}</div></div>` : ""}
+      ${earlierWarning(b)}
       <div class="row">
-        <button class="btn btn-approve ${st === "approved" ? "active" : ""}" data-status="approved" ${open ? `disabled title="${open} open note(s)"` : ""}>✓ Approve</button>
+        <button class="btn btn-approve ${st === "approved" ? "active" : open ? "" : "cta"}" data-status="approved" ${open ? `disabled title="${open} open note(s)"` : `title="Approve (A)"`}>✓ Approve</button>
         <button class="btn btn-changes ${st === "changes" ? "active" : ""}" data-status="changes">✎ Changes</button>
         <button class="btn btn-pending ${st === "pending" ? "active" : ""}" data-status="pending">○ Pending</button>
+        ${st === "approved" ? `<button class="btn ghost sm" data-fold title="Fold this approved beat (E)">Fold ▴</button>` : ""}
       </div>
-      <ul class="notes">${items.map(noteHtml).join("")}</ul>
+      <ul class="notes">${items.filter((it) => it.state !== "done").map(noteHtml).join("")}</ul>
+      ${items.some((it) => it.state === "done") ? `<details class="more resolved"><summary>${items.filter((it) => it.state === "done").length} resolved note(s)</summary>
+        <ul class="notes">${items.filter((it) => it.state === "done").map(noteHtml).join("")}</ul></details>` : ""}
       <div class="addnote">
+        ${S.note_types.map((t) => `<button class="btn kind ntype ${t === "question" ? "q" : ""} ${t === "fix" ? "active" : ""}" data-type="${t}" title="${TYPE_HELP[t]}">${TYPE_LABEL[t]}</button>`).join("")}
+        <button class="btn kind ntype" data-whole title="The note is about the whole beat, not one moment">⟷ Whole beat</button>
         <span class="stamp" data-stamp>@0:00.0</span>
-        ${kinds.map((k, i) => `<button class="btn kind ${i === 0 ? "active" : ""}" data-kind="${k}">${k}</button>`).join("")}
-        <input type="text" placeholder="Note… (Enter to add)" data-noteinput />
+        <select data-kindsel title="Area">${kinds.map((k) => `<option value="${k}">${k}</option>`).join("")}</select>
+        <input type="text" placeholder="${TYPE_PLACEHOLDER.fix}" data-noteinput />
       </div>
+      <div class="suggest" data-suggest></div>
       <details class="more"><summary>Freeform notes${b.notes ? " ●" : ""}${cpBtn("[data-free]", "Copy freeform notes")}</summary><textarea data-free>${esc(b.notes)}</textarea></details>
       ${!isVoice && b.actions.length ? `<details class="more"><summary>Action timeline (${b.actions.length})${cpBtn("[data-actions]", "Copy action timeline")}</summary><ul data-actions>${
         b.actions.map((a) => `<li>${a.start_s.toFixed(2)}–${a.end_s.toFixed(2)}s ${esc(a.type)} ${esc(a.detail || "")}</li>`).join("")}</ul></details>` : ""}
@@ -839,20 +1375,38 @@ function buildCard(b, idx, job) {
   if (loop) loop.addEventListener("click", () => { if (m) { m.loop = !m.loop; loop.classList.toggle("active", m.loop); } });
 
   card.querySelectorAll("[data-status]").forEach((btn) => btn.addEventListener("click", async () => {
+    if (btn.dataset.status === "approved") { await approveBeat(b.id); return; }
     await api("/api/review", {beat_id: b.id, stage, status: btn.dataset.status}); fetchState(false);
   }));
-  card.querySelectorAll("[data-kind]").forEach((btn) => btn.addEventListener("click", () => {
-    kind = btn.dataset.kind; card.querySelectorAll("[data-kind]").forEach((x) => x.classList.toggle("active", x === btn));
-    card.querySelector("[data-noteinput]").focus();
-  }));
+  const fold = card.querySelector("[data-fold]");
+  if (fold) fold.addEventListener("click", () => { expanded.delete(stage + ":" + b.id); render(false); });
   const input = card.querySelector("[data-noteinput]");
   const stampEl = card.querySelector("[data-stamp]");
-  input.addEventListener("focus", () => { if (m) m.pause(); stampT = beatTime(); stampEl.textContent = "@" + fmt(stampT); });
+  const kindSel = card.querySelector("[data-kindsel]");
+  const wholeBtn = card.querySelector("[data-whole]");
+  const suggest = card.querySelector("[data-suggest]");
+  let ntype = "fix", whole = false;
+  kindSel.addEventListener("change", () => { kind = kindSel.value; input.focus(); });
+  card.querySelectorAll("[data-type]").forEach((btn) => btn.addEventListener("click", () => {
+    ntype = btn.dataset.type; card.querySelectorAll("[data-type]").forEach((x) => x.classList.toggle("active", x === btn));
+    input.placeholder = TYPE_PLACEHOLDER[ntype]; input.focus();
+  }));
+  const showStamp = () => (stampEl.textContent = whole ? "whole beat" : "@" + fmt(stampT));
+  wholeBtn.addEventListener("click", () => { whole = !whole; wholeBtn.classList.toggle("active", whole); showStamp(); input.focus(); });
+  input.addEventListener("focus", () => { if (m) m.pause(); if (!whole) stampT = beatTime(); showStamp(); });
+  let sgt = null;
+  input.addEventListener("input", () => { clearTimeout(sgt); sgt = setTimeout(() => (suggest.innerHTML = suggestHtml(input.value)), 150); });
+  suggest.addEventListener("click", async (ev) => {
+    const r = ev.target.closest("[data-reopen]"), g = ev.target.closest("[data-goto-note]");
+    if (r) { await api("/api/note_state", {ids: [r.dataset.reopen], state: "open"}); toastOk(`Reopened ${r.dataset.reopen}`);
+      input.value = ""; suggest.innerHTML = ""; fetchState(false); }
+    if (g) gotoNote(g.dataset.gotoNote);
+  });
   input.addEventListener("keydown", async (ev) => {
-    if (ev.key === "Escape") { input.value = ""; input.blur(); return; }
+    if (ev.key === "Escape") { input.value = ""; suggest.innerHTML = ""; input.blur(); return; }
     if (ev.key !== "Enter" || !input.value.trim()) return;
-    await api("/api/note", {beat_id: b.id, stage, kind, t: stampT, text: input.value.trim()});
-    input.value = ""; input.blur(); fetchState(false);
+    await api("/api/note", {beat_id: b.id, stage, kind, t: whole ? 0 : stampT, text: input.value.trim(), type: ntype, whole});
+    input.value = ""; suggest.innerHTML = ""; input.blur(); fetchState(false);
   });
   card.querySelectorAll("[data-note-state]").forEach((btn) => btn.addEventListener("click", async () => {
     await api("/api/note_state", {ids: [btn.dataset.id], state: btn.dataset.noteState}); fetchState(false);
@@ -861,14 +1415,28 @@ function buildCard(b, idx, job) {
   let ft = null;
   free.addEventListener("input", () => { clearTimeout(ft); ft = setTimeout(() => api("/api/review", {beat_id: b.id, stage, notes: free.value}), 400); });
 
+  const editNarr = card.querySelector("[data-edit-narr]");
+  if (editNarr) editNarr.addEventListener("click", () => {
+    const box = card.querySelector(".narr-edit"); box.hidden = !box.hidden;
+    if (!box.hidden) box.querySelector("textarea").focus();
+  });
   const narr = card.querySelector("textarea.narr");
   const revoice = card.querySelector("[data-revoice]");
-  if (narr) {
+  const saveScript = card.querySelector("[data-save-script]");
+  if (narr && revoice) {
     narr.addEventListener("input", () => (revoice.disabled = narr.value.trim() === b.narration.trim()));
     revoice.addEventListener("click", async () => {
       revoice.disabled = true;
       await api("/api/narration", {beat_id: b.id, text: narr.value});
       narr.blur(); pollNow();
+    });
+  }
+  if (narr && saveScript) {
+    narr.addEventListener("input", () => (saveScript.disabled = narr.value.trim() === b.narration.trim()));
+    saveScript.addEventListener("click", async () => {
+      saveScript.disabled = true;
+      await api("/api/narration", {beat_id: b.id, text: narr.value, revoice: false});
+      narr.blur(); await fetchState(false);
     });
   }
   const rebuild = card.querySelector("[data-rebuild]");
@@ -1000,6 +1568,8 @@ let pubDirty = false;
 let pubSig = "";
 
 function checkJob() { return [...JOBS].reverse().find((j) => j.kind === "check"); }
+function ytAuthJob() { return [...JOBS].reverse().find((j) => j.kind === "yt_auth"); }
+function ytUploadJob() { return [...JOBS].reverse().find((j) => j.kind === "yt_upload"); }
 
 function checkBlocks(C) {
   if (!S.final_url) return "No final cut yet";
@@ -1031,6 +1601,81 @@ function checkHtml(C) {
   </div>`;
 }
 
+function ytUploadHtml(P) {
+  const auth = P.youtube_auth || {};
+  const aj = ytAuthJob(), aBusy = aj && (aj.state === "queued" || aj.state === "running");
+  const uj = ytUploadJob(), uBusy = uj && (uj.state === "queued" || uj.state === "running");
+  const blocked = checkBlocks(P.check);
+  const up = P.upload;
+  const badge = !auth.has_client_secrets ? '<span class="pill">setup needed</span>'
+    : !auth.ready ? '<span class="pill warn">not connected</span>'
+    : '<span class="pill approved">connected</span>';
+  let body = "";
+  if (!auth.has_client_secrets) {
+    body = `<p class="hint" style="margin-top:8px">One-time setup: in <b>Google Cloud Console</b> enable <b>YouTube Data API v3</b>,
+        create an <b>OAuth Client ID (Desktop app)</b>, and paste the JSON below (saved locally under <code>build/tutorials/_youtube/</code>).</p>
+      <textarea data-yt-json placeholder='{"installed":{"client_id":"…","client_secret":"…"}}' style="min-height:84px;font-family:var(--mono);font-size:.76rem;margin-top:6px"></textarea>
+      <div class="row" style="margin-top:6px"><button class="btn btn-accent" data-yt-save>Save credentials</button></div>`;
+  } else if (!auth.ready) {
+    const pUrl = auth.pending_auth_url || "";
+    body = `<p class="hint" style="margin-top:8px">Credentials saved. Authorize your YouTube channel once:</p>
+      <div class="row" style="margin-top:6px">
+        <button class="btn btn-accent" data-yt-auth ${aBusy ? "disabled" : ""}>${aBusy ? "⟳ Waiting for Google sign-in…" : "🔑 Connect YouTube account"}</button>
+      </div>
+      ${pUrl ? `<div style="margin-top:8px;padding:8px;background:#12151d;border:1px solid var(--border);border-radius:8px">
+          <div class="cphead"><span class="hint" style="margin:0">Paste this link into any browser to sign in:</span>
+            <span>${cpBtn("[data-yt-auth-url]", "Copy sign-in link")} <a class="ytlink" href="${esc(pUrl)}" target="_blank" rel="noopener" style="margin-left:6px;font-size:.78rem">Open ↗</a></span></div>
+          <input type="text" readonly data-yt-auth-url value="${esc(pUrl)}" style="margin-top:4px;font-family:var(--mono);font-size:.74rem" />
+        </div>` : ""}
+      ${aj && aj.state === "failed" ? `<div class="job failed">✗ ${esc(aj.log)}</div>` : ""}`;
+  } else {
+    const defs = auth.defaults || {language: "en-AU", playlist: ""};
+    const langOpts = [["en-AU", "English (Australia)"], ["en-US", "English (US)"], ["en-GB", "English (UK)"], ["en", "English"]];
+    if (defs.language && !langOpts.some(([c]) => c === defs.language)) langOpts.unshift([defs.language, defs.language]);
+    body = `<div class="row" style="margin-top:8px;justify-content:space-between">
+        <div class="row">
+          <select data-yt-privacy title="Visibility">
+            <option value="unlisted" selected>Unlisted</option>
+            <option value="private">Private</option>
+            <option value="public">Public</option>
+          </select>
+          <select data-yt-lang title="Video &amp; captions language">
+            ${langOpts.map(([code, lbl]) => `<option value="${esc(code)}" ${code === (defs.language || "en-AU") ? "selected" : ""}>${esc(lbl)}</option>`).join("")}
+          </select>
+          <label style="margin:0;text-transform:none;font-weight:400;display:flex;gap:4px;align-items:center"><input type="checkbox" data-yt-thumb checked /> Thumbnail</label>
+          <label style="margin:0;text-transform:none;font-weight:400;display:flex;gap:4px;align-items:center"><input type="checkbox" data-yt-cap checked /> Captions (.srt)</label>
+        </div>
+        <button class="btn" data-yt-disconnect title="Remove saved YouTube token">Disconnect</button>
+      </div>
+      <div style="margin-top:6px">
+        <input type="text" data-yt-playlist placeholder="Playlist URL or ID (optional, e.g. https://www.youtube.com/playlist?list=PL…)" value="${esc(defs.playlist || "")}" />
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn btn-accent" data-yt-upload ${uBusy || blocked ? "disabled" : ""}
+          ${blocked ? `title="${esc(blocked)}"` : ""}>${uBusy ? "⟳ Uploading to YouTube…" : up ? "🚀 Upload new version" : "🚀 Upload to YouTube"}</button>
+        ${blocked ? `<span class="hint" style="margin:0">${esc(blocked)}</span>` : ""}
+      </div>
+      ${uj && uj.state === "failed" ? `<div class="job failed">✗ ${esc(uj.log)}</div>` : ""}`;
+  }
+  const rec = up ? `<div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:.82rem">
+      <div class="row" style="justify-content:space-between">
+        <span><span class="pill approved">${esc(up.privacy.toUpperCase())}</span>
+          <a class="ytlink" href="${esc(up.url)}" target="_blank" rel="noopener">${esc(up.url)}</a>
+          ${cpText(up.url, "Copy YouTube URL")}</span>
+        <span>
+          ${up.playlist_url && up.playlist_added ? `<a class="ytlink" href="${esc(up.playlist_url)}" target="_blank" rel="noopener" style="margin-right:10px">Playlist ↗</a>` : ""}
+          <a class="ytlink" href="${esc(up.studio_url)}" target="_blank" rel="noopener">YouTube Studio ↗</a>
+        </span>
+      </div>
+      <div class="hint">Uploaded ${esc(up.uploaded_at)} · Language: ${esc(up.language || "en-AU")} · Thumbnail: ${up.thumbnail_uploaded ? "✓" : "—"} · Captions: ${up.captions_uploaded ? "✓" : "—"}</div>
+      ${(up.warnings || []).map((w) => `<div class="hint" style="color:var(--amber)">! ${esc(w)}</div>`).join("")}
+    </div>` : "";
+  return `<div class="check">
+    <div class="cphead"><h4>📺 Upload to YouTube ${badge}</h4></div>
+    ${body}${rec}
+  </div>`;
+}
+
 function countClass(n, ideal, max) { return n > max ? "bad" : (ideal && n > ideal) ? "warn" : "ok"; }
 
 function buildPublish(P) {
@@ -1039,6 +1684,10 @@ function buildPublish(P) {
   el.className = `pub st-${P.status}`;
   el.dataset.cpScope = "";
   const L = P.limits;
+  const pubItems = P.items || [];
+  const pubOpen = pubItems.filter((it) => it.state === "open").length;
+  const pubKinds = S.note_kinds.publish || ["video", "thumbnail", "metadata", "audio"];
+  const approveBlock = checkBlocks(P.check) || (pubOpen ? `${pubOpen} open publish note(s)` : "");
   el.innerHTML = `
     <div>
       ${P.thumbnail_url ? `<img class="thumb" src="${P.thumbnail_url}" alt="Thumbnail" />` : '<div class="nomedia">No thumbnail yet: run render</div>'}
@@ -1046,13 +1695,22 @@ function buildPublish(P) {
                     : '<div class="nomedia">No final cut yet: run render</div>'}
       <div class="row" style="margin-top:8px">
         <button class="btn btn-approve ${P.status === "approved" ? "active" : ""}" data-pub-status="approved"
-          ${checkBlocks(P.check) ? `disabled title="${esc(checkBlocks(P.check))}"` : ""}>✓ Approve</button>
+          ${approveBlock ? `disabled title="${esc(approveBlock)}"` : ""}>✓ Approve</button>
         <button class="btn btn-changes ${P.status === "changes" ? "active" : ""}" data-pub-status="changes">✎ Changes</button>
         <button class="btn btn-pending ${P.status === "pending" ? "active" : ""}" data-pub-status="pending">○ Pending</button>
         <span class="pill ${P.status}">${P.status.toUpperCase()}</span>
+        <button class="btn btn-accent" data-pub-copy-notes title="Copy open notes as text to paste into chat">Copy open notes</button>
       </div>
       <p class="hint">Length ${fmt(P.total_duration)} · saved to <code>youtube.md</code> too</p>
+      <ul class="notes">${pubItems.map(noteHtml).join("")}</ul>
+      <div class="addnote">
+        <span class="stamp" data-pub-stamp>@0:00.0</span>
+        ${pubKinds.map((k, i) => `<button class="btn kind ${i === 0 ? "active" : ""}" data-pub-kind="${k}">${k}</button>`).join("")}
+        <input type="text" placeholder="Feedback on final cut, thumbnail, or metadata… (Enter to add)" data-pub-noteinput />
+      </div>
+      <details class="more"><summary>Freeform notes${P.notes ? " ●" : ""}${cpBtn("[data-pub-free]", "Copy freeform notes")}</summary><textarea data-pub-free>${esc(P.notes || "")}</textarea></details>
       ${checkHtml(P.check)}
+      ${ytUploadHtml(P)}
       <label>Pinned comment ${cpBtn('[data-f="pinned"]', "Copy pinned comment")}</label>
       <input type="text" data-f="pinned" value="${esc(P.pinned)}" />
       <label>Tags <span class="count" data-count="tags"></span></label>
@@ -1117,16 +1775,83 @@ function buildPublish(P) {
   });
   el.querySelectorAll("[data-pub-status]").forEach((btn) => btn.addEventListener("click", async () => {
     if (pubDirty && !confirm("You have unsaved changes. Change the status anyway?")) return;
+    btn.blur();
     await api("/api/publish_status", {status: btn.dataset.pubStatus}); pubDirty = false; fetchState(true);
   }));
+  let pubStampT = 0, pubKind = pubKinds[0];
+  const pubInput = el.querySelector("[data-pub-noteinput]");
+  const pubStampEl = el.querySelector("[data-pub-stamp]");
+  const pv = el.querySelector("video"), pw = el.querySelector("[data-pubwave]");
+  el.querySelectorAll("[data-pub-kind]").forEach((btn) => btn.addEventListener("click", () => {
+    pubKind = btn.dataset.pubKind;
+    el.querySelectorAll("[data-pub-kind]").forEach((x) => x.classList.toggle("active", x === btn));
+    pubInput.focus();
+  }));
+  pubInput.addEventListener("focus", () => {
+    if (pv) pv.pause();
+    pubStampT = pv ? pv.currentTime : 0;
+    pubStampEl.textContent = "@" + fmt(pubStampT);
+  });
+  pubInput.addEventListener("keydown", async (ev) => {
+    if (ev.key === "Escape") { pubInput.value = ""; pubInput.blur(); return; }
+    if (ev.key !== "Enter" || !pubInput.value.trim()) return;
+    await api("/api/note", {beat_id: "publish", stage: "publish", kind: pubKind, t: pubStampT, text: pubInput.value.trim()});
+    pubInput.value = ""; pubInput.blur(); fetchState(false);
+  });
+  el.querySelectorAll("[data-ts]").forEach((x) => x.addEventListener("click", () => {
+    if (!pv) return;
+    pv.currentTime = Math.max(0, parseFloat(x.dataset.ts)); pv.play().catch(() => {});
+  }));
+  el.querySelectorAll("[data-note-state]").forEach((btn) => btn.addEventListener("click", async () => {
+    btn.blur();
+    await api("/api/note_state", {ids: [btn.dataset.id], state: btn.dataset.noteState}); fetchState(false);
+  }));
+  const pubCopyNotes = el.querySelector("[data-pub-copy-notes]");
+  if (pubCopyNotes) pubCopyNotes.addEventListener("click", async () => {
+    document.getElementById("copyNotes").click();
+    pubCopyNotes.textContent = "Copied!"; setTimeout(() => (pubCopyNotes.textContent = "Copy open notes"), 1400);
+  });
+  const pubFree = el.querySelector("[data-pub-free]");
+  let pubFt = null;
+  pubFree.addEventListener("input", () => {
+    clearTimeout(pubFt);
+    pubFt = setTimeout(() => api("/api/publish_status", {notes: pubFree.value}), 400);
+  });
   const runChk = el.querySelector("[data-run-check]");
   if (runChk) runChk.addEventListener("click", async () => { runChk.disabled = true; await api("/api/upload_check", {}); pollNow(); });
+  const ytSave = el.querySelector("[data-yt-save]");
+  if (ytSave) ytSave.addEventListener("click", async () => {
+    const raw = el.querySelector("[data-yt-json]").value.trim();
+    if (!raw) return toast("Paste your Google OAuth client_secret.json first");
+    ytSave.disabled = true;
+    try { await api("/api/youtube_credentials", {json: raw}); toastOk("Saved YouTube OAuth credentials"); fetchState(true); }
+    catch (e) { ytSave.disabled = false; }
+  });
+  const ytAuth = el.querySelector("[data-yt-auth]");
+  if (ytAuth) ytAuth.addEventListener("click", async () => { ytAuth.disabled = true; await api("/api/youtube_auth", {}); pollNow(); setTimeout(() => fetchState(false), 600); });
+  const ytDisc = el.querySelector("[data-yt-disconnect]");
+  if (ytDisc) ytDisc.addEventListener("click", async () => { await api("/api/youtube_auth", {disconnect: true}); toastOk("Disconnected YouTube"); fetchState(true); });
+  const ytUp = el.querySelector("[data-yt-upload]");
+  if (ytUp) ytUp.addEventListener("click", async () => {
+    if (pubDirty && !confirm("You have unsaved title/description changes. Upload anyway?")) return;
+    ytUp.disabled = true;
+    await api("/api/youtube_upload", {
+      privacy: el.querySelector("[data-yt-privacy]").value,
+      language: el.querySelector("[data-yt-lang]").value,
+      playlist: el.querySelector("[data-yt-playlist]").value.trim(),
+      thumbnail: el.querySelector("[data-yt-thumb]").checked,
+      captions: el.querySelector("[data-yt-cap]").checked,
+    });
+    pollNow();
+  });
   el.querySelectorAll("[data-seek]").forEach((x) => x.addEventListener("click", () => {
     const v = el.querySelector("video"); if (!v) return;
     v.currentTime = Math.max(0, parseFloat(x.dataset.seek) - 1.0); v.play().catch(() => {}); v.scrollIntoView({behavior: "smooth", block: "center"});
   }));
-  const pv = el.querySelector("video"), pw = el.querySelector("[data-pubwave]");
-  if (pv && pw) attachWave(pw, pv, S.final_url, {marks: chapterMarks()});
+  if (pv && pw) attachWave(pw, pv, S.final_url, {
+    marks: chapterMarks(),
+    notes: pubItems.filter((it) => it.state !== "done").map((it) => ({t: it.t, label: `${it.id} ${it.kind}: ${it.text}`})),
+  });
   update();
   return el;
 }
@@ -1137,20 +1862,242 @@ function toastOk(msg) {
   toast(msg); setTimeout(() => { el.style.background = el.style.borderColor = el.style.color = ""; }, 4000);
 }
 
+function noteLine(it) {
+  return `${it.id} [${noteWhen(it)}] ${it.type && it.type !== "fix" ? it.type.toUpperCase() + " " : ""}${it.stage}/${it.kind} (${it.state}): ${it.text}`;
+}
 function noteHtml(it) {
+  const q = it.type === "question";
   const acts = it.state === "done"
     ? `<button class="btn" data-note-state="open" data-id="${it.id}">reopen</button>`
     : it.state === "fixed"
-      ? `<button class="btn" data-note-state="done" data-id="${it.id}" title="The fix works">✓ ok</button><button class="btn" data-note-state="open" data-id="${it.id}" title="Not fixed yet">✗ reopen</button>`
+      ? `<button class="btn" data-note-state="done" data-id="${it.id}" title="${q ? "The answer is enough" : "The fix works"}">✓ ${q ? "Thanks" : "Works"}</button><button class="btn" data-note-state="open" data-id="${it.id}" title="Send it back to the agent">✗ ${q ? "Not answered" : "Still wrong"}</button>`
       : `<button class="btn" data-note-state="done" data-id="${it.id}" title="Drop this note">dismiss</button>`;
-  const line = `${it.id} [${fmt(it.t)}] ${it.stage}/${it.kind} (${it.state}): ${it.text}` +
+  const rule = `<button class="btn" data-rule="${it.id}" title="Make this a house rule: the agent applies it to every beat and every episode">📌 Rule</button>`;
+  const line = noteLine(it) +
     (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    fix: ${it.fix}` : "");
-  return `<li class="note ${it.state}"><span class="acts">${cpText(line, "Copy this note")}${acts}</span>
-    <span class="ts" data-ts="${it.t}">${fmt(it.t)}</span><span class="pill">${esc(it.kind)}</span>
-    <span class="pill ${it.state === "open" ? "changes" : it.state === "fixed" ? "rebuilt" : ""}">${it.state}</span> ${esc(it.text)}
+  const statePill = it.state === "open" ? `<span class="pill changes">${q ? "waiting for answer" : "open"}</span>`
+    : it.state === "fixed" ? `<span class="pill rebuilt">${q ? "answered" : "fixed · check it"}</span>` : `<span class="pill">done</span>`;
+  const reply = it.state === "fixed"
+    ? (it.fix ? `<div class="reply"><b>${q ? "Answer" : "Agent's fix"}:</b> ${esc(it.fix.replace(/^answer:\s*/i, ""))}</div>`
+              : `<div class="reply none">Marked fixed without saying what changed</div>`)
+    : it.fix ? `<div class="fix ${it.state === "open" ? "prev" : ""}">${it.state === "open" ? "Previous fix didn't work: " : (q ? "answer: " : "fix: ")}${esc(it.fix)}</div>` : "";
+  return `<li class="note ${it.state} ${q ? "q" : ""}" data-note-id="${it.id}"><span class="acts">${cpText(line, "Copy this note")}${acts}${rule}</span>
+    ${it.whole ? `<span class="ts beat" title="About the whole beat">beat</span>` : `<span class="ts" data-ts="${it.t}">${fmt(it.t)}</span>`}
+    ${q ? `<span class="pill q">? question</span>` : it.type === "change" ? `<span class="pill chg">change</span>` : ""}<span class="pill dim">${esc(it.kind)}</span>
+    ${statePill} ${esc(it.text)}
     ${it.said ? `<div class="ctx">“${esc(it.said)}”${it.doing ? " · " + esc(it.doing) : ""}</div>` : ""}
-    ${it.fix ? `<div class="fix">fix: ${esc(it.fix)}</div>` : ""}</li>`;
+    ${reply}</li>`;
 }
+
+// ---- Focus, folding and keyboard ----------------------------------------------------------------
+let focusId = null;
+const expanded = new Set();     // "stage:beat" approved beats the reviewer opened
+function isCompact(b) { return stage !== "publish" && statusOf(b) === "approved" && filter !== "approved" && !expanded.has(stage + ":" + b.id); }
+function buildCompact(b, idx) {
+  const card = document.createElement("section");
+  card.className = "card compact st-approved";
+  card.dataset.card = b.id;
+  const items = b.items.filter((it) => it.stage === stage);
+  const dur = stage === "script" ? `~${(b.est_duration || 0).toFixed(1)}s` : `${b.duration.toFixed(1)}s`;
+  card.innerHTML = `<span class="ok">✓</span><span class="idx">${String(b.index).padStart(2, "0")}</span>
+    <span class="ttl">${esc(b.title)}</span>${stageDots(b)}<span class="pill">${dur}</span>
+    ${items.length ? `<span class="muted">${items.length} note${items.length > 1 ? "s" : ""} resolved</span>` : ""}
+    <button class="btn ghost sm" title="Open (E)">Open ▾</button>`;
+  card.addEventListener("click", () => { expanded.add(stage + ":" + b.id); focusId = b.id; render(false); });
+  return card;
+}
+function visibleBeats() { return S.beats.filter((b) => { const c = document.querySelector(`[data-card="${b.id}"]`); return c && c.style.display !== "none"; }); }
+function focusBeat(id, scroll) {
+  focusId = id;
+  document.querySelectorAll(".card.focus").forEach((c) => c.classList.remove("focus"));
+  const c = id && document.querySelector(`[data-card="${id}"]`);
+  if (!c) return;
+  c.classList.add("focus");
+  if (scroll) c.scrollIntoView({behavior: "smooth", block: "start"});
+}
+function nextToReview(afterId) {
+  const i = S.beats.findIndex((b) => b.id === afterId);
+  const order = [...S.beats.slice(i + 1), ...S.beats.slice(0, Math.max(0, i))];
+  return order.find((b) => statusOf(b) !== "approved" && visible(b));
+}
+async function approveBeat(id) {
+  await api("/api/review", {beat_id: id, stage, status: "approved"});
+  expanded.delete(stage + ":" + id);
+  await fetchState(false);
+  const nxt = nextToReview(id);
+  toastOk(nxt ? `✓ Approved · next: ${nxt.id}` : `✓ Approved · every beat is approved for ${stage}`);
+  if (nxt) setTimeout(() => focusBeat(nxt.id, true), 50);
+}
+const keysModal = document.getElementById("keysModal");
+document.getElementById("keysBtn").addEventListener("click", () => keysModal.classList.add("open"));
+keysModal.addEventListener("click", () => keysModal.classList.remove("open"));
+document.addEventListener("keydown", (ev) => {
+  const tag = (ev.target.tagName || "").toLowerCase();
+  if (ev.ctrlKey || ev.metaKey || ev.altKey || ["input", "textarea", "select"].includes(tag) || ev.target.isContentEditable) return;
+  if (ev.key === "Escape") { keysModal.classList.remove("open"); return; }
+  if (ev.key === "?") { keysModal.classList.toggle("open"); return; }
+  const stageKey = {"1": "script", "2": "voice", "3": "picture", "4": "publish"}[ev.key];
+  if (stageKey) { stage = stageKey; localStorage.setItem("rs-stage", stage); render(true); return; }
+  if (!S || stage === "publish") return;
+  const beats = visibleBeats();
+  if (!beats.length) return;
+  let i = beats.findIndex((b) => b.id === focusId);
+  const card = focusId && document.querySelector(`[data-card="${focusId}"]`);
+  const m = card && card.querySelector(".media");
+  const k = ev.key.toLowerCase();
+  if (k === "j" || k === "k") {
+    i = i < 0 ? 0 : Math.min(beats.length - 1, Math.max(0, i + (k === "j" ? 1 : -1)));
+    focusBeat(beats[i].id, true); ev.preventDefault();
+  } else if (ev.key === " " && m) {
+    ev.preventDefault(); m.paused ? m.play().catch(() => {}) : m.pause();
+  } else if ((ev.key === "ArrowLeft" || ev.key === "ArrowRight") && m) {
+    ev.preventDefault(); m.currentTime = Math.max(0, m.currentTime + (ev.key === "ArrowLeft" ? -2 : 2));
+  } else if ((ev.key === "," || ev.key === ".") && m) {
+    ev.preventDefault(); m.pause(); m.currentTime = Math.max(0, m.currentTime + (ev.key === "," ? -1 / 30 : 1 / 30));
+  } else if (k === "n" && focusId) {
+    ev.preventDefault();
+    const b = S.beats.find((x) => x.id === focusId);
+    if (b && isCompact(b)) { expanded.add(stage + ":" + b.id); render(false); }
+    const inp = document.querySelector(`[data-card="${focusId}"] [data-noteinput]`);
+    if (inp) inp.focus();
+  } else if (k === "a" && focusId) {
+    const b = S.beats.find((x) => x.id === focusId);
+    if (!b || statusOf(b) === "approved") return;
+    if (b.items.some((it) => it.stage === stage && it.state === "open")) { toast("This beat still has open notes"); return; }
+    approveBeat(focusId);
+  } else if (k === "e" && focusId) {
+    const key = stage + ":" + focusId;
+    expanded.has(key) ? expanded.delete(key) : expanded.add(key);
+    render(false); focusBeat(focusId, false);
+  }
+});
+
+// ---- Note helpers: types, whole beat, needs-you bar, duplicates, house rules -----------------------
+const TYPE_LABEL = {fix: "Fix", change: "Change", question: "? Question"};
+const TYPE_HELP = {fix: "Something is wrong", change: "It works, but do it differently", question: "Ask the agent; it answers instead of changing things"};
+const TYPE_PLACEHOLDER = {
+  fix: "What's wrong, and what should happen instead? (Enter)",
+  change: "What should be different? (Enter)",
+  question: "What do you want to know? (Enter)",
+};
+const STAGE_ORDER = ["script", "voice", "picture"];
+const noteWhen = (it) => it.whole ? "whole beat" : fmt(it.t);
+function stageStatuses(b) { return {script: b.script_status, voice: b.voice_status, picture: b.status}; }
+function stageDots(b) {
+  const m = stageStatuses(b);
+  const icon = {script: "📝", voice: "🎙️", picture: "🎬"};
+  const mark = {approved: "✓", changes: "✎", rebuilt: "⟳", pending: "○"};
+  return `<span class="stages">${STAGE_ORDER.map((s) => `<span class="sd ${m[s]} ${s === stage ? "cur" : ""}" title="${s[0].toUpperCase() + s.slice(1)}: ${m[s]}">${icon[s]}<i>${mark[m[s]] || "○"}</i></span>`).join("")}</span>`;
+}
+function earlierWarning(b) {
+  const i = STAGE_ORDER.indexOf(stage);
+  if (i <= 0) return "";
+  const m = stageStatuses(b), left = STAGE_ORDER.slice(0, i).filter((s) => m[s] !== "approved");
+  const what = left.join(" and ");
+  return left.length ? `<p class="warnline">⚠ ${what[0].toUpperCase() + what.slice(1)} not approved yet: a change there redoes this stage.</p>` : "";
+}
+function allNotes() {
+  const out = [];
+  S.beats.forEach((b) => b.items.forEach((it) => out.push({...it, beat: b.id})));
+  (S.publish?.items || []).forEach((it) => out.push({...it, beat: "publish"}));
+  return out;
+}
+function renderTodo() {
+  const el = document.getElementById("todoBar");
+  const notes = allNotes().filter((it) => it.stage === stage);
+  const fixed = notes.filter((it) => it.state === "fixed");
+  const qs_ = notes.filter((it) => it.state === "open" && it.type === "question");
+  const open = notes.filter((it) => it.state === "open" && it.type !== "question");
+  const ready = S.beats.filter((b) => statusOf(b) !== "approved" && !b.items.some((it) => it.stage === stage && it.state === "open"));
+  const chips = (list) => list.map((it) => `<button class="chip" data-goto-note="${it.id}" title="${esc(it.beat + " · " + it.text)}">${it.id}</button>`).join("");
+  const grp = (color, label, body) => `<div class="grp"><span class="lbl"><span class="dot" style="background:${color}"></span>${label}</span>${body}</div>`;
+  let html = "";
+  if (fixed.length) html += grp("var(--blue)", `<b>${fixed.length} to check</b> · agent says fixed`, chips(fixed));
+  if (qs_.length) html += grp("#c084fc", `<b>${qs_.length} question${qs_.length > 1 ? "s" : ""}</b> · waiting for the agent`, chips(qs_));
+  if (open.length) html += grp("var(--amber)", `<b>${open.length} open</b> · with the agent`, chips(open));
+  if (ready.length) html += grp("var(--green)", `<b>${ready.length} ready to approve</b> · no open notes`,
+    ready.map((b) => `<button class="chip" data-goto-beat="${b.id}">${b.id}</button>`).join(""));
+  const allApproved = S.beats.every((b) => statusOf(b) === "approved");
+  if (!html) html = allApproved ? `✓ Every beat is approved for ${stage}.` : "Nothing waiting on you.";
+  el.className = "todo" + (html.startsWith("<") ? "" : " clear");
+  if (el.dataset.sig !== html) { el.innerHTML = html; el.dataset.sig = html; }
+  el.style.display = "";
+}
+function gotoNote(id) {
+  const it = allNotes().find((n) => n.id === id);
+  if (!it) return;
+  if (it.stage !== stage && it.stage !== "publish") { stage = it.stage; localStorage.setItem("rs-stage", stage); render(true); }
+  const card = document.querySelector(`[data-card="${it.beat}"]`);
+  if (!card) return;
+  card.style.display = "";
+  card.scrollIntoView({behavior: "smooth", block: "center"});
+  const li = card.querySelector(`[data-note-id="${id}"]`);
+  if (li) { li.classList.remove("flash"); void li.offsetWidth; li.classList.add("flash"); }
+  const m = card.querySelector(".media"), b = S.beats.find((x) => x.id === it.beat);
+  if (m && !it.whole) m.currentTime = Math.max(0, it.t - (stage === "voice" ? b.audio_offset : 0));
+}
+const STOP = new Set(("the and but for with this that there here when then than from into out over just also very bit make sure " +
+  "should would could can will are was were been being have has had its not dont doesnt does did you your they them what which " +
+  "where how why some more less really actually please still again").split(" "));
+function noteTokens(text) {
+  return new Set((text.toLowerCase().replace(/colour/g, "color").match(/[a-z]{3,}/g) || [])
+    .filter((w) => !STOP.has(w)).map((w) => w.replace(/(ing|ed|es|s)$/, "")));
+}
+function similarNote(text) {
+  const a = noteTokens(text);
+  if (a.size < 2) return null;
+  let best = null;
+  allNotes().forEach((it) => {
+    const b = noteTokens(it.text);
+    const shared = [...a].filter((w) => b.has(w)).length;
+    const score = shared / Math.min(a.size, b.size || 1);
+    if (shared >= 2 && score >= 0.6 && (!best || score > best.score)) best = {it, score};
+  });
+  return best && best.it;
+}
+function suggestHtml(text) {
+  const out = [];
+  const dup = similarNote(text);
+  if (dup) {
+    const where = `<b>${dup.id}</b> (${dup.beat}, ${dup.state})`;
+    out.push(dup.state === "open"
+      ? `<span class="dup">Already open: ${where} “${esc(dup.text)}”<button class="btn" data-goto-note="${dup.id}">Show</button></span>`
+      : `<span class="dup">Looks like ${where} “${esc(dup.text)}”<button class="btn" data-reopen="${dup.id}">Reopen ${dup.id} instead</button>` +
+        `<button class="btn" data-goto-note="${dup.id}">Show</button></span>`);
+  }
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  if (/\b(like this|this one|look like this)\b/i.test(text))
+    out.push(`<span class="vague">The agent can't see what “this” is: describe it, or name the beat and time it should match.</span>`);
+  else if (words && words < 5)
+    out.push(`<span class="vague">Short note: say what's wrong and what you expect, so it's fixed in one round.</span>`);
+  return out.join("");
+}
+document.addEventListener("click", async (ev) => {
+  const g = ev.target.closest("#todoBar [data-goto-note]");
+  if (g) { gotoNote(g.dataset.gotoNote); return; }
+  const gb = ev.target.closest("[data-goto-beat]");
+  if (gb) { const c = document.querySelector(`[data-card="${gb.dataset.gotoBeat}"]`); if (c) { c.style.display = ""; c.scrollIntoView({behavior: "smooth", block: "center"}); } return; }
+  const r = ev.target.closest("[data-rule]");
+  if (r) {
+    const it = allNotes().find((n) => n.id === r.dataset.rule);
+    if (!it) return;
+    const res = await api("/api/rule", {text: it.text, source: `${EP_ID} ${it.id}`});
+    if (res) { toastOk("📌 Added to house rules: the agent will apply it everywhere"); r.disabled = true; }
+  }
+});
+function mdLite(src) {
+  return esc(src).split("\n").map((l) => /^#{1,3} /.test(l) ? `<h4>${l.replace(/^#+ /, "")}</h4>` : !l.trim() ? "" :
+    `<div>${l.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*(.+?)\*/g, "<i>$1</i>").replace(/`([^`]+)`/g, "<code>$1</code>")}</div>`).join("");
+}
+const rulesModal = document.getElementById("rulesModal");
+document.getElementById("rulesBtn").addEventListener("click", async () => {
+  rulesModal.classList.add("open");
+  const d = await (await fetch("/api/rules")).json();
+  document.getElementById("rulesPath").textContent = d.path;
+  document.getElementById("rulesBody").innerHTML = d.text ? mdLite(d.text) : "No house rules yet. Use 📌 Rule on a note to add one.";
+});
+rulesModal.addEventListener("click", (ev) => { if (ev.target === rulesModal) rulesModal.classList.remove("open"); });
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") rulesModal.classList.remove("open"); });
 
 function pollNow() { clearTimeout(pollNow._t); fetch("/api/jobs").then((r) => r.json()).then((d) => { JOBS = d.jobs; render(false); }); }
 
@@ -1166,11 +2113,48 @@ document.getElementById("autoAdv").addEventListener("click", (ev) => {
   autoAdv = !autoAdv; ev.target.textContent = `Auto-advance: ${autoAdv ? "On" : "Off"}`; ev.target.classList.toggle("active", autoAdv);
 });
 document.getElementById("refresh").addEventListener("click", () => fetchState(true));
+document.getElementById("buildAllFrames").addEventListener("click", async () => {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  await api("/api/rebuild", {stage: "script", beat_id: ""}); pollNow();
+});
+document.getElementById("nextStageBtn").addEventListener("click", async () => {
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  const btn = document.getElementById("nextStageBtn");
+  btn.disabled = true;
+  try {
+    const res = await api("/api/next_stage", {stage});
+    toastOk("Started next stage: " + res.next_stage);
+    stage = res.next_stage;
+    localStorage.setItem("rs-stage", stage);
+    const u = new URL(location.href);
+    u.searchParams.set("stage", stage);
+    history.replaceState(null, "", u);
+    render(true);
+    pollNow();
+  } catch (err) {
+    btn.disabled = false;
+  }
+});
+const lb = document.getElementById("lightbox");
+document.addEventListener("click", (ev) => {
+  const img = ev.target.closest("[data-zoom]");
+  if (!img) return;
+  lb.querySelector("img").src = img.dataset.zoom;
+  lb.querySelector(".lb-cap").textContent = img.dataset.zoomCap || "";
+  lb.classList.add("open");
+});
+lb.addEventListener("click", () => lb.classList.remove("open"));
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") lb.classList.remove("open"); });
 document.getElementById("copyNotes").addEventListener("click", async (ev) => {
   const lines = [];
-  S.beats.forEach((b) => b.items.filter((it) => it.state !== "done").forEach((it) =>
-    lines.push(`- ${b.id} ${it.id} [${fmt(it.t)}] ${it.stage}/${it.kind} (${it.state}): ${it.text}`)));
-  await copyText(lines.length ? lines.join("\n") : "No open notes.");
+  S.beats.forEach((b) => b.items.filter((it) => it.state === "open").forEach((it) =>
+    lines.push(`- ${b.id} ${noteLine(it)}` +
+      (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    last fix: ${it.fix}` : ""))));
+  (S.publish && S.publish.items || []).filter((it) => it.state === "open").forEach((it) =>
+    lines.push(`- publish ${noteLine(it)}`));
+  const head = `Open review notes for ${S.episode.id}. Follow docs/tutorials/review_rules.md; reply per note: ` +
+    `notes ${S.episode.id} --fixed n3="what changed; check b02 4.1s". A question gets an answer, not a fix.`;
+  await copyText(lines.length ? [head, ...lines].join("\n") : "No open notes.");
   ev.target.textContent = "Copied!"; setTimeout(() => (ev.target.textContent = "Copy open notes"), 1400);
 });
 
@@ -1283,6 +2267,10 @@ def make_review_handler(
                 self.wfile.write(body)
                 return
 
+            if route == "/api/rules":
+                self._send_json({"text": read_rules(), "path": str(RULES_PATH)})
+                return
+
             if route == "/api/state":
                 state = build_review_state(ep_id_or_slug, out_root=out_root)
                 self._send_json(state)
@@ -1392,12 +2380,16 @@ def make_review_handler(
                 elif route == "/api/note":
                     result = {"item": add_note(
                         cur_ep,
-                        str(payload["beat_id"]),
+                        str(payload.get("beat_id", "publish")),
                         stage=str(payload["stage"]),
                         kind=str(payload["kind"]),
                         t=float(payload.get("t", 0.0)),
                         text=str(payload.get("text", "")),
+                        note_type=str(payload.get("type", "fix")),
+                        whole=bool(payload.get("whole", False)),
                     )}
+                elif route == "/api/rule":
+                    result = {"line": add_rule(str(payload.get("text", "")), source=str(payload.get("source", "")))}
                 elif route == "/api/note_state":
                     result = {"items": set_note_state(cur_ep, [str(x) for x in payload["ids"]], str(payload["state"]))}
                 elif route == "/api/narration":
@@ -1405,21 +2397,94 @@ def make_review_handler(
                     if beat_id not in {b.id for b in cur_ep.beats}:
                         raise ValueError(f"Unknown beat id {beat_id!r}")
                     write_script_narration(cur_ep.path.parent / "script.md", beat_id, str(payload["text"]))
-                    result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
+                    if payload.get("revoice", True):
+                        result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
+                    else:
+                        result = {}
                 elif route == "/api/rebuild":
-                    beat_id = str(payload["beat_id"])
-                    if beat_id not in {b.id for b in cur_ep.beats}:
+                    req_stage = str(payload.get("stage", "picture"))
+                    beat_id = str(payload.get("beat_id", "")).strip()
+                    if req_stage == "script":
+                        if beat_id and beat_id not in {b.id for b in cur_ep.beats}:
+                            raise ValueError(f"Unknown beat id {beat_id!r}")
+                        args = ["frames", cur_ep.id, *([beat_id] if beat_id else [])]
+                        result = {"job": jobs.submit("script", beat_id, args)}
+                    elif beat_id not in {b.id for b in cur_ep.beats}:
                         raise ValueError(f"Unknown beat id {beat_id!r}")
-                    if payload.get("stage") == "voice":
+                    elif req_stage == "voice":
                         result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
                     else:
                         result = {"job": jobs.submit("picture", beat_id, ["chunk", cur_ep.id, beat_id, "--draft"])}
+                elif route == "/api/next_stage":
+                    req_stage = str(payload.get("stage", "")).strip()
+                    if req_stage == "script":
+                        next_stage = "voice"
+                        submitted_jobs = [jobs.submit("voice", "", ["tts", cur_ep.id])]
+                    elif req_stage == "voice":
+                        next_stage = "picture"
+                        targets = unapproved_beats(cur_ep, "picture")
+                        beat_args = ["--unapproved"] if targets else [b.id for b in cur_ep.beats]
+                        submitted_jobs = [jobs.submit("picture", "", ["chunk", cur_ep.id, *beat_args, "--skip-tts", "--draft"])]
+                    elif req_stage == "picture":
+                        next_stage = "publish"
+                        submitted_jobs = [
+                            jobs.submit("picture", "", ["record", cur_ep.id]),
+                            jobs.submit("final", "", ["edit", cur_ep.id]),
+                            jobs.submit("check", "", ["check", cur_ep.id]),
+                        ]
+                    else:
+                        raise ValueError(f"No next stage from {req_stage!r}")
+                    result = {"next_stage": next_stage, "job": submitted_jobs[0], "jobs": submitted_jobs}
                 elif route == "/api/publish":
                     result = save_publish(cur_ep, payload)
                 elif route == "/api/publish_status":
-                    result = {"status": set_publish_status(cur_ep, str(payload["status"]), out_root)}
+                    result = {"status": set_publish_status(
+                        cur_ep,
+                        payload.get("status"),
+                        out_root,
+                        notes=payload.get("notes"),
+                    )}
                 elif route == "/api/upload_check":
                     result = {"job": jobs.submit("check", "", ["check", cur_ep.id])}
+                elif route == "/api/youtube_credentials":
+                    from .youtube_upload import auth_status, save_client_secrets
+
+                    save_client_secrets(str(payload.get("json", "")))
+                    result = {"youtube_auth": auth_status()}
+                elif route == "/api/youtube_auth":
+                    from .youtube_upload import auth_status, disconnect_youtube
+
+                    if payload.get("disconnect"):
+                        disconnect_youtube()
+                        result = {"youtube_auth": auth_status()}
+                    else:
+                        result = {"job": jobs.submit("yt_auth", "", ["youtube-auth", "--no-browser"])}
+                elif route == "/api/youtube_upload":
+                    from .upload_check import load_upload_check
+                    from .youtube_upload import VALID_PRIVACY, parse_playlist_id
+
+                    privacy = str(payload.get("privacy", "unlisted"))
+                    if privacy not in VALID_PRIVACY:
+                        raise ValueError(f"Invalid privacy {privacy!r}")
+                    language = str(payload.get("language", "")).strip()
+                    playlist = str(payload.get("playlist", "")).strip()
+                    if playlist:
+                        parse_playlist_id(playlist)
+                    chk = load_upload_check(cur_ep, out_root)
+                    if chk is None or chk["stale"]:
+                        raise ValueError("Run the upload check on the final cut first")
+                    if chk["overall"] == "fail":
+                        raise ValueError("The upload check failed")
+                    args = ["upload", cur_ep.id, "--privacy", privacy]
+                    if language:
+                        args.extend(["--language", language])
+                    if playlist:
+                        args.extend(["--playlist", playlist])
+                    if not payload.get("thumbnail", True):
+                        args.append("--no-thumbnail")
+                    if not payload.get("captions", True):
+                        args.append("--no-captions")
+                    result = {"job": jobs.submit("yt_upload", cur_ep.id, args)}
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return

@@ -369,6 +369,7 @@ class TutorialRecorder:
         keycap_pulse_t: float | None = None,
         spotlight_rect: Any,
         spotlight_label: str,
+        pulse_point: dict[str, Any] | None = None,
         save_screenshot_slot: list[Any] | None = None,
     ) -> None:
         from .art import paint_overlays
@@ -387,6 +388,7 @@ class TutorialRecorder:
             keycap_pulse_t=keycap_pulse_t,
             spotlight_rect=spotlight_rect,
             spotlight_label=spotlight_label,
+            pulse_point=pulse_point,
             theme=self.theme,
         )
         if save_screenshot_slot is not None:
@@ -446,6 +448,8 @@ class TutorialRecorder:
         spotlight_rect: QRectF | None = None
         spotlight_node: str | None = None
         spotlight_label = ""
+        pulse_point_scene: tuple[float, float] | None = None
+        pulse_point_label = ""
         last_captured_frame: list[Any] = [None]
         card_mode: ActionSpec | None = None
         active_menus: list[Any] = []
@@ -546,6 +550,13 @@ class TutorialRecorder:
                 if spotlight_node is not None:
                     spotlight_rect = self._find_node_rect(spotlight_node)
                 ripple_t = (i / max(1, ripple_frames)) if (ripple_frames > 0 and i < ripple_frames) else None
+                pulse_arg = None
+                if pulse_point_scene is not None:
+                    pulse_arg = {
+                        "pos": self._scene_to_win(pulse_point_scene[0], pulse_point_scene[1]),
+                        "label": pulse_point_label,
+                        "phase": (frames_written / max(1.0, float(self.fps))) * 2.2,
+                    }
                 self._emit_frame(
                     proc,
                     img,
@@ -560,6 +571,7 @@ class TutorialRecorder:
                     keycap_pulse_t=pulse_at(frames_written),
                     spotlight_rect=spotlight_rect,
                     spotlight_label=spotlight_label,
+                    pulse_point=pulse_arg,
                     save_screenshot_slot=last_captured_frame if frames_written <= int(total_frames * 0.86) else None,
                 )
                 frames_written += 1
@@ -816,6 +828,14 @@ class TutorialRecorder:
                         spotlight_node = params["node"]
                         spotlight_label = params.get("label", "")
                         spotlight_rect = self._find_node_rect(spotlight_node)
+                elif atype == "pulse_point":
+                    if params.get("clear"):
+                        pulse_point_scene = None
+                        pulse_point_label = ""
+                    else:
+                        sc = params.get("scene", [0.0, 0.0])
+                        pulse_point_scene = (float(sc[0]), float(sc[1]))
+                        pulse_point_label = str(params.get("label", ""))
                 elif atype == "move_cursor":
                     dest = self._resolve_point(params.get("to"), params.get("widget"), params.get("node"))
                     move_cursor_smooth(dest, float(params.get("duration", 0.7)))
@@ -859,13 +879,36 @@ class TutorialRecorder:
                         ev = QMouseEvent(kind, QPointF(local), QPointF(vp.mapToGlobal(local)), btn, buttons, mods)
                         self.APP.sendEvent(vp, ev)
 
-                    start = self._resolve_point(params.get("from"), None, params.get("node"))
+                    def _drag_mods(obj: Any) -> Any:
+                        mods = Qt.NoModifier
+                        if obj.get("ctrl"):
+                            mods |= Qt.ControlModifier
+                        if obj.get("shift"):
+                            mods |= Qt.ShiftModifier
+                        if obj.get("alt"):
+                            mods |= Qt.AltModifier
+                        return mods
+
+                    if "from_scene" in params:
+                        fs = params["from_scene"]
+                        start = self._scene_to_win(float(fs[0]), float(fs[1]))
+                    else:
+                        start = self._resolve_point(params.get("from"), None, params.get("node"))
+                    drag_cursor = str(params.get("cursor_style", "grab"))
+                    path_steps = list(params.get("path", []))
+                    press_mods = _drag_mods(params)
+                    if press_mods == Qt.NoModifier and path_steps:
+                        press_mods = _drag_mods(path_steps[0])
                     move_cursor_smooth(start, float(params.get("move_duration", 0.45)))
-                    _vp_event(QEvent.MouseButtonPress, start, Qt.LeftButton, Qt.NoModifier)
+                    _vp_event(QEvent.MouseButtonPress, start, Qt.LeftButton, press_mods)
                     self.APP.processEvents()
+                    if "pulse_scene" in params:
+                        ps = params["pulse_scene"]
+                        pulse_point_scene = (float(ps[0]), float(ps[1]))
+                        pulse_point_label = str(params.get("pulse_label", ""))
                     pos = start
-                    for step in params.get("path", []):
-                        mods = Qt.ControlModifier if step.get("ctrl") else Qt.NoModifier
+                    for step in path_steps:
+                        mods = _drag_mods(step)
                         if "beside" in step:
                             # Put the dragged item next to another item's side, `gap` px apart on screen, or
                             # `world_gap` canvas px apart (what the magnet's 0/10/20 px gaps are measured in).
@@ -890,6 +933,9 @@ class TutorialRecorder:
                             dest = self._resolve_point(None, None, step["node"])
                             off = step.get("offset", [0.0, 0.0])
                             dest = (dest[0] + float(off[0]), dest[1] + float(off[1]))
+                        elif "scene" in step:
+                            sc = step["scene"]
+                            dest = self._scene_to_win(float(sc[0]), float(sc[1]))
                         elif "to" in step:
                             dest = (float(step["to"][0]), float(step["to"][1]))
                         else:
@@ -904,7 +950,7 @@ class TutorialRecorder:
                             _vp_event(QEvent.MouseMove, self.cursor_pos, Qt.LeftButton, m)
                             return self._grab_window_frame(live_tick=True)
 
-                        write_step_frames(n_mv, render_fn=_drag_step, cursor_style="grab")
+                        write_step_frames(n_mv, render_fn=_drag_step, cursor_style=drag_cursor)
                         pos = dest
                         hold_s = float(step.get("hold", 0.0))
                         if hold_s > 0:
@@ -914,9 +960,57 @@ class TutorialRecorder:
                                 _vp_event(QEvent.MouseMove, p, Qt.LeftButton, m)
                                 return self._grab_window_frame(live_tick=True)
 
-                            write_step_frames(n_hold, render_fn=_hold_step, cursor_style="grab")
-                    _vp_event(QEvent.MouseButtonRelease, pos, Qt.NoButton, Qt.NoModifier)
+                            write_step_frames(n_hold, render_fn=_hold_step, cursor_style=drag_cursor)
+                    _vp_event(QEvent.MouseButtonRelease, pos, Qt.NoButton, press_mods)
+                    if "pulse_scene" in params:
+                        pulse_point_scene = None
+                        pulse_point_label = ""
                     self.APP.processEvents()
+                elif atype == "canvas_polyline":
+                    from PySide6.QtGui import QKeyEvent
+
+                    view = self.view()
+                    vp = view.viewport()
+                    pts_scene = [self._scene_to_win(float(p[0]), float(p[1])) for p in params.get("points_scene", [])]
+                    if len(pts_scene) >= 2:
+                        def _poly_ev(kind: Any, win_xy: tuple[float, float], btn: Any, buttons: Any) -> None:
+                            wp = QPoint(int(round(win_xy[0])), int(round(win_xy[1])))
+                            local = vp.mapFrom(self.h.window, wp)
+                            ev = QMouseEvent(kind, QPointF(local), QPointF(vp.mapToGlobal(local)), btn, buttons, Qt.NoModifier)
+                            self.APP.sendEvent(vp, ev)
+
+                        poly_cursor = str(params.get("cursor_style", "cross"))
+                        step_dur = float(params.get("step_duration", 0.45))
+                        hold_s = float(params.get("click_hold", 0.12))
+                        move_cursor_smooth(pts_scene[0], float(params.get("move_duration", 0.4)))
+                        _poly_ev(QEvent.MouseButtonPress, pts_scene[0], Qt.LeftButton, Qt.LeftButton)
+                        _poly_ev(QEvent.MouseButtonRelease, pts_scene[0], Qt.LeftButton, Qt.NoButton)
+                        self.APP.processEvents()
+                        pos = pts_scene[0]
+                        for dest in pts_scene[1:]:
+                            n_mv = min(max(4, int(round(step_dur * self.fps))), max(0, total_frames - frames_written))
+
+                            def _poly_mv(_i: int, t: float, a=pos, b=dest) -> Any:
+                                e = _ease_in_out(t)
+                                self.cursor_pos = (a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e)
+                                _poly_ev(QEvent.MouseMove, self.cursor_pos, Qt.NoButton, Qt.NoButton)
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_mv, render_fn=_poly_mv, cursor_style=poly_cursor)
+                            pos = dest
+                            _poly_ev(QEvent.MouseButtonPress, pos, Qt.LeftButton, Qt.LeftButton)
+                            _poly_ev(QEvent.MouseButtonRelease, pos, Qt.LeftButton, Qt.NoButton)
+                            self.APP.processEvents()
+                            n_hold = min(max(0, int(round(hold_s * self.fps))), max(0, total_frames - frames_written))
+                            if n_hold > 0:
+                                write_step_frames(
+                                    n_hold,
+                                    render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True),
+                                    cursor_style=poly_cursor,
+                                )
+                        self.APP.sendEvent(vp, QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier))
+                        self.APP.sendEvent(vp, QKeyEvent(QEvent.KeyRelease, Qt.Key_Return, Qt.NoModifier))
+                        self.APP.processEvents()
                 elif atype == "minimap_drag":
                     mm = self._find_widget("minimap")
                     waypoints = list(params.get("waypoints", [[0.25, 0.35], [0.75, 0.35], [0.75, 0.75], [0.5, 0.5]]))
@@ -1135,7 +1229,11 @@ class TutorialRecorder:
                     self.h.app.menu_scene_pos = None
                     self.APP.processEvents()
                     if params.get("execute_action"):
-                        self.run(str(params["execute_action"]))
+                        self.run(
+                            str(params["execute_action"]),
+                            *list(params.get("execute_args", [])),
+                            **dict(params.get("execute_kwargs", {})),
+                        )
                         self.h.refresh()
                 elif atype == "show_shortcuts_dialog":
                     from PySide6.QtWidgets import QDialog
@@ -2403,7 +2501,7 @@ class TutorialRecorder:
                         keycap_override_active = False
                         active_keycap = ""
                 elif atype == "click_inspector_control":
-                    from PySide6.QtWidgets import QAbstractButton, QComboBox, QFormLayout, QLabel
+                    from PySide6.QtWidgets import QAbstractButton, QCheckBox, QComboBox, QFormLayout, QLabel, QScrollArea, QWidget
 
                     if "select" in params:
                         sel = params["select"]
@@ -2417,7 +2515,38 @@ class TutorialRecorder:
                     sec_key = str(params.get("section", "render_area"))
                     ctrl_name = str(params.get("control", ""))
                     target_w = None
-                    if insp is not None:
+                    scroll_parent = insp
+                    if sec_key == "quick_edit":
+                        try:
+                            self.run("quick_edit.toggle", True)
+                        except Exception:
+                            pass
+                        self.h.refresh()
+                        self.APP.processEvents()
+                        bar = self.view().findChild(QWidget, "quickEditBar")
+                        if bar is not None and hasattr(bar, "editors"):
+                            target_w = bar.editors.get(ctrl_name) or bar.editors.get(ctrl_name.lower())
+                        scroll_parent = None
+                    elif sec_key == "tool_options":
+                        tools_p = self.h.app.panels.mains.get("tools")
+                        scroll_parent = tools_p
+                        if tools_p is not None:
+                            for fl in tools_p.findChildren(QFormLayout):
+                                for r in range(fl.rowCount()):
+                                    li = fl.itemAt(r, QFormLayout.LabelRole)
+                                    fi = fl.itemAt(r, QFormLayout.FieldRole)
+                                    lw = li.widget() if li else None
+                                    if lw is None or fi is None:
+                                        continue
+                                    ltxt = lw.text() if isinstance(lw, QLabel) else " ".join(c.text() for c in lw.findChildren(QLabel))
+                                    if ctrl_name.lower() in ltxt.lower():
+                                        target_w = fi.widget()
+                                        break
+                                if target_w is not None:
+                                    break
+                            if target_w is None:
+                                target_w = next((cb for cb in tools_p.findChildren(QCheckBox) if ctrl_name.lower() in cb.text().lower()), None)
+                    elif insp is not None:
                         if sec_key == "color":
                             cp = next((p for p in getattr(insp, "empty_panels", []) if type(p).__name__ == "ColorPanel"), None)
                             if cp is not None:
@@ -2458,12 +2587,37 @@ class TutorialRecorder:
                                     if ctrl_name.lower() in ltxt.lower():
                                         target_w = fi.widget()
                                         break
-                        if target_w is not None:
-                            if hasattr(insp, "scroll"):
-                                insp.scroll.ensureWidgetVisible(target_w, 0, 24)
-                                insp.scroll.horizontalScrollBar().setValue(0)
-                                self.APP.processEvents()
-                            move_cursor_smooth(self._widget_win_center(target_w), float(params.get("move_duration", 0.4)))
+                    if target_w is not None:
+                        if scroll_parent is not None and hasattr(scroll_parent, "scroll"):
+                            scroll_parent.scroll.ensureWidgetVisible(target_w, 0, 48)
+                            scroll_parent.scroll.horizontalScrollBar().setValue(0)
+                        elif scroll_parent is not None:
+                            for sa in scroll_parent.findChildren(QScrollArea):
+                                if sa.isAncestorOf(target_w):
+                                    sa.ensureWidgetVisible(target_w, 0, 48)
+                                    break
+                        self._settle_layout()
+
+                        def _checkbox_win_center(cb: QCheckBox) -> tuple[float, float]:
+                            from PySide6.QtWidgets import QStyle, QStyleOptionButton
+                            opt = QStyleOptionButton()
+                            opt.initFrom(cb)
+                            ind = cb.style().subElementRect(QStyle.SE_CheckBoxIndicator, opt, cb)
+                            local_pt = ind.center() if ind.isValid() else QPoint(8, cb.height() // 2)
+                            pt = self.h.window.mapFromGlobal(cb.mapToGlobal(local_pt))
+                            return (float(pt.x()), float(pt.y()))
+
+                        if isinstance(target_w, QCheckBox):
+                            click_pos = _checkbox_win_center(target_w)
+                        else:
+                            click_pos = self._widget_win_center(target_w)
+                        move_cursor_smooth(click_pos, float(params.get("move_duration", 0.4)))
+                        if bool(params.get("toggle", False)) and isinstance(target_w, QCheckBox):
+                            target_w.click()
+                            self._settle_layout()
+                            self.cursor_pos = _checkbox_win_center(target_w)
+                            if frames_written < total_frames:
+                                write_step_frames(min(6, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=6)
                     if bool(params.get("show_popup", False)) and isinstance(target_w, QComboBox) and frames_written < total_frames:
                         write_step_frames(min(6, max(0, total_frames - frames_written)), render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=6)
                         try:
@@ -2618,6 +2772,408 @@ class TutorialRecorder:
                         write_step_frames(n_wait, render_fn=_hold)
                 elif atype == "wait_until":
                     wait_until_time(float(params["time"]), drift=bool(params.get("drift", False)))
+                elif atype == "quick_edit_color":
+                    from PySide6.QtGui import QColor
+                    from PySide6.QtWidgets import QPushButton, QWidget as _QW
+                    from pixelref.ui.color_dialog import active as _active_picker
+
+                    node = str(params["node"])
+                    color = [int(c) for c in params["color"]]
+                    target_qc = QColor(color[0], color[1], color[2])
+                    target_hex = target_qc.name().upper()
+                    try:
+                        self.run("quick_edit.toggle", True)
+                    except Exception:
+                        pass
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    bar = self.view().findChild(_QW, "quickEditBar")
+                    color_w = bar.editors.get("color") if bar is not None and hasattr(bar, "editors") else None
+                    if color_w is not None and color_w.isVisible():
+                        move_cursor_smooth(self._widget_win_center(color_w), float(params.get("move_duration", 0.35)))
+                        n_clk = min(6, max(0, total_frames - frames_written))
+                        if n_clk > 0:
+                            write_step_frames(n_clk, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_clk)
+                        dlg = None
+                        try:
+                            cur_col = self.h.session.scene.get_attr(node, "color") or [128, 134, 144]
+                            dlg = _active_picker().create(color_w, QColor(int(cur_col[0]), int(cur_col[1]), int(cur_col[2])), "Color")
+                            dlg.adjustSize()
+                            win_tl = self.h.window.mapToGlobal(QPoint(0, 0))
+                            sw_tl = color_w.mapToGlobal(QPoint(0, 0))
+                            sw_bl = color_w.mapToGlobal(QPoint(0, color_w.height() + 6))
+                            px = max(win_tl.x() + 12, min(sw_bl.x(), win_tl.x() + self.width - dlg.width() - 12))
+                            py = sw_bl.y()
+                            if py + dlg.height() > win_tl.y() + self.height - 12:
+                                py = max(win_tl.y() + 12, sw_tl.y() - dlg.height() - 8)
+                            dlg.move(px, py)
+                            dlg.show()
+                            dlg.move(px, py)
+                            self.APP.processEvents()
+                        except Exception:
+                            dlg = None
+                        n_open = min(max(3, int(round(float(params.get("open_hold", 0.35)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_open > 0:
+                            write_step_frames(n_open, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        swatch_btn = None
+                        if dlg is not None and dlg.isVisible():
+                            btns = [b for b in dlg.findChildren(QPushButton) if b.isVisible() and b.toolTip().startswith("#")]
+                            swatch_btn = next((b for b in btns if b.toolTip().upper().startswith(target_hex)), None)
+                            if swatch_btn is None and btns:
+                                def _dist(b: QPushButton) -> int:
+                                    c = QColor(b.toolTip().split()[0])
+                                    return (c.red() - color[0]) ** 2 + (c.green() - color[1]) ** 2 + (c.blue() - color[2]) ** 2
+                                swatch_btn = min(btns, key=_dist)
+                        prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                        if swatch_btn is not None and swatch_btn.isVisible():
+                            move_cursor_smooth(self._widget_win_center(swatch_btn), 0.35)
+                            if "label" in params:
+                                stl = self.h.window.mapFromGlobal(swatch_btn.mapToGlobal(QPoint(0, 0)))
+                                spotlight_rect = QRectF(stl.x() - 3.0, stl.y() - 3.0, swatch_btn.width() + 6.0, swatch_btn.height() + 6.0)
+                                spotlight_label = str(params["label"])
+                            n_rip = min(8, max(0, total_frames - frames_written))
+                            if n_rip > 0:
+                                write_step_frames(n_rip, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_rip)
+                        if "keycap" in params:
+                            active_keycap = str(params["keycap"])
+                            keycap_override_active = True
+                            keycap_pulse_start = frames_written
+                        self.run("set_attr", node, "color", color)
+                        self.h.refresh()
+                        self.APP.processEvents()
+                        n_hold = min(max(3, int(round(float(params.get("hold", 0.45)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_hold > 0:
+                            write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                        if dlg is not None:
+                            dlg.close()
+                            dlg.deleteLater()
+                            self.APP.processEvents()
+                    else:
+                        self.run("set_attr", node, "color", color)
+                        self.h.refresh()
+                        self.APP.processEvents()
+                    if "keycap" in params:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "find_search":
+                    query = str(params.get("query", ""))
+                    if "keycap" in params:
+                        active_keycap = str(params["keycap"])
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    self.run("find.show")
+                    self.APP.processEvents()
+                    panel = self.h.app.panels.mains.get("find") if hasattr(self.h.app, "panels") else None
+                    if panel is None or not panel.isVisible():
+                        for tl in self.APP.topLevelWidgets():
+                            if tl.isVisible():
+                                if type(tl).__name__ == "FindPanel":
+                                    panel = tl
+                                    break
+                                for ch in tl.findChildren(type(self.h.window).__mro__[1]):
+                                    if type(ch).__name__ == "FindPanel" and ch.isVisible():
+                                        panel = ch
+                                        break
+                                if panel is not None and panel.isVisible():
+                                    break
+                    if panel is not None and hasattr(panel, "field"):
+                        move_cursor_smooth(self._widget_win_center(panel.field), 0.35)
+                        n_pre = min(max(3, int(round(0.30 * self.fps))), max(0, total_frames - frames_written))
+                        if n_pre > 0:
+                            write_step_frames(n_pre, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        n_type = min(max(4, int(round(float(params.get("type_duration", 0.9)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_type > 0 and query:
+                            def _type_find(i: int, _t: float) -> Any:
+                                chars = min(len(query), max(1, int(math.ceil((i + 1) / float(n_type) * len(query)))))
+                                panel.field.setText(query[:chars])
+                                self.APP.processEvents()
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_type, render_fn=_type_find, cursor_style="ibeam")
+                        n_res = min(max(3, int(round(float(params.get("result_hold", 0.8)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_res > 0:
+                            write_step_frames(n_res, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    locate = params.get("locate")
+                    if locate:
+                        self.run("find.locate", str(locate))
+                    if panel is not None:
+                        win = panel.window()
+                        if win is not self.h.window:
+                            win.close()
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    if "keycap" in params:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "mock_browser_open":
+                    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath
+
+                    node = params.get("node")
+                    if node:
+                        move_cursor_smooth(self._resolve_point(node=str(node)), 0.38)
+                    key_lbl = str(params.get("keycap", "Ctrl + Click")).strip()
+                    if key_lbl:
+                        active_keycap = key_lbl
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    n_clk = min(6, max(0, total_frames - frames_written))
+                    if n_clk > 0:
+                        write_step_frames(n_clk, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_clk)
+                    url_txt = str(params.get("url", "https://cozyrefs.example/winter-cabin"))
+                    title_txt = str(params.get("title", "Reference Board"))
+                    thumbs: list[QImage] = []
+                    for rel in params.get("images", []):
+                        p = assets.get(rel) or (ASSETS_DIR / str(rel))
+                        if p.exists():
+                            thumbs.append(self._load_preview_image(p)[0])
+                    n_show = min(max(8, int(round(float(params.get("duration", 2.3)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_show > 0:
+                        def _draw_browser(_i: int, _t: float) -> Any:
+                            base = self._grab_window_frame(live_tick=True)
+                            img = base.copy()
+                            p = QPainter(img)
+                            p.setRenderHint(QPainter.Antialiasing, True)
+                            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                            p.fillRect(img.rect(), QColor(14, 16, 22, 140))
+                            bw, bh = 1120, 620
+                            bx, by = (img.width() - bw) // 2, (img.height() - bh) // 2
+                            card = QPainterPath()
+                            card.addRoundedRect(bx, by, bw, bh, 18, 18)
+                            p.fillPath(card, QColor(36, 40, 50, 250))
+                            p.setPen(QColor(98, 108, 128, 220))
+                            p.drawPath(card)
+                            # Top chrome bar
+                            hdr = QPainterPath()
+                            hdr.addRoundedRect(bx, by, bw, 56, 18, 18)
+                            p.fillPath(hdr, QColor(48, 53, 66, 255))
+                            p.fillRect(bx, by + 36, bw, 20, QColor(48, 53, 66, 255))
+                            for ci, col in enumerate((QColor(238, 106, 94), QColor(244, 191, 79), QColor(97, 196, 84))):
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(col)
+                                p.drawEllipse(bx + 22 + ci * 24, by + 20, 14, 14)
+                            # URL pill
+                            p.setBrush(QColor(26, 29, 38, 240))
+                            p.setPen(QColor(82, 90, 108))
+                            p.drawRoundedRect(bx + 120, by + 13, bw - 160, 30, 10, 10)
+                            p.setPen(QColor(168, 212, 255))
+                            p.setFont(QFont("DejaVu Sans", 12))
+                            p.drawText(bx + 136, by + 33, url_txt)
+                            # Page title
+                            p.setPen(QColor(255, 240, 204))
+                            p.setFont(QFont("DejaVu Sans", 17, QFont.Bold))
+                            p.drawText(bx + 36, by + 102, title_txt)
+                            # Thumbnails row
+                            if thumbs:
+                                gap = 24
+                                slot_w = (bw - 72 - gap * (len(thumbs) - 1)) // len(thumbs)
+                                slot_h = 420
+                                sy = by + 132
+                                for ti, th in enumerate(thumbs):
+                                    sx = bx + 36 + ti * (slot_w + gap)
+                                    scaled = th.scaled(slot_w, slot_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                                    px = sx + (slot_w - scaled.width()) // 2
+                                    py = sy + (slot_h - scaled.height()) // 2
+                                    p.drawImage(px, py, scaled)
+                            p.end()
+                            return img
+
+                        write_step_frames(n_show, render_fn=_draw_browser)
+                    if key_lbl:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "add_tag_live":
+                    node = str(params["node"])
+                    tag = str(params["tag"]).strip()
+                    if self.h.app.panels.hidden_all:
+                        self.h.app.panels.hidden_all = False
+                        self.h.app.panels.update()
+                    for pid in list(self.h.app.panels.types):
+                        if pid != "inspector":
+                            self.h.app.panels.set_mode(pid, "hidden")
+                    self.h.app.panels.set_width(340)
+                    self.h.app.panels.set_mode("inspector", "docked")
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    insp = self.h.app.panels.mains.get("inspector")
+                    sec = insp.section("tags") if insp is not None and hasattr(insp, "section") else None
+                    if sec is not None and hasattr(insp, "scroll"):
+                        insp.scroll.ensureWidgetVisible(sec, 0, 20)
+                        insp.scroll.horizontalScrollBar().setValue(0)
+                        self.APP.processEvents()
+                    if sec is not None and hasattr(sec, "edit"):
+                        sec.edit.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                        sec.edit.clear()
+                        move_cursor_smooth(self._widget_win_center(sec.edit), 0.35)
+                        n_clk = min(6, max(0, total_frames - frames_written))
+                        if n_clk > 0:
+                            write_step_frames(n_clk, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_clk)
+                        n_type = min(max(4, int(round(float(params.get("type_duration", 0.65)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_type > 0 and tag:
+                            def _type_tag(i: int, _t: float) -> Any:
+                                chars = min(len(tag), max(1, int(math.ceil((i + 1) / float(n_type) * len(tag)))))
+                                sec.edit.setText(tag[:chars])
+                                if insp is not None and hasattr(insp, "scroll"):
+                                    insp.scroll.horizontalScrollBar().setValue(0)
+                                self.APP.processEvents()
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_type, render_fn=_type_tag, cursor_style="ibeam")
+                        if hasattr(sec, "_add_typed"):
+                            sec._add_typed()
+                        if tag not in (self.h.session.scene.get_attr(node, "tags") or []):
+                            self.run("add_tags", [tag], [node])
+                        self.h.refresh()
+                        self.APP.processEvents()
+                        prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                        if "label" in params:
+                            stl = self.h.window.mapFromGlobal(sec.mapToGlobal(QPoint(0, 0)))
+                            spotlight_rect = QRectF(stl.x(), stl.y(), min(float(sec.width()), max(40.0, self.width - stl.x() - 12.0)), sec.height())
+                            spotlight_label = str(params["label"])
+                        n_hold = min(max(3, int(round(float(params.get("hold", 0.65)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_hold > 0:
+                            write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                    else:
+                        self.run("add_tags", [tag], [node])
+                    self.h.app.panels.hidden_all = True
+                    self.h.app.panels.update()
+                    self.run("select", clear=True)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                elif atype == "click_checklist_item":
+                    node = str(params["node"])
+                    index = int(params.get("index", 0))
+                    item = self.h.app.canvas.item(node)
+                    if item is not None and hasattr(item, "document"):
+                        doc = item.document()
+                        block = doc.findBlockByNumber(index)
+                        br = doc.documentLayout().blockBoundingRect(block)
+                        local_pt = QPointF(br.left() + 8.0, br.center().y()) if br.isValid() else QPointF(16.0, 16.0 + index * 20.0)
+                        scene_pt = item.mapToScene(local_pt)
+                        vp = self.view().to_viewport(scene_pt)
+                        win_pt = self.h.window.mapFromGlobal(self.view().viewport().mapToGlobal(QPoint(int(round(vp.x())), int(round(vp.y())))))
+                        target_pt = (float(win_pt.x()), float(win_pt.y()))
+                    else:
+                        target_pt = self._resolve_point(node=node)
+                    move_cursor_smooth(target_pt, float(params.get("move_duration", 0.35)))
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                    if "label" in params:
+                        spotlight_rect = QRectF(target_pt[0] - 18.0, target_pt[1] - 16.0, 36.0, 32.0)
+                        spotlight_label = str(params["label"])
+                    n_rip = min(int(params.get("ripple", 8)), max(0, total_frames - frames_written))
+                    if n_rip > 0:
+                        write_step_frames(n_rip, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_rip)
+                    self.run("text.toggle_check", node, index)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    n_hold = min(max(2, int(round(float(params.get("hold", 0.28)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_hold > 0:
+                        write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                elif atype == "click_backdrop_collapse":
+                    from pixelref.plugin_api.ui import fold as _fold
+
+                    node = str(params["node"])
+                    collapsed = bool(params.get("collapsed", True))
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    item = self.h.app.canvas.item(node)
+                    view = self.view()
+                    if item is not None:
+                        layout = item.pill()
+                        end = min(layout.width, item.content_rect().width())
+                        anchor = view.to_viewport(item.mapToScene(QPointF(end, item.header_height() / 2.0)))
+                        btn_vp = QPoint(int(round(anchor.x() + 6.0 + _fold.SIZE / 2.0)), int(round(anchor.y())))
+                        win_pt = self.h.window.mapFromGlobal(view.viewport().mapToGlobal(btn_vp))
+                        target_pt = (float(win_pt.x()), float(win_pt.y()))
+                    else:
+                        target_pt = self._resolve_point(node=node)
+                    move_cursor_smooth(target_pt, float(params.get("move_duration", 0.45)))
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                    spotlight_rect = QRectF(target_pt[0] - 18.0, target_pt[1] - 18.0, 36.0, 36.0)
+                    spotlight_label = str(params.get("label", "Collapse (−)"))
+                    key_lbl = str(params.get("keycap", "−")).strip()
+                    if key_lbl:
+                        active_keycap = key_lbl
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    n_rip = min(10, max(0, total_frames - frames_written))
+                    if n_rip > 0:
+                        write_step_frames(n_rip, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_rip)
+                    self.run("backdrops.collapse", [node], collapsed)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    n_hold = min(max(3, int(round(float(params.get("hold", 0.35)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_hold > 0:
+                        write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                    if key_lbl:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "add_tag_live":
+                    node = str(params["node"])
+                    tag = str(params["tag"]).strip()
+                    if self.h.app.panels.hidden_all:
+                        self.h.app.panels.hidden_all = False
+                        self.h.app.panels.update()
+                    for pid in list(self.h.app.panels.types):
+                        if pid != "inspector":
+                            self.h.app.panels.set_mode(pid, "hidden")
+                    self.h.app.panels.set_width(340)
+                    self.h.app.panels.set_mode("inspector", "docked")
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    insp = self.h.app.panels.mains.get("inspector")
+                    sec = insp.section("tags") if insp is not None and hasattr(insp, "section") else None
+                    if sec is not None and hasattr(insp, "scroll"):
+                        insp.scroll.ensureWidgetVisible(sec, 0, 20)
+                        insp.scroll.horizontalScrollBar().setValue(0)
+                        self.APP.processEvents()
+                    if sec is not None and hasattr(sec, "edit"):
+                        sec.edit.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+                        sec.edit.clear()
+                        move_cursor_smooth(self._widget_win_center(sec.edit), 0.35)
+                        n_clk = min(6, max(0, total_frames - frames_written))
+                        if n_clk > 0:
+                            write_step_frames(n_clk, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_clk)
+                        n_type = min(max(4, int(round(float(params.get("type_duration", 0.65)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_type > 0 and tag:
+                            def _type_tag(i: int, _t: float) -> Any:
+                                chars = min(len(tag), max(1, int(math.ceil((i + 1) / float(n_type) * len(tag)))))
+                                sec.edit.setText(tag[:chars])
+                                if insp is not None and hasattr(insp, "scroll"):
+                                    insp.scroll.horizontalScrollBar().setValue(0)
+                                self.APP.processEvents()
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_type, render_fn=_type_tag, cursor_style="ibeam")
+                        if hasattr(sec, "_add_typed"):
+                            sec._add_typed()
+                        if tag not in (self.h.session.scene.get_attr(node, "tags") or []):
+                            self.run("add_tags", [tag], [node])
+                        self.h.refresh()
+                        self.APP.processEvents()
+                        prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                        if "label" in params:
+                            stl = self.h.window.mapFromGlobal(sec.mapToGlobal(QPoint(0, 0)))
+                            spotlight_rect = QRectF(stl.x(), stl.y(), min(float(sec.width()), max(40.0, self.width - stl.x() - 12.0)), sec.height())
+                            spotlight_label = str(params["label"])
+                        n_hold = min(max(3, int(round(float(params.get("hold", 0.65)) * self.fps))), max(0, total_frames - frames_written))
+                        if n_hold > 0:
+                            write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                    else:
+                        self.run("add_tags", [tag], [node])
+                    self.h.app.panels.hidden_all = True
+                    self.h.app.panels.update()
+                    self.run("select", clear=True)
+                    self.h.refresh()
+                    self.APP.processEvents()
 
                 detail_val = (
                     params.get("label")

@@ -488,6 +488,53 @@ def _tmp_episode(n_beats: int = 2) -> EpisodeSpec:
     )
 
 
+def test_notes_fixed_takes_a_fix_per_note() -> None:
+    from tools.tutorials.review_server import _note_when, parse_note_fixes
+
+    pairs = parse_note_fixes(['n22=Anchored picker; check b05 4.2s', "n27", 'n30=width = 479px'], "shared")
+    assert pairs == [("n22", "Anchored picker; check b05 4.2s"), ("n27", "shared"), ("n30", "width = 479px")]
+    assert parse_note_fixes(["n1="], "shared") == [("n1", "")]
+    try:
+        parse_note_fixes(["=oops"])
+    except ValueError as exc:
+        assert "Missing note id" in str(exc)
+    else:
+        raise AssertionError("an empty note id must be refused")
+    assert _note_when(0.0) == "0:00.0 whole beat?" and _note_when(75.25) == "1:15.2"
+
+
+def test_note_types_whole_beat_and_house_rules(tmp_path: Path) -> None:
+    from tools.tutorials import review_server
+    from tools.tutorials.review_server import add_note, add_rule, load_review, read_rules
+
+    ep = _tmp_episode()
+    b1 = ep.beats[0].id
+    q = add_note(ep, b1, stage="picture", kind="motion", t=3.2, text="Ctrl+F or the toolbar icon?", note_type="question")
+    w = add_note(ep, b1, stage="picture", kind="timing", t=7.5, text="slow every move", note_type="change", whole=True)
+    assert (q["type"], q["whole"], q["t"]) == ("question", False, 3.2)
+    assert (w["type"], w["whole"], w["t"]) == ("change", True, 0.0)
+    items = load_review(ep)["chunks"][b1]["items"]
+    assert [(i["type"], i["whole"]) for i in items] == [("question", False), ("change", True)]
+    try:
+        add_note(ep, b1, stage="picture", kind="motion", t=0, text="x", note_type="rant")
+    except ValueError as exc:
+        assert "not one of" in str(exc)
+    else:
+        raise AssertionError("unknown note types must be refused")
+    assert review_server._note_label(items[0]) == "QUESTION picture/motion (open)"
+    assert review_server._note_when(0.0, True) == "whole beat"
+
+    rules = tmp_path / "rules.md"
+    rules.write_text("# Review rules\n\n## Picture rules\n\n1. Do every action live.\n", encoding="utf-8")
+    assert add_rule("  popovers open   by their control ", source="wf02 n22", path=rules) == \
+        "- popovers open by their control *(from wf02 n22)*"
+    add_rule("no clipped text", path=rules)
+    text = read_rules(rules)
+    assert text.count("## Added from reviews") == 1
+    assert text.endswith("- popovers open by their control *(from wf02 n22)*\n- no clipped text\n")
+    assert read_rules(tmp_path / "missing.md") == ""
+
+
 def test_review_notes_block_approval_and_track_rebuilds() -> None:
     from tools.tutorials.review_server import (
         add_note,
@@ -545,7 +592,13 @@ def test_review_notes_block_approval_and_track_rebuilds() -> None:
 
     review_path_for(ep).write_text(_json.dumps({"chunks": {b1: {"status": "approved", "notes": "old"}}}), encoding="utf-8")
     old = load_review(ep)["chunks"]
-    assert old[b1] == {"status": "approved", "voice_status": "approved", "notes": "old", "items": []}
+    assert old[b1] == {
+        "status": "approved",
+        "voice_status": "approved",
+        "script_status": "approved",
+        "notes": "old",
+        "items": [],
+    }
     assert old[b2]["voice_status"] == "pending"
 
 
@@ -741,3 +794,296 @@ def test_upload_check_gates_approval_and_flags_narration_on_a_cut() -> None:
     res = check_lead_ins(rows)
     assert res["status"] == "fail" and res["t"] == 157.2 and "b12" in res["detail"]
     assert check_lead_ins(rows[:1])["status"] == "pass"
+
+
+def test_script_storyboard_stage_and_helpers() -> None:
+    from tools.tutorials.review_server import (
+        _REVIEW_HTML,
+        add_note,
+        load_review,
+        set_chunk_review,
+        set_note_state,
+    )
+    from tools.tutorials.schema import ActionSpec, BeatSpec
+    from tools.tutorials.script_board import (
+        _pick_frames,
+        beat_signature,
+        estimate_duration,
+        parse_script_cues,
+        planned_actions,
+    )
+
+    assert 'data-stage="script"' in _REVIEW_HTML
+    assert "data-save-script" in _REVIEW_HTML
+    assert "buildAllFrames" in _REVIEW_HTML
+
+    ep = _tmp_episode()
+    # Script cues parse from > [On screen: ...] lines in script.md
+    cues = parse_script_cues(ep.path.parent / "script.md")
+    assert isinstance(cues, dict)
+
+    beat = BeatSpec(
+        id="b02_demo",
+        chapter="main",
+        narration="Press A to draw an arrow, then press Escape when you are done.",
+        actions=[
+            ActionSpec(type="open_board", params={"board": "demo.pxref"}),
+            ActionSpec(type="command", params={"name": "tools.set", "args": ["arrow"], "keycap": "A", "at": "Press A"}),
+            ActionSpec(type="command", params={"name": "escape", "keycap": "Esc", "at": "press Escape"}),
+        ],
+    )
+    assert estimate_duration(beat) >= 4.0
+    sig1 = beat_signature(beat)
+    assert len(sig1) == 12
+    planned = planned_actions(beat)
+    assert planned[0]["setup"] is True
+    assert planned[1]["at"] == "Press A" and "[A]" in planned[1]["summary"]
+
+    frames = _pick_frames(
+        beat,
+        [
+            {"type": "open_board", "start_s": 0.0, "end_s": 0.1, "detail": "demo.pxref"},
+            {"type": "command", "start_s": 0.5, "end_s": 1.5, "detail": "tools.set"},
+            {"type": "command", "start_s": 2.4, "end_s": 3.0, "detail": "escape"},
+        ],
+        5.0,
+    )
+    assert frames[0]["label"] == "opening shot"
+    assert any(f["at"] == "Press A" for f in frames)
+
+    # Script stage review: notes block approval until resolved, independent of voice/picture
+    set_chunk_review(ep, ep.beats[0].id, status="approved", stage="script")
+    assert load_review(ep)["chunks"][ep.beats[0].id]["script_status"] == "approved"
+    note = add_note(ep, ep.beats[0].id, stage="script", kind="visual", t=1.2, text="Tighten framing")
+    assert load_review(ep)["chunks"][ep.beats[0].id]["script_status"] == "changes"
+    set_note_state(ep, [note["id"]], "done")
+    set_chunk_review(ep, ep.beats[0].id, status="approved", stage="script")
+    assert load_review(ep)["chunks"][ep.beats[0].id]["script_status"] == "approved"
+
+
+def test_youtube_upload_and_credentials(monkeypatch) -> None:
+    import json as _json
+    import time as _time
+
+    from tools.tutorials.review_server import _REVIEW_HTML
+    from tools.tutorials.youtube_upload import (
+        auth_status,
+        disconnect_youtube,
+        load_upload_defaults,
+        load_upload_record,
+        parse_playlist_id,
+        save_client_secrets,
+        token_path,
+        upload_episode,
+    )
+
+    assert parse_playlist_id("https://www.youtube.com/playlist?list=PLabc123") == "PLabc123"
+    assert parse_playlist_id("PLrawID99") == "PLrawID99"
+    assert parse_playlist_id("") == ""
+
+    for route in ("/api/youtube_credentials", "/api/youtube_auth", "/api/youtube_upload"):
+        assert route in _REVIEW_HTML
+
+    base = tmp_dir()
+    out_root = tmp_dir()
+    assert auth_status(base)["ready"] is False
+
+    try:
+        save_client_secrets('{"not_installed": {}}', base)
+        raise AssertionError("Expected invalid client secrets to fail")
+    except ValueError:
+        pass
+
+    save_client_secrets(
+        _json.dumps({"installed": {"client_id": "cid-123", "client_secret": "sec-456"}}),
+        base,
+    )
+    assert auth_status(base)["has_client_secrets"] is True
+    assert auth_status(base)["ready"] is False
+
+    tpath = token_path(base)
+    tpath.write_text(
+        _json.dumps({"access_token": "tok-abc", "refresh_token": "ref-xyz", "expires_at": _time.time() + 3600}),
+        encoding="utf-8",
+    )
+    assert auth_status(base)["ready"] is True
+
+    ep = _tmp_episode()
+    ep_build = out_root / ep.id
+    ep_build.mkdir(parents=True, exist_ok=True)
+    (ep_build / f"{ep.id}_final.mp4").write_bytes(b"fake-mp4-bytes")
+    (ep_build / f"{ep.id}_thumbnail.png").write_bytes(b"fake-png-bytes")
+    (ep_build / f"{ep.id}.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHi\n", encoding="utf-8")
+
+    calls: list[tuple[str, str]] = []
+
+    class _Resp:
+        def __init__(self, status_code: int, payload: dict | None = None, headers: dict | None = None, text: str = ""):
+            self.status_code = status_code
+            self._payload = payload or {}
+            self.headers = headers or {}
+            self.text = text
+
+        @property
+        def ok(self) -> bool:
+            return 200 <= self.status_code < 300
+
+        def json(self) -> dict:
+            return self._payload
+
+    init_payloads: list[dict] = []
+
+    def fake_post(url: str, **kwargs):
+        calls.append(("POST", url))
+        if "videos" in url:
+            init_payloads.append(kwargs.get("json", {}))
+            return _Resp(200, headers={"Location": "https://upload.example/resumable"})
+        if "thumbnails" in url:
+            return _Resp(200, {"items": []})
+        if "captions" in url:
+            return _Resp(200, {"id": "cap1"})
+        if "playlistItems" in url:
+            return _Resp(200, {"id": "pli1"})
+        raise AssertionError(f"Unexpected POST {url}")
+
+    def fake_put(url: str, **kwargs):
+        calls.append(("PUT", url))
+        return _Resp(200, {"id": "ytVid123"})
+
+    monkeypatch.setattr("tools.tutorials.youtube_upload.requests.post", fake_post)
+    monkeypatch.setattr("tools.tutorials.youtube_upload.requests.put", fake_put)
+
+    rec = upload_episode(
+        ep.id,
+        privacy="unlisted",
+        language="en-AU",
+        playlist="https://www.youtube.com/playlist?list=PLseries99",
+        out_root=out_root,
+        base_dir=base,
+    )
+    assert rec["video_id"] == "ytVid123"
+    assert rec["url"] == "https://youtu.be/ytVid123"
+    assert rec["language"] == "en-AU"
+    assert rec["playlist_id"] == "PLseries99" and rec["playlist_added"] is True
+    assert rec["thumbnail_uploaded"] is True and rec["captions_uploaded"] is True
+    assert init_payloads[0]["snippet"]["defaultLanguage"] == "en-AU"
+    assert init_payloads[0]["snippet"]["defaultAudioLanguage"] == "en-AU"
+    assert load_upload_defaults(base)["playlist"] == "https://www.youtube.com/playlist?list=PLseries99"
+    assert load_upload_record(ep, out_root)["video_id"] == "ytVid123"
+    assert ("PUT", "https://upload.example/resumable") in calls
+
+    disconnect_youtube(base)
+    assert auth_status(base)["ready"] is False
+
+
+def test_next_stage_endpoint() -> None:
+    import json as _json
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from tools.tutorials import review_server
+    from tools.tutorials.schema import load_episode
+
+    assert "nextStageBtn" in review_server._REVIEW_HTML
+    assert "/api/next_stage" in review_server._REVIEW_HTML
+    assert "jobBanner" in review_server._REVIEW_HTML
+    assert "playDoneChime" in review_server._REVIEW_HTML
+    assert "Notification" in review_server._REVIEW_HTML
+
+    ep = load_episode("ep01")
+    out_root = tmp_dir()
+    submitted: list[tuple[str, str, list[str]]] = []
+    orig_load, orig_submit = review_server.load_episode, review_server.JobQueue.submit
+    review_server.load_episode = lambda _x: ep
+    review_server.JobQueue.submit = lambda self, kind, beat, args: submitted.append((kind, beat, args)) or {"id": len(submitted)}
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), review_server.make_review_handler("ep01", out_root=out_root))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(path: str, body: dict) -> tuple[int, dict]:
+        req = urllib.request.Request(base + path, data=_json.dumps(body).encode("utf-8"), method="POST")
+        req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req) as resp:
+                return resp.status, _json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, _json.loads(exc.read())
+
+    try:
+        code, res = post("/api/next_stage", {"stage": "script"})
+        assert code == 200 and res["next_stage"] == "voice"
+        assert submitted[-1] == ("voice", "", ["tts", ep.id])
+
+        submitted.clear()
+        code, res = post("/api/next_stage", {"stage": "voice"})
+        assert code == 200 and res["next_stage"] == "picture"
+        assert submitted[0][0] == "picture" and submitted[0][2][:2] == ["chunk", ep.id]
+        assert "--skip-tts" in submitted[0][2] and "--draft" in submitted[0][2]
+
+        submitted.clear()
+        code, res = post("/api/next_stage", {"stage": "picture"})
+        assert code == 200 and res["next_stage"] == "publish"
+        assert [s[2] for s in submitted] == [["record", ep.id], ["edit", ep.id], ["check", ep.id]]
+
+        code, _ = post("/api/next_stage", {"stage": "publish"})
+        assert code == 400
+    finally:
+        srv.shutdown()
+        review_server.load_episode, review_server.JobQueue.submit = orig_load, orig_submit
+
+
+def test_publish_feedback_notes_and_approval_gate() -> None:
+    from tools.tutorials.review_server import (
+        _REVIEW_HTML,
+        add_note,
+        load_review,
+        open_notes_report,
+        set_note_state,
+        set_publish_status,
+    )
+
+    assert "data-pub-noteinput" in _REVIEW_HTML
+    assert "data-pub-free" in _REVIEW_HTML
+
+    ep = _tmp_episode()
+    out_root = tmp_dir()
+    _fake_passing_check(ep, out_root)
+
+    n1 = add_note(ep, ep.beats[0].id, stage="picture", kind="motion", t=1.2, text="Beat note")
+    n2 = add_note(ep, "publish", stage="publish", kind="video", t=42.5, text="Trim end card fade")
+    assert n1["id"] == "n1" and n2["id"] == "n2"
+    assert load_review(ep)["publish"]["status"] == "changes"
+
+    try:
+        set_publish_status(ep, "approved", out_root)
+        raise AssertionError("expected ValueError for open publish note")
+    except ValueError as exc:
+        assert "open publish note" in str(exc) and "n2" in str(exc)
+
+    set_publish_status(ep, None, out_root, notes="Check thumbnail contrast on mobile")
+    rev = load_review(ep)
+    assert rev["publish"]["notes"] == "Check thumbnail contrast on mobile"
+    assert rev["publish"]["status"] == "changes"
+
+    # open_notes_report includes publish notes (both unfiltered and stage="publish")
+    from tools.tutorials import review_server
+    orig_load = review_server.load_episode
+    review_server.load_episode = lambda _x: ep
+    try:
+        full_rep = open_notes_report(ep.id, out_root=out_root)
+        pub_rep = open_notes_report(ep.id, stage="publish", out_root=out_root)
+        assert "n2 [0:42.5] publish/video (open): Trim end card fade" in full_rep
+        assert "n1" in full_rep and "n1" not in pub_rep
+        assert "n2 [0:42.5] publish/video (open): Trim end card fade" in pub_rep
+    finally:
+        review_server.load_episode = orig_load
+
+    set_note_state(ep, ["n2"], "fixed", fix="Shortened fade")
+    assert set_publish_status(ep, "approved", out_root) == "approved"
+    rev = load_review(ep)
+    assert rev["publish"]["items"][0]["state"] == "done"
+
+    set_note_state(ep, ["n2"], "open")
+    assert load_review(ep)["publish"]["status"] == "changes"
