@@ -394,11 +394,16 @@ def _snap_factors(snap: Any, view: Any, s0: QTransform, a: QPointF, h: QPointF, 
     return fx, fy
 
 
+# Handles are deliberate grabs, so they use a tighter dead zone than moving an item
+# (4 px at the 10 px default, scaling proportionally with the user's Drag Threshold preference).
+HANDLE_DEAD_ZONE_SCALE = 0.4
+
+
 class GizmoHandler(InputHandler):
     def __init__(self, ui: Any, service: GizmoService) -> None:
         self.ui = ui
         self.service = service
-        self.zone = DeadZone()  # a press on a handle scales or turns nothing until it leaves this
+        self.zone = DeadZone(scale=HANDLE_DEAD_ZONE_SCALE)  # a press on a handle scales or turns nothing until it leaves this
 
     def _mode(self) -> str | None:
         tool = self.ui.tools.active

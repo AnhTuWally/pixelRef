@@ -128,7 +128,8 @@ the plugin that provides it.
 - Click, rubber-band, and `Shift`/`Ctrl`-click to add. `Ctrl+A` selects all.
 - **Drag threshold**: a press on an item or a handle moves, scales or turns
   nothing until the pointer has travelled a few pixels, so a wobbly click only
-  selects. While you hold, a ring around the press point fills as you near the
+  selects (handles use a tighter threshold so small resizes and endpoint
+  adjustments respond more readily). While you hold, a ring around the press point fills as you near the
   edge, and pops when the item comes free. *File → Preferences → Drag
   Threshold…* sets the distance (0 = the system drag distance, 10 px by
   default); command `select.set_drag_threshold(pixels)`.

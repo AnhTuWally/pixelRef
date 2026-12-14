@@ -85,3 +85,36 @@ def test_a_click_leaves_no_ring_behind():
         assert not zone.armed and zone._pop_at is None
     finally:
         h.close()
+
+
+def test_resize_handle_uses_a_smaller_threshold_than_moving():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        # 6 px is inside the 10 px move threshold, so dragging the body does not move it.
+        start = h.vp(50, 25)
+        h.drag(start, start + QPoint(6, 0), steps=3)
+        assert h.attr("Img", "translate") == [0, 0], h.attr("Img", "translate")
+        # 6 px is past the 4 px handle threshold, so dragging a corner handle scales it.
+        br = h.gizmo()["handles_vp"]["br"].toPoint()
+        h.drag(br, br + QPoint(6, 0), steps=3)
+        scale = h.attr("Img", "scale")
+        assert scale[0] > 1.0 and scale[1] > 1.0, scale
+    finally:
+        h.close()
+
+
+def test_line_endpoint_uses_a_smaller_threshold_than_moving():
+    h = make()
+    try:
+        h.set_tool("line")
+        h.drag(h.vp(0, 0), h.vp(120, 0), steps=6)
+        line = h.sel()[0]
+        item = h.item(line)
+        p1 = h.gizmo()["handles_vp"]["p1"].toPoint()
+        h.drag(p1, p1 + QPoint(6, 0), steps=3)
+        end = item.sceneTransform().map(item.endpoint("end"))
+        assert approx(end.x(), 126.0, 1.0) and approx(end.y(), 0.0, 1.0), end
+    finally:
+        h.close()

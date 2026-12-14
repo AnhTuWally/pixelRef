@@ -25,9 +25,10 @@ SHOW_AFTER = 0.15  # the ring stays hidden for the first part of the zone, so a 
 class DeadZone:
     """One press's dead zone: ``press`` it, ask ``holds`` on every move, ``release`` at the end."""
 
-    def __init__(self) -> None:
+    def __init__(self, scale: float = 1.0) -> None:
         self.view: Any = None
         self.origin: QPointF | None = None  # viewport pixels, while the press is still inside the zone
+        self.scale = scale
         self.radius = 0.0
         self.progress = 0.0  # 0 at the press point .. 1 at the zone's edge
         self._pop_at: QPointF | None = None
@@ -43,7 +44,7 @@ class DeadZone:
     def press(self, view: Any, pos: QPointF) -> None:
         self.view = view
         self.origin = QPointF(pos)
-        self.radius = float(drag_threshold(view.app))
+        self.radius = float(drag_threshold(view.app)) * self.scale
         self.progress = 0.0
 
     def holds(self, pos: QPointF) -> bool:
