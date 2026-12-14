@@ -87,7 +87,7 @@ episodes:
     slug: "ep05-notes-doodles-blur"
     track: 2
     number: 5
-    status: "planned"
+    status: "ready"
     title: "Notes, Arrows, Freehand Sketching & Hiding Details"
     short_title: "Notes, Doodles & Blur"
     duration_est: "~7 min"
@@ -95,7 +95,7 @@ episodes:
     slug: "ep06-perspective-measure"
     track: 2
     number: 6
-    status: "planned"
+    status: "ready"
     title: "Perspective Lines & Measuring Proportions"
     short_title: "Perspective & Measure"
     duration_est: "~6 min"
