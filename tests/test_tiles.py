@@ -6,7 +6,7 @@ import os
 import time
 from contextlib import contextmanager
 
-from harness import APP, make
+from harness import APP, make, wait_for_images
 from PySide6.QtCore import QPointF
 
 from pixelref.ui.canvas.tiles import PREFETCH, TILE_BYTES, tiles_mode
@@ -344,5 +344,140 @@ def test_progressive_zoom_is_on_by_default_and_the_user_can_turn_it_off():
             os.environ.pop("PIXELREF_TILE_PROGRESSIVE", None)
         else:
             os.environ["PIXELREF_TILE_PROGRESSIVE"] = forced
+        h.close()
+
+
+def _build_decoded_overview(h) -> None:
+    """Paint, wait for background image decoding, and build a decoded overview."""
+    paint(h)
+    if wait_for_images():
+        h.view.tiles._drop_overview()
+    build_overview(h)
+    if wait_for_images():
+        h.view.tiles._drop_overview()
+        build_overview(h)
+
+
+def test_progressive_move_after_pan_does_not_hang_in_overview():
+    with progressive():
+        h = tiled()
+        try:
+            for i in range(12):
+                h.add_image(f"Img{i}", i * 400 - 2000, 0, w=150, h=120)
+            _build_decoded_overview(h)
+            h.view.pan_by(QPointF(-2000, 0))
+            h.view.viewport().repaint()
+            item = h.item("Img10")
+            start = h.vp(item.pos().x() + 75, item.pos().y() + 60)
+            end = h.vp(item.pos().x() + 75, item.pos().y() + 260)
+            assert is_image(h.view.render_frame().pixelColor(start))
+            h.drag(start, end, steps=8, release=False)
+            h.view.viewport().repaint()
+            during = h.view.render_frame()
+            assert not is_image(during.pixelColor(start)), "old position must clear during drag"
+            assert is_image(during.pixelColor(end)), "moved image must show at new position during drag"
+            h.mouse("release", end)
+            h.view.viewport().repaint()
+            after = h.view.render_frame()
+            assert not is_image(after.pixelColor(start))
+            assert is_image(after.pixelColor(end))
+        finally:
+            h.close()
+
+
+def test_progressive_move_immediately_after_zoom_does_not_hang_in_overview():
+    with progressive():
+        h = tiled()
+        try:
+            for i in range(12):
+                h.add_image(f"Img{i}", (i % 4) * 200 - 300, (i // 4) * 150 - 200, w=100, h=80)
+            _build_decoded_overview(h)
+            h.view.zoom_by(1.2, around_cursor=False)
+            assert h.view.zooming()
+            h.view.viewport().repaint()
+            item = h.item("Img5")
+            start = h.vp(item.pos().x() + 50, item.pos().y() + 40)
+            end = h.vp(item.pos().x() + 350, item.pos().y() + 240)
+            h.drag(start, end, steps=8, release=False)
+            h.view.viewport().repaint()
+            during = h.view.render_frame()
+            assert not is_image(during.pixelColor(start)), "old position must clear immediately after zoom"
+            assert is_image(during.pixelColor(end)), "moved image must show immediately after zoom"
+            h.mouse("release", end)
+            h.view.viewport().repaint()
+            after = h.view.render_frame()
+            assert not is_image(after.pixelColor(start))
+            assert is_image(after.pixelColor(end))
+        finally:
+            h.close()
+
+
+def test_patch_removal_preserves_concurrent_move_and_add_invalidations():
+    with progressive():
+        h = tiled()
+        try:
+            h.create("backdrop", "BD", translate=[200.0, -100.0], size=[400.0, 400.0])
+            h.add_image("Target", -200, 0, w=100, h=80)
+            _build_decoded_overview(h)
+            start = h.vp(-150, 40)
+            end = h.vp(350, 40)
+            h.drag(start, end, steps=8)
+            APP.processEvents()
+            assert h.parent_of("Target") == "BD"
+            paint(h)
+            h.undo()
+            h.app.canvas.flush_pending()
+            image = paint(h)
+            assert h.parent_of("Target") is None
+            assert is_image(image.pixelColor(start)), "restored image must render at its original position"
+            assert not is_image(image.pixelColor(end)), "old backdrop position must be cleared"
+        finally:
+            h.close()
+
+
+def test_moving_parent_invalidates_child_in_different_tile():
+    h = tiled()
+    try:
+        h.add_image("A", -400, -50, w=100, h=80)
+        h.add_image("B", 100, -50, w=100, h=80)
+        h.run("parent", ["B"], "A")
+        h.refresh()
+        paint(h)
+        wait_for_images()
+        paint(h)
+        start = h.vp(-350, -10)
+        end = h.vp(-350, 290)
+        child_old = h.vp(150, -10)
+        child_new = h.vp(150, 290)
+        h.drag(start, end, steps=8)
+        APP.processEvents()
+        image = paint(h)
+        assert not is_image(image.pixelColor(start))
+        assert not is_image(image.pixelColor(child_old)), "child's old tile must be cleared"
+        assert is_image(image.pixelColor(end))
+        assert is_image(image.pixelColor(child_new))
+    finally:
+        h.close()
+
+
+def test_grayscale_direct_repaint_after_move_is_not_stale():
+    h = tiled()
+    try:
+        h.add_image("A", -100, -50, w=100, h=80)
+        h.app.set_display(h.view, {"grayscale": True})
+        paint(h)
+        wait_for_images()
+        paint(h)
+        old_pt = h.vp(-50, -10)
+        new_pt = h.vp(250, -10)
+        assert h.view._gray_cache.pixelColor(old_pt).red() > 80
+        h.app.canvas.translate_items([h.item("A")], 300.0, 0.0)
+        h.view.viewport().repaint()  # no event processing in between
+        assert h.view._gray_cache.pixelColor(old_pt).red() < 50, "grayscale cache must drop stale pixels"
+        assert h.view._gray_cache.pixelColor(new_pt).red() > 80
+        image = h.view.render_frame()
+        assert image.pixelColor(old_pt).red() < 50
+        assert image.pixelColor(new_pt).red() > 80
+    finally:
         h.close()
 

@@ -117,11 +117,20 @@ class CanvasScene(QGraphicsScene):
 
     def remove_items(self, items: list[QGraphicsItem]) -> None:
         """Remove items, reporting only their areas as changed (not the whole scene)."""
+        if not items:
+            return
+        # Flush pending moves/additions before removeItem() collapses scene updates into whole-scene.
+        self.flush_changes()
+        removed_any = False
         for item in items:
-            rect = item.boundingRect() | item.childrenBoundingRect()
-            self._removed.append(item.mapRectToScene(rect))
             if item.scene() is self:  # not when it went with its parent, removed just before
+                rect = item.boundingRect() | item.childrenBoundingRect()
+                self._removed.append(item.mapRectToScene(rect))
                 self.removeItem(item)
+                removed_any = True
+        if removed_any:
+            # Flush the removal's whole-scene update now so later edits in the same tick aren't swallowed.
+            self.flush_changes()
 
     def flush_changes(self) -> None:
         """Report pending item changes now. Qt processes dirty items (and emits ``changed``)
@@ -912,6 +921,7 @@ class CanvasView(QGraphicsView):
     def render_frame(self, overlays: bool = True) -> QImage:
         """What the viewport shows, painted in software (grabs: an OpenGL viewport's own
         grab doesn't run the view's painting reliably)."""
+        self.app.canvas.scene.flush_changes()
         size = self.viewport().size()
         ratio = self.devicePixelRatioF()
         image = QImage(max(1, round(size.width() * ratio)), max(1, round(size.height() * ratio)),
@@ -968,17 +978,16 @@ class CanvasView(QGraphicsView):
             self._paint_event(event)
 
     def _paint_event(self, event) -> None:  # noqa: ANN001
+        if not self._rendering_gray:
+            # Flush pending item updates so tiles, grayscale cache, and cached overlays stay current.
+            self.app.canvas.scene.flush_changes()
         if self.display.grayscale and not self._rendering_gray:
             self._paint_grayscale()
             painter = QPainter(self.viewport())
         elif not self._rendering_gray and self.uses_tiles():
-            self.app.canvas.scene.flush_changes()
             painter = QPainter(self.viewport())
             self.tiles.paint(painter)
         else:
-            if not self._rendering_gray:
-                # As with tiles: what the overlays remember of the items (canvas.cached) is up to date.
-                self.app.canvas.scene.flush_changes()
             super().paintEvent(event)
             painter = QPainter(self.viewport())
         if self._hide_overlay or self._rendering_gray:
@@ -999,6 +1008,7 @@ class CanvasView(QGraphicsView):
 
     def _gray_image(self) -> QImage:
         """The scene in greyscale, cached until the camera moves or anything repaints."""
+        self.app.canvas.scene.flush_changes()
         size = self.viewport().size()
         transform = self.viewportTransform()
         key = (max(1, size.width()), max(1, size.height()), self.devicePixelRatioF(), transform.m11(),

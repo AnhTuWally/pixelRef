@@ -186,6 +186,8 @@ class NodeItemMixin:
         if pivot is not None:
             self._px, self._py = float(pivot[0]), float(pivot[1])
         self._sx, self._sy, self._rotation = sx, sy, normalize_angle(rotation)
+        if not (self.flags() & QGraphicsItem.ItemSendsGeometryChanges):  # type: ignore[attr-defined]
+            self._invalidate_children_area()
         self.setTransform(compose_transform(0.0, 0.0, sx, sy, self._rotation, self._px, self._py))  # type: ignore
         self.setPos(x, y)  # type: ignore[attr-defined]
         # A rotation or scale about the pivot can leave pos unchanged (no ItemPositionHasChanged),
@@ -238,6 +240,25 @@ class NodeItemMixin:
             parent.children_changed()  # type: ignore[attr-defined]
         if self._listener is not None:
             self._listener(self)  # type: ignore[arg-type]
+
+    def _invalidate_children_area(self) -> None:
+        """Before a parent moves or transforms, report children outside its own bounds:
+        Qt only reports the parent's old boundingRect(), leaving children beyond it
+        ghosted in cached tiles."""
+        if not self.childItems():  # type: ignore[attr-defined]
+            return
+        scene = self.scene()  # type: ignore[attr-defined]
+        if scene is None:
+            return
+        children = self.childrenBoundingRect()  # type: ignore[attr-defined]
+        if children.isNull() or self.boundingRect().contains(children):  # type: ignore[attr-defined]
+            return
+        scene.update(self.mapRectToScene(children))  # type: ignore[attr-defined]
+
+    def itemChange(self, change: Any, value: Any) -> Any:  # noqa: N802
+        if change in (QGraphicsItem.ItemPositionChange, QGraphicsItem.ItemTransformChange):
+            self._invalidate_children_area()
+        return super().itemChange(change, value)  # type: ignore[misc]
 
     def paint_allowed(self, widget: Any) -> bool:
         """Per-view display filtering (a view can hide some nodes); ghosted items draw nothing."""

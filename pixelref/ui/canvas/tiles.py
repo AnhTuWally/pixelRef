@@ -141,6 +141,8 @@ class TileCache:
         self._ov_keys: list[Key] = []
         self._ov_bounds: QRectF | None = None
         self._ov_done = False  # nothing missing or stale
+        self._ov_dirty_rects: list[QRectF] = []  # scene rects changed since overview was fresh
+        self._ov_dirty_all = False
         self._ov_geometry = True  # the board's extent may have changed: plan again
         self._ov_planned = 0.0
         self._ov_busy_since = 0.0  # since when the builder has been deferring to the view's own tiles
@@ -167,6 +169,8 @@ class TileCache:
         self._ov_keys = []
         self._ov_bounds = None
         self._ov_done = False
+        self._ov_dirty_rects = []
+        self._ov_dirty_all = False
         self._ov_geometry = True
         self._ov_timer.stop()
 
@@ -207,6 +211,8 @@ class TileCache:
                 span = ov.index_range(rect.adjusted(-pad, -pad, pad, pad))
                 if span is None:
                     ov.stale.update(ov.tiles)
+                    self._ov_dirty_all = True
+                    self._ov_dirty_rects.clear()
                     break
                 i0, i1, j0, j1 = span
                 if (i1 - i0 + 1) * (j1 - j0 + 1) > len(ov.tiles):
@@ -216,6 +222,15 @@ class TileCache:
                                     if (k := (i, j)) in ov.tiles)
             if ov.stale:
                 self._ov_done = False
+                if not self._ov_dirty_all:
+                    board = self._ov_bounds
+                    if board is not None and any(r.contains(board) for r in rects):
+                        self._ov_dirty_all = True
+                        self._ov_dirty_rects.clear()
+                    else:
+                        self._ov_dirty_rects.extend(rects)
+                        if len(self._ov_dirty_rects) > MERGE_RECTS:
+                            self._ov_dirty_rects = self._merge_rects(self._ov_dirty_rects)
         if not self.levels:
             return
         for level in self.levels.values():
@@ -276,8 +291,10 @@ class TileCache:
         rows: dict[int, list[int]] = {}
         for i, j in cells:
             rows.setdefault(j, []).append(i)
-        # Inset by the pad invalidate() adds again, so a run does not spill into the next cells.
-        inset = 2.0 * pad
+        # Inset by no more than the sharpest level's pad, so a run does not miss edge cells of
+        # cached levels or spill into neighbouring cells.
+        min_pad = min((2.0 / lv.r for lv in self.levels.values()), default=pad)
+        inset = min(2.0 * pad, min_pad)
         for j, columns in rows.items():
             columns.sort()
             start = previous = columns[0]
@@ -346,19 +363,29 @@ class TileCache:
         missing = [k for k in visible if k not in level.tiles]
         deferred: list[Key] = []
         if missing:
-            fallbacks = [lv for lv in self.levels.values() if lv is not level and lv.tiles]
+            level_fallbacks = [lv for lv in self.levels.values() if lv is not level and lv.tiles]
+            fallbacks = list(level_fallbacks)
             ov = self.overview if progressive else None
             if ov is not None and ov.tiles:
                 fallbacks.insert(0, ov)  # oldest: the sharper levels draw over it
             now = [k for k in missing if not self._covered(level.scene_rect(k), fallbacks)]
             zooming = progressive and self.view.zooming()
-            if progressive and level.dirty and not zooming:
-                # A tile that had been rendered and was dropped by a change (an edit, an animation frame)
-                # is redone at once, as it always was: showing it from the overview would make animated
-                # images flicker between sharp and blurry. Only tiles never rendered at this zoom wait.
-                redo = [k for k in missing if k in level.dirty and k not in now]
+            interacting = view.app.canvas.interacting
+            if progressive and (not zooming or interacting):
+                # Tiles whose pixels changed (dropped from this level, or only covered by a stale
+                # overview tile with no fresh level fallback) render at once so edits and moves
+                # never leave an image hanging at its old position in stale overview pixels.
+                now_set = set(now)
+                redo = [
+                    k for k in missing
+                    if k not in now_set and (
+                        k in level.dirty
+                        or (self._stale_in_overview(level, k, ov)
+                            and not self._covered(level.scene_rect(k), level_fallbacks))
+                    )
+                ]
                 now = now + redo
-            if now and ov is not None and zooming:
+            if now and ov is not None and zooming and not interacting:
                 # Tiles the overview does not cover but that touch the board are rendered (it is still being
                 # built). Tiles beyond the board hold nothing but background: rendering them is what makes a
                 # zoom stutter on a big board, so they wait until it settles.
@@ -389,6 +416,22 @@ class TileCache:
         if not deferred and not self._settle.isActive() and not self._idle_timer.isActive():
             if any(k not in tiles for k in self._visible_keys(level, PREFETCH)):
                 self._idle_timer.start(30)
+
+    def _stale_in_overview(self, level: Level, key: Key, ov: Level | None) -> bool:
+        """Whether ``ov``'s fallback for ``key`` holds stale pixels from before an edit."""
+        if ov is None or not ov.stale:
+            return False
+        pad = 2.0 / level.r
+        rect = level.scene_rect(key).adjusted(-pad, -pad, pad, pad)
+        span = ov.index_range(rect)
+        if span is None:
+            return True
+        i0, i1, j0, j1 = span
+        if not any((i, j) in ov.stale for j in range(j0, j1 + 1) for i in range(i0, i1 + 1)):
+            return False
+        if self._ov_dirty_all:
+            return True
+        return any(dirty.intersects(rect) for dirty in self._ov_dirty_rects)
 
     def _covered(self, rect: QRectF, fallbacks: list[Level]) -> bool:
         """Older levels (and the overview, over the board only: a tile that reaches past the board is
@@ -561,6 +604,8 @@ class TileCache:
         ci, cj = (i0 + i1) / 2.0, (j0 + j1) / 2.0
         keys.sort(key=lambda k: (k[0] - ci) ** 2 + (k[1] - cj) ** 2)
         self.overview, self._ov_keys, self._ov_bounds = level, keys, QRectF(bounds)
+        self._ov_dirty_rects = []
+        self._ov_dirty_all = False
         self._ov_geometry = False
 
     def _overview_busy(self, level: Level, stale_only: bool) -> bool:
@@ -609,6 +654,8 @@ class TileCache:
         todo = [k for k in self._ov_keys if k not in ov.tiles] or [k for k in self._ov_keys if k in ov.stale]
         if not todo:
             ov.stale.clear()
+            self._ov_dirty_rects.clear()
+            self._ov_dirty_all = False
             self._ov_done = True
             return
         deadline = time.perf_counter() + OVERVIEW_SLICE_MS / 1000.0
@@ -617,5 +664,8 @@ class TileCache:
             ov.stale.discard(key)
             if time.perf_counter() >= deadline:
                 break
+        if not ov.stale:
+            self._ov_dirty_rects.clear()
+            self._ov_dirty_all = False
         self._ov_timer.start(25)
 

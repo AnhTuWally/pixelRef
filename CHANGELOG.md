@@ -4,6 +4,15 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-14
+
+### Fixed
+
+- **Canvas move display glitch**: moving an image no longer leaves stale pixels hung at its
+  original position when dragging over unrendered tiles after panning or zooming, undoing
+  backdrop/reparenting edits, moving a parent whose children extend outside its bounds, or
+  repainting in grayscale display mode.
+
 ## [1.7.0] - 2026-12-10
 
 ### Added — Under the hood: the Node Editor
