@@ -20,6 +20,7 @@ searches every command.
 - [Export](#export)
 - [Files, autosave and recovery](#files-autosave-and-recovery)
 - [Snapshots and the edit trail](#snapshots-and-the-edit-trail)
+- [Board Library](#board-library)
 - [Working together on a shared board](#working-together-on-a-shared-board)
 - [Window modes](#window-modes)
 - [Scripting](#scripting)
@@ -1620,6 +1621,110 @@ records the kind of edit, not the values: "STUDIO\tom ✓ · moved ×6 ·
 - Repeated edits of the same kind within a minute make one line.
 - Each item keeps its last 50 entries, plus the one that created it.
 - Undo doesn't erase entries; it adds "undone".
+
+## Board Library
+
+The Board Library is your own catalogue of boards: bins and sub-bins, tags,
+notes and colours, across every folder and drive. It holds **boards only**,
+not images. Every saved board carries a stable ID in its file, and the library
+knows boards by that ID, so moving or renaming a board in your file manager
+doesn't lose it: the entry heals the next time the board is opened or saved.
+
+**The panel** (`Alt+B`, or *File → Library → Board Library*):
+
+- **Bins** come first. A board can sit in several bins at once: `Ctrl`-drag it
+  onto another bin to place a clone (renaming it renames every row). Plain
+  drags move boards between bins and move bins into other bins.
+- **Unsorted** collects the boards you save that aren't filed yet; boards not
+  opened for 60 days fold into **Older**. **Missing** lists boards whose file
+  isn't where the library last saw it: right-click → *Locate…* (or *Locate
+  Missing Boards…*) finds them in a folder by their ID.
+- Drop board files or folders from your file manager onto a bin to add them.
+  The Files panel's right-click menu has *Add to Library* and *Show in
+  Library*. *Dismiss* (on an Unsorted board) removes it and never adds it
+  again by itself.
+- **Double-click** a board to open it. **Drag it onto a canvas** for a menu:
+  *Open*, *Import Here*, or *Apply as Template* (for template boards).
+- The strip under the tree edits the selected board's or bin's **tags** and
+  **note**; right-click for *Colour*, *Icon*, *Tags…* and *Note…*. A bin's
+  tags count for every board filed under it. *Show on Start Panel* puts a
+  bin's boards on the start panel.
+- *File by Disk Folder* (right-click Unsorted) makes bins that mirror your
+  folders and files the boards there.
+- `Ctrl+Z` in the panel undoes the last library change (up to 50), separately
+  from the board's own undo.
+
+**Search** (the box at the top). Every term must match; case doesn't matter.
+A plain word looks at the library's fields and inside boards.
+
+| Term | Finds boards… |
+| --- | --- |
+| `knight`, `"red armour"` | with the word or phrase in their name, path, note, tags or contents |
+| `#hero` | tagged `hero`, or filed in a bin tagged `hero` |
+| `name:`, `note:`, `path:refs/chars` | with it in that field |
+| `lib:knight` | matching only the library's fields |
+| `in:knight`, `in:#marker` | matching only what's inside the board (element names, tags, notes, text) |
+| `bin:art` (`bin:` alone: filed anywhere) | filed in or under a bin whose name contains it |
+| `missing:` (`missing:no`) | whose file is missing (or not) |
+| `unsorted:` (`unsorted:no`) | in no bin (or in one) |
+| `opened:7d`, `-opened:60d` | opened in the last 7 days (`h`, `d`, `w`, `m`, `y`), or not for 60 |
+| `color:red` | with that colour |
+| `-term` | leaves out what matches |
+
+Searching inside boards uses an index of their contents, made when a board is
+opened or saved. *Rebuild Search Index* (right-click empty space in the panel,
+or *File → Library*) reads every library board in the background, including
+ones never opened.
+
+**Smart bins** are saved searches: *New Smart Bin…* shows a live count while
+you type the search, and the bin always lists what matches.
+
+**The Library Map** (*Window → Library Map*) shows the same library as a
+radial graph: bins branch out from the centre with their boards around them.
+It shares the panel's selection. Fold a bin with its **±**, double-click a bin
+to focus on it, drag a board onto a bin to file it (`Ctrl`-drag places a
+clone), and drag a board out onto a canvas like from the panel.
+
+**Safety.** Board files are never deleted or rewritten by the library; only
+the organisation lives in its database, and that is protected in layers.
+
+- **Recently Removed** (*File → Library*): removed boards, bins and
+  placements can be restored for 30 days, then they are emptied automatically.
+- **Backups** are taken at startup (when the library changed), once a day,
+  and before bulk changes, restores and imports. The last 10 are kept, then
+  one a day for a week and one a week for 8 weeks; each also writes a plain
+  JSON export. *File → Library → Library Backups…* lists them with their board
+  and bin counts and whether they pass their check, and offers *Restore* (the
+  current library is backed up first), *Back Up Now*, *Export JSON…*, *Import
+  JSON…* (replace or merge), *Check Library* and *Open Backup Folder*.
+- **Recovery.** If the library database is damaged, pixelRef sets it aside
+  (never deletes it), rescues what it can, compares that with the newest good
+  backup and uses the more complete one. A dialog says what it used, from
+  when, and what may be missing. If the library file is simply gone, the
+  dialog offers to restore the newest backup.
+- **Rebuild from Folders…** is the last resort: it scans the folders you pick
+  and re-adds every board (into Unsorted); with a JSON export (the newest
+  backup's is filled in) it puts bins, tags and notes back by ID.
+- **Copies with the same ID.** A board copied in your file manager carries the
+  original's ID. Opening the copy keeps the library entry on the original and
+  asks whether to give the copy its own ID; *Give It a New ID* marks the copy
+  changed, and saving it adds it to the library as a board of its own.
+
+**What is stored where.** The library lives in pixelRef's data folder, in
+`library/`: `library.sqlite` (the library), `cache.sqlite` (thumbnails and the
+search index, rebuilt if lost) and `backups/`. Board files get nothing but
+their ID, so sending someone a board never shows your bins or tags. Only one
+pixelRef window writes the library; another opened at the same time shows it
+read-only. Settings (`plugins/library/…` in pixelRef's settings):
+
+- `PIXELREF_LIBRARY_DIR` (environment variable) or `location`: another
+  library folder. Keep it out of cloud-sync folders; backups can go there.
+- `backup_dir`: where backups go (a NAS or cloud folder is fine).
+- `auto_add_on_save` (on) and `auto_add_on_open` (off): which boards land in
+  Unsorted by themselves.
+- `excluded_folders` (a list) and `exclude_temp` (on): folders whose boards
+  are never added. The recovery folder is always excluded.
+- `unsorted_days` (60): when boards move from Unsorted into Older.
 
 ## Working together on a shared board
 

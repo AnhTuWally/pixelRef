@@ -19,6 +19,8 @@ can replace or extend.
   other end of any link.
 - **Find** anything by name, tag, type, note or metadata, with tags you add
   yourself.
+- **Keep a library of your boards** (`Alt+B`): bins, tags, notes and smart
+  searches that survive moving and renaming files, with automatic backups.
 - **Process** any element with a stack of effects (grayscale, blur, edge
   detect…).
 - **Look** through any number of views, tiled i3-style, with their own

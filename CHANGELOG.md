@@ -4,6 +4,16 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Board Library** (`Alt+B`, *File ▸ Library*): a personal catalogue of your boards
+  in bins (one board can sit in several), with tags, notes, colours, smart bins and a
+  search that also looks inside boards. Every saved board now carries a stable ID, so
+  moved or renamed boards are found again. Includes the **Library Map** (a radial
+  graph of the library), automatic backups with a **Backups** window, recovery of a
+  damaged library, **Recently Removed** (30 days) and **Rebuild from Folders**. A board
+  copied outside pixelRef is offered an ID of its own.
+
 ## [1.7.2] - 2026-12-14
 
 ### Added

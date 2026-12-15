@@ -166,11 +166,13 @@ def list_backups(folder: Path) -> list[BackupInfo]:
         entries = list(Path(folder).iterdir())
     except OSError:
         return []
+    order: dict[Path, int] = {}
     for path in entries:
         match = NAME_RE.match(path.name)
         if match:
             out.append(BackupInfo(path, datetime.strptime(match.group(1), STAMP)))
-    return sorted(out, key=lambda b: (b.time, b.path.name), reverse=True)
+            order[path] = int(match.group(2) or 1)  # library-…-2 was taken after library-… (same second)
+    return sorted(out, key=lambda b: (b.time, order[b.path]), reverse=True)
 
 
 def retention(times: Iterable[datetime], now: datetime, keep_last: int = KEEP_LAST, days: int = KEEP_DAYS,

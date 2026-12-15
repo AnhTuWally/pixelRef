@@ -582,6 +582,7 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `library.add(path: str, bin: str \| None = None)` |  |  | Add a board file to the library (Unsorted, or into ``bin``); returns its entry. |
+| `library.apply_template_at(board: str, x: float \| None = None, y: float \| None = None)` |  | yes | Add a library board's template to the open board (templates.instantiate), centred on (x, y). |
 | `library.backup()` |  |  | Back up the library now (and drop old backups by the keep rules); returns the backup. |
 | `library.backups()` |  |  | The library's backups, newest first: name, path, time, row counts and whether it checks out. |
 | `library.bin_delete(bin: str)` |  |  | Delete a bin and its sub-bins into Recently Removed (boards stay); returns the trash id. |
@@ -594,18 +595,26 @@ the rest also work headless (batch mode, scripts).
 | `library.export(path: str)` |  |  | Write the whole library as plain JSON (to import here or on another machine). |
 | `library.file_by_folder(boards: list[str] \| str \| None = None)` |  |  | File boards (default: all of Unsorted) into bins that mirror their folders on disk. |
 | `library.find(query: str, limit: int \| None = 50)` |  |  | Boards matching a query, best first, as {id, name, score, fields, snippet} dicts. |
+| `library.import_at(boards: list[str] \| str, x: float \| None = None, y: float \| None = None)` |  | yes | Import library boards into the open board (one undo step), centred on (x, y) when given. |
 | `library.import_into(board: str)` |  | yes | Add a library board's contents to the open board (one undo step); returns the new roots. |
 | `library.import_json(path: str, merge: bool = False)` |  |  | Replace the library with a JSON export (or add what isn't there, ``merge``); backs up first. |
 | `library.info(board: str)` |  |  | A board's entry: its fields, file, whether it is there, its bins and tags. |
 | `library.locate(folder: str \| None = None, boards: list[str] \| None = None)` |  |  | Find missing boards in ``folder`` (and their known folders) by the id in their header; |
+| `library.locate_missing()` |  |  | Locate Missing Boards…: look for every missing board in a folder (by id, then file name). |
 | `library.move(board: str, from_bin: str \| None, to_bin: str)` |  |  | Move a board from one bin (None: from Unsorted) to another, keeping its other placements. |
 | `library.open(board: str)` |  |  | Open a library board (in the app through File > Open, so unsaved changes are asked about). |
+| `library.open_map()` |  |  | Open the Library Map (or focus it when it is open). |
 | `library.place(board: str, bin: str)` |  |  | Put a board in a bin too (a clone when it is already in another); False if already there. |
 | `library.rebuild(folders: list[str] \| str, json_export: str \| None = None)` |  |  | Recreate entries from the boards in ``folders`` (headers only), then bins and tags by id |
+| `library.rebuild_from_folders()` |  |  | Rebuild from Folders…: scan folders for boards, then restore organisation from a JSON export. |
+| `library.rebuild_index()` |  |  | Rebuild Search Index: read every library board in the background, with progress in the panel. |
 | `library.reindex(boards: list[str] \| None = None, wait: bool = False, force: bool = False)` |  |  | Index what is inside boards for search, on a worker thread (``wait``: return when done). |
 | `library.relink(board: str, path: str)` |  |  | Point a board's entry at the file it moved to; refused when that file is another board. |
 | `library.remove(board: str)` |  |  | Remove a board from the library (never its file) into Recently Removed; returns the trash id. |
 | `library.restore(name: str)` |  |  | Replace the library with a backup (by file name); the current library is backed up first. |
+| `library.show_backups()` |  |  | Open the Backups window. |
+| `library.show_board(ref: str)` |  |  | Open the panel and select the board (by id or file path). |
+| `library.show_trash()` |  |  | Open Recently Removed. |
 | `library.status()` |  |  | Where the library is, whether it is writable, how it opened and what it holds. |
 | `library.tag(owner: str, tags: list[str] \| str)` |  |  | Set the tags of a board or a bin (a list, or text like "hero, #wip"); returns them. |
 | `library.trash()` |  |  | Recently Removed: boards, bins and placements, newest first (kept 30 days). |

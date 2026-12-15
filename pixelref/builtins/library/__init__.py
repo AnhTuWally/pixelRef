@@ -46,7 +46,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from pixelref.core import paths
-from pixelref.core.scene_file import board_id_of, read_board_id, set_board_id
+from pixelref.core.scene_file import board_id_of, new_board_id, read_board_id, set_board_id
 from pixelref.plugin_api import CommandError
 
 from . import backup as bk
@@ -177,6 +177,7 @@ class LibraryApi:
         self.closed = False
         self.selection: list[str] = []
         self.duplicates: list[dict[str, Any]] = []  # the latest duplicate reports, newest last
+        self._adopt: set[str] = set()  # ids given to copies (give_new_id): added on their next save
         self._cache: LibraryCache | None = None
         self._index: q.LibraryIndex | None = None
         self._results: dict[tuple, list[q.Hit]] = {}
@@ -455,8 +456,10 @@ class LibraryApi:
                 return store.rekey_board(by_path["id"], board_id, **fields)
             store.touch(by_path["id"], missing=1)  # that file now holds another board
         auto = "auto_add_on_save" if saved else "auto_add_on_open"
-        if not self.settings.value(auto, saved, type=bool) or store.is_ignored(board_id, stored):
+        adopted = saved and board_id in self._adopt  # a copy given its own id: added on its first save
+        if not adopted and (not self.settings.value(auto, saved, type=bool) or store.is_ignored(board_id, stored)):
             return None
+        self._adopt.discard(board_id or "")
         added = store.add_board(stored, board_id or None, stamped=bool(board_id), modified=fields.get("modified"),
                                 size=fields.get("size"))
         if not board_id:
@@ -476,6 +479,21 @@ class LibraryApi:
         self.duplicates = [d for d in self.duplicates if d["other"] != report["other"]][-(MAX_DUPLICATES - 1):]
         self.duplicates.append(report)
         self.session.events.emit("library.duplicate", dict(report))
+
+    def give_new_id(self, path: Path | str) -> str:
+        """The open board at ``path``, a copy of a library board (same id), takes a new id of its own.
+
+        The board is marked changed: its next save writes the id into the file and adds it to the
+        library as a board of its own. The library entry stays on the original file. Returns the id."""
+        scene_path = self.session.scene_path
+        if scene_path is None or not _same_file(scene_path, path):
+            raise CommandError(f"Open {Path(path).name} to give it its own ID")
+        board_id = new_board_id()
+        set_board_id(self.session.scene, board_id)
+        self._adopt.add(board_id)
+        self.duplicates = [d for d in self.duplicates if not _same_file(d["other"], path)]
+        self.session.mark_unsaved()
+        return board_id
 
     # ---- The cache and search ----------------------------------------------------------------
 
@@ -1013,26 +1031,12 @@ def activate(ctx: Any) -> None:
 
 def activate_ui(ui: Any) -> None:
     from PySide6.QtCore import QTimer
-    from PySide6.QtGui import QColor
 
-    from .ui import READ_ONLY_TEXT, activate_library_ui
+    from .backup_ui import activate_backup_ui
+    from .ui import activate_library_ui
 
     api: LibraryApi = ui.session.services.get("library")
     api.set_data_dir(ui.app.data_dir())
-
-    def startup() -> None:
-        if api.closed:
-            return
-        try:
-            api.store  # noqa: B018 - opens it: recovery and the startup backup happen now
-        except CommandError as exc:
-            ui.toast(f"Board Library: {exc}", QColor("#d27b7b"), 10000)
-            return
-        report = api.report
-        if report is not None and report.status == "recovered":
-            ui.toast(f"Board Library: {report.summary()}", QColor("#e0b341"), 20000)
-        elif api.store.read_only:
-            ui.toast(f"Board {READ_ONLY_TEXT[0].lower()}{READ_ONLY_TEXT[1:]}", QColor("#e0b341"), 8000)
 
     def daily() -> None:
         try:
@@ -1040,17 +1044,11 @@ def activate_ui(ui: Any) -> None:
         except Exception:  # noqa: BLE001
             log.exception("The library's daily backup failed")
 
-    def duplicate(event: Any) -> None:
-        info = event.payload
-        ui.toast(f"'{info['name']}' is also at {info['other']}, a copy made outside pixelRef. "
-                 f"The library keeps {info['path']}.", QColor("#e0b341"), 8000)
-
     timer = QTimer()
     timer.setInterval(60 * 60 * 1000)  # look hourly; daily_backup backs up once a day at most
     timer.timeout.connect(daily)
     timer.start()
     ui.track(timer.stop)
-    ui.track(ui.session.events.on("library.duplicate", duplicate))
-    QTimer.singleShot(0, startup)
-    activate_library_ui(ui, api)
+    lib = activate_library_ui(ui, api)
+    activate_backup_ui(ui, api, lib)  # opens the library at startup: recovery dialog, duplicate prompt
     from .map_ui import activate_map_ui; activate_map_ui(ui, api)  # noqa: E702 - the Library Map view

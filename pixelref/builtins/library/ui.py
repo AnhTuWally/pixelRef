@@ -1723,7 +1723,7 @@ def activate_library_ui(ui: Any, api: Any) -> LibraryUi:
               category="Window", keywords="library boards bins unsorted inbox panel")
     ui.action("library.undo_change", "library.undo", "Undo Library Change", category="File",
               keywords="library undo bin move", enabled=lambda: api.is_open and not api.closed)
-    ui.menu("canvas", "library.show_panel", path="File", group="file.snapshots", order=2)
+    # Its menu entry is File ▸ Library ▸ Board Library (see backup_ui).
 
     QTimer.singleShot(0, lambda: lib.checker.start(force=True))  # at startup, in the background
     return lib
