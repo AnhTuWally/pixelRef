@@ -6,6 +6,11 @@ Top level: the user's bins (a strict tree, by their sort order), then three virt
 asked for: a bin's rows are read when it is expanded, and Unsorted / Older come in pages of
 ``PAGE`` rows (``canFetchMore`` / ``fetchMore``).
 
+A **smart bin** (kind ``smart``) holds the boards its search matches now (``api.smart_matches``),
+in pages too; boards can't be dropped on it. With a **search** (:meth:`LibraryModel.set_query`) the
+tree is a flat list of the matching boards, best first, paged at the root. A board's colour tints
+its row (like clip colours); a bin's colour and icon draw its icon.
+
 A board placed in two bins is two rows with the same board id (a clone). Every row has a stable
 ``key`` (its kind, id and parent's key), so the panel can keep what was expanded and selected across
 a reload.
@@ -43,6 +48,17 @@ COUNT_ROLE = Qt.UserRole + 4
 ROW_ROLE = Qt.UserRole + 5
 
 VIRTUAL = ("unsorted", "older", "missing")
+BIN_KINDS = ("bin", "smart")
+TINT_ALPHA = 70
+
+
+def bin_kind(row: dict[str, Any]) -> str:
+    """The tree's kind for a bins row: ``smart`` for a smart bin, else ``bin``."""
+    return "smart" if row.get("kind") == "smart" else "bin"
+
+
+def is_smart(node: "Node") -> bool:
+    return node.kind == "smart" or (node.kind == "bin" and node.row.get("kind") == "smart")
 TITLES = {"unsorted": "Unsorted", "older": "Older", "missing": "Missing"}
 
 
@@ -138,6 +154,8 @@ class LibraryModel(QAbstractItemModel):
         self.root.loaded = True
         self.bin_counts: dict[str, tuple[int, int]] = {}
         self.error = ""
+        self.query = ""
+        self.results: list[str] = []  # the search's board ids, best first (all of them; rows are paged)
         self._writable = False
         self._build()
 
@@ -168,9 +186,18 @@ class LibraryModel(QAbstractItemModel):
         if store is None:
             return
         self.error = ""
+        if self.query:
+            try:
+                self.results = self.api.search(self.query)
+            except (LibraryError, CommandError) as exc:
+                self.on_error(str(exc))
+                self.results = []
+            self.root.total = len(self.results)
+            self._fetch_results()
+            return
         self.bin_counts = store.bin_counts()
         for row in store.children(None)["bins"]:
-            self.root.children.append(Node("bin", row["id"], self.root, row))
+            self.root.children.append(Node(bin_kind(row), row["id"], self.root, row))
         days = self.unsorted_days()
         unsorted = Node("unsorted", None, self.root)
         unsorted.total = store.unsorted_count(days)
@@ -186,6 +213,27 @@ class LibraryModel(QAbstractItemModel):
         self.beginResetModel()
         self._build()
         self.endResetModel()
+
+    def set_query(self, text: str) -> None:
+        """Show the boards matching ``text`` as a flat list ("" goes back to the tree)."""
+        text = str(text or "").strip()
+        if text == self.query:
+            return
+        self.query = text
+        self.results = []
+        self.reload()
+
+    def _fetch_results(self) -> list[Node]:
+        """The next page of search results, as rows under the root (not yet inserted)."""
+        store = self.store()
+        loaded = len(self.root.children)
+        new = []
+        for board_id in self.results[loaded:loaded + self.page]:
+            row = store.get_board(board_id) if store is not None else None
+            if row is not None:
+                new.append(Node("board", board_id, self.root, row))
+        self.root.children.extend(new)
+        return new
 
     # ---- Navigation ------------------------------------------------------------------------
 
@@ -220,10 +268,22 @@ class LibraryModel(QAbstractItemModel):
     def columnCount(self, parent: QModelIndex = QModelIndex()) -> int:  # noqa: N802, B008
         return 1
 
+    def smart_total(self, node: Node) -> int:
+        """How many boards a smart bin's search matches (asked once per reload)."""
+        if node.total < 0 or not node.row.get("_counted"):
+            try:
+                node.total = self.api.smart_matches(node.id, 0)[1]
+            except (LibraryError, CommandError):
+                node.total = 0
+            node.row["_counted"] = True
+        return node.total
+
     def count(self, node: Node) -> int:
         """The badge: boards in a bin (direct), or everything a virtual bin holds."""
         if node.kind == "bin":
             return self.bin_counts.get(node.id, (0, 0))[1]
+        if node.kind == "smart":
+            return self.smart_total(node)
         if node.kind == "unsorted":
             return node.total
         if node.kind in ("older", "missing"):
@@ -238,16 +298,22 @@ class LibraryModel(QAbstractItemModel):
             return bool(node.children)
         if node.kind == "bin":
             return any(self.bin_counts.get(node.id, (0, 0)))
+        if node.kind == "smart":
+            return self.smart_total(node) > 0
         if node.kind == "unsorted":
             return node.total > 0 or node.row["older"].total > 0
         return node.total > 0
 
     def _more(self, node: Node) -> bool:
+        if node.kind == "smart":
+            return node.loaded and node.boards() < node.total
         return node.kind in ("unsorted", "older") and node.boards() < node.total
 
     def canFetchMore(self, parent: QModelIndex) -> bool:  # noqa: N802
         node = self.node(parent)
-        if node.kind in ("root", "board"):
+        if node.kind == "root":
+            return bool(self.query) and len(node.children) < len(self.results)
+        if node.kind == "board":
             return False
         return not node.loaded or self._more(node)
 
@@ -257,13 +323,28 @@ class LibraryModel(QAbstractItemModel):
         if store is None or not self.canFetchMore(parent):
             return
         new: list[Node] = []
-        if node.kind == "bin":
+        if node.kind == "root":
+            first = len(node.children)
+            page = self._fetch_results()
+            del node.children[first:]
+            new = page
+        elif node.kind == "bin":
             try:
                 rows = store.children(node.id)
             except LibraryError:
                 rows = {"bins": [], "boards": []}
-            new = [Node("bin", r["id"], node, r) for r in rows["bins"]]
+            new = [Node(bin_kind(r), r["id"], node, r) for r in rows["bins"]]
             new += [Node("board", r["id"], node, r) for r in rows["boards"]]
+        elif node.kind == "smart":
+            try:
+                ids, node.total = self.api.smart_matches(node.id, node.boards() + self.page)
+            except (LibraryError, CommandError):
+                ids, node.total = [], 0
+            node.row["_counted"] = True
+            for board_id in ids[node.boards():]:
+                row = store.get_board(board_id)
+                if row is not None:
+                    new.append(Node("board", board_id, node, row))
         elif node.kind in ("unsorted", "older"):
             if node.kind == "unsorted" and not node.loaded and node.row["older"].total:
                 new.append(node.row["older"])
@@ -327,7 +408,7 @@ class LibraryModel(QAbstractItemModel):
         if role == KEY_ROLE:
             return node.key
         if role == ROW_ROLE:
-            return node.row if node.kind in ("bin", "board") else None
+            return node.row if node.kind in ("bin", "smart", "board") else None
         if role == COUNT_ROLE:
             return self.count(node) if node.kind != "board" else None
         if role == Qt.ForegroundRole:
@@ -336,11 +417,23 @@ class LibraryModel(QAbstractItemModel):
             if node.kind in VIRTUAL:
                 return VIRTUAL_COLOR
             return None
+        if role == Qt.BackgroundRole:
+            color = node.row.get("color") if node.kind == "board" else None
+            if color:
+                tint = QColor(color)
+                if tint.isValid():
+                    tint.setAlpha(TINT_ALPHA)
+                    return tint
+            return None
         if role == Qt.DecorationRole:
             if node.kind == "bin":
-                return _icon("folder", node.row.get("color") or "#c9a86a")
+                return _icon(node.row.get("icon") or "folder", node.row.get("color") or "#c9a86a")
+            if node.kind == "smart":
+                return _icon(node.row.get("icon") or "search", node.row.get("color") or "#8fb3e0")
             if node.kind == "board":
-                return _icon("image", "#e07070" if node.row.get("missing") else "#8a93a3")
+                if node.row.get("missing"):
+                    return _icon(node.row.get("icon") or "image", "#e07070")
+                return _icon(node.row.get("icon") or "image", node.row.get("color") or "#8a93a3")
             return _icon({"unsorted": "files", "older": "history", "missing": "flag"}[node.kind],
                         "#e07070" if node.kind == "missing" else "#8a93a3")
         if role == Qt.ToolTipRole:
@@ -368,6 +461,9 @@ class LibraryModel(QAbstractItemModel):
             return "Unsorted boards not opened for a while (they stay in the library)"
         if node.kind == "missing":
             return "Boards whose file isn't where the library last saw it"
+        if node.kind == "smart":
+            lines = [f"Smart bin: {node.row.get('query') or ''}", node.row.get("note") or ""]
+            return "\n".join(line for line in lines if line)
         return node.row.get("note") or ""
 
     def flags(self, index: QModelIndex) -> Qt.ItemFlags:
@@ -385,6 +481,9 @@ class LibraryModel(QAbstractItemModel):
         elif node.kind == "bin":
             if writable:
                 flags |= Qt.ItemIsDragEnabled | Qt.ItemIsEditable | Qt.ItemIsDropEnabled
+        elif node.kind == "smart":
+            if writable:
+                flags |= Qt.ItemIsDragEnabled | Qt.ItemIsEditable
         elif node.kind in ("unsorted", "older") and writable:
             flags |= Qt.ItemIsDropEnabled
         return flags
@@ -397,7 +496,7 @@ class LibraryModel(QAbstractItemModel):
         if not name or name == node.row.get("name"):
             return False
         try:
-            if node.kind == "bin":
+            if node.kind in BIN_KINDS:
                 self.store().update_bin(node.id, name=name)
             elif node.kind == "board":
                 self.store().update_board(node.id, name=name)
@@ -427,10 +526,10 @@ class LibraryModel(QAbstractItemModel):
         canvas sees the drop (its handler reads the library payload, never the text)."""
         items, lines, seen = [], [], set()
         for node in nodes:
-            if node.kind not in ("board", "bin") or node.key in seen:
+            if node.kind not in ("board", "bin", "smart") or node.key in seen:
                 continue
             seen.add(node.key)
-            items.append({"kind": node.kind, "id": node.id, "from": node.source_bin(),
+            items.append({"kind": "bin" if node.kind == "smart" else node.kind, "id": node.id, "from": node.source_bin(),
                           "name": node.row.get("name", "")})
             if node.kind == "board":
                 file = self.board_file(node.row)
@@ -456,7 +555,7 @@ class LibraryModel(QAbstractItemModel):
     def canDropMimeData(self, data: QMimeData, action: Qt.DropAction, row: int, column: int,  # noqa: N802
                         parent: QModelIndex) -> bool:
         target = self.target_of(self.node(parent))
-        if target is None or not self.writable():
+        if target is None or not self.writable() or self.query:
             return False
         items = library_items(data)
         if items:

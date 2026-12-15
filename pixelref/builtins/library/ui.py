@@ -14,6 +14,13 @@ panels.
 * **Missing check**: a worker thread with its own read-only connection stats every board (and reads
   its id), folder by folder with a timeout, so an offline network folder shows its boards as missing
   instead of freezing; results are written on the UI thread. At startup and when the panel shows.
+* **Search box** (top): the library's query syntax (:mod:`.query`); typing (debounced) turns the tree
+  into a flat list of matching boards, best first, and the detail strip says what matched. Escape
+  clears it and brings the tree back as it was.
+* **Organising**: the detail strip edits a board's or a bin's tags and note (saved when the field
+  loses focus: one undo step each), a bin's name, colour and icon, a smart bin's search (with its
+  match count). Right-click: Colour ▸, Icon ▸, Tags…, Note…, New Smart Bin…, File by Disk Folder
+  (Unsorted) and Rebuild Search Index (the content index, on a worker thread, with progress).
 * No action here deletes a file.
 """
 
@@ -30,17 +37,19 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QColor, QCursor, QDesktopServices, QDrag, QImage, QKeySequence, QPainter, QPixmap, QPolygonF
-from PySide6.QtWidgets import (QAbstractItemView, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton,
-                               QSplitter, QStyledItemDelegate, QTreeView, QVBoxLayout, QWidget)
+from PySide6.QtGui import (QColor, QCursor, QDesktopServices, QDrag, QIcon, QImage, QKeySequence, QPainter, QPixmap,
+                           QPolygonF)
+from PySide6.QtWidgets import (QAbstractItemView, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+                               QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QSplitter,
+                               QStyledItemDelegate, QToolButton, QTreeView, QVBoxLayout, QWidget)
 
 from pixelref.core.scene_file import read_board_id
 from pixelref.plugin_api import CommandError
 from pixelref.plugin_api.contracts import IngestHandler
 from pixelref.plugin_api.ui import PanelType
 
-from .cache import LibraryCache
-from .model import (COUNT_ROLE, LIBRARY_MIME, LibraryModel, Node, library_items)
+from .model import COUNT_ROLE, LIBRARY_MIME, LibraryModel, Node, is_smart, library_items
+from .query import COLORS
 from .store import LibraryError
 
 log = logging.getLogger(__name__)
@@ -51,6 +60,11 @@ READ_ONLY_TEXT = "Library is open in another pixelRef window — read-only"
 CHECK_EVERY = 300.0  # seconds between automatic missing checks
 FOLDER_TIMEOUT = 3.0  # seconds a folder may take before its boards count as missing
 _TOKEN = re.compile(r"^\$\{([A-Za-z_][A-Za-z0-9_]*)\}(?:[/\\](.*))?$", re.DOTALL)  # as in core.links
+SEARCH_DELAY = 200  # ms of quiet typing before the search runs
+SEARCH_HINT = "Search: words, #tag, name:, note:, in: (inside boards), lib:, -#done"
+# Generic icons a board or a bin can show (names from pixelref.ui.icons).
+ICONS = ("folder", "image", "images", "files", "flag", "pin", "marker", "label", "note", "palette", "camera",
+         "movie", "text", "grid", "map", "nodes", "code", "checklist", "history", "shield", "info", "frame")
 
 
 # ---- Pure helpers ------------------------------------------------------------------------------------
@@ -329,17 +343,54 @@ def _drag_pixmap(widget: QWidget, label: str) -> QPixmap:
 
 # ---- The detail strip ----------------------------------------------------------------------------------
 
+class NoteEdit(QPlainTextEdit):
+    """The detail strip's note: saved when it loses focus (one undo step per edit)."""
+
+    def __init__(self, strip: "DetailStrip") -> None:
+        super().__init__(strip)
+        self.strip = strip
+        self.setPlaceholderText("Note")
+        self.setFixedHeight(54)
+        self.setTabChangesFocus(True)
+
+    def focusOutEvent(self, event: Any) -> None:  # noqa: N802
+        super().focusOutEvent(event)
+        self.strip.save_note()
+
+
+def swatch_icon(color: str, size: int = 12) -> QIcon:
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    if color:
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(color))
+    else:
+        painter.setPen(QColor("#8a93a3"))
+    painter.drawRoundedRect(QRectF(0.5, 0.5, size - 1, size - 1), 3, 3)
+    painter.end()
+    return QIcon(pixmap)
+
+
 class DetailStrip(QFrame):
-    """The selected board: thumbnail, name, file, state (missing / not stamped) and its bins."""
+    """The selected board or bin. A board: thumbnail, name, file, state (missing / not stamped), its
+    bins and, while searching, what matched. A bin: its name, colour and icon (a smart bin: its search
+    and how many boards it matches). Both: tags (with the tags a board inherits from its bins) and a note."""
 
     def __init__(self, panel: "LibraryPanel") -> None:
         super().__init__(panel)
         self.panel = panel
         self.board_id: str | None = None
+        self.owner: tuple[str, str] | None = None  # ("board" | "bin", id): whose tags and note are shown
+        self._note_saved = ""
+        self._tags_saved = ""
         self.setObjectName("libraryDetail")
         self.setStyleSheet("#libraryDetail { border-top: 1px solid #2e3240; }"
                            "#libraryDetailName { color: #e6e9ef; font-weight: bold; }"
-                           "#libraryDetailPath, #libraryDetailBins { color: #8a93a3; font-size: 11px; }")
+                           "#libraryDetailPath, #libraryDetailBins, #libraryDetailInherited { color: #8a93a3;"
+                           " font-size: 11px; }"
+                           "#libraryDetailMatch { color: #9fc3ef; font-size: 11px; }")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 4)
         layout.setSpacing(3)
@@ -351,11 +402,19 @@ class DetailStrip(QFrame):
         self.name.setObjectName("libraryDetailName")
         self.name.setWordWrap(True)
         layout.addWidget(self.name)
+        self.bin_name = QLineEdit(self)
+        self.bin_name.setPlaceholderText("Bin name")
+        self.bin_name.editingFinished.connect(self._rename_bin)
+        layout.addWidget(self.bin_name)
         self.path = QLabel(self)
         self.path.setObjectName("libraryDetailPath")
         self.path.setWordWrap(True)
         self.path.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.path)
+        self.match = QLabel(self)
+        self.match.setObjectName("libraryDetailMatch")
+        self.match.setWordWrap(True)
+        layout.addWidget(self.match)
         state = QHBoxLayout()
         state.setContentsMargins(0, 0, 0, 0)
         self.state = QLabel(self)
@@ -370,32 +429,95 @@ class DetailStrip(QFrame):
         self.bins.setObjectName("libraryDetailBins")
         self.bins.setWordWrap(True)
         layout.addWidget(self.bins)
+        self.query = QLineEdit(self)
+        self.query.setPlaceholderText("Smart bin search")
+        self.query.editingFinished.connect(self._set_query)
+        layout.addWidget(self.query)
+        style = QHBoxLayout()
+        style.setContentsMargins(0, 0, 0, 0)
+        self.color_button = QToolButton(self)
+        self.color_button.setText("Colour")
+        self.color_button.setPopupMode(QToolButton.InstantPopup)
+        self.color_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.icon_button = QToolButton(self)
+        self.icon_button.setText("Icon")
+        self.icon_button.setPopupMode(QToolButton.InstantPopup)
+        self.icon_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        style.addWidget(self.color_button)
+        style.addWidget(self.icon_button)
+        style.addStretch(1)
+        self.style_row = QWidget(self)
+        self.style_row.setLayout(style)
+        layout.addWidget(self.style_row)
+        self.tags = QLineEdit(self)
+        self.tags.setPlaceholderText("Tags, comma separated")
+        self.tags.setToolTip("The library's tags (a bin's tags count for every board filed under it)")
+        self.tags.editingFinished.connect(self.save_tags)
+        self.tag_completer = QCompleter([], self.tags)
+        self.tag_completer.setCaseSensitivity(Qt.CaseInsensitive)
+        self.tags.setCompleter(self.tag_completer)
+        layout.addWidget(self.tags)
+        self.inherited = QLabel(self)
+        self.inherited.setObjectName("libraryDetailInherited")
+        self.inherited.setWordWrap(True)
+        layout.addWidget(self.inherited)
+        self.note = NoteEdit(self)
+        layout.addWidget(self.note)
         self.show_nodes([])
+
+    # ---- Showing ---------------------------------------------------------------------------
+
+    def _owner_widgets(self, visible: bool) -> None:
+        for widget in (self.style_row, self.tags, self.note):
+            widget.setVisible(visible)
 
     def show_nodes(self, nodes: list[Node]) -> None:
         boards = list(dict.fromkeys(n.id for n in nodes if n.kind == "board"))
-        if len(boards) != 1:
+        bins = list(dict.fromkeys(n.id for n in nodes if n.kind in ("bin", "smart")))
+        owner = ("board", boards[0]) if len(boards) == 1 and not bins else \
+            ("bin", bins[0]) if len(bins) == 1 and not boards else None
+        if owner != self.owner:
+            self.flush()
+        if owner is None:
             self.board_id = None
-            self.setVisible(len(boards) > 1)
-            if len(boards) > 1:
+            self.owner = None
+            count = len(boards) + len(bins)
+            self.setVisible(count > 1)
+            if count > 1:
                 self.thumb.hide()
-                self.name.setText(f"{len(boards)} boards selected")
-                for label in (self.path, self.state, self.bins):
+                self.name.show()
+                self.name.setText(f"{len(boards)} boards selected" if not bins else _plural(count, "item") + " selected")
+                for label in (self.path, self.state, self.bins, self.match, self.inherited):
                     label.clear()
-                self.locate_button.hide()
+                    label.hide()
+                for widget in (self.locate_button, self.bin_name, self.query):
+                    widget.hide()
+                self._owner_widgets(False)
             return
-        self.board_id = boards[0]
+        if owner[0] == "board":
+            self._show_board(owner[1])
+        else:
+            self._show_bin(owner[1])
+
+    def _show_board(self, board_id: str) -> None:
         try:
-            info = self.panel.api.board_info(self.board_id)
+            info = self.panel.api.board_info(board_id)
         except (LibraryError, CommandError):
+            self.board_id = self.owner = None
             self.setVisible(False)
             return
+        self.board_id = board_id
+        self.owner = ("board", board_id)
         self.setVisible(True)
         self.thumb.show()
+        self.name.show()
+        self.bin_name.hide()
+        self.query.hide()
         file = info.get("file")
-        self.thumb.setPixmap(self._pixmap(self.panel.lib.thumbnail(self.board_id, file if info["exists"] else None)))
+        self.thumb.setPixmap(self._pixmap(self.panel.lib.thumbnail(board_id, file if info["exists"] else None)))
         self.name.setText(info.get("name") or "(unnamed)")
         self.path.setText(file or info.get("path", ""))
+        self.path.show()
         missing = not info["exists"]
         if missing:
             self.state.setText("Missing: the file isn't where the library last saw it.")
@@ -408,12 +530,138 @@ class DetailStrip(QFrame):
         self.state.setVisible(bool(self.state.text()))
         self.locate_button.setVisible(missing)
         self.locate_button.setEnabled(not self.panel.read_only())
+        store = self.panel.api.store
         names = []
         for bin_id in info.get("bins", []):
-            row = self.panel.api.store.get_bin(bin_id)
+            row = store.get_bin(bin_id)
             if row is not None:
                 names.append(row["name"])
         self.bins.setText(("In " + ", ".join(names)) if names else "In Unsorted")
+        self.bins.show()
+        query = self.panel.model.query
+        explained = self.panel.api.explain(board_id, query) if query else ""
+        self.match.setText(explained)
+        self.match.setVisible(bool(explained))
+        inherited = self._inherited(store, info.get("bins", []), set(t.casefold() for t in info.get("tags", [])))
+        self.inherited.setText(("From its bins: " + ", ".join(f"#{t}" for t in inherited)) if inherited else "")
+        self.inherited.setVisible(bool(inherited))
+        self._show_owner(info.get("tags", []), info.get("note") or "", info.get("color") or "",
+                         info.get("icon") or "")
+
+    def _show_bin(self, bin_id: str) -> None:
+        store = self.panel.api.store
+        row = store.get_bin(bin_id)
+        if row is None:
+            self.board_id = self.owner = None
+            self.setVisible(False)
+            return
+        self.board_id = None
+        self.owner = ("bin", bin_id)
+        self.setVisible(True)
+        for widget in (self.thumb, self.name, self.path, self.state, self.locate_button, self.bins, self.match):
+            widget.hide()
+        writable = not self.panel.read_only()
+        if not self.bin_name.hasFocus():
+            self.bin_name.setText(row["name"])
+        self.bin_name.setReadOnly(not writable)
+        self.bin_name.show()
+        smart = row["kind"] == "smart"
+        self.query.setVisible(smart)
+        if smart:
+            if not self.query.hasFocus():
+                self.query.setText(row["query"] or "")
+            self.query.setReadOnly(not writable)
+            total = self.panel.api.smart_matches(bin_id, 0)[1]
+            self.query.setToolTip(f"Matches {_plural(total, 'board')} now")
+            self.bins.setText(f"Matches {_plural(total, 'board')}")
+            self.bins.show()
+        inherited = self._inherited(store, [row["parent"]] if row["parent"] else [],
+                                    set(t.casefold() for t in store.tags_of(bin_id)))
+        self.inherited.setText(("From its parents: " + ", ".join(f"#{t}" for t in inherited)) if inherited else "")
+        self.inherited.setVisible(bool(inherited))
+        self._show_owner(store.tags_of(bin_id), row["note"] or "", row["color"] or "", row["icon"] or "")
+
+    @staticmethod
+    def _inherited(store: Any, bin_ids: list[str], own: set[str]) -> list[str]:
+        """Tags of these bins and their parents that the owner doesn't carry itself."""
+        out: dict[str, str] = {}
+        for bin_id in bin_ids:
+            seen = set()
+            while bin_id and bin_id not in seen:
+                seen.add(bin_id)
+                for tag in store.tags_of(bin_id):
+                    if tag.casefold() not in own:
+                        out.setdefault(tag.casefold(), tag)
+                row = store.get_bin(bin_id)
+                bin_id = row["parent"] if row is not None else None
+        return sorted(out.values(), key=str.casefold)
+
+    def _show_owner(self, tags: list[str], note: str, color: str, icon: str) -> None:
+        writable = not self.panel.read_only()
+        self._owner_widgets(True)
+        text = ", ".join(tags)
+        if not self.tags.hasFocus() or self.tags.text() == self._tags_saved:
+            self.tags.setText(text)
+            self._tags_saved = text
+        if not self.note.hasFocus() or self.note.toPlainText() == self._note_saved:
+            if self.note.toPlainText() != note:
+                self.note.setPlainText(note)
+            self._note_saved = note
+        self.tags.setReadOnly(not writable)
+        self.note.setReadOnly(not writable)
+        try:
+            known = sorted({t for (t,) in self.panel.api.store.conn.execute("SELECT DISTINCT tag FROM tags")},
+                           key=str.casefold)
+        except Exception:  # noqa: BLE001 - completion is a nicety
+            known = []
+        self.tag_completer.model().setStringList(known)
+        owners = [self.owner] if self.owner else []
+        self.color_button.setIcon(swatch_icon(color))
+        self.color_button.setMenu(self.panel.colour_menu(owners, self.color_button))
+        self.color_button.setEnabled(writable)
+        from pixelref.ui.icons import icon as make_icon
+
+        self.icon_button.setIcon(make_icon(icon or ("folder" if self.owner and self.owner[0] == "bin" else "image")))
+        self.icon_button.setMenu(self.panel.icon_menu(owners, self.icon_button))
+        self.icon_button.setEnabled(writable)
+
+    # ---- Saving ----------------------------------------------------------------------------
+
+    def flush(self) -> None:
+        """Save what is being typed (before showing another board or bin)."""
+        self.save_tags()
+        self.save_note()
+
+    def save_note(self) -> None:
+        text = self.note.toPlainText()
+        if self.owner is None or text == self._note_saved or self.panel.read_only():
+            return
+        self._note_saved = text
+        kind, owner_id = self.owner
+        self.panel.run("library.board_set" if kind == "board" else "library.bin_set", owner_id, note=text)
+
+    def save_tags(self) -> None:
+        text = self.tags.text()
+        if self.owner is None or text == self._tags_saved or self.panel.read_only():
+            return
+        self._tags_saved = text
+        self.panel.run("library.tag", self.owner[1], text)
+
+    def _rename_bin(self) -> None:
+        name = self.bin_name.text().strip()
+        if self.owner is None or self.owner[0] != "bin" or self.panel.read_only():
+            return
+        row = self.panel.api.store.get_bin(self.owner[1])
+        if row is not None and name and name != row["name"]:
+            self.panel.run("library.bin_set", self.owner[1], name)
+
+    def _set_query(self) -> None:
+        text = self.query.text().strip()
+        if self.owner is None or self.owner[0] != "bin" or self.panel.read_only():
+            return
+        row = self.panel.api.store.get_bin(self.owner[1])
+        if row is not None and text and text != (row["query"] or ""):
+            self.panel.run("library.bin_set", self.owner[1], query=text)
 
     def _pixmap(self, data: bytes | None) -> QPixmap:
         ratio = self.devicePixelRatioF()
@@ -433,6 +681,54 @@ class DetailStrip(QFrame):
             painter.drawText(0, 0, THUMB.width(), THUMB.height(), Qt.AlignCenter, "No preview")
         painter.end()
         return pixmap
+
+
+class SmartBinDialog(QDialog):
+    """New / Edit Smart Bin: a name and a search, with how many boards it matches now."""
+
+    def __init__(self, parent: QWidget | None, api: Any, name: str = "", query: str = "",
+                 title: str = "New Smart Bin") -> None:
+        super().__init__(parent)
+        self.api = api
+        self.setWindowTitle(title)
+        form = QFormLayout(self)
+        self.name = QLineEdit(name, self)
+        self.query = QLineEdit(query, self)
+        self.query.setPlaceholderText("#character -lib:#done")
+        self.query.setToolTip(SEARCH_HINT)
+        self.count = QLabel(self)
+        self.count.setStyleSheet("color: #8a93a3;")
+        form.addRow("Name:", self.name)
+        form.addRow("Search:", self.query)
+        form.addRow("", self.count)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        form.addRow(self.buttons)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(150)
+        self.timer.timeout.connect(self.update_count)
+        self.query.textChanged.connect(lambda _t: self.timer.start())
+        self.name.textChanged.connect(lambda _t: self._sync_ok())
+        self.update_count()
+
+    def _sync_ok(self) -> None:
+        self.buttons.button(QDialogButtonBox.Ok).setEnabled(bool(self.name.text().strip() and self.query.text().strip()))
+
+    def update_count(self) -> int:
+        """Show how many boards the search matches (and return it)."""
+        text = self.query.text().strip()
+        try:
+            total = len(self.api.search(text)) if text else 0
+        except (LibraryError, CommandError):
+            total = 0
+        self.count.setText(f"Matches {_plural(total, 'board')}" if text else "Type a search")
+        self._sync_ok()
+        return total
+
+    def values(self) -> tuple[str, str]:
+        return self.name.text().strip(), self.query.text().strip()
 
 
 # ---- The panel ---------------------------------------------------------------------------------------
@@ -460,6 +756,19 @@ class LibraryPanel(QWidget):
         self.message.setStyleSheet("color: #8a93a3;")
         self.message.hide()
         layout.addWidget(self.message)
+        self.search = QLineEdit(self)
+        self.search.setObjectName("librarySearch")
+        self.search.setPlaceholderText("Search the library")
+        self.search.setToolTip(SEARCH_HINT)
+        self.search.setClearButtonEnabled(True)
+        self.search.installEventFilter(self)
+        self.search_timer = QTimer(self)
+        self.search_timer.setSingleShot(True)
+        self.search_timer.setInterval(SEARCH_DELAY)
+        self.search_timer.timeout.connect(self.apply_search)
+        self.search.textChanged.connect(lambda _t: self.search_timer.start())
+        layout.addWidget(self.search)
+        self._tree_state: dict[str, Any] | None = None
         self.model = LibraryModel(self.api, on_error=lib.error, on_info=lib.info, parent=self)
         self.tree = LibraryTree(self)
         self.tree.setModel(self.model)
@@ -477,6 +786,11 @@ class LibraryPanel(QWidget):
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setCollapsible(0, False)
         layout.addWidget(self.splitter, 1)
+        self.progress = QLabel(self)
+        self.progress.setObjectName("libraryProgress")
+        self.progress.setStyleSheet("color: #8a93a3; font-size: 11px;")
+        self.progress.hide()
+        layout.addWidget(self.progress)
         self._sync_state()
 
     # ---- State -----------------------------------------------------------------------------
@@ -496,6 +810,49 @@ class LibraryPanel(QWidget):
         writable = store is not None and not store.read_only
         self.tree.setAcceptDrops(writable)
         self.tree.setEditTriggers(QAbstractItemView.EditKeyPressed if writable else QAbstractItemView.NoEditTriggers)
+
+    # ---- Search ----------------------------------------------------------------------------
+
+    def apply_search(self) -> None:
+        """Filter the tree to the boards matching the search box (empty: the tree as it was)."""
+        self.search_timer.stop()
+        text = self.search.text().strip()
+        if text == self.model.query:
+            return
+        entering = bool(text) and not self.model.query
+        if entering:
+            self._tree_state = self.save_state()
+        self.detail.flush()
+        self._syncing = True
+        try:
+            self.model.set_query(text)
+            if not text and self._tree_state is not None:
+                self.restore_state(self._tree_state)
+                self._tree_state = None
+        finally:
+            self._syncing = False
+        self.detail.show_nodes(self.selected_nodes())
+
+    def clear_search(self) -> None:
+        self.search.clear()
+        self.apply_search()
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if obj is self.search and event.type() == QEvent.ShortcutOverride:
+            if event.key() == Qt.Key_Escape and self.search.text():
+                event.accept()  # Escape clears the search before it closes a popup panel
+                return True
+        if obj is self.search and event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Escape and self.search.text():
+                self.clear_search()
+                return True
+            if event.key() in (Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter):
+                self.apply_search()
+                if self.model.rowCount():
+                    self.tree.setFocus()
+                    self.tree.setCurrentIndex(self.model.index(0, 0))
+                return True
+        return super().eventFilter(obj, event)
 
     def schedule_reload(self) -> None:
         if not self._reload_pending:
@@ -604,6 +961,9 @@ class LibraryPanel(QWidget):
         model, store = self.model, self.model.store()
         if store is None or store.get_board(board_id) is None:
             return False
+        if model.query:  # the tree, not a result list
+            self._tree_state = None
+            self.clear_search()
         chain: list[tuple] = []
         bins = store.bins_of(board_id)
         if bins:
@@ -678,6 +1038,8 @@ class LibraryPanel(QWidget):
     def owns_key(self, event: Any) -> bool:
         """Keys the tree takes before the window's shortcuts (so Ctrl+Z undoes a library change
         here, not the board's)."""
+        if event.key() == Qt.Key_Escape and self.model.query:
+            return True
         return any(event.matches(k) for k in self.KEYS) or event.key() in (Qt.Key_F2, Qt.Key_Return, Qt.Key_Enter)
 
     def key(self, event: Any) -> bool:
@@ -698,19 +1060,22 @@ class LibraryPanel(QWidget):
             if boards:
                 self.open_board(boards[0].id)
             return True
+        if event.key() == Qt.Key_Escape and self.model.query:
+            self.clear_search()
+            return True
         return False
 
     # ---- Actions ---------------------------------------------------------------------------
 
-    def run(self, command: str, *args: Any) -> Any:
-        return self.ui.app.run_command(command, *args)
+    def run(self, command: str, *args: Any, **kwargs: Any) -> Any:
+        return self.ui.app.run_command(command, *args, **kwargs)
 
     def _double_clicked(self, index: Any) -> None:
         node = self.model.node(index)
         if node.kind == "board":
             board_id = node.id
             QTimer.singleShot(0, lambda: self.open_board(board_id))  # after the click (opening rebuilds)
-        elif node.kind == "bin" and self.model.flags(index) & Qt.ItemIsEditable:
+        elif node.kind in ("bin", "smart") and self.model.flags(index) & Qt.ItemIsEditable:
             self.tree.edit(index)
 
     def open_board(self, board_id: str) -> None:
@@ -816,6 +1181,122 @@ class LibraryPanel(QWidget):
             if not panel.isHidden():
                 panel.reload()
 
+    # ---- Organising ------------------------------------------------------------------------
+
+    @staticmethod
+    def owners_of(nodes: list[Node]) -> list[tuple[str, str]]:
+        """``("board" | "bin", id)`` of the boards and bins among ``nodes`` (each once)."""
+        out = [("board", n.id) if n.kind == "board" else ("bin", n.id)
+               for n in nodes if n.kind in ("board", "bin", "smart")]
+        return list(dict.fromkeys(out))
+
+    def set_style(self, owners: list[tuple[str, str]], label: str, **fields: Any) -> None:
+        """Set ``color`` / ``icon`` on boards and bins: one undo step."""
+        def work(store: Any) -> None:
+            for kind, owner_id in owners:
+                if kind == "board":
+                    store.update_board(owner_id, **fields)
+                else:
+                    store.update_bin(owner_id, **fields)
+        self._batch(label, work)
+
+    def colour_menu(self, owners: list[tuple[str, str]], parent: QWidget | None = None) -> QMenu:
+        menu = QMenu("Colour", parent or self)
+        current = self._style_of(owners[0], "color") if len(owners) == 1 else None
+        for name, swatch in COLORS.items():
+            action = menu.addAction(swatch_icon(swatch), name.title(),
+                                    lambda c=swatch: self.set_style(owners, "Set colour", color=c))
+            action.setCheckable(True)
+            action.setChecked(current == swatch)
+            action.setData(swatch)
+        menu.addSeparator()
+        none = menu.addAction("No Colour", lambda: self.set_style(owners, "Set colour", color=""))
+        none.setData("")
+        menu.setEnabled(bool(owners) and not self.read_only())
+        return menu
+
+    def icon_menu(self, owners: list[tuple[str, str]], parent: QWidget | None = None) -> QMenu:
+        from pixelref.ui.icons import icon as make_icon
+
+        menu = QMenu("Icon", parent or self)
+        current = self._style_of(owners[0], "icon") if len(owners) == 1 else None
+        for name in ICONS:
+            action = menu.addAction(make_icon(name), name.replace("_", " ").title(),
+                                    lambda i=name: self.set_style(owners, "Set icon", icon=i))
+            action.setCheckable(True)
+            action.setChecked(current == name)
+            action.setData(name)
+        menu.addSeparator()
+        default = menu.addAction("Default Icon", lambda: self.set_style(owners, "Set icon", icon=""))
+        default.setData("")
+        menu.setEnabled(bool(owners) and not self.read_only())
+        return menu
+
+    def _style_of(self, owner: tuple[str, str], field: str) -> str | None:
+        try:
+            store = self.api.store
+        except CommandError:
+            return None
+        row = store.get_board(owner[1]) if owner[0] == "board" else store.get_bin(owner[1])
+        return (row or {}).get(field)
+
+    def edit_tags(self, owners: list[tuple[str, str]]) -> None:
+        """Tags… : set the tags of every chosen board and bin (starting from the first one's)."""
+        if not owners:
+            return
+        store = self.api.store
+        current = ", ".join(store.tags_of(owners[0][1]))
+        title = "Tags" if len(owners) == 1 else f"Tags of {_plural(len(owners), 'item')}"
+        text = self.run("ui.prompt_dialog", "Tags (comma separated):", title, current)
+        if text is None:
+            return
+        from . import _tag_list
+
+        tags = _tag_list(text)
+        self._batch("Set tags", lambda s: [s.set_tags(owner_id, tags) for _kind, owner_id in owners])
+
+    def edit_note(self, node: Node) -> None:
+        """Note… : show the item in the detail strip and put the cursor in its note."""
+        if self.model.index_of(node).isValid():
+            self._select_keys([node.key])
+            self.detail.show_nodes([node])
+        self.detail.note.setFocus()
+        self.detail.note.moveCursor(self.detail.note.textCursor().End)
+
+    def ask_smart_bin(self, name: str = "", query: str = "", title: str = "New Smart Bin") -> tuple[str, str] | None:
+        dialog = SmartBinDialog(self.window(), self.api, name, query, title)
+        try:
+            return dialog.values() if dialog.exec() == QDialog.Accepted else None
+        finally:
+            dialog.deleteLater()
+
+    def new_smart_bin(self, parent: str | None = None, query: str = "") -> str | None:
+        answer = self.ask_smart_bin("", query or self.model.query)
+        if not answer or not all(answer):
+            return None
+        bin_id = self.run("library.bin_new", answer[0], parent, answer[1])
+        if bin_id:
+            self.reload()
+            node = self.model.find(("smart", bin_id))
+            if node is not None:
+                self._select_keys([node.key])
+        return bin_id
+
+    def edit_smart_bin(self, bin_id: str) -> None:
+        row = self.api.store.get_bin(bin_id)
+        if row is None:
+            return
+        answer = self.ask_smart_bin(row["name"], row["query"] or "", "Edit Smart Bin")
+        if answer and all(answer):
+            self.run("library.bin_set", bin_id, answer[0], query=answer[1])  # (``name`` is run_command's)
+
+    def file_by_folder(self, board_ids: list[str] | None) -> dict[str, Any] | None:
+        result = self.run("library.file_by_folder", board_ids)
+        if result is not None:
+            self.lib.info(f"Filed {_plural(result['filed'], 'board')} into "
+                          f"{_plural(len(result['bins']), 'new bin')}" if result["filed"] else "Nothing to file")
+        return result
+
     # ---- Context menu ----------------------------------------------------------------------
 
     def _context_menu(self, pos: Any) -> None:
@@ -830,7 +1311,7 @@ class LibraryPanel(QWidget):
         writable = not self.read_only()
         boards = [n for n in nodes if n.kind == "board"]
         board_ids = list(dict.fromkeys(n.id for n in boards))
-        bins = [n for n in nodes if n.kind == "bin"]
+        bins = [n for n in nodes if n.kind in ("bin", "smart")]
         virtual = [n for n in nodes if n.kind in ("unsorted", "older", "missing")]
 
         def add(text: str, slot: Callable[[], Any], enabled: bool = True) -> Any:
@@ -858,7 +1339,7 @@ class LibraryPanel(QWidget):
             if boards:
                 menu.addSeparator()
             first_bin = bins[0]
-            add("New Sub-bin…", lambda: self.new_bin(first_bin.id), writable)
+            add("New Sub-bin…", lambda: self.new_bin(first_bin.id), writable and not is_smart(first_bin))
             add("Rename", lambda: self.rename(first_bin), writable and len(bins) == 1)
             add("Delete Bin", lambda: self.delete_bins([n.id for n in bins]), writable)
             favourite = str(self.ui.settings.value("favourites_bin", "") or "")
@@ -870,7 +1351,34 @@ class LibraryPanel(QWidget):
             add("Locate Missing Boards…", lambda: self.locate(None), writable)
         if not boards and not bins:
             add("New Bin…", lambda: self.new_bin(None), writable)
-        for hook in list(self.lib.menu_hooks):  # phase 3: colour, icon, tags, notes, smart bins
+        owners = self.owners_of(nodes)
+        if owners:
+            menu.addSeparator()
+            menu.addMenu(self.colour_menu(owners, menu))
+            menu.addMenu(self.icon_menu(owners, menu))
+            add("Tags…", lambda: self.edit_tags(owners), writable)
+            if len(owners) == 1:
+                target = next(n for n in nodes if n.kind in ("board", "bin", "smart"))
+                add("Note…", lambda: self.edit_note(target), writable)
+        smart = [n for n in bins if is_smart(n)]
+        if len(smart) == 1 and len(nodes) == 1:
+            add("Edit Smart Bin…", lambda: self.edit_smart_bin(smart[0].id), writable)
+        if not boards:
+            parent_bin = bins[0].id if len(bins) == 1 and not is_smart(bins[0]) else None
+            if not bins or parent_bin:
+                add("New Smart Bin…", lambda: self.new_smart_bin(parent_bin), writable)
+        unsorted_rows = [n for n in boards if n.parent is not None and n.parent.kind in ("unsorted", "older")]
+        if boards and len(unsorted_rows) == len(boards):
+            add("File by Disk Folder", lambda: self.file_by_folder(board_ids), writable).setToolTip(
+                "Make bins that mirror these boards' folders on disk and file them there")
+        elif not boards and not bins and any(n.kind in ("unsorted", "older") for n in virtual):
+            add("File by Disk Folder", lambda: self.file_by_folder(None), writable).setToolTip(
+                "Make bins that mirror the folders of every board in Unsorted and file them there")
+        if not boards and not bins:
+            running = bool(self.api.reindex_state.get("running"))
+            add("Rebuild Search Index", self.lib.reindex, not running).setToolTip(
+                "Read every board file in the background so searches see inside boards never opened")
+        for hook in list(self.lib.menu_hooks):  # extra items (the Library Map adds its own)
             try:
                 hook(menu, nodes)
             except Exception:  # noqa: BLE001
@@ -968,7 +1476,9 @@ class LibraryUi:
         self.panels: list[LibraryPanel] = []
         self.menu_hooks: list[Callable[[QMenu, list[Node]], None]] = []
         self.checker = MissingChecker(api)
-        self._cache: LibraryCache | None = None
+        self.reindex_timer = QTimer()
+        self.reindex_timer.setInterval(200)
+        self.reindex_timer.timeout.connect(self._reindex_progress)
         self.pop_drop_menu: Callable[[Any, QPointF, list[str]], Any] = self._pop_drop_menu
 
     def error(self, text: str) -> None:
@@ -980,17 +1490,42 @@ class LibraryUi:
     def thumbnail(self, board_id: str, file: str | None) -> bytes | None:
         if file is None:
             return None
-        if self._cache is None:
-            folder = self.api.folder()
-            if folder is None:
-                return None
-            self._cache = LibraryCache(folder)
-        return self._cache.thumbnail(board_id, file)
+        cache = self.api.cache
+        return cache.thumbnail(board_id, file) if cache is not None else None
 
     def dispose(self) -> None:
         self.checker.disposed = True
-        if self._cache is not None:
-            self._cache.close()
+        self.reindex_timer.stop()
+
+    # ---- Rebuild index -------------------------------------------------------------------------
+
+    def reindex(self, boards: list[str] | None = None) -> dict[str, Any] | None:
+        """Rebuild Search Index: index board files on a worker thread, progress under the tree."""
+        result = self.ui.app.run_command("library.reindex", boards)
+        if result is not None:
+            self._reindex_progress()
+            self.reindex_timer.start()
+        return result
+
+    def _reindex_progress(self) -> None:
+        state = self.api.reindex_state
+        running = bool(state.get("running"))
+        text = f"Indexing boards for search… {state.get('done', 0)} / {state.get('total', 0)}" if running else ""
+        for panel in list(self.panels):
+            panel.progress.setText(text)
+            panel.progress.setVisible(running)
+        if running:
+            return
+        self.reindex_timer.stop()
+        done = f"Search index: {_plural(state.get('indexed', 0), 'board')} indexed"
+        if state.get("skipped"):
+            done += f", {state['skipped']} unchanged"
+        if state.get("failed"):
+            done += f", {state['failed']} unreadable"
+        self.info(done)
+        for panel in list(self.panels):
+            if panel.model.query:
+                panel.schedule_reload()
 
     # ---- Panels ----------------------------------------------------------------------------
 
@@ -1099,7 +1634,10 @@ def favourite_cards(ui: Any, api: Any) -> tuple[str, list[str]] | None:
     try:
         store = api.store
         row = store.get_bin(bin_id)
-        boards = store.children(row["id"])["boards"] if row is not None else []
+        if row is not None and row["kind"] == "smart":
+            boards = [b for b in (store.get_board(i) for i in api.smart_matches(row["id"], 50)[0]) if b]
+        else:
+            boards = store.children(row["id"])["boards"] if row is not None else []
     except (LibraryError, CommandError):
         return None
     if row is None:

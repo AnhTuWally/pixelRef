@@ -588,9 +588,12 @@ the rest also work headless (batch mode, scripts).
 | `library.bin_move(bin: str, parent: str \| None = None)` |  |  | Move a bin into another (None: to the root); never into itself or its own sub-bins. |
 | `library.bin_new(name: str, parent: str \| None = None, smart_query: str \| None = None)` |  |  | A new bin (or a smart bin: a saved search) at the root or in ``parent``; returns its id. |
 | `library.bin_set(bin: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None, query: str \| None = None)` |  |  | Change a bin's name, colour, icon, note or (smart bin) search; returns the bin. |
+| `library.board_set(board: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None)` |  |  | Change a board's library name, colour, icon or note (never its file); returns its entry. |
 | `library.check()` |  |  | A full integrity check of the library database. |
 | `library.dismiss(board: str)` |  |  | Remove a board and never add it again automatically; returns the trash id. |
 | `library.export(path: str)` |  |  | Write the whole library as plain JSON (to import here or on another machine). |
+| `library.file_by_folder(boards: list[str] \| str \| None = None)` |  |  | File boards (default: all of Unsorted) into bins that mirror their folders on disk. |
+| `library.find(query: str, limit: int \| None = 50)` |  |  | Boards matching a query, best first, as {id, name, score, fields, snippet} dicts. |
 | `library.import_into(board: str)` |  | yes | Add a library board's contents to the open board (one undo step); returns the new roots. |
 | `library.import_json(path: str, merge: bool = False)` |  |  | Replace the library with a JSON export (or add what isn't there, ``merge``); backs up first. |
 | `library.info(board: str)` |  |  | A board's entry: its fields, file, whether it is there, its bins and tags. |
@@ -599,6 +602,7 @@ the rest also work headless (batch mode, scripts).
 | `library.open(board: str)` |  |  | Open a library board (in the app through File > Open, so unsaved changes are asked about). |
 | `library.place(board: str, bin: str)` |  |  | Put a board in a bin too (a clone when it is already in another); False if already there. |
 | `library.rebuild(folders: list[str] \| str, json_export: str \| None = None)` |  |  | Recreate entries from the boards in ``folders`` (headers only), then bins and tags by id |
+| `library.reindex(boards: list[str] \| None = None, wait: bool = False, force: bool = False)` |  |  | Index what is inside boards for search, on a worker thread (``wait``: return when done). |
 | `library.relink(board: str, path: str)` |  |  | Point a board's entry at the file it moved to; refused when that file is another board. |
 | `library.remove(board: str)` |  |  | Remove a board from the library (never its file) into Recently Removed; returns the trash id. |
 | `library.restore(name: str)` |  |  | Replace the library with a backup (by file name); the current library is backed up first. |

@@ -494,3 +494,189 @@ def test_start_panel_favourites_row_shows_the_chosen_bin_and_is_hidden_when_unse
         panel.set_favourites(None)
         start.reload()
         assert start.extra_host.isHidden()
+
+
+# ---- Organising and search (phase 3) -------------------------------------------------------------------
+
+
+def _action(menu, text: str):
+    for action in menu.actions():
+        if action.text().replace("&", "") == text:
+            return action
+        if action.menu() is not None and action.menu().title() == text:
+            return action
+    raise AssertionError(f"no '{text}' in {[a.text() for a in menu.actions()]}")
+
+
+def test_the_search_box_filters_to_matching_boards_and_escape_brings_the_tree_back():
+    from PySide6.QtTest import QTest
+
+    with app_with_library() as (h, api, lib):
+        store = api.store
+        art = store.new_bin("Art")
+        dragon, castle = store.add_board("/x/dragon.pxref"), store.add_board("/x/castle.pxref")
+        store.place(dragon, art)
+        store.update_board(castle, note="a dragon lives in the tower")
+        panel = library_panel(h, lib)
+        settle()
+        panel.tree.expand(child(panel.model, "bin", art))
+        settle()
+        panel.search.setText("dragon")
+        assert panel.model.query == "", "typing is debounced"
+        panel.apply_search()
+        nodes = rows(panel.model)
+        assert [n.id for n in nodes] == [dragon, castle] and all(n.kind == "board" for n in nodes)
+        assert not panel.model.canDropMimeData(panel.model.mime_for(nodes[:1]), Qt.MoveAction, -1, 0,
+                                               panel.model.index(0, 0)), "no drops into a result list"
+        panel.tree.setCurrentIndex(panel.model.index(1, 0))
+        assert "note" in panel.detail.match.text() and "dragon lives" in panel.detail.match.text()
+        QTest.keyClick(panel.search, Qt.Key_Escape)
+        assert panel.search.text() == "" and panel.model.query == ""
+        assert panel.tree.isExpanded(child(panel.model, "bin", art)), "the tree is back as it was"
+        panel.search.setText("#nothing-at-all")
+        panel.apply_search()
+        assert panel.model.rowCount() == 0
+
+
+def test_smart_bin_rows_list_their_matches_and_the_dialog_counts_live():
+    with app_with_library() as (h, api, lib):
+        store = api.store
+        chars = store.new_bin("Characters")
+        store.set_tags(chars, ["character"])
+        knight, ogre = store.add_board("/x/knight.pxref"), store.add_board("/x/ogre.pxref")
+        store.place(knight, chars)
+        store.set_tags(ogre, ["character"])
+        smart = api.bin_new("All characters", smart_query="#character")
+        panel = library_panel(h, lib)
+        settle()
+        model = panel.model
+        index = child(model, "smart", smart)
+        assert model.data(index, COUNT_ROLE) == 2 and model.hasChildren(index)
+        assert not model.flags(index) & Qt.ItemIsDropEnabled and model.flags(index) & Qt.ItemIsEditable
+        expand(model, index)
+        assert {n.id for n in rows(model, index)} == {knight, ogre}
+        mime = model.mime_for([model.node(child(model, "board", knight, expand(model, child(model, "bin", chars))))])
+        assert not model.canDropMimeData(mime, Qt.CopyAction, -1, 0, index), "nothing is filed in a smart bin"
+        # The dialog counts the boards as the search is typed.
+        from pixelref.builtins.library.ui import SmartBinDialog
+
+        dialog = SmartBinDialog(None, api, "x", "")
+        dialog.query.setText("lib:#character -knight")
+        assert dialog.update_count() == 1 and "1 board" in dialog.count.text()
+        dialog.deleteLater()
+        # New Smart Bin… from the menu: a smart bin with that search.
+        with mock.patch.object(panel, "ask_smart_bin", return_value=("Ogres", "ogre")):
+            _action(panel.build_menu([]), "New Smart Bin…").trigger()
+        settle()
+        made = [b for b in store.bins() if b["name"] == "Ogres"]
+        assert made and made[0]["kind"] == "smart" and api.smart_matches(made[0]["id"]) == ([ogre], 1)
+        with mock.patch.object(panel, "ask_smart_bin", return_value=("Knights", "knight")):
+            _action(panel.build_menu([model.node(child(model, "smart", smart))]), "Edit Smart Bin…").trigger()
+        settle()
+        assert store.get_bin(smart)["query"] == "knight" and store.get_bin(smart)["name"] == "Knights"
+
+
+def test_the_detail_strip_edits_tags_and_notes_of_boards_and_bins():
+    with app_with_library() as (h, api, lib):
+        store = api.store
+        art = store.new_bin("Art")
+        store.set_tags(art, ["painting"])
+        board = store.add_board("/x/b.pxref")
+        store.place(board, art)
+        panel = library_panel(h, lib)
+        settle()
+        art_index = child(panel.model, "bin", art)
+        panel.tree.expand(art_index)
+        panel.tree.setCurrentIndex(child(panel.model, "board", board, art_index))
+        detail = panel.detail
+        assert detail.owner == ("board", board) and "#painting" in detail.inherited.text()
+        detail.tags.setText("hero, #wip")
+        detail.save_tags()
+        assert store.tags_of(board) == ["hero", "wip"]
+        detail.note.setPlainText("first line\nsecond line")
+        detail.save_note()
+        assert store.get_board(board)["note"] == "first line\nsecond line"
+        assert store.undo_label() == "Edit board", "the note is one undo step"
+        settle()
+        # A bin: its name, tags and note.
+        panel.tree.setCurrentIndex(child(panel.model, "bin", art))
+        assert detail.owner == ("bin", art) and not detail.bin_name.isHidden()
+        detail.bin_name.setText("Artworks")
+        detail._rename_bin()
+        detail.note.setPlainText("bin note")
+        detail.save_note()
+        detail.tags.setText("painting, oil")
+        detail.save_tags()
+        row = store.get_bin(art)
+        assert row["name"] == "Artworks" and row["note"] == "bin note" and store.tags_of(art) == ["oil", "painting"]
+        # Typing is saved when another item is shown (flush), not lost.
+        panel.tree.setCurrentIndex(child(panel.model, "board", board, child(panel.model, "bin", art)))
+        detail.note.setPlainText("typed, then moved on")
+        panel.tree.setCurrentIndex(child(panel.model, "bin", art))
+        assert store.get_board(board)["note"] == "typed, then moved on"
+
+
+def test_colour_and_icon_menus_tint_rows_and_undo_in_one_step():
+    with app_with_library() as (h, api, lib):
+        store = api.store
+        art = store.new_bin("Art")
+        board = store.add_board("/x/b.pxref")
+        store.place(board, art)
+        panel = library_panel(h, lib)
+        settle()
+        model = panel.model
+        art_index = child(model, "bin", art)
+        expand(model, art_index)
+        nodes = [model.node(art_index), model.node(child(model, "board", board, art_index))]
+        menu = panel.build_menu(nodes)
+        colours = _action(menu, "Colour").menu()
+        red = next(a for a in colours.actions() if a.text() == "Red")
+        red.trigger()
+        settle()
+        assert store.get_board(board)["color"] == red.data() and store.get_bin(art)["color"] == red.data()
+        art_index = child(model, "bin", art)
+        expand(model, art_index)
+        tint = model.data(child(model, "board", board, art_index), Qt.BackgroundRole)
+        assert tint is not None and tint.alpha() < 255 and tint.name() == red.data()
+        icons = _action(panel.build_menu(nodes[:1]), "Icon").menu()
+        next(a for a in icons.actions() if a.data() == "flag").trigger()
+        assert store.get_bin(art)["icon"] == "flag"
+        store.undo()
+        store.undo()
+        assert store.get_board(board)["color"] == "" and store.get_bin(art)["color"] == "", "one step for both"
+        # Tags… on two items at once.
+        with mock.patch.object(h.app, "run_command", wraps=h.app.run_command) as run:
+            run.side_effect = lambda name, *a, **k: "red, done" if name == "ui.prompt_dialog" else \
+                h.session.run(name, *a, **k)
+            _action(panel.build_menu(nodes), "Tags…").trigger()
+        assert store.tags_of(board) == ["done", "red"] and store.tags_of(art) == ["done", "red"]
+
+
+def test_file_by_disk_folder_and_rebuild_index_from_the_menus():
+    with app_with_library() as (h, api, lib):
+        store = api.store
+        root = tmp_dir() / "refs"
+        made = []
+        for rel in ("chars/knight", "env/forest"):
+            path = root / f"{rel}.pxref"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"nodes": [{"name": "Box", "type": "annotation_rect",
+                                                   "attrs": {"translate": [0, 0], "tags": ["marker"]}}]}))
+            made.append(store.add_board(str(path)))
+        panel = library_panel(h, lib)
+        settle()
+        unsorted = panel.model.node(child(panel.model, "unsorted"))
+        menu = panel.build_menu([unsorted])
+        _action(menu, "Rebuild Search Index").trigger()
+        deadline = time.monotonic() + 10
+        while api.reindex_state.get("running") and time.monotonic() < deadline:
+            APP.processEvents()
+            time.sleep(0.01)
+        lib._reindex_progress()
+        assert panel.progress.isHidden() and api.search("in:#marker") == made[::-1] or \
+            set(api.search("in:#marker")) == set(made)
+        _action(panel.build_menu([unsorted]), "File by Disk Folder").trigger()
+        settle()
+        assert sorted(b["name"] for b in store.bins()) == ["chars", "env", "refs"]
+        assert store.unsorted_count(None) == 0
+        assert [n.row["name"] for n in rows(panel.model) if n.kind == "bin"] == ["refs"]

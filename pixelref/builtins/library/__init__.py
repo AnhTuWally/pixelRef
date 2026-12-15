@@ -22,6 +22,12 @@ folder, the temp folder, the ``excluded_folders`` setting) are never added or he
 hooks run in the app; a headless session runs them only with the ``headless_hooks`` setting, so
 scripts, batch jobs and tests never fill the user's library behind their back.
 
+**Search** (:mod:`.query`): ``search(query)`` gives board ids best first, ``smart_matches(bin)`` a
+smart bin's boards, ``library.find`` the hits with what matched. A board in the library that is
+opened or saved (with the hooks on) has its contents indexed in ``cache.sqlite`` (:mod:`.cache`),
+skipped when the file is unchanged since; ``library.reindex`` indexes board files that were never
+opened, on a worker thread with its own cache connection.
+
 Board paths are stored with Path Roots (``${ROOT}/…``, see ``LinkResolver.rooted``), never relative.
 """
 
@@ -33,6 +39,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -43,6 +50,8 @@ from pixelref.core.scene_file import board_id_of, read_board_id, set_board_id
 from pixelref.plugin_api import CommandError
 
 from . import backup as bk
+from . import query as q
+from .cache import LibraryCache, reindex_files, revision_of
 from .store import AmbiguousIdError, LibraryError, LibraryStore, NotFoundError, export_connection
 
 log = logging.getLogger(__name__)
@@ -51,6 +60,9 @@ ENV_DIR = "PIXELREF_LIBRARY_DIR"
 DB_NAME = "library.sqlite"
 DAILY = timedelta(hours=24)
 MAX_DUPLICATES = 20
+SEARCH_CACHE = 64  # queries whose results are kept (until the library or its content index changes)
+DOC_CACHE = 2000  # parsed content documents kept between searches
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def default_data_dir() -> Path | None:
@@ -138,6 +150,20 @@ def _when(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds") if value else None
 
 
+def color_value(color: str | None) -> str | None:
+    """A colour as stored: a palette name (``red``…) or ``#rrggbb`` becomes its swatch, "" clears it."""
+    if color is None:
+        return None
+    text = str(color).strip()
+    if not text:
+        return ""
+    if text.casefold() in q.COLORS:
+        return q.COLORS[text.casefold()]
+    if _HEX.match(text):
+        return text.lower()
+    raise CommandError(f"'{color}' isn't a colour: use one of {', '.join(q.COLORS)} or #rrggbb")
+
+
 class LibraryApi:
     """The ``library`` service: the store with paths, hooks, backups and a shared selection."""
 
@@ -151,6 +177,12 @@ class LibraryApi:
         self.closed = False
         self.selection: list[str] = []
         self.duplicates: list[dict[str, Any]] = []  # the latest duplicate reports, newest last
+        self._cache: LibraryCache | None = None
+        self._index: q.LibraryIndex | None = None
+        self._results: dict[tuple, list[q.Hit]] = {}
+        self._docs: dict[str, q.Document] = {}
+        self._docs_generation = -1
+        self.reindex_state: dict[str, Any] = {"running": False, "done": 0, "total": 0}
 
     # ---- Location ----------------------------------------------------------------------------
 
@@ -267,6 +299,13 @@ class LibraryApi:
 
     def close(self) -> None:
         self.closed = True
+        self.reindex_state["cancel"] = True
+        if self._cache is not None:
+            self._cache.close()
+            self._cache = None
+        self._index = None
+        self._results.clear()
+        self._docs.clear()
         if self._shared is not None:
             self._shared.store.remove_listener(self._changed)
             _release(self._shared)
@@ -356,9 +395,30 @@ class LibraryApi:
 
     def _safe_seen(self, payload: dict[str, Any], saved: bool) -> None:
         try:
-            self.seen(payload.get("path"), payload.get("board_id"), saved)
+            board_id = self.seen(payload.get("path"), payload.get("board_id"), saved)
         except Exception:  # noqa: BLE001 - the library must never break opening or saving a board
             log.exception("The board library couldn't record %s", payload.get("path"))
+            return
+        if board_id:
+            try:
+                self.index_open_board(board_id, payload.get("path"))
+            except Exception:  # noqa: BLE001
+                log.exception("The board library couldn't index %s", payload.get("path"))
+
+    def index_open_board(self, board_id: str, path: str | None) -> bool:
+        """Index the open board's contents for ``board_id`` (what Find would search in it), unless
+        its file is unchanged since it was last indexed. True when it was indexed."""
+        cache = self.cache
+        if cache is None:
+            return False
+        revision = revision_of(path)
+        if revision is not None and cache.revision(board_id) == revision:
+            return False
+        from pixelref.builtins.find.search import SearchIndex
+
+        entries = SearchIndex(self.session.scene, self.session.types).entries()
+        cache.put_content(board_id, q.make_document(entries), revision)
+        return True
 
     def seen(self, path: str | None, board_id: str | None, saved: bool) -> str | None:
         """A board was opened or saved at ``path`` carrying ``board_id``: heal, reconcile or add it.
@@ -416,6 +476,68 @@ class LibraryApi:
         self.duplicates = [d for d in self.duplicates if d["other"] != report["other"]][-(MAX_DUPLICATES - 1):]
         self.duplicates.append(report)
         self.session.events.emit("library.duplicate", dict(report))
+
+    # ---- The cache and search ----------------------------------------------------------------
+
+    @property
+    def cache(self) -> LibraryCache | None:
+        """``cache.sqlite`` beside the library (thumbnails, the content index); None without a library."""
+        if self._cache is None and not self.closed:
+            folder = self.folder()
+            if folder is None:
+                return None
+            self._cache = LibraryCache(folder)
+        return self._cache
+
+    def library_index(self) -> q.LibraryIndex:
+        """The library's fields for searching, read again only after the library changed."""
+        store = self.store
+        count = store.change_count
+        if self._index is None or self._index.change_count != count:
+            self._index = q.LibraryIndex.from_store(store)
+            self._index.change_count = count
+        return self._index
+
+    def hits(self, query: str, limit: int | None = None) -> list[q.Hit]:
+        """The boards matching ``query`` (see :mod:`.query`), best first, with what matched."""
+        text = str(query or "").strip()
+        terms = q.parse(text)
+        if not terms:
+            return []
+        index = self.library_index()
+        cache = self.cache
+        generation = cache.generation if cache is not None else -1
+        if generation != self._docs_generation or len(self._docs) > DOC_CACHE:
+            self._docs = {}
+            self._docs_generation = generation
+        minute = int(time.time() // 60) if "opened:" in text.casefold() else 0
+        key = (text, index.change_count, generation, minute)
+        found = self._results.get(key)
+        if found is None:
+            if len(self._results) >= SEARCH_CACHE:
+                self._results.clear()
+            found = self._results[key] = q.search(index, terms, cache, doc_cache=self._docs)
+        return found[:limit] if limit else list(found)
+
+    def search(self, query: str, limit: int | None = None) -> list[str]:
+        """Board ids matching ``query``, best first (``limit``: at most that many)."""
+        return [hit.id for hit in self.hits(query, limit)]
+
+    def smart_matches(self, bin_id: str, limit: int = 50) -> tuple[list[str], int]:
+        """A smart bin's boards: (ids, at most ``limit``, best first; how many match in all).
+        ``([], 0)`` for a bin that isn't a smart bin."""
+        row = self.store.get_bin(bin_id)
+        if row is None or row["kind"] != "smart":
+            return [], 0
+        ids = self.search(row["query"] or "")
+        return ids[:limit] if limit is not None else ids, len(ids)
+
+    def explain(self, board_id: str, query: str) -> str:
+        """What of ``board_id`` matched ``query`` (one line, then the text around the match)."""
+        for hit in self.hits(query):
+            if hit.id == board_id:
+                return q.describe(hit)
+        return ""
 
     # ---- Queries -----------------------------------------------------------------------------
 
@@ -497,13 +619,31 @@ class LibraryApi:
     @_command
     def bin_set(self, bin: str, name: str | None = None, color: str | None = None,  # noqa: A002
                 icon: str | None = None, note: str | None = None, query: str | None = None) -> dict[str, Any]:
-        """Change a bin's name, colour, icon, note or (smart bin) search; returns the bin."""
+        """Change a bin's name, colour, icon, note or (smart bin) search; returns the bin.
+
+        A colour is a palette name (red, orange…) or ``#rrggbb``; "" clears it."""
         store = self.store
         bin_id = self.bin_id(bin)
-        fields = {k: v for k, v in (("name", name), ("color", color), ("icon", icon), ("note", note),
+        fields = {k: v for k, v in (("name", name), ("color", color_value(color)), ("icon", icon), ("note", note),
                                     ("query", query)) if v is not None}
+        if "query" in fields and (store.get_bin(bin_id) or {}).get("kind") == "smart" and not fields["query"].strip():
+            raise CommandError("A smart bin needs a search")
         store.update_bin(bin_id, **fields)
         return store.get_bin(bin_id) or {}
+
+    @_command
+    def board_set(self, board: str, name: str | None = None, color: str | None = None,
+                  icon: str | None = None, note: str | None = None) -> dict[str, Any]:
+        """Change a board's library name, colour, icon or note (never its file); returns its entry.
+
+        A colour is a palette name (red, orange…) or ``#rrggbb``; "" clears it. One library undo step."""
+        board_id = self.board_id(board)
+        fields = {k: v for k, v in (("name", name), ("color", color_value(color)), ("icon", icon), ("note", note))
+                  if v is not None}
+        if "name" in fields and not fields["name"].strip():
+            raise CommandError("A board needs a name")
+        self.store.update_board(board_id, **fields)
+        return self.board_info(board_id)
 
     @_command
     def bin_move(self, bin: str, parent: str | None = None) -> None:  # noqa: A002
@@ -534,6 +674,109 @@ class LibraryApi:
     def tag(self, owner: str, tags: list[str] | str) -> list[str]:
         """Set the tags of a board or a bin (a list, or text like "hero, #wip"); returns them."""
         return self.store.set_tags(self.owner_id(owner), _tag_list(tags))
+
+    @_command
+    def find(self, query: str, limit: int | None = 50) -> list[dict[str, Any]]:
+        """Boards matching a query, best first, as {id, name, score, fields, snippet} dicts.
+
+        Words, "phrases", #tag, name:, note:, path:, bin:, missing:, unsorted:, opened:7d, color:;
+        in: looks only inside boards, lib: only at the library's fields; -term leaves out."""
+        return [hit.to_dict() for hit in self.hits(query, limit or None)]
+
+    @_command
+    def reindex(self, boards: list[str] | None = None, wait: bool = False, force: bool = False) -> dict[str, Any]:
+        """Index what is inside boards for search, on a worker thread (``wait``: return when done).
+
+        Default: every board whose file is there; unchanged boards are skipped unless ``force``."""
+        store = self.store
+        folder, cache = self.folder(), self.cache
+        if folder is None or cache is None:
+            raise CommandError("This session has no board library")
+        if self.reindex_state.get("running"):
+            raise CommandError("The search index is already being rebuilt")
+        ids = [self.board_id(b) for b in ([boards] if isinstance(boards, str) else boards)] if boards else \
+            [b["id"] for b in store.boards()]
+        jobs: list[tuple[str, str]] = []
+        for board_id in ids:
+            row = store.get_board(board_id)
+            path = self.resolve(row["path"]) if row is not None else None
+            if path is not None and path.is_file():
+                jobs.append((board_id, str(path)))
+        state: dict[str, Any] = {"running": True, "done": 0, "total": len(jobs), "indexed": 0, "skipped": 0,
+                                 "failed": 0, "missing": len(ids) - len(jobs), "cancel": False}
+        self.reindex_state = state
+        types = self.session.types
+
+        def work() -> None:
+            try:
+                reindex_files(folder, jobs, types, state, force=force, fts=cache.fts)
+            except Exception:  # noqa: BLE001
+                log.exception("Rebuilding the library's search index failed")
+            finally:
+                cache.generation += 1  # searches read the new index
+                state["running"] = False
+
+        thread = threading.Thread(target=work, daemon=True, name="library-reindex")
+        thread.start()
+        if wait:
+            thread.join()
+        return {k: v for k, v in state.items() if k != "cancel"}
+
+    @_command
+    def file_by_folder(self, boards: list[str] | str | None = None) -> dict[str, Any]:
+        """File boards (default: all of Unsorted) into bins that mirror their folders on disk.
+
+        Bins start at the folder the boards share; existing bins of the same name are reused. One undo
+        step; the library is backed up first. Returns {"bins": new bin ids, "filed": count}."""
+        store = self.store
+        refs = [boards] if isinstance(boards, str) else list(boards or ())
+        ids = [self.board_id(b) for b in refs] if refs else [r["id"] for r in store.unsorted(1 << 30, 0, None)]
+        folders: dict[str, Path] = {}
+        for board_id in dict.fromkeys(ids):
+            row = store.get_board(board_id)
+            file = self.resolve(row["path"]) if row is not None else None
+            if file is not None:
+                folders[board_id] = Path(os.path.abspath(file)).parent
+        if not folders:
+            return {"bins": [], "filed": 0}
+        try:
+            root: Path | None = Path(os.path.commonpath([str(f) for f in folders.values()]))
+        except ValueError:  # different drives: each drive's folders from the drive down
+            root = None
+        base = root.parent if root is not None and root.parent != root else root
+        try:
+            self._backup()
+        except Exception:  # noqa: BLE001 - a failed backup is logged; filing is one undo step anyway
+            log.exception("The backup before File by Disk Folder failed")
+        created: list[str] = []
+        known: dict[tuple[str, ...], str | None] = {(): None}
+        filed = 0
+
+        def bin_for(folder: Path) -> str | None:
+            parts = folder.relative_to(base).parts if base is not None else folder.parts[1:]
+            parent = None
+            for depth in range(1, len(parts) + 1):
+                key = tuple(p.casefold() for p in parts[:depth])
+                if key in known:
+                    parent = known[key]
+                    continue
+                name = parts[depth - 1]
+                same = [b for b in store.children(parent)["bins"]
+                        if b["kind"] == "bin" and b["name"].casefold() == name.casefold()]
+                if same:
+                    bin_id = same[0]["id"]
+                else:
+                    bin_id = store.new_bin(name, parent)
+                    created.append(bin_id)
+                known[key] = parent = bin_id
+            return parent
+
+        with store.batch("File by disk folder"):
+            for board_id, folder in folders.items():
+                target = bin_for(folder)
+                if target is not None and store.place(board_id, target):
+                    filed += 1
+        return {"bins": created, "filed": filed}
 
     @_command
     def relink(self, board: str, path: str) -> dict[str, Any]:
@@ -755,7 +998,8 @@ def activate(ctx: Any) -> None:
         ("status", None), ("info", None), ("add", "Add board"), ("remove", "Remove board"),
         ("dismiss", "Dismiss board"), ("bin_new", "New bin"), ("bin_set", "Edit bin"), ("bin_move", "Move bin"),
         ("bin_delete", "Delete bin"), ("place", "Place board"), ("move", "Move board"),
-        ("unplace", "Remove from bin"), ("tag", "Set tags"), ("relink", "Relink board"),
+        ("unplace", "Remove from bin"), ("tag", "Set tags"), ("board_set", "Edit board"), ("find", None),
+        ("reindex", "Rebuild search index"), ("file_by_folder", "File by disk folder"), ("relink", "Relink board"),
         ("locate", "Locate boards"), ("open", "Open board"), ("undo", "Undo library change"),
         ("backup", "Back up library"), ("backups", None), ("restore", "Restore library"), ("check", None),
         ("export", "Export library"), ("import_json", "Import library"), ("rebuild", "Rebuild library"),
