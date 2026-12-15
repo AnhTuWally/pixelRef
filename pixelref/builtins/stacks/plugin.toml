@@ -1,0 +1,7 @@
+id = "stacks"
+name = "Document stacks"
+version = "1.0.0"
+api = 1
+requires = ["markdown", "text", "image", "grouping", "gizmo"]
+optional = ["code", "pages", "select", "swap"]
+description = "Document stacks and magnetic chaining: stack Markdown notes, code blocks, text, images, and split rows vertically or horizontally with seamless Lego-snap flow, live reflow, drag-to-reorder, and Markdown/PDF export."

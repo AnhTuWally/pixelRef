@@ -837,6 +837,42 @@ def _draw_command(name: str, painter: QPainter, color: QColor) -> bool:
             painter.drawLine(QPointF(0, -4.6), QPointF(0, -6.5))
             painter.rotate(45)
         painter.restore()
+    elif name == "markdown":  # document outline with an M glyph
+        painter.drawRoundedRect(QRectF(2.5, 2, 11, 12), 1.5, 1.5)
+        painter.setPen(_pen(color, 1.4))
+        _line(painter, (4.8, 10.5), (4.8, 5.5), (8, 8.6), (11.2, 5.5), (11.2, 10.5))
+    elif name == "stack":  # three stacked horizontal document bars
+        painter.setBrush(QColor(color.red(), color.green(), color.blue(), color.alpha() // 4))
+        painter.drawRoundedRect(QRectF(2.5, 2.5, 11, 3), 0.9, 0.9)
+        painter.drawRoundedRect(QRectF(2.5, 6.5, 11, 3), 0.9, 0.9)
+        painter.drawRoundedRect(QRectF(2.5, 10.5, 11, 3), 0.9, 0.9)
+    elif name == "stack_row":  # three side-by-side vertical cards
+        painter.setBrush(QColor(color.red(), color.green(), color.blue(), color.alpha() // 4))
+        painter.drawRoundedRect(QRectF(2, 3, 3.2, 10), 0.9, 0.9)
+        painter.drawRoundedRect(QRectF(6.4, 3, 3.2, 10), 0.9, 0.9)
+        painter.drawRoundedRect(QRectF(10.8, 3, 3.2, 10), 0.9, 0.9)
+    elif name in ("sync_pull", "sync_push"):
+        painter.setPen(_pen(color, 1.6))
+        painter.drawLine(QPointF(3, 13.5), QPointF(13, 13.5))
+        painter.drawLine(QPointF(8, 2.5), QPointF(8, 10.5))
+        if name == "sync_pull":
+            _line(painter, (4.8, 7.3), (8, 10.5), (11.2, 7.3))
+        else:
+            _line(painter, (4.8, 5.7), (8, 2.5), (11.2, 5.7))
+    elif name in ("arrow_up", "arrow_down"):
+        painter.save()
+        if name == "arrow_down":
+            painter.translate(0, 16)
+            painter.scale(1, -1)
+        painter.setPen(_pen(color, 1.6))
+        painter.drawLine(QPointF(8, 13), QPointF(8, 2.8))
+        _line(painter, (4.2, 6.6), (8, 2.8), (11.8, 6.6))
+        painter.restore()
+    elif name == "unlink":
+        painter.drawRoundedRect(QRectF(1.5, 2, 4.8, 3.8), 1, 1)
+        painter.drawRoundedRect(QRectF(9.7, 10.2, 4.8, 3.8), 1, 1)
+        painter.setPen(_pen(color, 1.5))
+        painter.drawLine(QPointF(12.5, 3.5), QPointF(3.5, 12.5))
     else:
         return False
     return True

@@ -4,6 +4,13 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-12-16
+
+### Added
+
+- **Markdown notes** (`Shift+T`, *Add ▸ Add Markdown*, drag-and-drop `.md` files): Obsidian-flavored multi-line Markdown cards (`annotation_markdown`) rendered directly via `QPainter` + `QTextDocument` with YAML frontmatter, headings/outline, inline formatting, styled `[[wikilinks]]` and `#tags`, interactive click-to-toggle task checkboxes, callouts, blockquotes, syntax-highlighted fenced code blocks, and GFM tables. Includes inline viewport editing, docked/pop-up **Markdown Editor** panel (`Alt+E`, Source/Split/Preview), `find` indexing, and embedded `.md` import with explicit manual **Pull** / **Push** sync (`source_path` / `source_hash`).
+- **Document Stacks & Magnetic Chaining** (*Add ▸ Add Document Stack*, `Alt+Shift+V` / `Alt+Shift+H` to stack vertically/horizontally, `Alt+Up` / `Alt+Down` to reorder blocks): nestable `doc_stack` containers defaulting to frameless **Seamless** chrome (with **Rail**, **Card**, and **Page** styles), live Qt-measured reflow in a single undo step, Outliner order parity, flush equal-height horizontal image strips, drag-to-reorder / split-row / detach / `22px` loose magnetic chaining (`Alt` bypass), hover seam `+` inserter, Backdrop non-interference, `.md` export/import (with `_assets/` images), and block-aligned print pagination for PDF export.
+
 ## [1.7.4] - 2026-12-16
 
 ### Added
