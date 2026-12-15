@@ -279,6 +279,41 @@ def test_package_copy_gets_its_own_id_and_the_open_board_is_untouched():
         session.shutdown()
 
 
+def test_export_clean_copy_gets_its_own_id_and_the_open_board_is_untouched():
+    session = headless()
+    try:
+        _board(session)
+        board = session.save_file(tmp_dir() / "Board.pxref")
+        board_id = board_id_of(session.scene)
+        section = session.scene.sections[BOARD_KEY]
+        out = Path(session.run("snapshots.export_clean", (tmp_dir() / "clean").as_posix()))
+        copy_id = read_board_id(out)
+        assert copy_id and copy_id != board_id
+        assert session.scene.sections[BOARD_KEY] is section and board_id_of(session.scene) == board_id
+        assert read_board_id(board) == board_id and session.scene_path == board
+        session.run("snapshots.export_clean", out.as_posix())
+        assert read_board_id(out) == copy_id, "exporting to the same file again keeps the copy's id"
+    finally:
+        session.shutdown()
+
+
+def test_shared_boards_private_copy_gets_its_own_id():
+    from test_collab_manager import close_all, pump, shared_board
+
+    path, (a, b), (_mai, tom) = shared_board("mai", "tom")
+    try:
+        board_id = read_board_id(path)
+        assert board_id and board_id_of(b.scene) == board_id
+        copy = path.parent / "mine.pxref"
+        assert b.save_file(copy) == copy and b.scene_path == path
+        copy_id = read_board_id(copy)
+        assert copy_id and copy_id != board_id
+        assert board_id_of(b.scene) == board_id and read_board_id(path) == board_id
+        assert pump(lambda: not tom.pending)
+    finally:
+        close_all(b, a)
+
+
 def test_editable_png_scene_carries_no_board_id():
     session = headless()
     try:

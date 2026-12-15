@@ -307,6 +307,98 @@ def test_rebuild_from_folders_then_restore_organisation_from_the_json_export():
     fresh.close()
 
 
+def _rebuild_files(folder: Path):
+    def write(path: Path, board_id: str | None) -> None:
+        data = {"board": {"id": board_id}} if board_id else {"version": 1}
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def read_board_id(path: Path):
+        return json.loads(path.read_text(encoding="utf-8")).get("board", {}).get("id")
+
+    return write, read_board_id
+
+
+def test_rebuild_skips_boards_dismissed_by_path_and_restores_the_dismissals():
+    from pixelref.builtins.library import backup as bk
+    from pixelref.builtins.library.store import LibraryStore
+
+    folder = tmp_dir()
+    boards_dir = folder / "boards"
+    boards_dir.mkdir()
+    write, read_board_id = _rebuild_files(folder)
+    lib = LibraryStore(folder / "library.sqlite")
+    junk = lib.add_board(str(boards_dir / "junk.pxref"))  # no id in its file: dismissed by path
+    write(boards_dir / "junk.pxref", None)
+    write(boards_dir / "keep.pxref", None)
+    lib.add_board(str(boards_dir / "keep.pxref"))
+    lib.dismiss(junk)
+    export = bk.export_json(lib, folder / "export.json")
+    lib.close()
+    for path in folder.glob("library.sqlite*"):
+        path.unlink()
+
+    fresh = LibraryStore(folder / "library.sqlite")
+    report = bk.rebuild_from_folders(fresh, [boards_dir], read_board_id, json_export=export)
+    assert report["added"] == 1
+    assert [b["path"] for b in fresh.boards()] == [str(boards_dir / "keep.pxref")]
+    assert fresh.is_ignored(junk) and fresh.is_ignored(path=str(boards_dir / "junk.pxref"))
+    fresh.close()
+
+
+def test_rebuild_reports_a_second_file_with_the_same_id_as_a_duplicate():
+    from pixelref.builtins.library import backup as bk
+    from pixelref.builtins.library.store import LibraryStore
+
+    folder = tmp_dir()
+    boards_dir = folder / "boards"
+    boards_dir.mkdir()
+    write, read_board_id = _rebuild_files(folder)
+    board_id = str(uuid.uuid4())
+    write(boards_dir / "a.pxref", board_id)
+    write(boards_dir / "z-copy.pxref", board_id)  # sorts last: must not take the entry over
+    lib = LibraryStore(folder / "library.sqlite")
+    report = bk.rebuild_from_folders(lib, [boards_dir], read_board_id)
+    assert report["found"] == 2 and report["added"] == 1 and report["relinked"] == 0
+    assert lib.get_board(board_id)["path"] == str(boards_dir / "a.pxref")
+    assert report["duplicates"] == [{"board_id": board_id, "path": str(boards_dir / "a.pxref"),
+                                     "other": str(boards_dir / "z-copy.pxref")}]
+    (boards_dir / "a.pxref").unlink()  # its own file gone: the other file is where it lives now
+    report = bk.rebuild_from_folders(lib, [boards_dir], read_board_id)
+    assert report["relinked"] == 1 and not report["duplicates"]
+    assert lib.get_board(board_id)["path"] == str(boards_dir / "z-copy.pxref")
+    lib.close()
+
+
+def test_a_failing_quick_check_closes_the_store_before_recovery():
+    from pixelref.builtins.library import backup as bk
+    from pixelref.builtins.library.store import LibraryStore
+
+    folder = tmp_dir()
+    db = folder / "library.sqlite"
+    LibraryStore(db).close()
+    events: list[str] = []
+    real_close, real_recover = LibraryStore.close, bk._recover
+
+    def quick_check(self, full=False):
+        raise sqlite3.DatabaseError("database disk image is malformed")
+
+    def close(self):
+        events.append("close")
+        real_close(self)
+
+    def recover(*args, **kwargs):
+        events.append("recover")
+        return real_recover(*args, **kwargs)
+
+    from unittest import mock
+
+    with mock.patch.object(LibraryStore, "quick_check", quick_check), \
+            mock.patch.object(LibraryStore, "close", close), mock.patch.object(bk, "_recover", recover):
+        store, report = bk.open_or_recover(db, folder / "backups")
+    assert events[:2] == ["close", "recover"] and report.status == "recovered"
+    store.close()
+
+
 def test_second_instance_opens_read_only():
     from pixelref.builtins.library import backup as bk
     from pixelref.builtins.library.store import ReadOnlyError

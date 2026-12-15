@@ -152,6 +152,29 @@ def read_board_id(path: str | Path) -> str | None:
     return valid_board_id(section.get("id")) if isinstance(section, dict) else None
 
 
+def copy_board_id(scene: SceneGraph, target: str | Path) -> str:
+    """The board id for a copy of ``scene`` written to ``target`` (not the board's own file):
+    the id ``target`` already holds when it is another board's (this copy, saved there before),
+    else a new one. A copy is a board of its own, so it never keeps ``scene``'s id."""
+    existing = read_board_id(target)
+    return existing if existing and existing != board_id_of(scene) else new_board_id()
+
+
+def snapshot_copy(parser: "SceneParser", scene: SceneGraph, target: str | Path) -> "SceneSnapshot":
+    """``parser.snapshot(scene)`` for a copy written to ``target`` outside ``Session.save_file``
+    (Export Clean Copy, a shared board's private copy): it carries ``copy_board_id``. The scene
+    keeps the id it has."""
+    original = scene.sections.get(BOARD_KEY)
+    set_board_id(scene, copy_board_id(scene, target))
+    try:
+        return parser.snapshot(scene)
+    finally:
+        if original is None:
+            scene.sections.pop(BOARD_KEY, None)
+        else:
+            scene.sections[BOARD_KEY] = original
+
+
 class SceneParser:
     """Reads and writes scene files."""
 

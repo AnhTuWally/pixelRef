@@ -33,6 +33,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from pixelref.core import ops
 from pixelref.core.identity import Identity, current_identity
 from pixelref.core.scene import Asset
+from pixelref.core.scene_file import snapshot_copy
 
 from . import auth, livelock, sharecode
 from .net import Channel, Listener, local_addresses
@@ -446,7 +447,7 @@ class LiveBoard(QObject):
                                  "Become the manager, or use Save As for a copy of your own.")
             self.link.send({"t": "save_request"})
             return Path(target)
-        snapshot = self.session.format.snapshot(self.session.scene)
+        snapshot = snapshot_copy(self.session.format, self.session.scene, target)  # a copy: a board id of its own
         snapshot.write(Path(target))
         self.notice(f"Saved a copy: {Path(target).name} (the shared board is unchanged)")
         return Path(target)

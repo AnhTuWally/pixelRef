@@ -176,6 +176,29 @@ def test_a_copy_with_the_same_id_is_a_duplicate_and_the_entry_stays():
         session.shutdown()
 
 
+def test_the_same_file_through_a_symlink_is_not_a_duplicate():
+    session, api = library_session()
+    try:
+        duplicates = _events(session, "library.duplicate")
+        _board(session)
+        folder = tmp_dir()
+        (folder / "real").mkdir()
+        original = session.save_file(folder / "real" / "board.pxref")
+        board_id = board_id_of(session.scene)
+        link = folder / "link"
+        try:
+            link.symlink_to(folder / "real", target_is_directory=True)
+        except (OSError, NotImplementedError):  # no symlinks here (Windows without the right)
+            return
+        session.new_document()
+        session.open_file(link / "board.pxref")
+        assert not duplicates and not api.duplicates
+        assert len(api.store.boards()) == 1 and api.store.get_board(board_id)["missing"] == 0
+        assert original.is_file()
+    finally:
+        session.shutdown()
+
+
 def test_an_unstamped_board_gets_the_library_id_only_when_it_is_saved():
     session, api = library_session(auto_add_on_save=False)  # known entries still heal on save
     try:
@@ -222,6 +245,31 @@ def test_an_unstamped_entry_whose_file_got_an_id_elsewhere_takes_that_id():
         assert api.store.get_board(board_id) is None
         entry = api.store.get_board(file_id)
         assert entry["stamped"] == 1 and api.store.tags_of(file_id) == ["keep", "me"]
+    finally:
+        other.shutdown()
+        session.shutdown()
+
+
+def test_a_file_replaced_by_another_board_is_added_and_found_by_its_own_id():
+    folder = tmp_dir() / "lib"
+    session, api = library_session(folder)
+    other, _other_api = library_session(folder, headless_hooks=False)  # the library isn't watching
+    try:
+        _board(session)
+        path = session.save_file(tmp_dir() / "replaced.pxref")
+        old_id = board_id_of(session.scene)
+        session.new_document()
+        _board(other, "Other")
+        other.save_file(tmp_dir() / "other.pxref")
+        shutil.copyfile(other.scene_path, path)  # another board now lives in that file
+        new_id = read_board_id(path)
+        assert new_id and new_id != old_id and api.store.get_board(new_id) is None
+        assert session.run("library.add", path.as_posix())["id"] == new_id
+        assert api.store.get_board(old_id)["missing"] == 1
+        assert session.run("library.info", path.as_posix())["id"] == new_id
+        assert api.board_id(path.as_posix()) == new_id
+        assert session.run("library.add", path.as_posix())["id"] == new_id  # once only
+        assert len(api.store.boards()) == 2
     finally:
         other.shutdown()
         session.shutdown()

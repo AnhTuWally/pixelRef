@@ -84,7 +84,14 @@ def unroot_with(roots: dict[str, str]) -> Callable[[str], Path | None]:
 
 def find_missing(db_path: Path | str, unroot: Callable[[str], Path | None],
                  timeout: float = FOLDER_TIMEOUT) -> dict[str, bool]:
-    """Which boards' missing flags are wrong: ``{board id: missing now}``.
+    """Which boards' missing flags are wrong: ``{board id: missing now}`` (see ``check_missing``)."""
+    return {board_id: missing for board_id, (missing, _path, _was) in check_missing(db_path, unroot, timeout).items()}
+
+
+def check_missing(db_path: Path | str, unroot: Callable[[str], Path | None],
+                  timeout: float = FOLDER_TIMEOUT) -> dict[str, tuple[bool, str, bool]]:
+    """Which boards' missing flags are wrong: ``{board id: (missing now, the stored path checked,
+    the missing flag it had)}`` so a late result can be dropped when the row changed meanwhile.
 
     Reads the boards through its own read-only connection (any thread). A board is there when its
     file exists and, once stamped, still holds its id. Folders are checked side by side, each with
@@ -125,8 +132,8 @@ def find_missing(db_path: Path | str, unroot: Callable[[str], Path | None],
             finished = not thread.is_alive()
             for board_id, _file, _stamped in boards:
                 present[board_id] = bool(out.get(board_id)) if finished else False
-    return {board_id: not present.get(board_id, False) for board_id, _p, _s, missing in rows
-            if bool(missing) != (not present.get(board_id, False))}
+    return {board_id: (not present.get(board_id, False), stored, bool(missing))
+            for board_id, stored, _s, missing in rows if bool(missing) != (not present.get(board_id, False))}
 
 
 _TEMPLATE_CACHE: dict[str, tuple[float, int, bool]] = {}
@@ -1432,7 +1439,7 @@ class MissingChecker(QObject):
 
     def _work(self, db_path: Path, unroot: Callable[[str], Path | None]) -> None:
         try:
-            result = find_missing(db_path, unroot, self.timeout)
+            result = check_missing(db_path, unroot, self.timeout)
         except Exception:  # noqa: BLE001
             log.exception("The library's missing check failed")
             result = {}
@@ -1444,12 +1451,14 @@ class MissingChecker(QObject):
     def run_now(self) -> dict[str, bool]:
         """The same check on this thread (tests, a manual refresh)."""
         job = self._job()
-        result = find_missing(job[0], job[1], self.timeout) if job is not None else {}
+        result = check_missing(job[0], job[1], self.timeout) if job is not None else {}
         self._apply(result)
-        return result
+        return {board_id: missing for board_id, (missing, _path, _was) in result.items()}
 
     @Slot(object)
-    def _apply(self, result: dict[str, bool]) -> None:
+    def _apply(self, result: dict[str, tuple[bool, str, bool]]) -> None:
+        """Save the check's findings, except for boards whose path or missing flag changed while
+        it ran (moved, healed or found missing meanwhile): that result is stale."""
         self.running = False
         if self.disposed or not result or self.api.closed or not self.api.is_open:
             return
@@ -1458,8 +1467,9 @@ class MissingChecker(QObject):
             return
         try:
             with store.batch("Missing check", undoable=False):
-                for board_id, missing in result.items():
-                    if store.get_board(board_id) is not None:
+                for board_id, (missing, path, was) in result.items():
+                    row = store.get_board(board_id)
+                    if row is not None and row["path"] == path and bool(row["missing"]) == was:
                         store.touch(board_id, missing=missing)
         except LibraryError:
             log.exception("The library's missing check couldn't be saved")
@@ -1707,7 +1717,7 @@ def activate_library_ui(ui: Any, api: Any) -> LibraryUi:
 
     def files_row_menu(menu: QMenu, path: str) -> None:
         try:
-            known = api.store.find_board_by_path(api.stored(path)) is not None
+            known = api.entry_for_file(path) is not None
         except (LibraryError, CommandError):
             return
         menu.addSeparator()

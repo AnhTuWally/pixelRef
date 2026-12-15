@@ -20,7 +20,7 @@ from harness import APP, make, tmp_dir
 
 from pixelref.builtins.library.cache import CACHE_NAME, LibraryCache
 from pixelref.builtins.library.model import COUNT_ROLE, LIBRARY_MIME, LibraryModel
-from pixelref.builtins.library.ui import (READ_ONLY_TEXT, MissingChecker, find_missing, has_template,
+from pixelref.builtins.library.ui import (READ_ONLY_TEXT, MissingChecker, check_missing, find_missing, has_template,
                                           unroot_with)
 from pixelref.core.scene_file import board_id_of
 from pixelref.core.settings import MemorySettings
@@ -307,6 +307,25 @@ def test_the_missing_check_uses_its_own_connection_and_marks_deleted_boards():
         # Back again: the flag clears.
         path.write_text(kept.read_text(encoding="utf-8").replace(kept_id, board_id), encoding="utf-8")
         assert checker.run_now() == {board_id: False}
+    finally:
+        session.shutdown()
+
+
+def test_a_stale_missing_check_result_is_dropped():
+    session, api = library_session()
+    try:
+        path, board_id = saved_board(session, "moving")
+        gone, gone_id = saved_board(session, "gone")
+        store = api.store
+        path.unlink()
+        gone.unlink()
+        result = check_missing(store.path, unroot_with({}))  # computed in the background...
+        assert {k: v[0] for k, v in result.items()} == {board_id: True, gone_id: True}
+        moved = path.with_name("moved.pxref")  # ...while one board was healed at another path
+        store.touch(board_id, path=api.stored(moved), missing=0)
+        MissingChecker(api)._apply(result)  # noqa: SLF001 - what the background thread's signal runs
+        assert store.get_board(board_id)["missing"] == 0, "the stale result is not applied"
+        assert store.get_board(gone_id)["missing"] == 1
     finally:
         session.shutdown()
 

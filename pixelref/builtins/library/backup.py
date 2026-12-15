@@ -368,17 +368,22 @@ def open_or_recover(db_path: Path, backups_folder: Path, now: datetime | None = 
 
     if not db_path.exists():
         return LibraryStore(db_path, before_migrate=before_migrate), RecoveryReport("new")
+    store = None
     try:
         store = LibraryStore(db_path, before_migrate=before_migrate)
         result = store.quick_check()
         if result == ["ok"]:
             return store, RecoveryReport("ok")
-        store.close()
         error = "; ".join(result[:3])
     except (SchemaTooNewError, MigrationError):
         raise
     except (DamagedError, sqlite3.DatabaseError) as exc:
         error = str(exc)
+    if store is not None:  # closed before _recover sets its files aside (Windows won't move open ones)
+        try:
+            store.close()
+        except sqlite3.Error:
+            pass
     return _recover(db_path, folder, error, now, before_migrate)
 
 
@@ -425,18 +430,32 @@ def open_library(db_path: Path, backups_folder: Path) -> tuple[LibraryStore, Rec
 
 def rebuild_from_folders(store: LibraryStore, folders: Iterable[Path | str],
                          read_board_id: Callable[[Path], str | None], json_export: Path | None = None,
-                         portable: Callable[[Path], str] = str) -> dict[str, int]:
+                         portable: Callable[[Path], str] = str,
+                         resolve: Callable[[str], Path | None] = Path) -> dict[str, Any]:
     """Scan ``folders`` for ``*.pxref`` and recreate their entries (in Unsorted), then restore bins,
     placements, tags and board fields by id from ``json_export``. Never writes a board file.
 
     ``read_board_id`` reads a file's id from its header (``pixelref.core.scene_file.read_board_id``);
-    ``portable`` turns a path into the stored form. Excluded folders are skipped.
+    ``portable`` turns a path into the stored form and ``resolve`` back. Excluded folders are
+    skipped, and so are dismissed boards (by id, or by path). A file with the id of an entry whose
+    own file is still there and holds it is a copy: listed in the report's ``duplicates``.
     """
     tables = read_export(json_export) if json_export else {}
     exported = {b["id"]: b for b in tables.get("boards", [])}
     by_path = {b["path"]: b for b in exported.values()}
-    ignored = {i["board_id"] for i in tables.get("ignored", [])} | {b["board_id"] for b in store.export_data()["ignored"]}
-    report = dict.fromkeys(("found", "added", "relinked", "bins", "placements", "tags"), 0)
+    dismissed = tables.get("ignored", []) + store.export_data()["ignored"]
+    ignored = {i["board_id"] for i in dismissed}
+    ignored_paths = {i["path"] for i in dismissed if i.get("path")}
+    report: dict[str, Any] = dict.fromkeys(("found", "added", "relinked", "bins", "placements", "tags"), 0)
+    report["duplicates"] = []
+
+    def holds(stored: str, board_id: str) -> bool:
+        try:
+            file = resolve(stored)
+            return file is not None and file.is_file() and canonical_id(read_board_id(file) or "") == board_id
+        except Exception:  # noqa: BLE001 - an unreadable file doesn't hold it
+            return False
+
     with store.bulk("Rebuild library"):
         for folder in folders:
             for file in sorted(Path(folder).rglob("*.pxref")):
@@ -448,14 +467,20 @@ def rebuild_from_folders(store: LibraryStore, folders: Iterable[Path | str],
                     board_id = canonical_id(read_board_id(file) or "")
                 except Exception:
                     board_id = None
+                if stored in ignored_paths:
+                    continue
                 if board_id is not None:
                     if board_id in ignored:
                         continue
                     existing = store.get_board(board_id)
                     if existing is not None:
                         if existing["path"] != stored:
-                            store.touch(board_id, path=stored, missing=0)
-                            report["relinked"] += 1
+                            if holds(existing["path"], board_id):  # its own file is there: this is a copy
+                                report["duplicates"].append({"board_id": board_id, "path": existing["path"],
+                                                             "other": stored})
+                            else:
+                                store.touch(board_id, path=stored, missing=0)
+                                report["relinked"] += 1
                         continue
                     store.add_board(stored, board_id, stamped=True)
                 else:

@@ -23,6 +23,7 @@ from typing import Any, Callable
 from pixelref.core import ops
 from pixelref.core.identity import Identity, current_identity
 from pixelref.core.scene import SceneGraph
+from pixelref.core.scene_file import snapshot_copy
 from pixelref.plugin_api import CommandError
 
 KEY = "snapshots"
@@ -220,7 +221,7 @@ class Snapshots:
             removed["edit_trail"] = scene.sections.pop("edit_trail", None)
         self._exporting = True
         try:
-            snapshot = session.format.snapshot(scene)
+            snapshot = snapshot_copy(session.format, scene, target)  # a board of its own: a new board id
         finally:
             self._exporting = False
             for key, value in removed.items():

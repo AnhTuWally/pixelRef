@@ -560,6 +560,9 @@ class SafetyUi:
         if json_export:
             text += (f"; restored {_plural(result.get('bins', 0), 'bin')}, "
                      f"{_plural(result.get('placements', 0), 'placement')} and {_plural(result.get('tags', 0), 'tag')}")
+        if result.get("duplicates"):
+            count = len(result["duplicates"])
+            text += f"; skipped {count} {'copy' if count == 1 else 'copies'} of boards already in the library (same ID)"
         text += f". The library as it was is kept as {result['backup']}."
         if self.backups_window is not None and self.backups_window.isVisible():
             self.backups_window.show_result(text)

@@ -85,7 +85,15 @@ def _norm(path: Path | str) -> str:
 
 
 def _same_file(a: Path | str, b: Path | str) -> bool:
-    return _norm(a) == _norm(b)
+    """The same file, also through a symlink or another drive mapping. Equal paths answer
+    without touching the disk; otherwise both are stat'ed, and a missing or unreachable file
+    is a different one."""
+    if _norm(a) == _norm(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
 
 
 # ---- One store per library file, shared by the sessions of this process ----------------------------
@@ -338,10 +346,25 @@ class LibraryApi:
             raise
         except LibraryError:
             if "/" in text or "\\" in text or text.lower().endswith(".pxref"):
-                row = store.find_board_by_path(self.stored(text))
+                row = self.entry_for_file(Path(text).expanduser())
                 if row is not None:
                     return row["id"]
             raise
+
+    def entry_for_file(self, path: Path | str) -> dict[str, Any] | None:
+        """The entry for the board in the file at ``path``: the one with the id the file holds,
+        else the one recorded at that path, unless that one is another board's (stamped with an
+        id the file no longer holds: the file was replaced by a different board)."""
+        store = self.store
+        real = Path(path)
+        file_id = read_board_id(real)
+        row = store.get_board(file_id) if file_id else None
+        if row is not None:
+            return row
+        by_path = store.find_board_by_path(self.stored(real))
+        if by_path is not None and file_id and by_path["stamped"] and by_path["id"] != file_id:
+            return None
+        return by_path
 
     def bin_id(self, ref: str) -> str:
         """A bin by id, unique id prefix or unique name (any case)."""
@@ -440,7 +463,7 @@ class LibraryApi:
         if entry is not None:
             if entry["path"] != stored:
                 old = self.resolve(entry["path"])
-                if old is not None and not _same_file(old, real) and old.is_file() and read_board_id(old) == entry["id"]:
+                if old is not None and old.is_file() and not _same_file(old, real) and read_board_id(old) == entry["id"]:
                     self._duplicate(entry, old, real, saved)
                     return None
                 fields["path"] = stored
@@ -603,11 +626,13 @@ class LibraryApi:
             board_id = row["id"]
             if row["path"] != stored and not self._present(row):
                 store.touch(board_id, path=stored, missing=0, stamped=1, **fields)
-        elif by_path is not None:
+        elif by_path is not None and not (file_id and by_path["stamped"]):
             board_id = by_path["id"]
-            if file_id and not by_path["stamped"]:
+            if file_id:
                 board_id = store.rekey_board(board_id, file_id, stamped=1, missing=0, **fields)
         else:
+            if by_path is not None:  # that entry is another board, whose file was replaced by this one
+                store.touch(by_path["id"], missing=1)
             board_id = store.add_board(stored, file_id, stamped=bool(file_id), **fields)
             if not file_id:
                 self._give_id(real, board_id)
@@ -992,7 +1017,7 @@ class LibraryApi:
         folders = [folders] if isinstance(folders, str) else list(folders)
         report = bk.rebuild_from_folders(store, [Path(f).expanduser() for f in folders], read_board_id,
                                          Path(json_export).expanduser() if json_export else None,
-                                         portable=self.stored)
+                                         portable=self.stored, resolve=self.resolve)
         return {**report, "backup": before.path.name}
 
     @_command

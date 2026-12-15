@@ -559,7 +559,11 @@ class LibraryStore:
         return self._all("SELECT * FROM boards ORDER BY id")
 
     def find_board_by_path(self, path: str | Path) -> dict[str, Any] | None:
-        return self._one("SELECT * FROM boards WHERE path=? ORDER BY added LIMIT 1", (str(path),))
+        """The entry recorded at ``path``; when several are (a file replaced by another board),
+        one that isn't missing, the most recently opened first. A caller that knows the file's
+        id looks that up first (``get_board``)."""
+        return self._one("SELECT * FROM boards WHERE path=? ORDER BY missing, opened DESC, added DESC LIMIT 1",
+                         (str(path),))
 
     def resolve_id(self, text: str, kind: str = "board") -> str:
         """A typed id (any case, hyphens optional) or a unique prefix of at least ``MIN_PREFIX`` digits.
