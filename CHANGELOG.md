@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-16
+
 ### Added
 
 - **Board Library** (`Alt+B`, *File ▸ Library*): a personal catalogue of your boards

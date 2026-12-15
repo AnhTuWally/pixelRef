@@ -31,6 +31,58 @@ sys.path.insert(0, str(HERE))
 import harness  # noqa: E402  (configures Qt before the test modules import it)
 
 
+_MISSING = object()
+
+
+class _MonkeyPatch:
+    """The part of pytest's ``monkeypatch`` the tests use: ``setattr`` (object + name, or a dotted
+    ``"module.attr"`` string), ``setenv`` and ``delenv``; ``undo`` puts everything back."""
+
+    def __init__(self) -> None:
+        self._attrs: list[tuple[Any, str, Any]] = []
+        self._env: list[tuple[str, str | None]] = []
+
+    def setattr(self, target: Any, name: Any = _MISSING, value: Any = _MISSING) -> None:
+        if isinstance(target, str) and value is _MISSING:
+            value = name
+            module_path, _, name = target.rpartition(".")
+            parts = module_path.split(".")
+            target = importlib.import_module(parts[0])
+            for i, part in enumerate(parts[1:], 1):
+                try:
+                    target = getattr(target, part)
+                except AttributeError:
+                    target = importlib.import_module(".".join(parts[: i + 1]))
+        self._attrs.append((target, name, getattr(target, name, _MISSING)))
+        setattr(target, name, value)
+
+    def setenv(self, name: str, value: str) -> None:
+        self._env.append((name, os.environ.get(name)))
+        os.environ[name] = str(value)
+
+    def delenv(self, name: str, raising: bool = True) -> None:
+        if name not in os.environ:
+            if raising:
+                raise KeyError(name)
+            return
+        self._env.append((name, os.environ.get(name)))
+        del os.environ[name]
+
+    def undo(self) -> None:
+        for target, name, old in reversed(self._attrs):
+            if old is _MISSING:
+                delattr(target, name)
+            else:
+                setattr(target, name, old)
+        for name, old in reversed(self._env):
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+        self._attrs.clear()
+        self._env.clear()
+
+
 def _jobs(argv: list[str]) -> tuple[int, list[str]]:
     """``-j N`` / ``-jN`` / ``--jobs N`` out of the arguments."""
     jobs, rest, it = 1, [], iter(argv)
@@ -130,16 +182,22 @@ def main(argv: list[str]) -> int:
     began = time.perf_counter()
     for label, fn in tests:
         scratch = None
+        patcher = None
         t0 = time.perf_counter()
         if only is None:  # one process runs everything: never let one test (a stray modal dialog…) hang it
             faulthandler.dump_traceback_later(TEST_TIMEOUT_S, exit=True)
         try:
-            # A test may ask for pytest's ``tmp_path`` fixture; give it a fresh folder, removed afterwards.
-            if "tmp_path" in inspect.signature(fn).parameters:
+            # A test may ask for pytest's ``tmp_path`` fixture (a fresh folder, removed afterwards) or a
+            # small stand-in for ``monkeypatch`` (undone afterwards).
+            params = inspect.signature(fn).parameters
+            kwargs: dict[str, Any] = {}
+            if "tmp_path" in params:
                 scratch = Path(tempfile.mkdtemp(prefix="pixelref-test-"))
-                fn(tmp_path=scratch)
-            else:
-                fn()
+                kwargs["tmp_path"] = scratch
+            if "monkeypatch" in params and params["monkeypatch"].default is inspect.Parameter.empty:
+                patcher = _MonkeyPatch()
+                kwargs["monkeypatch"] = patcher
+            fn(**kwargs)
             print(f"PASS  {label}  ({time.perf_counter() - t0:.2f}s)", flush=True)
         except unittest.SkipTest as reason:
             skipped += 1
@@ -151,6 +209,8 @@ def main(argv: list[str]) -> int:
         finally:
             if only is None:
                 faulthandler.cancel_dump_traceback_later()
+            if patcher is not None:
+                patcher.undo()
             harness.flush_deleted()  # also what tests closed without the harness
             os.chdir(start_dir)
             if scratch is not None:
