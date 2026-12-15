@@ -1,1 +1,806 @@
-"""Board Library (placeholder: the plugin's manifest and service are wired in later)."""
+"""Board Library: a personal library of boards, known by the id each board carries in its file.
+
+The headless half: the ``library`` service (:class:`LibraryApi`), the ``library.*`` commands and the
+hooks that keep entries up to date. The database is :mod:`.store`; backups, recovery and rebuilding
+are :mod:`.backup`. Nothing here needs Qt, so scripts and batch mode use the same commands.
+
+**Where the library lives.** ``<data dir>/library/library.sqlite``, backups in
+``<data dir>/library/backups`` (or the ``backup_dir`` setting). The data dir is ``App.data_dir()``
+(the UI hands it over; it respects portable mode); a headless session finds the same folder when the
+process is named pixelRef (batch mode, the MCP server), else it has no library until one is given.
+In order, the library folder is: ``LibraryApi.configure(folder)``, ``$PIXELREF_LIBRARY_DIR``, the
+``location`` setting, then the data dir. The library opens lazily, on first use; one store is shared
+by every session of a process, and only one process writes it (others get it read-only).
+
+**Hooks.** ``scene.opened`` / ``scene.saved`` report ``(path, board_id)``. A known id heals its
+entry's path, unless the recorded file still holds that id: then it is a duplicate (a copy made
+outside pixelRef), reported with ``library.duplicate`` and the entry stays. An unknown board is
+added to Unsorted on save (``auto_add_on_save``, on) or on open (``auto_add_on_open``, off), unless
+it was dismissed. Opening a board without an id that the library knows by path gives the open
+board the library's id, so the next save writes it into the file. Excluded folders (the recovery
+folder, the temp folder, the ``excluded_folders`` setting) are never added or healed from. The
+hooks run in the app; a headless session runs them only with the ``headless_hooks`` setting, so
+scripts, batch jobs and tests never fill the user's library behind their back.
+
+Board paths are stored with Path Roots (``${ROOT}/…``, see ``LinkResolver.rooted``), never relative.
+"""
+
+from __future__ import annotations
+
+import functools
+import logging
+import os
+import re
+import sqlite3
+import tempfile
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Callable
+
+from pixelref.core import paths
+from pixelref.core.scene_file import board_id_of, read_board_id, set_board_id
+from pixelref.plugin_api import CommandError
+
+from . import backup as bk
+from .store import AmbiguousIdError, LibraryError, LibraryStore, NotFoundError, export_connection
+
+log = logging.getLogger(__name__)
+
+ENV_DIR = "PIXELREF_LIBRARY_DIR"
+DB_NAME = "library.sqlite"
+DAILY = timedelta(hours=24)
+MAX_DUPLICATES = 20
+
+
+def default_data_dir() -> Path | None:
+    """The app's data folder without a running UI: portable mode's, else Qt's per-user folder when
+    this process is pixelRef (batch mode and the MCP server name it so); None otherwise."""
+    if (portable := paths.portable()) is not None:
+        return portable.local_data
+    try:
+        from PySide6.QtCore import QCoreApplication, QStandardPaths
+    except ImportError:  # pragma: no cover
+        return None
+    if QCoreApplication.applicationName() != "pixelRef":
+        return None
+    base = QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)
+    return Path(base) if base else None
+
+
+def _norm(path: Path | str) -> str:
+    return os.path.normcase(os.path.normpath(os.path.abspath(str(path))))
+
+
+def _same_file(a: Path | str, b: Path | str) -> bool:
+    return _norm(a) == _norm(b)
+
+
+# ---- One store per library file, shared by the sessions of this process ----------------------------
+
+class _Shared:
+    def __init__(self, store: LibraryStore, report: bk.RecoveryReport, lock: Any) -> None:
+        self.store, self.report, self.lock = store, report, lock
+        self.refs = 0
+
+
+_OPEN: dict[str, _Shared] = {}
+
+
+def _acquire(db_path: Path, backups: Path) -> _Shared:
+    key = _norm(db_path)
+    shared = _OPEN.get(key)
+    if shared is None:
+        store, report, lock = bk.open_library(db_path, backups)
+        shared = _OPEN[key] = _Shared(store, report, lock)
+        if not store.read_only:
+            try:
+                store.purge_trash()
+                counts = store.counts()
+                if (counts["boards"] or counts["bins"]) and bk.changed_since_backup(store):
+                    bk.backup(store, backups)  # changed since the last backup: one at startup
+            except Exception:  # noqa: BLE001 - a failed backup must never keep the library closed
+                log.exception("The library's startup backup failed")
+    shared.refs += 1
+    return shared
+
+
+def _release(shared: _Shared) -> None:
+    shared.refs -= 1
+    if shared.refs > 0:
+        return
+    for key, value in list(_OPEN.items()):
+        if value is shared:
+            del _OPEN[key]
+    shared.store.close()
+    if shared.lock is not None:
+        shared.lock.release()
+
+
+def _command(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """Library errors reach scripts and the UI as CommandError (messages are meant for the user)."""
+    @functools.wraps(fn)
+    def wrapper(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return fn(*args, **kwargs)
+        except LibraryError as exc:
+            raise CommandError(str(exc)) from exc
+    return wrapper
+
+
+def _tag_list(tags: Any) -> list[str]:
+    if isinstance(tags, str):
+        return [t for t in re.split(r"[,\s]+", tags) if t]
+    return [str(t) for t in (tags or ())]
+
+
+def _when(value: datetime | None) -> str | None:
+    return value.isoformat(timespec="seconds") if value else None
+
+
+class LibraryApi:
+    """The ``library`` service: the store with paths, hooks, backups and a shared selection."""
+
+    def __init__(self, session: Any, settings: Any, location: Path | str | None = None) -> None:
+        self.session = session
+        self.settings = settings
+        self._location = Path(location) if location else None
+        self._data_dir: Path | None = None
+        self._shared: _Shared | None = None
+        self.error = ""  # why the library couldn't be opened, if it couldn't
+        self.closed = False
+        self.selection: list[str] = []
+        self.duplicates: list[dict[str, Any]] = []  # the latest duplicate reports, newest last
+
+    # ---- Location ----------------------------------------------------------------------------
+
+    def set_data_dir(self, folder: Path | str | None) -> None:
+        """The app's data folder (``App.data_dir()``), handed over by the UI."""
+        self._data_dir = Path(folder) if folder else None
+
+    def data_dir(self) -> Path | None:
+        return self._data_dir or default_data_dir()
+
+    def folder(self) -> Path | None:
+        """The library's folder, or None when this session has none (see the module notes)."""
+        if self._location is not None:
+            return self._location
+        if os.environ.get(ENV_DIR):
+            return Path(os.environ[ENV_DIR])
+        configured = str(self.settings.value("location", "") or "").strip()
+        if configured:
+            return Path(configured).expanduser()
+        data = self.data_dir()
+        return data / "library" if data is not None else None
+
+    def database(self) -> Path | None:
+        folder = self.folder()
+        return folder / DB_NAME if folder is not None else None
+
+    def backups_folder(self) -> Path | None:
+        configured = str(self.settings.value("backup_dir", "") or "").strip()
+        if configured:
+            return Path(configured).expanduser()
+        folder = self.folder()
+        return folder / "backups" if folder is not None else None
+
+    def configure(self, folder: Path | str | None) -> None:
+        """Use the library in ``folder`` from now on (None: back to the usual place)."""
+        self.close()
+        self.closed = False
+        self._location = Path(folder) if folder else None
+
+    def excluded_folders(self) -> list[str]:
+        """Folders whose boards are never added or healed from: the recovery folder, the temp
+        folder (``exclude_temp``) and the ``excluded_folders`` setting."""
+        out: list[str] = []
+        data = self.data_dir()
+        if data is not None:
+            out.append(str(data / "recovery"))
+        if self.settings.value("exclude_temp", True, type=bool):
+            out.append(tempfile.gettempdir())
+        extra = self.settings.json_value("excluded_folders", [])
+        if isinstance(extra, list):
+            out += [str(f) for f in extra if isinstance(f, str) and f.strip()]
+        return out
+
+    def is_excluded(self, path: Path | str) -> bool:
+        target = _norm(path)
+        for folder in self.excluded_folders():
+            base = _norm(folder)
+            if target == base or target.startswith(base.rstrip(os.sep) + os.sep):
+                return True
+        return False
+
+    # ---- Paths -------------------------------------------------------------------------------
+
+    def stored(self, path: Path | str) -> str:
+        """How a board's path is kept: ``${ROOT}/…`` under a named root, else absolute."""
+        return self.session.links.rooted(path)
+
+    def resolve(self, stored: str) -> Path | None:
+        """The file a stored path means here (None when its root isn't set on this machine)."""
+        return self.session.links.unrooted(stored)
+
+    def _present(self, board: dict[str, Any]) -> bool:
+        """The board's recorded file is there (and, once stamped, still holds its id)."""
+        path = self.resolve(board["path"])
+        if path is None or not path.is_file():
+            return False
+        return not board["stamped"] or read_board_id(path) == board["id"]
+
+    # ---- The store ---------------------------------------------------------------------------
+
+    @property
+    def store(self) -> LibraryStore:
+        """The open store (opened on first use); raises CommandError when there is none."""
+        if self.closed:
+            raise CommandError("The board library is closed")
+        if self._shared is None:
+            db, backups = self.database(), self.backups_folder()
+            if db is None or backups is None:
+                raise CommandError("This session has no board library (set the library folder with "
+                                   f"${ENV_DIR} or the library's 'location' setting)")
+            try:
+                self._shared = _acquire(db, backups)
+            except (LibraryError, sqlite3.Error, OSError) as exc:
+                self.error = str(exc)
+                raise CommandError(f"The board library can't be opened: {exc}") from exc
+            self.error = ""
+            self._shared.store.add_listener(self._changed)
+        store = self._shared.store
+        store.excluded_folders = self.excluded_folders()
+        return store
+
+    @property
+    def is_open(self) -> bool:
+        return self._shared is not None
+
+    @property
+    def report(self) -> bk.RecoveryReport | None:
+        """What happened when the library was opened (recovered, read-only…)."""
+        return self._shared.report if self._shared is not None else None
+
+    @property
+    def read_only(self) -> bool:
+        return self.store.read_only
+
+    def close(self) -> None:
+        self.closed = True
+        if self._shared is not None:
+            self._shared.store.remove_listener(self._changed)
+            _release(self._shared)
+            self._shared = None
+
+    def _changed(self, label: str) -> None:
+        self.session.events.emit("library.changed", {"label": label})
+
+    # ---- Selection shared by the tree and the map ------------------------------------------
+
+    def select(self, ids: list[str] | tuple[str, ...] | str | None) -> list[str]:
+        if isinstance(ids, str):
+            ids = [ids]
+        wanted = list(dict.fromkeys(str(i).strip().lower() for i in (ids or ()) if str(i).strip()))
+        if wanted != self.selection:
+            self.selection = wanted
+            self.session.events.emit("library.selection", {"ids": list(wanted)})
+        return list(self.selection)
+
+    # ---- References --------------------------------------------------------------------------
+
+    def board_id(self, ref: str) -> str:
+        """A board by id, unique id prefix or (for a path) its recorded file."""
+        store = self.store
+        text = str(ref).strip()
+        try:
+            return store.resolve_id(text, "board")
+        except AmbiguousIdError:
+            raise
+        except LibraryError:
+            if "/" in text or "\\" in text or text.lower().endswith(".pxref"):
+                row = store.find_board_by_path(self.stored(text))
+                if row is not None:
+                    return row["id"]
+            raise
+
+    def bin_id(self, ref: str) -> str:
+        """A bin by id, unique id prefix or unique name (any case)."""
+        store = self.store
+        text = str(ref).strip()
+        try:
+            return store.resolve_id(text, "bin")
+        except AmbiguousIdError:
+            raise
+        except LibraryError:
+            named = [b["id"] for b in store.bins() if b["name"].casefold() == text.casefold()]
+            if len(named) == 1:
+                return named[0]
+            if named:
+                raise AmbiguousIdError(text, named) from None
+            raise NotFoundError(f"No bin '{ref}' in the library") from None
+
+    def owner_id(self, ref: str) -> str:
+        try:
+            return self.board_id(ref)
+        except AmbiguousIdError:
+            raise
+        except LibraryError:
+            return self.bin_id(ref)
+
+    # ---- Hooks -------------------------------------------------------------------------------
+
+    def hooks_enabled(self) -> bool:
+        return not getattr(self.session, "headless", True) or self.settings.value("headless_hooks", False, type=bool)
+
+    def _hook_store(self) -> LibraryStore | None:
+        try:
+            store = self.store
+        except CommandError as exc:
+            log.debug("Board library unavailable: %s", exc)
+            return None
+        return None if store.read_only else store
+
+    @staticmethod
+    def _file_fields(path: Path) -> dict[str, Any]:
+        try:
+            info = path.stat()
+        except OSError:
+            return {}
+        return {"modified": info.st_mtime, "size": info.st_size}
+
+    def on_opened(self, event: Any) -> None:
+        self._safe_seen(event.payload, saved=False)
+
+    def on_saved(self, event: Any) -> None:
+        self._safe_seen(event.payload, saved=True)
+
+    def _safe_seen(self, payload: dict[str, Any], saved: bool) -> None:
+        try:
+            self.seen(payload.get("path"), payload.get("board_id"), saved)
+        except Exception:  # noqa: BLE001 - the library must never break opening or saving a board
+            log.exception("The board library couldn't record %s", payload.get("path"))
+
+    def seen(self, path: str | None, board_id: str | None, saved: bool) -> str | None:
+        """A board was opened or saved at ``path`` carrying ``board_id``: heal, reconcile or add it.
+        Returns the entry's id, or None when the library left it alone."""
+        if not path or not self.hooks_enabled():
+            return None
+        real = Path(path)
+        if self.is_excluded(real):
+            return None
+        store = self._hook_store()
+        if store is None:
+            return None
+        stored = self.stored(real)
+        fields: dict[str, Any] = {"opened": time.time(), "missing": 0, **self._file_fields(real)}
+        if board_id:
+            fields["stamped"] = 1  # the file carries it (it was read from it or written to it)
+        entry = store.get_board(board_id) if board_id else None
+        if entry is not None:
+            if entry["path"] != stored:
+                old = self.resolve(entry["path"])
+                if old is not None and not _same_file(old, real) and old.is_file() and read_board_id(old) == entry["id"]:
+                    self._duplicate(entry, old, real, saved)
+                    return None
+                fields["path"] = stored
+            store.touch(entry["id"], **fields)
+            return entry["id"]
+        by_path = store.find_board_by_path(stored)
+        if by_path is not None:
+            if not board_id:  # a board saved before ids: the next save writes the library's id
+                self._give_id(real, by_path["id"])
+                store.touch(by_path["id"], **fields)
+                return by_path["id"]
+            if not by_path["stamped"]:  # its file was given an id of its own where we didn't see it
+                return store.rekey_board(by_path["id"], board_id, **fields)
+            store.touch(by_path["id"], missing=1)  # that file now holds another board
+        auto = "auto_add_on_save" if saved else "auto_add_on_open"
+        if not self.settings.value(auto, saved, type=bool) or store.is_ignored(board_id, stored):
+            return None
+        added = store.add_board(stored, board_id or None, stamped=bool(board_id), modified=fields.get("modified"),
+                                size=fields.get("size"))
+        if not board_id:
+            self._give_id(real, added)
+        return added
+
+    def _give_id(self, path: Path, board_id: str) -> None:
+        """The open board (if it is ``path`` and has no id) takes the library's id: written by its
+        next save to that file. Sections aren't undo state, so the board isn't marked changed."""
+        scene_path = self.session.scene_path
+        if scene_path is not None and _same_file(scene_path, path) and board_id_of(self.session.scene) is None:
+            set_board_id(self.session.scene, board_id)
+
+    def _duplicate(self, entry: dict[str, Any], old: Path, other: Path, saved: bool) -> None:
+        report = {"board_id": entry["id"], "name": entry["name"], "path": old.as_posix(),
+                  "other": other.as_posix(), "event": "saved" if saved else "opened"}
+        self.duplicates = [d for d in self.duplicates if d["other"] != report["other"]][-(MAX_DUPLICATES - 1):]
+        self.duplicates.append(report)
+        self.session.events.emit("library.duplicate", dict(report))
+
+    # ---- Queries -----------------------------------------------------------------------------
+
+    def board_info(self, board_id: str) -> dict[str, Any]:
+        store = self.store
+        row = store.get_board(board_id)
+        if row is None:
+            raise NotFoundError(f"No board '{board_id}' in the library")
+        path = self.resolve(row["path"])
+        return {**row, "file": path.as_posix() if path is not None else None, "exists": self._present(row),
+                "bins": store.bins_of(row["id"]), "tags": store.tags_of(row["id"])}
+
+    # ---- Commands ----------------------------------------------------------------------------
+
+    @_command
+    def status(self) -> dict[str, Any]:
+        """Where the library is, whether it is writable, how it opened and what it holds."""
+        store = self.store
+        report = self.report
+        return {"database": store.path.as_posix(), "backups": str(self.backups_folder()),
+                "read_only": store.read_only, "opened": report.status if report else "",
+                "summary": report.summary() if report else "", "counts": store.counts(),
+                "undo": store.undo_label(), "excluded": self.excluded_folders()}
+
+    @_command
+    def info(self, board: str) -> dict[str, Any]:
+        """A board's entry: its fields, file, whether it is there, its bins and tags."""
+        return self.board_info(self.board_id(board))
+
+    @_command
+    def add(self, path: str, bin: str | None = None) -> dict[str, Any]:  # noqa: A002
+        """Add a board file to the library (Unsorted, or into ``bin``); returns its entry."""
+        real = Path(path).expanduser()
+        if not real.is_file():
+            raise CommandError(f"There is no board file at {real.as_posix()}")
+        if self.is_excluded(real):
+            raise CommandError(f"{real.as_posix()} is in an excluded folder and can't be added")
+        store = self.store
+        stored = self.stored(real)
+        file_id = read_board_id(real)
+        row = store.get_board(file_id) if file_id else None
+        by_path = store.find_board_by_path(stored)
+        fields = self._file_fields(real)
+        if row is not None:
+            board_id = row["id"]
+            if row["path"] != stored and not self._present(row):
+                store.touch(board_id, path=stored, missing=0, stamped=1, **fields)
+        elif by_path is not None:
+            board_id = by_path["id"]
+            if file_id and not by_path["stamped"]:
+                board_id = store.rekey_board(board_id, file_id, stamped=1, missing=0, **fields)
+        else:
+            board_id = store.add_board(stored, file_id, stamped=bool(file_id), **fields)
+            if not file_id:
+                self._give_id(real, board_id)
+        if bin is not None:
+            store.place(board_id, self.bin_id(bin))
+        return self.board_info(board_id)
+
+    @_command
+    def remove(self, board: str) -> int:
+        """Remove a board from the library (never its file) into Recently Removed; returns the trash id."""
+        return self.store.remove_board(self.board_id(board))
+
+    @_command
+    def dismiss(self, board: str) -> int:
+        """Remove a board and never add it again automatically; returns the trash id."""
+        return self.store.dismiss(self.board_id(board))
+
+    @_command
+    def bin_new(self, name: str, parent: str | None = None, smart_query: str | None = None) -> str:
+        """A new bin (or a smart bin: a saved search) at the root or in ``parent``; returns its id."""
+        store = self.store
+        parent_id = self.bin_id(parent) if parent else None
+        if smart_query:
+            return store.new_bin(name, parent_id, kind="smart", query=smart_query)
+        return store.new_bin(name, parent_id)
+
+    @_command
+    def bin_set(self, bin: str, name: str | None = None, color: str | None = None,  # noqa: A002
+                icon: str | None = None, note: str | None = None, query: str | None = None) -> dict[str, Any]:
+        """Change a bin's name, colour, icon, note or (smart bin) search; returns the bin."""
+        store = self.store
+        bin_id = self.bin_id(bin)
+        fields = {k: v for k, v in (("name", name), ("color", color), ("icon", icon), ("note", note),
+                                    ("query", query)) if v is not None}
+        store.update_bin(bin_id, **fields)
+        return store.get_bin(bin_id) or {}
+
+    @_command
+    def bin_move(self, bin: str, parent: str | None = None) -> None:  # noqa: A002
+        """Move a bin into another (None: to the root); never into itself or its own sub-bins."""
+        self.store.move_bin(self.bin_id(bin), self.bin_id(parent) if parent else None)
+
+    @_command
+    def bin_delete(self, bin: str) -> int:  # noqa: A002
+        """Delete a bin and its sub-bins into Recently Removed (boards stay); returns the trash id."""
+        return self.store.delete_bin(self.bin_id(bin))
+
+    @_command
+    def place(self, board: str, bin: str) -> bool:  # noqa: A002
+        """Put a board in a bin too (a clone when it is already in another); False if already there."""
+        return self.store.place(self.board_id(board), self.bin_id(bin))
+
+    @_command
+    def move(self, board: str, from_bin: str | None, to_bin: str) -> None:
+        """Move a board from one bin (None: from Unsorted) to another, keeping its other placements."""
+        self.store.move(self.board_id(board), self.bin_id(from_bin) if from_bin else None, self.bin_id(to_bin))
+
+    @_command
+    def unplace(self, board: str, bin: str) -> int | None:  # noqa: A002
+        """Take a board out of a bin (its last bin sends it to Unsorted); returns the trash id."""
+        return self.store.unplace(self.board_id(board), self.bin_id(bin))
+
+    @_command
+    def tag(self, owner: str, tags: list[str] | str) -> list[str]:
+        """Set the tags of a board or a bin (a list, or text like "hero, #wip"); returns them."""
+        return self.store.set_tags(self.owner_id(owner), _tag_list(tags))
+
+    @_command
+    def relink(self, board: str, path: str) -> dict[str, Any]:
+        """Point a board's entry at the file it moved to; refused when that file is another board."""
+        store = self.store
+        board_id = self.board_id(board)
+        row = store.get_board(board_id) or {}
+        real = Path(path).expanduser()
+        if not real.is_file():
+            raise CommandError(f"There is no board file at {real.as_posix()}")
+        if self.is_excluded(real):
+            raise CommandError(f"{real.as_posix()} is in an excluded folder")
+        file_id = read_board_id(real)
+        if file_id and file_id != board_id:
+            if row.get("stamped") or store.get_board(file_id) is not None:
+                raise CommandError(f"{real.as_posix()} is another board (id {file_id})")
+            board_id = store.rekey_board(board_id, file_id)
+        store.relink(board_id, self.stored(real))
+        if file_id:
+            store.touch(board_id, stamped=1, **self._file_fields(real))
+        return self.board_info(board_id)
+
+    @_command
+    def locate(self, folder: str | None = None, boards: list[str] | None = None) -> dict[str, Any]:
+        """Find missing boards in ``folder`` (and their known folders) by the id in their header;
+        boards without an id by a unique file name. Relinks what it finds."""
+        store = self.store
+        targets = [self.board_id(b) for b in boards] if boards else \
+            [b["id"] for b in store.boards() if not self._present(b)]
+        files: dict[str, Path] = {}
+
+        def take(path: Path) -> None:
+            if path.is_file() and not self.is_excluded(path):
+                files.setdefault(_norm(path), path)
+
+        if folder:
+            for path in Path(folder).expanduser().rglob("*.pxref"):
+                take(path)
+        known: set[str] = set()
+        for row in store.boards():
+            parent = self.resolve(row["path"])
+            if parent is None or _norm(parent.parent) in known:
+                continue
+            known.add(_norm(parent.parent))
+            try:
+                for path in parent.parent.glob("*.pxref"):
+                    take(path)
+            except OSError:
+                continue
+        claimed = {_norm(p) for p in (self.resolve(b["path"]) for b in store.boards()) if p is not None}
+        by_id: dict[str, list[Path]] = {}
+        by_name: dict[str, list[Path]] = {}
+        for key, path in files.items():
+            file_id = read_board_id(path)
+            if file_id:
+                by_id.setdefault(file_id, []).append(path)
+            elif key not in claimed:
+                by_name.setdefault(path.name.lower(), []).append(path)
+        result: dict[str, Any] = {"found": [], "not_found": [], "ambiguous": [], "scanned": len(files)}
+        for board_id in targets:
+            row = store.get_board(board_id)
+            if row is None:
+                continue
+            matches = by_id.get(board_id, [])
+            if not matches and not row["stamped"]:
+                matches = by_name.get(Path(row["path"]).name.lower(), [])
+            item = {"board": board_id, "name": row["name"]}
+            if len(matches) == 1:
+                found = matches[0]
+                store.relink(board_id, self.stored(found))
+                if found in by_id.get(board_id, []):
+                    store.touch(board_id, stamped=1)
+                result["found"].append({**item, "path": found.as_posix()})
+            elif matches:
+                result["ambiguous"].append({**item, "paths": sorted(p.as_posix() for p in matches)})
+            else:
+                if not row["missing"]:
+                    store.touch(board_id, missing=1)
+                result["not_found"].append(item)
+        return result
+
+    @_command
+    def open(self, board: str) -> str:
+        """Open a library board (in the app through File > Open, so unsaved changes are asked about)."""
+        board_id = self.board_id(board)
+        row = self.store.get_board(board_id) or {}
+        path = self.resolve(row.get("path", ""))
+        if path is None or not path.is_file():
+            raise CommandError(f"'{row.get('name', board)}' is missing: its file isn't at {row.get('path')}")
+        commands = self.session.commands
+        if commands.exists("file.open_path"):
+            commands.execute("file.open_path", path.as_posix())
+        else:
+            commands.execute("open_scene", path.as_posix())
+        return path.as_posix()
+
+    @_command
+    def import_into(self, board: str) -> list[str]:
+        """Add a library board's contents to the open board (one undo step); returns the new roots."""
+        board_id = self.board_id(board)
+        row = self.store.get_board(board_id) or {}
+        path = self.resolve(row.get("path", ""))
+        if path is None or not path.is_file():
+            raise CommandError(f"'{row.get('name', board)}' is missing: its file isn't at {row.get('path')}")
+        return self.session.commands.execute("import_scene", path.as_posix())
+
+    @_command
+    def undo(self) -> str | None:
+        """Undo the last library change (its own history, apart from the board's); returns its label."""
+        return self.store.undo()
+
+    def _backup(self) -> bk.BackupInfo:
+        folder = self.backups_folder()
+        if folder is None:  # pragma: no cover  (the store opened, so there is one)
+            raise CommandError("The board library has no backup folder")
+        return bk.backup(self.store, folder)
+
+    @staticmethod
+    def _backup_dict(info: bk.BackupInfo, details: bool = False) -> dict[str, Any]:
+        out = {"name": info.path.name, "path": info.path.as_posix(), "time": _when(info.time)}
+        if details:
+            out["counts"] = info.counts()
+            out["ok"] = bk.check_file(info.path)
+        return out
+
+    @_command
+    def backup(self) -> dict[str, Any]:
+        """Back up the library now (and drop old backups by the keep rules); returns the backup."""
+        return self._backup_dict(self._backup())
+
+    @_command
+    def backups(self) -> list[dict[str, Any]]:
+        """The library's backups, newest first: name, path, time, row counts and whether it checks out."""
+        folder = self.backups_folder()
+        return [self._backup_dict(b, details=True) for b in bk.list_backups(folder)] if folder else []
+
+    def daily_backup(self, now: datetime | None = None) -> dict[str, Any] | None:
+        """The once-a-day backup while the app runs: when the library changed and the newest
+        backup is a day old. Returns the backup, or None."""
+        if self._shared is None or self.store.read_only or not bk.changed_since_backup(self.store):
+            return None
+        now = now or datetime.now()
+        newest = bk.list_backups(self.backups_folder())
+        if newest and now - newest[0].time < DAILY:
+            return None
+        return self._backup_dict(bk.backup(self.store, self.backups_folder(), now))
+
+    @_command
+    def restore(self, name: str) -> dict[str, Any]:
+        """Replace the library with a backup (by file name); the current library is backed up first."""
+        folder = self.backups_folder()
+        wanted = str(name).strip()
+        backups = bk.list_backups(folder) if folder else []
+        match = [b for b in backups if wanted in (b.path.name, b.path.stem)]
+        if not match:
+            raise CommandError(f"No library backup '{name}'")
+        source = match[0]
+        if not bk.check_file(source.path):
+            raise CommandError(f"The backup {source.path.name} fails its check; choose another")
+        store = self.store
+        before = bk.backup(store, folder, prune_old=False)
+        conn = sqlite3.connect(source.path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            tables = export_connection(conn)
+        finally:
+            conn.close()
+        store.import_data(tables)
+        return {"restored": source.path.name, "backup": before.path.name, "counts": store.counts()}
+
+    @_command
+    def check(self) -> dict[str, Any]:
+        """A full integrity check of the library database."""
+        result = self.store.quick_check(full=True)
+        return {"ok": result == ["ok"], "result": result}
+
+    @_command
+    def export(self, path: str) -> str:
+        """Write the whole library as plain JSON (to import here or on another machine)."""
+        return bk.export_json(self.store, Path(path).expanduser()).as_posix()
+
+    @_command
+    def import_json(self, path: str, merge: bool = False) -> dict[str, Any]:
+        """Replace the library with a JSON export (or add what isn't there, ``merge``); backs up first."""
+        store = self.store
+        before = self._backup()
+        bk.import_json(store, Path(path).expanduser(), merge=merge)
+        return {"backup": before.path.name, "counts": store.counts()}
+
+    @_command
+    def rebuild(self, folders: list[str] | str, json_export: str | None = None) -> dict[str, Any]:
+        """Recreate entries from the boards in ``folders`` (headers only), then bins and tags by id
+        from a JSON export; backs up first."""
+        store = self.store
+        before = self._backup()
+        folders = [folders] if isinstance(folders, str) else list(folders)
+        report = bk.rebuild_from_folders(store, [Path(f).expanduser() for f in folders], read_board_id,
+                                         Path(json_export).expanduser() if json_export else None,
+                                         portable=self.stored)
+        return {**report, "backup": before.path.name}
+
+    @_command
+    def trash(self) -> list[dict[str, Any]]:
+        """Recently Removed: boards, bins and placements, newest first (kept 30 days)."""
+        return self.store.trash_list()
+
+    @_command
+    def untrash(self, id: int) -> str:  # noqa: A002
+        """Put a removed board, bin or placement back; returns the restored item's id."""
+        return self.store.untrash(int(id))
+
+
+def activate(ctx: Any) -> None:
+    api = LibraryApi(ctx.session, ctx.settings)
+    ctx.provide_service("library", api)
+    ctx.track(api.close)
+    ctx.on("scene.opened", api.on_opened)
+    ctx.on("scene.saved", api.on_saved)
+    for name, label in (
+        ("status", None), ("info", None), ("add", "Add board"), ("remove", "Remove board"),
+        ("dismiss", "Dismiss board"), ("bin_new", "New bin"), ("bin_set", "Edit bin"), ("bin_move", "Move bin"),
+        ("bin_delete", "Delete bin"), ("place", "Place board"), ("move", "Move board"),
+        ("unplace", "Remove from bin"), ("tag", "Set tags"), ("relink", "Relink board"),
+        ("locate", "Locate boards"), ("open", "Open board"), ("undo", "Undo library change"),
+        ("backup", "Back up library"), ("backups", None), ("restore", "Restore library"), ("check", None),
+        ("export", "Export library"), ("import_json", "Import library"), ("rebuild", "Rebuild library"),
+        ("trash", None), ("untrash", "Restore removed item"),
+    ):
+        echo = label is not None
+        ctx.command(name, getattr(api, name), label=label, undoable=False, echo=echo)
+    # Importing changes the open board: one undo step there.
+    ctx.command("import_into", api.import_into, label="Import board")
+
+
+def activate_ui(ui: Any) -> None:
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QColor
+
+    api: LibraryApi = ui.session.services.get("library")
+    api.set_data_dir(ui.app.data_dir())
+
+    def startup() -> None:
+        if api.closed:
+            return
+        try:
+            api.store  # noqa: B018 - opens it: recovery and the startup backup happen now
+        except CommandError as exc:
+            ui.toast(f"Board Library: {exc}", QColor("#d27b7b"), 10000)
+            return
+        report = api.report
+        if report is not None and report.status == "recovered":
+            ui.toast(f"Board Library: {report.summary()}", QColor("#e0b341"), 20000)
+
+    def daily() -> None:
+        try:
+            api.daily_backup()
+        except Exception:  # noqa: BLE001
+            log.exception("The library's daily backup failed")
+
+    def duplicate(event: Any) -> None:
+        info = event.payload
+        ui.toast(f"'{info['name']}' is also at {info['other']}, a copy made outside pixelRef. "
+                 f"The library keeps {info['path']}.", QColor("#e0b341"), 8000)
+
+    timer = QTimer()
+    timer.setInterval(60 * 60 * 1000)  # look hourly; daily_backup backs up once a day at most
+    timer.timeout.connect(daily)
+    timer.start()
+    ui.track(timer.stop)
+    ui.track(ui.session.events.on("library.duplicate", duplicate))
+    QTimer.singleShot(0, startup)

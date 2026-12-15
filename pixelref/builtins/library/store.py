@@ -612,6 +612,32 @@ class LibraryStore:
         """Point a board at its new file (Locate…): clears the missing flag."""
         self._update_board(board_id, {"path": str(path), "missing": 0}, "Relink board", undoable=True)
 
+    def rekey_board(self, board_id: str, new_board_id: str, **fields: Any) -> str:
+        """Give an entry another id, keeping its placements, tags and map position: an unstamped
+        board whose file was saved with an id of its own (somewhere the library didn't see it).
+        Book-keeping like ``touch``: not undoable. Returns the new id."""
+        board = self._board(board_id)
+        new = canonical_id(new_board_id)
+        if new is None:
+            raise LibraryError(f"'{new_board_id}' isn't a valid board id")
+        if new == board["id"]:
+            return new
+        if self.get_board(new) is not None:
+            raise LibraryError(f"Board {new} is already in the library")
+        unknown = set(fields) - set(BOARD_FIELDS)
+        if unknown:
+            raise LibraryError(f"Unknown board fields: {', '.join(sorted(unknown))}")
+        old = board["id"]
+        with self._transaction("Board seen", undoable=False):
+            self.conn.execute("UPDATE boards SET id=? WHERE id=?", (new, old))
+            self.conn.execute("UPDATE placements SET board_id=? WHERE board_id=?", (new, old))
+            self.conn.execute("UPDATE tags SET owner_id=? WHERE owner_id=?", (new, old))
+            self.conn.execute("UPDATE map_pos SET node_id=? WHERE node_id=?", (new, old))
+            if fields:
+                self._update_board(new, fields, "Board seen", undoable=False)
+        self.clear_undo()  # earlier steps name the old id
+        return new
+
     def missing(self) -> list[dict[str, Any]]:
         return self._all("SELECT * FROM boards WHERE missing=1 ORDER BY name COLLATE NOCASE, id")
 

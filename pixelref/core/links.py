@@ -543,6 +543,32 @@ class LinkResolver:
                 return f"${{{name}}}" if rest in ("", ".") else f"${{{name}}}/{rest}"
         return path.as_posix()
 
+    def rooted(self, path: str | Path) -> str:
+        """How to store ``path`` outside any board (the board library): ``${ROOT}/…`` under the
+        longest matching named root, else absolute. Unlike :meth:`portable` it is never relative
+        and never uses the open board's own variables, so it means the same from every board."""
+        absolute = Path(os.path.normpath(os.path.abspath(os.path.expanduser(str(path)))))
+        for name, folder in sorted(self.roots().items(), key=lambda item: len(item[1]), reverse=True):
+            try:
+                rest = absolute.relative_to(Path(os.path.normpath(os.path.abspath(folder)))).as_posix()
+            except ValueError:
+                continue
+            return f"${{{name}}}" if rest in ("", ".") else f"${{{name}}}/{rest}"
+        return absolute.as_posix()
+
+    def unrooted(self, value: str) -> Path | None:
+        """The file a :meth:`rooted` value means on this machine (a named root, else an
+        environment variable; never the open board's variables), or None when its root is not
+        set here."""
+        match = _TOKEN.match(str(value))
+        if match is None:
+            return Path(value)
+        name, rest = match.group(1), match.group(2) or ""
+        base = self.roots().get(name) or os.environ.get(name)
+        if not base:
+            return None
+        return Path(base) / rest if rest else Path(base)
+
     # ---- Packages ------------------------------------------------------------------------------
 
     def package_id(self) -> str | None:

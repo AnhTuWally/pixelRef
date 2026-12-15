@@ -1,0 +1,6 @@
+id = "library"
+name = "Board Library"
+version = "1.0.0"
+api = 1
+optional = ["file"]
+description = "A personal library of boards that survives moves and renames: every board is known by the id it carries in its file, filed in bins (one board can sit in several), with tags and notes. Boards you save land in Unsorted; a sqlite database in the data folder with automatic backups, a trash, undo and recovery. Commands (library.*) work headless too."
