@@ -1053,3 +1053,4 @@ def activate_ui(ui: Any) -> None:
     ui.track(ui.session.events.on("library.duplicate", duplicate))
     QTimer.singleShot(0, startup)
     activate_library_ui(ui, api)
+    from .map_ui import activate_map_ui; activate_map_ui(ui, api)  # noqa: E702 - the Library Map view
