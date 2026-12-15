@@ -5,6 +5,7 @@ Files look like this (schema 1)::
     {
       "pixelref_version": "1.0.0",
       "schema": 1,
+      "board": {"id": "3f2b8c1e-…"},       # the board's stable id (uuid4), see below
       "types": {"image": 1, ...},           # schema version of each node type used
       "plugins": {"canvas_background": {...}},  # scene-level plugin data
       "nodes": [                            # parents first, back to front
@@ -17,6 +18,11 @@ Files look like this (schema 1)::
 
 Sibling order in the node list is the draw order. Node types carry their own
 schema version and may upgrade their attributes on load (``NodeType.upgrade``).
+
+Every saved board carries a stable id in its ``board`` section (``Session.save_file``
+stamps it: a new board or a Save As copy gets a new one). It is written near the top
+of the file, so ``read_board_id`` finds it from the first bytes without parsing the
+nodes or images, and it is how a board is recognised after a move or a rename.
 """
 
 from __future__ import annotations
@@ -26,7 +32,9 @@ import binascii
 import io
 import json
 import os
+import re
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +49,8 @@ SCENE_EXTS = (SCENE_EXT, ".json")  # files the app opens as scenes
 _KNOWN_KEYS = {"pixelref_version", "schema", "types", "plugins", "nodes", "assets"}
 THUMBNAIL_KEY = "thumbnail"  # {"mime", "width", "height", "encoding": "base64", "data", "updated"}
 THUMBNAIL_HEAD_BYTES = 4_000_000
+BOARD_KEY = "board"  # {"id": "<uuid4>"}: the board's stable id
+BOARD_HEAD_BYTES = 64 * 1024  # plenty: the board section is written first, in the first few hundred bytes
 RETRY_REPLACE = os.name == "nt"  # only Windows refuses to replace a file that is open elsewhere
 
 
@@ -58,27 +68,88 @@ def _replace(source: Path, destination: Path, attempts: int = 40, delay: float =
             time.sleep(delay)
 
 
-def read_thumbnail(path: str | Path) -> dict[str, Any] | None:
-    """A scene file's thumbnail section (or None), read from the start of the file
-    only: big boards' embedded images come after it and are never parsed."""
+_SPACE = re.compile(r"[ \t\n\r]*")
+
+
+def _head_section(path: str | Path, key: str, limit: int) -> Any:
+    """A top-level section of a scene file (or None), read from its first ``limit`` bytes only.
+
+    The top-level keys are walked in order and stop at ``"nodes"``: the nodes and the
+    embedded images after them are never parsed, and a match inside them (some node's
+    text) or inside another section's value is never mistaken for the section."""
     try:
         with open(path, "rb") as handle:
-            head = handle.read(THUMBNAIL_HEAD_BYTES)
+            head = handle.read(limit)
     except OSError:
         return None
     text = head.decode("utf-8", errors="ignore")
-    key = text.find(f'"{THUMBNAIL_KEY}"')
-    nodes = text.find('"nodes"')
-    if key < 0 or (0 <= nodes < key):
-        return None  # no thumbnail section (a match after "nodes" is some node's text)
-    start = text.find("{", text.find(":", key))
-    if start < 0:
+    decoder = json.JSONDecoder()
+    pos = _SPACE.match(text, 1 if text.startswith("\ufeff") else 0).end()
+    if text[pos:pos + 1] != "{":
+        return None
+    pos += 1
+    try:
+        while True:
+            name, pos = decoder.raw_decode(text, _SPACE.match(text, pos).end())
+            pos = _SPACE.match(text, pos).end()
+            if not isinstance(name, str) or name == "nodes" or text[pos:pos + 1] != ":":
+                return None
+            value, pos = decoder.raw_decode(text, _SPACE.match(text, pos + 1).end())
+            if name == key:
+                return value
+            pos = _SPACE.match(text, pos).end()
+            if text[pos:pos + 1] != ",":
+                return None  # the end of the object, or junk
+            pos += 1
+    except ValueError:  # malformed, or cut off by ``limit`` before the section
+        return None
+
+
+def read_thumbnail(path: str | Path) -> dict[str, Any] | None:
+    """A scene file's thumbnail section (or None), read from the start of the file
+    only: big boards' embedded images come after it and are never parsed."""
+    value = _head_section(path, THUMBNAIL_KEY, THUMBNAIL_HEAD_BYTES)
+    return value if isinstance(value, dict) and value.get("data") else None
+
+
+def new_board_id() -> str:
+    """A new board id: a random UUID (version 4), lowercase with hyphens."""
+    return str(uuid.uuid4())
+
+
+def valid_board_id(value: Any) -> str | None:
+    """``value`` as a board id in its canonical form (lowercase, hyphenated), or None
+    unless it is a version 4 UUID (any case, with or without hyphens)."""
+    if not isinstance(value, str):
         return None
     try:
-        value, _end = json.JSONDecoder().raw_decode(text, start)
+        parsed = uuid.UUID(value.strip())
     except ValueError:
         return None
-    return value if isinstance(value, dict) and value.get("data") else None
+    return str(parsed) if parsed.version == 4 else None
+
+
+def board_id_of(scene: SceneGraph) -> str | None:
+    """The scene's board id, or None when it has none (or a malformed one)."""
+    section = scene.sections.get(BOARD_KEY)
+    return valid_board_id(section.get("id")) if isinstance(section, dict) else None
+
+
+def set_board_id(scene: SceneGraph, board_id: str) -> None:
+    """Give the scene this board id (written with its next save). Raises ValueError for
+    anything but a version 4 UUID."""
+    canonical = valid_board_id(board_id)
+    if canonical is None:
+        raise ValueError(f"Not a board id (a version 4 UUID): {board_id!r}")
+    section = scene.sections.get(BOARD_KEY)
+    scene.sections[BOARD_KEY] = {**(section if isinstance(section, dict) else {}), "id": canonical}
+
+
+def read_board_id(path: str | Path) -> str | None:
+    """A scene file's board id (or None: no id, a malformed one, or not a scene file),
+    read from the start of the file only: its nodes and images are never parsed."""
+    section = _head_section(path, BOARD_KEY, BOARD_HEAD_BYTES)
+    return valid_board_id(section.get("id")) if isinstance(section, dict) else None
 
 
 class SceneParser:
@@ -172,14 +243,15 @@ class SceneParser:
             if version is not None:
                 used_types[node.node_type] = version
         payload: dict[str, Any] = {"pixelref_version": APP_VERSION, "schema": SCHEMA}
-        thumbnail = scene.sections.get(THUMBNAIL_KEY)
-        if isinstance(thumbnail, dict):
-            # Near the top, so read_thumbnail() finds it without parsing the images.
-            payload[THUMBNAIL_KEY] = thumbnail
+        # Near the top, so read_board_id() and read_thumbnail() find them without parsing
+        # the images; the small board section first, within the first few hundred bytes.
+        for key in (BOARD_KEY, THUMBNAIL_KEY):
+            if isinstance(scene.sections.get(key), dict):
+                payload[key] = scene.sections[key]
         payload.update(self._head(scene, used_types))
         payload["nodes"] = nodes
         for key, value in scene.sections.items():
-            if key != THUMBNAIL_KEY:
+            if key not in payload:
                 payload[key] = value
         assets = []
         for asset_id in scene.saved_assets():

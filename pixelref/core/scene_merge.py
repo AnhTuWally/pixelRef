@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from . import xform
 from .scene import SceneGraph
+from .scene_file import BOARD_KEY
 from .values import fast_copy
 
 REF_KINDS = ("node_ref", "node_refs")
@@ -32,7 +33,9 @@ def extract_subset(
     is self-contained); ones that cannot are left unlinked and reported. References to
     nodes outside the subset (link ends, view filters) are cleared. Returns
     ``(subset, warnings)``. The subset shares node attribute values' content
-    by copy and asset bytes by reference; ``scene`` is not changed.
+    by copy and asset bytes by reference; ``scene`` is not changed. It carries
+    none of the file sections, so no board id either: an editable PNG is not
+    the board, and if its scene is ever saved as a board it gets an id of its own.
     """
     subset = SceneGraph(types=scene.types, app_version=scene.app_version)
     warnings: list[str] = []
@@ -62,7 +65,8 @@ def extract_subset(
 def copy_scene(scene: SceneGraph) -> SceneGraph:
     """A scratch copy of the whole scene to change and write elsewhere (Save Package): node
     attributes copied, asset bytes shared, file sections and plugin data copied; ``scene`` is
-    not changed."""
+    not changed. The board id is not copied: a file written elsewhere is another board, so
+    the caller gives it one (``scene_file.set_board_id``)."""
     copy = SceneGraph(types=scene.types, app_version=scene.app_version)
     for node in scene.iter_nodes():
         copy.create_node(node.node_type, node.name, parent=node.parent, attrs=fast_copy(node.attrs),
@@ -70,6 +74,7 @@ def copy_scene(scene: SceneGraph) -> SceneGraph:
     copy.assets = dict(scene.assets)
     copy.plugin_data = fast_copy(scene.plugin_data)
     copy.sections = fast_copy(scene.sections)
+    copy.sections.pop(BOARD_KEY, None)
     copy.type_versions = dict(scene.type_versions)
     return copy
 
@@ -137,6 +142,8 @@ def merge_scene(scene: SceneGraph, other: SceneGraph, strip_paths: bool = False)
     an image asset follows the change. Assets are stored again by content hash,
     so identical images are shared with the ones already in ``scene``.
     ``strip_paths`` clears linked file paths (for scenes from untrusted sources).
+    Only nodes and the images they use come along, never ``other``'s file sections:
+    importing a board or applying a template keeps ``scene``'s own board id.
     """
     asset_map = {
         asset_id: scene.add_asset(asset.data, asset.mime, asset.name)

@@ -27,7 +27,7 @@ from .errors import SceneError
 from .events import EventStream
 from .extensions import Disposable, ExtensionRegistry, ServiceRegistry
 from .links import LinkResolver
-from .scene_file import SCENE_EXT, SCENE_EXTS, SceneParser
+from .scene_file import BOARD_KEY, SCENE_EXT, SCENE_EXTS, SceneParser, board_id_of, new_board_id, set_board_id
 from .nodetypes import NodeTypeRegistry, register_base_types
 from .packages import PackageManager
 from .plugins import PluginManager
@@ -39,6 +39,14 @@ from .undo import UndoManager
 _CURRENT: "Session | None" = None
 
 GeometryProvider = Callable[[str], "list[float] | None"]
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    try:
+        a, b = a.resolve(), b.resolve()
+    except OSError:
+        a, b = Path(os.path.abspath(a)), Path(os.path.abspath(b))
+    return os.path.normcase(str(a)) == os.path.normcase(str(b))
 
 
 def current_session() -> "Session":
@@ -248,7 +256,7 @@ class Session:
         with perf.span("file.load"):
             self.load_text(text, path)
         self.revision = self.saved_revision = 0
-        self.events.emit("scene.opened", {"path": path.as_posix()})
+        self.events.emit("scene.opened", {"path": path.as_posix(), "board_id": board_id_of(self.scene)})
 
     def save_file(self, path: str | Path | None = None) -> Path:
         target = Path(path) if path else self.scene_path
@@ -260,19 +268,37 @@ class Session:
             handled = self.save_guard(target)
             if handled is not None:  # e.g. a shared board: the manager's app writes the file
                 return handled
-        with perf.span("file.links"):
-            # Linked paths re-expressed for the new location, fingerprints refreshed ("links").
-            self.links.prepare_save(target)
-        for hook in self.extensions.contributions("scene.before_save"):
-            hook(self, target)
-        with perf.span("file.snapshot"):
-            snapshot = self.format.snapshot(self.scene)
-        with perf.span("file.write"):
-            snapshot.write(target)
+        board_section = self.scene.sections.get(BOARD_KEY)
+        self._stamp_board_id(target)
+        try:
+            with perf.span("file.links"):
+                # Linked paths re-expressed for the new location, fingerprints refreshed ("links").
+                self.links.prepare_save(target)
+            for hook in self.extensions.contributions("scene.before_save"):
+                hook(self, target)
+            with perf.span("file.snapshot"):
+                snapshot = self.format.snapshot(self.scene)
+            with perf.span("file.write"):
+                snapshot.write(target)
+        except BaseException:
+            if board_section is None:  # nothing was written: the board keeps the id it had
+                self.scene.sections.pop(BOARD_KEY, None)
+            else:
+                self.scene.sections[BOARD_KEY] = board_section
+            raise
         self.scene_path = target
         self.mark_saved()
-        self.events.emit("scene.saved", {"path": target.as_posix()})
+        self.events.emit("scene.saved", {"path": target.as_posix(), "board_id": board_id_of(self.scene)})
         return target
+
+    def _stamp_board_id(self, target: Path) -> None:
+        """Make sure the board has a valid id before it is written to ``target``: a board
+        without one gets a new one, and so does a save to another file than the board's own
+        (Save As: the copy is a new board). Saving to its own file, or an untitled board's
+        first save, keeps the id it has (also one the library gave it with ``set_board_id``)."""
+        if board_id_of(self.scene) is None or (
+                self.scene_path is not None and not _same_file(target, self.scene_path)):
+            set_board_id(self.scene, new_board_id())
 
     # ---- Computed attributes ------------------------------------------------------------------
 

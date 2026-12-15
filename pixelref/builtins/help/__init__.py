@@ -10,6 +10,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from pixelref.core.scene_file import BOARD_KEY
 from pixelref.plugin_api import APP_VERSION
 
 CATEGORY_ORDER = ("File", "Edit", "Create", "Tools", "Transform", "Arrange", "View", "Window", "Scripts",
@@ -160,6 +161,7 @@ def activate_ui(ui: Any) -> None:
         except Exception as exc:  # noqa: BLE001  (loading is atomic: the open board is untouched)
             QMessageBox.critical(app.main_window(), "Getting Started", f"{path}\n\n{exc}")
             return False
+        session.scene.sections.pop(BOARD_KEY, None)  # a copy: saving it makes a board of its own
         session.revision = session.saved_revision = 0  # the guide opens clean: closing it never asks to save
         cache = ui.service("image_cache")
         if cache is not None:

@@ -9,6 +9,7 @@ describes schema 1, written by pixelRef 1.0.0.
 {
   "pixelref_version": "1.0.0",
   "schema": 1,
+  "board": {"id": "3f2b8c1e-9a4d-4e7b-b6a1-0c5d2e8f7a90"},
   "thumbnail": {"mime": "image/jpeg", "width": 320, "height": 180, "encoding": "base64", "data": "/9j/4AAQ…",
                 "updated": "2026-10-16T21:47:03"},
   "types": {"annotation_text": 1, "group": 1, "image": 1},
@@ -40,7 +41,8 @@ describes schema 1, written by pixelRef 1.0.0.
 | --- | --- |
 | `pixelref_version` | the version of pixelRef that saved the file. |
 | `schema` | the file format version (1). A file with a newer schema is refused (*saved by a newer pixelRef*) rather than half-read. |
-| `thumbnail` | a small JPEG of the board (longest side 320 px) written by the app on every save, and left out when the board is empty. It comes right after `schema`, so `pixelref.plugin_api.read_thumbnail(path)` reads it from the start of the file without parsing the images. The start panel shows it next to recent files; `pxcmd.file.thumbnail(path, save_to="thumb.png")` writes it out. Batch-mode saves don't render one. |
+| `board` | `{"id": "…"}`: the board's stable id, a version 4 UUID in lowercase with hyphens. Every save stamps it (the app, batch mode, scripts): a board without a valid id gets a new one, saving to the same file keeps it, and *Save As* to another file gives the copy a new one. The copies pixelRef makes itself get their own too (a *Save Package* copy, kept when the same package is saved again) or none (the scene in an editable PNG); recovery snapshots keep it, and importing a board or applying a template never changes the open board's id. It is written first, right after `schema`, so `pixelref.core.scene_file.read_board_id(path)` reads it from the start of the file without parsing anything else. A malformed id counts as none. |
+| `thumbnail` | a small JPEG of the board (longest side 320 px) written by the app on every save, and left out when the board is empty. It comes right after `board`, so `pixelref.plugin_api.read_thumbnail(path)` reads it from the start of the file without parsing the images. The start panel shows it next to recent files; `pxcmd.file.thumbnail(path, save_to="thumb.png")` writes it out. Batch-mode saves don't render one. |
 | `types` | the schema version of each node type used. When a type's plugin raises its `schema_version`, its `upgrade(attrs, from_version)` converts nodes saved with the earlier version on load. |
 | `plugins` | scene-level data owned by plugins, keyed by plugin id (`canvas_background`…). |
 | `nodes` | every node, parents before children. **Sibling order is draw order**, back first. `parent` is the parent's `id`. `attrs` holds every stored attribute (computed ones are not saved). `dynamic` holds the specifications of attributes added with `pxcmd.add_attr`. |

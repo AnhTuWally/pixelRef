@@ -14,7 +14,8 @@ place; files already there with a matching manifest entry are skipped. The
 manifest is written last, then the scene (both swapped in atomically), so an
 interrupted run never leaves a manifest claiming files that are not there. The
 scene written is a scratch copy with rewritten, plain relative paths and a
-``package`` section carrying the manifest's id: the open board is untouched.
+``package`` section carrying the manifest's id and a board id of its own (the copy
+is another board; saving the same package again keeps it): the open board is untouched.
 
 **Verify Package** re-checks every manifest entry (present, size, full SHA-1).
 
@@ -39,7 +40,7 @@ from typing import Any, Callable
 
 from pixelref import __version__
 from pixelref.core import links
-from pixelref.core.scene_file import SCENE_EXT, SceneParser
+from pixelref.core.scene_file import SCENE_EXT, SceneParser, board_id_of, new_board_id, read_board_id, set_board_id
 from pixelref.core.scene_merge import copy_scene
 from pixelref.plugin_api import CommandError
 
@@ -229,6 +230,10 @@ class PackageApi:
         else:
             scratch.sections.pop(links.LINKS_SECTION, None)
         scratch.sections[links.PACKAGE_SECTION] = {"id": package_id}
+        # The package's board is a copy that can change on its own: a board id of its own, kept
+        # when the same package is saved again (like the manifest's id).
+        board_id = read_board_id(plan.scene_file)
+        set_board_id(scratch, board_id if board_id and board_id != board_id_of(scene) else new_board_id())
         plan.snapshot = SceneParser().snapshot(scratch)
         return plan
 
