@@ -61,6 +61,16 @@ def prepare(session: Any, node: Any, attrs: dict[str, Any], ids: set[str]) -> No
             fn(session, node, attrs, ids)
 
 
+def placed(session: Any, names: list[str]) -> None:
+    """Tell the rules that copies (``names``, descendants included) were placed on this board."""
+    if not names:
+        return
+    for rule in _rules(session):
+        fn = getattr(rule, "placed", None)
+        if fn is not None:
+            fn(session, list(names))
+
+
 def new_ids(scene: Any, names: Iterable[str]) -> dict[str, str]:
     """A fresh id for each node about to be copied: {old id: new id}."""
     return {scene.nodes[name].id: str(uuid.uuid4()) for name in names}

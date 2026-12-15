@@ -537,6 +537,29 @@ one. Change the size with *Size* in the quick editor. Markers can count
 boxes. **Renumber Steps** (right-click a step) closes the gaps left by deleted
 ones.
 
+**Number sets** keep several sequences on one board, each counting from 1 on
+its own. In the Step tool's options, pick the set to place into, or press
+**New set** (`Shift+N` while the tool is active). A new set gets a random
+style that is easy to tell apart from the other sets and always readable:
+the fill stands out from the canvas background, the label is black or white
+for contrast, a border appears when the fill is close to the background, and
+sets whose colours could look alike to colour-blind viewers get different
+shapes. **Re-roll** picks another style. Tick *Vary label style* (or
+Shift+click Re-roll) to let sets also count `A B C` or `I II III`. The first
+set uses the tool's own options.
+
+A set owns its style: changing the tool's options while a set is active, or
+re-rolling it, restyles every marker in it. A marker you restyle by itself
+in the Inspector keeps its own look. Sets can be renamed. Duplicated or
+pasted steps continue their set's numbers; steps pasted from another board
+form a set of their own. Right-click steps for **Move to New Set** and
+**Re-roll Set Style**.
+
+**Vary Style** (right-click any shapes, arrows, strokes, text, backdrops or
+steps) gives the selected items readable styles that are distinct from each
+other and from other items of the same kind. **Vary Style (with Variants)**
+also changes optional properties such as line style or label style.
+
 ### Free drawing
 
 Each press of `P` starts a **Drawing**: every stroke until `Esc`/`V` goes into

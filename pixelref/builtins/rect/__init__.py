@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, CAP_ERASABLE, Attr, NodeType
+from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, CAP_ERASABLE, Attr, NodeType, StyleProfile
 
 LINE_STYLES = ("solid", "dash", "dot", "dashdot", "none")
 SHAPES = ("rect", "ellipse")
@@ -38,6 +38,8 @@ RECT_TYPE = NodeType(
 
 def activate(ctx: Any) -> None:
     ctx.register_node_type(RECT_TYPE)
+    ctx.contribute("style.profiles", StyleProfile("annotation_rect", colors=("stroke_color",),
+                                                optional_choices={"stroke_style": ("solid", "dash", "dot", "dashdot")}))
     session = ctx.session
 
     def create_rect(x: float, y: float, width: float, height: float, name: str = "Rect", **attrs: Any) -> str:

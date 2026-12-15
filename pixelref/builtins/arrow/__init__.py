@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, CAP_ERASABLE, Attr, CommandError, NodeType
+from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, CAP_ERASABLE, Attr, CommandError, NodeType, StyleProfile
 
 LINE_STYLES = ("solid", "dash", "dot", "dashdot", "none")
 CAP_STYLES = ("round", "square", "flat")
@@ -81,6 +81,9 @@ SEGMENT_INSPECTOR = ("extend", "measure", "measure_unit", "cap", "start_marker",
 def activate(ctx: Any) -> None:
     ctx.register_node_type(LINE_TYPE)
     ctx.register_node_type(SEGMENT_TYPE)
+    for type_name in ("annotation_line", "annotation_segment"):
+        ctx.contribute("style.profiles", StyleProfile(type_name, colors=("color",),
+                                                    optional_choices={"stroke_style": ("solid", "dash", "dot", "dashdot")}))
     session = ctx.session
     guard = False
 

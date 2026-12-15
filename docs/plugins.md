@@ -505,6 +505,37 @@ tool does is undoable, echoed in the Script Editor and scriptable. Other hooks:
 `hover(e)`, `banner(view)`, `paint_overlay(view, painter)` and
 `options_panel(parent)` (shown in the Tools view while active).
 
+### Distinct, readable styles (`style.profiles`)
+
+**Vary Style** and new step number sets use the `style_vary` plugin, which gives
+items styles that are easy to tell apart and stay readable. Tell it what to vary
+for your node type with a `StyleProfile`:
+
+```python
+from pixelref.plugin_api import StyleProfile
+
+ctx.contribute("style.profiles", StyleProfile(
+    "my_badge",
+    colors=("fill_color",),                              # first = primary colour
+    text_pairs=(("text_color", "fill_color"),),          # text set to black/white, >= 4.5:1
+    borders=(("border_color", "border", "fill_color"),), # border when fill ~ background
+    choices={"shape": ("circle", "square")},             # always varied
+    optional_choices={"label_style": ("number", "upper")},  # only "with Variants"
+))
+```
+
+- The primary colour reaches `min_contrast` (default 3:1) against the canvas
+  background and is kept apart from other items of the type, also under
+  simulated colour blindness; when colours are too close, `choices` differ.
+- `vary(session, names, optional, rng)` takes over Vary Style for your type.
+- A colourable type without a profile varies only its `color_attr`.
+- `style_vary.suggest(node_type, count, avoid=[styles])` returns styles
+  without changing the scene.
+
+Copies: a `scene.copy_rules` contribution may also have
+`placed(session, names)`, called after Duplicate or Paste puts copies on the
+board (same undo step). Steps uses it to continue numbers within a set.
+
 ### Tool options and your defaults
 
 Declare a tool's options as `Attr` specs; read them from `self.options`:

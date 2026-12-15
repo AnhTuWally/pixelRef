@@ -1,0 +1,7 @@
+id = "style_vary"
+name = "Vary Style"
+version = "1.0.0"
+api = 1
+requires = []
+optional = ["canvas_background"]
+description = "Vary Style: give selected items distinct colours (and shapes) that stay readable on the board, also for colour-blind viewers."

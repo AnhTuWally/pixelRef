@@ -42,6 +42,7 @@ from ..core.nodetypes import (
     NodeType,
     TypeExtension,
 )
+from ..core.style_profiles import StyleProfile
 from ..core.scene_file import SCENE_EXT, SCENE_EXTS, read_thumbnail
 from ..core.plugins import API_VERSION, PluginContext
 from ..core.values import differs, fast_copy
@@ -63,6 +64,7 @@ __all__ = [
     "PluginContext",
     "PluginError",
     "SceneError",
+    "StyleProfile",
     "TypeExtension",
     "clean_tags",
     "differs",

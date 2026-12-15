@@ -74,6 +74,7 @@ def instantiate(session: Any, payload: dict[str, Any]) -> list[str]:
     name_map: dict[str, str] = {}
     taken: set[str] = set()
     roots: list[str] = []
+    made: list[str] = []
     asset_map: dict[str, str] = {}
     for asset_id, entry in (payload.get("assets") or {}).items():
         try:
@@ -96,9 +97,11 @@ def instantiate(session: Any, payload: dict[str, Any]) -> list[str]:
         copy_rules.remap(scene, entry["type"], attrs, dynamic, id_map)
         scene.create_node(entry["type"], new_name, parent=parent, attrs=attrs, strict=False, dynamic=dynamic,
                           node_id=id_map.get(str(entry.get("id") or "")))
+        made.append(new_name)
         if entry.get("parent") not in name_map:
             roots.append(new_name)
             scene.move_z(new_name, "front")  # in front of the new siblings
+    copy_rules.placed(session, made)
     return roots
 
 

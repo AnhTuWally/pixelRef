@@ -18,6 +18,7 @@ from pixelref.plugin_api import (
     CAP_ERASABLE,
     Attr,
     CommandError,
+    StyleProfile,
     NodeType,
     xform,
 )
@@ -97,6 +98,7 @@ def simplify(points: list[tuple[float, float]], epsilon: float) -> list[tuple[fl
 def activate(ctx: Any) -> None:
     ctx.register_node_type(STROKE_TYPE)
     ctx.register_node_type(DRAWING_TYPE)
+    ctx.contribute("style.profiles", StyleProfile(STROKE, colors=("color",)))
     session = ctx.session
     scene = session.scene
 

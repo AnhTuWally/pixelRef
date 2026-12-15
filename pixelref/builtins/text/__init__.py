@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, Attr, CommandError, NodeType, SceneError, differs, fast_copy
+from pixelref.plugin_api import CAP_COLORABLE, CAP_CONTENT, Attr, CommandError, NodeType, SceneError, StyleProfile, differs, fast_copy
 
 TEXT_STYLE_KEYS = ("bold", "italic", "underline", "strike", "font_size", "color", "highlight_color")
 # A run's link (web address or file path); kept in runs, never promoted to the note.
@@ -163,6 +163,8 @@ def line_starts(chars: list[tuple[str, dict[str, Any]]]) -> list[int]:
 
 def activate(ctx: Any) -> None:
     ctx.register_node_type(TEXT_TYPE)
+    # Text has to read on the board, so it needs the 4.5:1 of body text.
+    ctx.contribute("style.profiles", StyleProfile("annotation_text", colors=("color",), min_contrast=4.5))
     session = ctx.session
     scene = session.scene
 

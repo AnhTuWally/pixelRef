@@ -1024,9 +1024,25 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
-| `steps.create(x: float, y: float, number: int \| None = None, name: str = 'Step', **attrs: Any)` | `create_step` | yes | Place a step marker centred on (x, y); ``number`` defaults to the next one. |
-| `steps.next_number()` |  |  | The number the next step gets: one past the highest on the board. |
-| `steps.renumber(names: list[str] \| None = None, start: int = 1)` |  | yes | Number the steps (``names``, or all) start, start + 1… in their current order; returns how many. |
+| `steps.create(x: float, y: float, number: int \| None = None, name: str = 'Step', **attrs: Any)` | `create_step` | yes | Place a step marker centred on (x, y); ``number`` defaults to the next one in its set. |
+| `steps.move_to_new_set()` |  | yes | Move the selected steps to a new set with its own style. |
+| `steps.move_to_set(names: Any = None, set: str \| None = None, vary_label: bool = False)` |  | yes | Move steps (``names``, default the selection) to ``set`` — a new set when None — taking |
+| `steps.new_set(name: str \| None = None, vary_label: bool = False, base: dict[str, Any] \| None = None, avoid: list[dict[str, Any]] \| None = None, seed: Any = None)` |  |  | A new, empty number set (nothing changes until a marker is placed in it): |
+| `steps.next_number(set: str = '')` |  |  | The number the next step of ``set`` gets: one past the highest in that set. |
+| `steps.rename_set(set: str, name: str)` |  | yes | Rename a number set (every marker in it); names are unique on a board. |
+| `steps.renumber(names: list[str] \| None = None, start: int = 1, set: str \| None = None)` |  | yes | Number the steps (``names``; else the steps of ``set``; else all) start, start + 1… in their |
+| `steps.reroll_selected()` |  | yes | Re-roll the style of the selected steps' sets. |
+| `steps.reroll_set(set: str = '', vary_label: bool = False, seed: Any = None)` |  | yes | Give a set a new random style, distinct from the other sets and readable (markers styled |
+| `steps.restyle_set(set: str = '', **changes: Any)` |  | yes | Change a set's style (fill_color=…, shape=…): every marker of the set that has the set's |
+| `steps.set_style(set: str = '')` |  |  | A set's style: the most common value of each style attribute among its markers ({} when empty). |
+| `steps.sets()` |  |  | The number sets on the board: [{"id", "name", "count", "next", "style"}], the default set first. |
+
+## style_vary
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `style_vary.suggest(node_type: str, count: int = 1, avoid: list[dict] \| None = None, optional: bool = False, seed: int \| None = None)` |  |  | Styles for new items of ``node_type``, distinct from ``avoid`` (styles: {attr: value}) |
+| `style_vary.vary(nodes: Any = None, optional: bool = False, seed: int \| None = None)` | `vary_style` | yes | Give the items (default: the selection) styles distinct from each other and from the other |
 
 ## subcanvas
 

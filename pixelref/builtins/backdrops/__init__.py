@@ -26,7 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from pixelref.plugin_api import CAP_BOARD, Attr, CommandError, NodeType, xform
+from pixelref.plugin_api import CAP_BOARD, Attr, CommandError, NodeType, StyleProfile, xform
 
 BACKDROP = "backdrop"
 MODES = ("auto", "off", "inside", "overlap", "touch")
@@ -343,6 +343,7 @@ def activate(ctx: Any) -> None:
     ctx.contribute("backdrop.policies", BackdropPolicy(BACKDROP, strict_mode="inside", free_mode="inside"))
     ctx.contribute("backdrop.policies", BackdropPolicy("annotation_rect"))
     ctx.contribute("backdrop.policies", BackdropPolicy("image"))
+    ctx.contribute("style.profiles", StyleProfile(BACKDROP, colors=("color",)))
 
     engine = Backdrops(ctx)
     ctx.provide_service("backdrops", engine)

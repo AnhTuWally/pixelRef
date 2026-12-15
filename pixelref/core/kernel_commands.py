@@ -149,6 +149,7 @@ def register_kernel_commands(session: "Session") -> None:
         copied_ids = set(id_map)
         roots: list[str] = []
         taken: set[str] = set()
+        made: list[str] = []
         for root in sources:
             node = scene.get_node(root)
 
@@ -161,6 +162,7 @@ def register_kernel_commands(session: "Session") -> None:
                 copy_rules.remap(scene, source.node_type, attrs, source.dynamic, id_map)
                 scene.create_node(source.node_type, new_name, parent=parent, attrs=attrs, node_id=id_map[source.id],
                                   strict=False, dynamic=dict(source.dynamic))
+                made.append(new_name)
                 for child in source.children:
                     copy_tree(child, new_name)
                 return new_name
@@ -171,6 +173,7 @@ def register_kernel_commands(session: "Session") -> None:
             for copy in roots:
                 if session.types.is_canvas(scene.get_node(copy).node_type):
                     _move_world(copy, float(offset[0]), float(offset[1]))
+        copy_rules.placed(session, made)
         return roots
 
     def _move_world(name: str, dx: float, dy: float) -> None:

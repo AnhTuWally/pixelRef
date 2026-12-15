@@ -4,6 +4,21 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-16
+
+### Added
+
+- **Step number sets**: several step sequences on one board, each counting
+  from 1. **New set** (`Shift+N` in the Step tool) gives a set a random style
+  that is distinct from the other sets and readable on the background
+  (contrasting label, border when needed, different shapes where colours could
+  look alike to colour-blind viewers). **Re-roll**, rename, **Move to New Set**;
+  label style varies only when you ask. A set owns its style; markers restyled
+  on their own keep theirs. Duplicated and pasted steps continue their set.
+- **Vary Style** (right-click): readable, distinct styles for selected shapes,
+  arrows, strokes, text, backdrops and steps. Plugins opt in with a
+  `StyleProfile` on the `style.profiles` extension point.
+
 ## [1.7.3] - 2026-12-16
 
 ### Added
