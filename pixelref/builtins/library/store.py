@@ -436,6 +436,13 @@ class LibraryStore:
             yield
         self.clear_undo()
 
+    @contextmanager
+    def batch(self, label: str, undoable: bool = True) -> Iterator[None]:
+        """Several public calls as one transaction: one undo step (``undoable``) and one change
+        notice (a multi-row drag in the panel, a background missing check)."""
+        with self._transaction(label, undoable=undoable):
+            yield
+
     @property
     def change_count(self) -> int:
         """Grows by one with every committed change; never goes back (undo is a change too)."""
@@ -641,6 +648,9 @@ class LibraryStore:
     def missing(self) -> list[dict[str, Any]]:
         return self._all("SELECT * FROM boards WHERE missing=1 ORDER BY name COLLATE NOCASE, id")
 
+    def missing_count(self) -> int:
+        return int(self.conn.execute("SELECT COUNT(*) FROM boards WHERE missing=1").fetchone()[0])
+
     def _board_rows(self, board_id: str) -> dict[str, list[dict[str, Any]]]:
         return {
             "boards": self._all("SELECT * FROM boards WHERE id=?", (board_id,)),
@@ -808,6 +818,15 @@ class LibraryStore:
             "SELECT b.*, p.sort AS placement_sort FROM placements p JOIN boards b ON b.id = p.board_id "
             "WHERE p.bin_id=? ORDER BY p.sort, b.name COLLATE NOCASE", (parent,))
         return {"bins": bins, "boards": boards}
+
+    def bin_counts(self) -> dict[str, tuple[int, int]]:
+        """``{bin id: (sub-bins, boards)}`` for every bin, in two queries (the tree's badges)."""
+        counts = {row[0]: [0, 0] for row in self.conn.execute("SELECT id FROM bins")}
+        for parent, n in self.conn.execute("SELECT parent, COUNT(*) FROM bins WHERE parent IS NOT NULL GROUP BY parent"):
+            counts.setdefault(parent, [0, 0])[0] = n
+        for bin_id, n in self.conn.execute("SELECT bin_id, COUNT(*) FROM placements GROUP BY bin_id"):
+            counts.setdefault(bin_id, [0, 0])[1] = n
+        return {k: (v[0], v[1]) for k, v in counts.items()}
 
     # -- Unsorted --
 

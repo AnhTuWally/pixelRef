@@ -771,6 +771,8 @@ def activate_ui(ui: Any) -> None:
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QColor
 
+    from .ui import READ_ONLY_TEXT, activate_library_ui
+
     api: LibraryApi = ui.session.services.get("library")
     api.set_data_dir(ui.app.data_dir())
 
@@ -785,6 +787,8 @@ def activate_ui(ui: Any) -> None:
         report = api.report
         if report is not None and report.status == "recovered":
             ui.toast(f"Board Library: {report.summary()}", QColor("#e0b341"), 20000)
+        elif api.store.read_only:
+            ui.toast(f"Board {READ_ONLY_TEXT[0].lower()}{READ_ONLY_TEXT[1:]}", QColor("#e0b341"), 8000)
 
     def daily() -> None:
         try:
@@ -804,3 +808,4 @@ def activate_ui(ui: Any) -> None:
     ui.track(timer.stop)
     ui.track(ui.session.events.on("library.duplicate", duplicate))
     QTimer.singleShot(0, startup)
+    activate_library_ui(ui, api)

@@ -9,6 +9,7 @@ Open, and the recent files with their thumbnails, names, folders and dates.
 from __future__ import annotations
 
 import base64
+import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ from .workspace import path_key
 THUMBNAIL_SIZE = 320       # longest side of the stored thumbnail, in pixels
 CARD_THUMB = QSize(176, 110)
 MAX_CARDS = 6
+CARD_ROWS_POINT = "start.card_rows"  # callables () -> (title, [file paths]) or None: rows above Recent
 
 
 # ---- Thumbnails ------------------------------------------------------------------------------------
@@ -301,6 +303,15 @@ class StartPanel(QFrame):
         self.setup_hint.linkActivated.connect(self._setup_link)
         self.setup_hint.hide()
         layout.addWidget(self.setup_hint)
+        # Rows other plugins offer (the Board Library's Favourites): one row of cards each, above Recent.
+        self.extra_host = QWidget(self)
+        self.extra_host.setObjectName("startGrid")
+        self.extra_layout = QVBoxLayout(self.extra_host)
+        self.extra_layout.setContentsMargins(0, 0, 0, 0)
+        self.extra_layout.setSpacing(6)
+        self.extra_host.hide()
+        layout.addWidget(self.extra_host)
+        self.extra_cards: list[RecentCard] = []
         self.recent_title = QLabel("Recent", self)
         self.recent_title.setObjectName("startSection")
         layout.addWidget(self.recent_title)
@@ -377,6 +388,46 @@ class StartPanel(QFrame):
         else:
             self.resume_card.update_content(image, subtitle)
 
+    def card_rows(self) -> list[tuple[str, list[str]]]:
+        """The rows other plugins offer (``start.card_rows``) that have cards to show."""
+        rows = []
+        for provider in self.ui.contributions(CARD_ROWS_POINT):
+            try:
+                row = provider()
+            except Exception:  # noqa: BLE001 - a broken provider never hides the start panel
+                logging.getLogger(__name__).exception("A start panel row failed")
+                continue
+            if row and row[1]:
+                rows.append((str(row[0]), list(row[1])))
+        return rows
+
+    def _fill_extra_rows(self, columns: int, opened: set[str]) -> None:
+        while self.extra_layout.count():
+            widget = self.extra_layout.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        self.extra_cards = []
+        rows = self.card_rows()
+        for title, paths in rows:
+            label = QLabel(title, self.extra_host)
+            label.setObjectName("startSection")
+            self.extra_layout.addWidget(label)
+            line = QWidget(self.extra_host)
+            line.setObjectName("startGrid")
+            grid = QHBoxLayout(line)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setSpacing(self.grid.spacing())
+            for path in paths[:columns]:
+                card = RecentCard(path, self.cache.get(path), line)
+                card.set_open(path_key(path) in opened)
+                card.clicked.connect(self._open_card)
+                grid.addWidget(card)
+                self.extra_cards.append(card)
+            grid.addStretch(1)
+            self.extra_layout.addWidget(line)
+        self.extra_host.setVisible(bool(rows))
+
     def reload(self) -> None:
         """Re-read the recent files (and any changed thumbnails), as many as fit."""
         for card in self.cards:
@@ -394,6 +445,7 @@ class StartPanel(QFrame):
         self.hint.setText(" · ".join(lines) if files else "\n".join(lines))
         viewport = self.view.viewport().rect()
         columns = max(1, min(3, (viewport.width() - 60) // (CARD_THUMB.width() + 22)))
+        self._fill_extra_rows(columns, opened)
         # A small view gets fewer rows of cards (none if even one row won't fit). Worked
         # out up front: Qt keeps stale size hints for widgets just removed from a layout.
         self.recent_title.setVisible(bool(files))
@@ -475,6 +527,7 @@ def activate_start_ui(ui: Any) -> None:
             scene_session.scene.sections["thumbnail"] = section
 
     ui.contribute("scene.before_save", store_thumbnail)
+    ui.declare_extension_point(CARD_ROWS_POINT, "callable() -> (title, [file paths]) or None: start panel card rows")
 
     def thumbnail(path: str | None = None, save_to: str | None = None) -> dict[str, Any] | None:
         """A scene file's thumbnail (default: the open scene's file): its size and date,

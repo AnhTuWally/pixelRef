@@ -11,24 +11,28 @@ Window and friends.
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtCore import QMimeData
 from PySide6.QtGui import QColor, QDrag, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QFrame, QLabel, QMenu,
                                QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
+from pixelref.plugin_api.contracts import IngestHandler
 from pixelref.ui.panels import PanelType
 
 from .start import ThumbnailCache
 from .workspace import CHILD_ENV, PALETTE
 
 OPEN_PREF_SETTING = "open_double_click"  # "current" (default) or "new"
+ROW_MIME = "application/x-pixelref-file-row"
+ROW_MENU_POINT = "files.row_menu"  # callables (menu, path): more entries in a row's menu
 THUMB = QSize(64, 44)
 ORANGE = "#e8863c"
 ACCENT = "#6ea8fe"
@@ -78,6 +82,7 @@ class FileRow(QFrame):
         self.active = False
         self.unsaved = False
         self._drag_start: QPoint | None = None
+        self.menu_extras: Any = None  # (menu, path) -> None: the files.row_menu contributions
         self.setObjectName("fileRow")
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(path)
@@ -182,16 +187,19 @@ class FileRow(QFrame):
             return
         drag = QDrag(self)
         mime = QMimeData()
-        mime.setData("application/x-pixelref-file-row", self.path.encode("utf-8"))
+        mime.setData(ROW_MIME, self.path.encode("utf-8"))
+        # The file's URL too, so the row can be dropped where files go (a Board Library bin). Copy
+        # only: a file manager never moves the board away. The canvas ignores row drops.
+        mime.setUrls([QUrl.fromLocalFile(self.path)])
         drag.setMimeData(mime)
-        drag.exec(Qt.MoveAction)
+        drag.exec(Qt.CopyAction, Qt.CopyAction)
 
     def dragEnterEvent(self, event: Any) -> None:  # noqa: N802
-        if event.mimeData().hasFormat("application/x-pixelref-file-row"):
+        if event.mimeData().hasFormat(ROW_MIME):
             event.acceptProposedAction()
 
     def dropEvent(self, event: Any) -> None:  # noqa: N802
-        dragged = bytes(event.mimeData().data("application/x-pixelref-file-row")).decode("utf-8")
+        dragged = bytes(event.mimeData().data(ROW_MIME)).decode("utf-8")
         if dragged != self.path:
             self.dropped_on.emit(dragged, self.path)
         event.acceptProposedAction()
@@ -211,12 +219,17 @@ class FileRow(QFrame):
             QTimer.singleShot(0, lambda: self.double_clicked.emit(path, mods))
 
     def contextMenuEvent(self, event: Any) -> None:  # noqa: N802
+        self.build_menu().exec(event.globalPos())
+
+    def build_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.addAction("Open in New Window", lambda: self.open_in_new_window.emit(self.path))
         menu.addAction("Reveal in Explorer", lambda: _reveal(self.path))
         menu.addAction("Copy Path", lambda: _copy_path(self.path))
         if self.missing:
             menu.addAction("Locate File\u2026", lambda: self.locate_requested.emit(self.path))
+        if self.menu_extras is not None:
+            self.menu_extras(menu, self.path)
         menu.addSeparator()
         colours = menu.addMenu("Set Colour")
         for name, swatch in PALETTE.items():
@@ -230,7 +243,7 @@ class FileRow(QFrame):
         menu.addAction("Close", lambda: self.close_requested.emit(self.path))
         menu.addAction("Close Others", lambda: self.close_others_requested.emit(self.path))
         menu.addAction("Close All", lambda: self.close_all_requested.emit())
-        menu.exec(event.globalPos())
+        return menu
 
 
 def _swatch_icon(color: str) -> QIcon:
@@ -327,6 +340,7 @@ class FilesPanel(QWidget):
             row.close_requested.connect(lambda p: self.ui.app.run_command("file.close", p))
             row.close_others_requested.connect(lambda p: self.ui.app.run_command("file.close_others", p))
             row.close_all_requested.connect(lambda: self.ui.app.run_command("file.close_all"))
+            row.menu_extras = self._menu_extras
             self.list_layout.insertWidget(self.list_layout.count() - 1, row)
             row.show()
             self.rows.append(row)
@@ -346,6 +360,14 @@ class FilesPanel(QWidget):
                 row.set_state(row.active, current_unsaved)
             else:
                 row.set_state(row.active, captured.get(row.path, False))
+
+    def _menu_extras(self, menu: QMenu, path: str) -> None:
+        """Entries other plugins add to a row's menu (the Board Library's Show in Library)."""
+        for extra in self.ui.contributions(ROW_MENU_POINT):
+            try:
+                extra(menu, path)
+            except Exception:  # noqa: BLE001 - a broken extra never takes the menu down
+                logging.getLogger(__name__).exception("A Files panel menu entry failed")
 
     def _on_click(self, path: str, _mods: Any) -> None:
         # Switching is prompt-free: unsaved work is a temporary state that resumes
@@ -376,6 +398,7 @@ def activate_files_panel_ui(ui: Any) -> None:
     """Register the Files panel tab and keep its rows in sync with the session."""
     service = type("FilesPanelService", (), {"panels": []})()
     ui.provide_service("files_panel", service)
+    ui.declare_extension_point(ROW_MENU_POINT, "callable(menu, path): more entries in a Files panel row's menu")
 
     def make_panel(_parent: Any = None) -> FilesPanel:
         panel = FilesPanel(ui)
@@ -425,6 +448,11 @@ def activate_files_panel_ui(ui: Any) -> None:
                     row.set_color(color)
 
     ui.on_ui("files.color_changed", color_changed)
+
+    # A row dragged onto a canvas does nothing (as before its drag carried the file's URL, which
+    # would otherwise open the file through the scene drop).
+    ui.contribute("ingest.handlers", IngestHandler("file.row", -20, lambda m: m.hasFormat(ROW_MIME),
+                                                   lambda m: None, lambda *_a: "handled"), order=-20)
 
     # ---- Commands -----------------------------------------------------------------------------
 
