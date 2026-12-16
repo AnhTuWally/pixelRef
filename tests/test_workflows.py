@@ -43,7 +43,22 @@ def test_release_runs_only_on_tags_and_only_sign_job_sees_the_key():
     assert "secrets." not in yaml.safe_dump({k: v for k, v in doc["jobs"].items() if k != "sign"})
     writers = [name for name, job in doc["jobs"].items() if job.get("permissions", {}).get("contents") == "write"]
     assert writers == ["publish"]
-    assert doc["jobs"]["publish"]["needs"] == "sign" and doc["jobs"]["sign"]["needs"] == "build"
+    assert doc["jobs"]["publish"]["needs"] == "sign" and set(doc["jobs"]["sign"]["needs"]) == {"test", "build"}
+
+
+def test_ci_parts_cover_the_whole_suite():
+    """Every test file runs in exactly one part, and the parts in ci.yml are all of them."""
+    from run_tests import shard
+
+    files = sorted((ROOT / "tests").glob("test_*.py"))
+    parts = [shard(files, f"{k}/4") for k in range(1, 5)]
+    assert sorted(f for part in parts for f in part) == files and all(parts)
+    entries = load("ci.yml")[0]["jobs"]["test"]["strategy"]["matrix"]["include"]
+    for system in ("ubuntu-latest", "windows-latest"):
+        mine = [e for e in entries if e["os"] == system]
+        count = len(mine)
+        assert [e["shard"] for e in mine] == [f"{k}/{count}" for k in range(1, count + 1)], system
+        assert sum(bool(e.get("gate")) for e in mine) == 1, f"{system}: the update tests run once"
 
 
 def test_untrusted_values_never_expand_inside_shell_scripts():

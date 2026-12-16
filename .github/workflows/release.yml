@@ -1,7 +1,8 @@
 name: Release
 
 # Builds, signs and publishes a release when a version tag is pushed. Never runs for pull requests.
-# Three jobs with different powers:
+# Four jobs with different powers (test and build run side by side; both must pass before signing):
+#   test     no secrets      the update system's tests, on Windows
 #   build    no secrets      builds and smoke-tests the Windows x64 one-folder app, zips it, and
 #                            builds the per-user installer (setup.exe) from the same folder
 #   sign     SECRET KEY      only here, only in the protected "release" environment (manual approval)
@@ -15,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,6 +26,22 @@ jobs:
         with:
           python-version: "3.13.16"
           cache: pip
+      - run: python -m pip install -r requirements.txt pyyaml
+      - name: Update system tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/run_tests.py test_update test_workflows
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # No pip cache here: what ships is built only from freshly downloaded packages.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.16"
       - name: Tag must match the code version
         shell: bash
         env:
@@ -46,28 +63,28 @@ jobs:
           )
           call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          python -m pip install --no-cache-dir --no-binary pyinstaller -r packaging/requirements-build.txt pyyaml
-      - name: Update system tests
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python tests/run_tests.py test_update test_workflows
+          python -m pip install --no-cache-dir --no-binary pyinstaller -r packaging/requirements-build.txt
       - name: Inno Setup (for the installer)
         run: choco install innosetup -y --no-progress
       - name: Build, smoke-test the built executables, zip, build the installer
+        env:
+          PYTHONUNBUFFERED: "1"   # progress in the log as it happens, with true times
         run: python packaging/build_exe.py --installer
       - uses: actions/upload-artifact@v4
         with:
           name: archive
           path: dist/pixelRef-v*-windows-x64.zip
           if-no-files-found: error
+          compression-level: 0   # already compressed
       - uses: actions/upload-artifact@v4
         with:
           name: installer
           path: dist/pixelRef-v*-windows-x64-setup.exe
           if-no-files-found: error
+          compression-level: 0
 
   sign:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     environment: release   # holds PIXELREF_RELEASE_KEY; configure required reviewers on it
     steps:
@@ -117,6 +134,7 @@ jobs:
           name: signed
           path: signed/
           if-no-files-found: error
+          compression-level: 0
 
   publish:
     needs: sign

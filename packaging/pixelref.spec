@@ -123,12 +123,19 @@ a = Analysis(  # noqa: F821
 # OpenGL fallback, the virtual keyboard, Qt PDF (the PDF image-format plugin) and
 # Qt's own translations (the UI is English), except Qt WebEngine's locale files,
 # which it needs to start. Qt Quick/QML stay: Qt WebEngine is built on them.
+# Qt WebEngine's *.debug.pak / *.debug.bin (about 80 MB on Windows) are read only by debug builds of Qt.
 # The smoke test in build_exe.py runs the real UI to catch a mistake here.
 DROP_BINARIES = ("opengl32sw", "qt6pdf", "qt6virtualkeyboard", "qtvirtualkeyboardplugin", "qpdf")
 
 
+def is_qt_debug_file(entry) -> bool:
+    path = entry[0].replace("\\", "/").lower()
+    return path.startswith("pyside6/") and path.endswith((".debug.pak", ".debug.bin"))
+
+
 def wanted_binary(entry) -> bool:
-    return not Path(entry[0]).name.lower().startswith(DROP_BINARIES)
+    name = Path(entry[0]).name.lower()
+    return not name.startswith(DROP_BINARIES) and not is_qt_debug_file(entry)
 
 
 a.binaries = [entry for entry in a.binaries if wanted_binary(entry)]
@@ -137,7 +144,7 @@ a.binaries = [entry for entry in a.binaries if wanted_binary(entry)]
 def wanted_data(entry) -> bool:
     path = entry[0].replace("\\", "/")
     translations = path.startswith(("PySide6/translations/", "PySide6/Qt/translations/"))
-    return not translations or "/qtwebengine_locales/" in path
+    return (not translations or "/qtwebengine_locales/" in path) and not is_qt_debug_file(entry)
 
 
 a.datas = [entry for entry in a.datas if wanted_data(entry)]

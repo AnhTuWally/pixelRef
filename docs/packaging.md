@@ -134,9 +134,15 @@ Choices made in `packaging/pixelref.spec`:
 - **The whole standard library is bundled.** PyInstaller normally drops
   modules the app doesn't import, but packages installed later do import them
   (numpy needs `ctypes`, `unittest`…).
-- **Unused Qt is left out**: Qt Quick/QML, Qt PDF, the virtual keyboard, the
-  software OpenGL fallback and Qt's translations. This takes the folder from
-  about 143 MB to about 97 MB.
+- **Unused Qt is left out**: Qt PDF, the virtual keyboard, the software OpenGL
+  fallback, Qt's translations and Qt WebEngine's debug resources (`*.debug.pak`,
+  about 80 MB on Windows that only debug builds of Qt read). Qt Quick/QML stay:
+  Qt WebEngine needs them.
+- **Nothing that looks like malware to a scanner.** No packer (UPX), no
+  self-extracting exe, no obfuscation; a bootloader compiled for this build
+  instead of the one every PyInstaller app shares; version details on every exe;
+  a zip and an installer with standard compression. Keep it that way when making
+  builds faster or smaller.
 
 `build_exe.py` then runs the *built* executables, because what breaks when
 frozen only breaks when frozen. It prints four steps:

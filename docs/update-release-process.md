@@ -209,8 +209,9 @@ are the fallback.
 
 ### What happens on `git tag v1.2.0 && git push origin v1.2.0`
 
-1. **build** (Windows x64, no secrets): checks the tag equals `pixelref.__version__`, runs the update tests,
-   builds, smoke-tests the *built* executables (`build_exe.py`) and zips the folder with its inventory.
+1. **test** and **build** (Windows x64, no secrets) run side by side, and signing needs both. *test* runs
+   the update tests. *build* checks the tag equals `pixelref.__version__`, builds, smoke-tests the *built*
+   executables (`build_exe.py`), then makes the zip (with its inventory) and the installer.
 2. **sign** (waits for your approval of the `release` environment): signs a manifest with
    `--inventory`, using the run number (plus offset) as the sequence, `beta` if the tag has a `-`. It then
    verifies the result with the key embedded in that commit, which is what users have.

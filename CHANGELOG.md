@@ -14,6 +14,7 @@ All notable changes to pixelRef are documented here.
 - **Document Stacks** show what a drag does: the stack (or item) you are about to join lights up with a label (*Add to stack*, *New stack with …*, *Move within stack*, *Take out of stack*), the stack flashes and a message confirms the drop, and selecting an item in a stack shows the stack's frame with its name and item count.
 - **Only notes, code, text and stacks stack when dropped edge to edge.** Pictures and shapes just line up (the magnet no longer turns them into a stack); drop them into a stack, or select them and press `Alt+Shift+V` / `Alt+Shift+H`.
 - **Moving a Document Stack**: pointing at a stack shows its frame and a tab; drag either to move the whole stack, or click to select it. While a stack is selected, dragging any of its items moves all of it (a click still selects the item).
+- **Smaller Windows download**: about 80 MB of Qt debug files that the app never reads are no longer installed.
 
 ### Fixed
 

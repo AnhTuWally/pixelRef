@@ -53,18 +53,38 @@ def build() -> None:
                         str(ROOT / "packaging" / spec)], check=True, cwd=ROOT)
 
 
+def app_version() -> str:
+    return re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "pixelref" / "__init__.py").read_text(encoding="utf-8"))[1]
+
+
+def package_all(installer_required: bool = False) -> None:
+    """The release zip and the Windows installer, side by side: both only read dist/pixelRef/, and
+    compressing it is most of what is left of a build."""
+    sys.path.insert(0, str(ROOT))
+    from pixelref.core.updates.inventory import write_inventory
+
+    # First, as it goes into both: the release's file-ownership list, what an update may replace.
+    write_inventory(DIST, app_version())
+    installer = start_installer(installer_required)
+    try:
+        package()
+    except BaseException:
+        if installer is not None:
+            installer.kill()
+        raise
+    if installer is not None:
+        finish_installer(installer)
+
+
 def package() -> Path:
     """Zip dist/pixelRef/ as dist/pixelRef-v<version>-<os>-<arch>.zip, ready for a GitHub release."""
-    version = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "pixelref" / "__init__.py").read_text(encoding="utf-8"))[1]
+    version = app_version()
     system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
     arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
     target = DIST.parent / f"pixelRef-v{version}-{system}-{arch}.zip"
     target.unlink(missing_ok=True)
-    sys.path.insert(0, str(ROOT))
-    from pixelref.core.updates.inventory import write_inventory
-
-    write_inventory(DIST, version)  # the release's file-ownership list: what an update may replace
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+    # Level 6, not 9: nearly three times faster for a zip 0.4% larger.
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
         archive.write(DIST, DIST.name)
         for path in sorted(DIST.rglob("*")):
             archive.write(path, path.relative_to(DIST.parent).as_posix() + ("/" if path.is_dir() else ""))
@@ -87,8 +107,12 @@ def find_iscc() -> Path | None:
     return None
 
 
-def build_installer(required: bool = False) -> Path | None:
-    """The per-user Windows installer, dist/pixelRef-v<version>-windows-x64-setup.exe (Inno Setup 6).
+def installer_path() -> Path:
+    return DIST.parent / f"pixelRef-v{app_version()}-windows-x64-setup.exe"
+
+
+def start_installer(required: bool = False) -> subprocess.Popen | None:
+    """Start building the per-user Windows installer (Inno Setup 6); ``finish_installer`` waits for it.
     Skipped, with a note, when Inno Setup isn't installed, unless ``required`` (--installer)."""
     if sys.platform != "win32":
         return None
@@ -99,10 +123,16 @@ def build_installer(required: bool = False) -> Path | None:
             raise SystemExit(f"FAILED: {message}")
         print(message)
         return None
-    version = re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "pixelref" / "__init__.py").read_text(encoding="utf-8"))[1]
-    subprocess.run([str(iscc), "/Q", f"/DAppVersion={version}", f"/DSourceDir={DIST}", f"/DOutputDir={DIST.parent}",
-                    str(ROOT / "packaging" / "installer" / "pixelref.iss")], check=True, cwd=ROOT)
-    target = DIST.parent / f"pixelRef-v{version}-windows-x64-setup.exe"
+    installer_path().unlink(missing_ok=True)  # never mistake an earlier build's for this one's
+    return subprocess.Popen([str(iscc), "/Q", f"/DAppVersion={app_version()}", f"/DSourceDir={DIST}",
+                             f"/DOutputDir={DIST.parent}", str(ROOT / "packaging" / "installer" / "pixelref.iss")],
+                            cwd=ROOT)
+
+
+def finish_installer(process: subprocess.Popen) -> Path:
+    if process.wait() != 0:
+        raise SystemExit(f"FAILED: Inno Setup exited with code {process.returncode}")
+    target = installer_path()
     if not target.is_file():
         raise SystemExit(f"FAILED: Inno Setup finished but {target} is missing")
     print(f"Installer: {target} ({target.stat().st_size / 1e6:.0f} MB)")
@@ -300,6 +330,9 @@ def smoke_test() -> None:
 
     smoke_test_helper(work, env)
 
+    debug = [f.name for f in (DIST / "_internal" / "PySide6").rglob("*.debug.*")]
+    if debug:
+        raise SystemExit(f"FAILED: Qt debug files are in the build (see packaging/pixelref.spec): {debug}")
     size = sum(f.stat().st_size for f in DIST.rglob("*") if f.is_file())
     print(f"6/6 build size: {size / 1e6:.0f} MB in {DIST}")
     print("Smoke test passed.")
@@ -310,8 +343,7 @@ def main(argv: list[str]) -> int:
         build()
     smoke_test()
     smoke_test_shell(dict(os.environ))
-    package()
-    build_installer(required="--installer" in argv)
+    package_all(installer_required="--installer" in argv)
     return 0
 
 

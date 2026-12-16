@@ -1,7 +1,9 @@
-"""Run every test without pytest: ``python tests/run_tests.py [-j N] [name-filter ...]``.
+"""Run every test without pytest: ``python tests/run_tests.py [-j N] [--shard K/N] [--exclude NAMES] [name-filter ...]``.
 
 ``-j N`` runs the test files in N processes side by side (each with its own temporary home, see
 ``harness.py``); ``-j 0`` uses one per CPU. Windows always runs them one at a time.
+``--shard 2/4`` runs the second of four parts of the files, for CI machines that share the suite.
+``--exclude a,b`` leaves out the files whose names start with ``a`` or ``b``.
 (``python -m pytest tests`` works too.)
 """
 
@@ -100,6 +102,30 @@ def _jobs(argv: list[str]) -> tuple[int, list[str]]:
     return jobs, rest
 
 
+def _option(argv: list[str], name: str) -> tuple[str | None, list[str]]:
+    """``name VALUE`` out of the arguments."""
+    if name not in argv:
+        return None, argv
+    index = argv.index(name)
+    if index + 1 >= len(argv):
+        raise SystemExit(f"{name} needs a value")
+    return argv[index + 1], argv[:index] + argv[index + 2:]
+
+
+def shard(files: list[Path], part: str) -> list[Path]:
+    """Part ``K/N`` of the files: every file is in exactly one part, and the parts are about equally big."""
+    which, _, count = part.partition("/")
+    if not (which.isdigit() and count.isdigit() and 1 <= int(which) <= int(count)):
+        raise SystemExit(f"--shard wants K/N with 1 <= K <= N, not {part!r}")
+    parts: list[list[Path]] = [[] for _ in range(int(count))]
+    sizes = [0] * int(count)
+    for path in sorted(files, key=lambda f: (-f.stat().st_size, f.name)):
+        smallest = sizes.index(min(sizes))
+        parts[smallest].append(path)
+        sizes[smallest] += path.stat().st_size
+    return sorted(parts[int(which) - 1])
+
+
 def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
     """Run each test file in a process of its own, ``jobs`` at a time (biggest files first, so the
     long ones don't end up last). Each writes to a file of its own: a pipe nobody reads would stall it."""
@@ -147,6 +173,8 @@ def _skips(count: int) -> str:
 
 def main(argv: list[str]) -> int:
     jobs, argv = _jobs(argv)
+    part, argv = _option(argv, "--shard")
+    exclude, argv = _option(argv, "--exclude")
     only = None
     if "--files" in argv:
         index = argv.index("--files")
@@ -154,6 +182,10 @@ def main(argv: list[str]) -> int:
         argv = argv[:index] + argv[index + 2:]
     filters = [a for a in argv if not a.startswith("-")]
     files = [p for p in sorted(HERE.glob("test_*.py")) if only is None or p.stem in only]
+    if exclude:
+        files = [f for f in files if not f.stem.startswith(tuple(exclude.split(",")))]
+    if part:
+        files = shard(files, part)
     # Only files with a test the filters select (a filter can name a module or a test): a filtered
     # run doesn't import, or depend on the imports of, every other test file.
     files = [f for f in files if not filters or any(flt in f.stem or flt in f.read_text(encoding="utf-8")
