@@ -14,6 +14,7 @@ Extension point             Declared by        Contribution
 ``image.decoders``          image              :class:`ImageDecoder`
 ``image.color``             image              :class:`ImageColor`
 ``file.openers``            file               :class:`FileOpener`
+``file.importers``          file               :class:`FileImporter`
 ``clipboard.exporters``     clipboard          callable(names, QMimeData) adding formats
 ``palette.buttons``         tool_palette       :class:`PaletteButton`
 ``stroke.styles``           brush              :class:`StrokeStyle`
@@ -148,6 +149,20 @@ class FileOpener:
     label: str
     open: Callable[[str], Any]
     opened: Callable[[str], None] | None = None
+
+
+@dataclass
+class FileImporter:
+    """File types that can be opened *onto* a board: from the command line, Windows' Open with
+    and ``file.add_files``.
+
+    ``extensions()`` returns the suffixes (``{".png", ".exr"}``), asked each time because they can
+    change while pixelRef runs. The files are added by the ``ingest.handlers``, as when dropped, so
+    contribute a handler for them too. Unlike a :class:`FileOpener` it never replaces the board.
+    """
+
+    name: str
+    extensions: Callable[[], set[str]]
 
 
 @dataclass

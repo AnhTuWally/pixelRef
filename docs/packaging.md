@@ -179,6 +179,11 @@ administrator rights:
 
 - `.pxRef` files get pixelRef's icon and open with it when double-clicked.
   This uses the ProgID `pixelRef.Scene` under `HKCU\Software\Classes`.
+- pixelRef is listed under **Open with** for the images, movies, 3D models and
+  Markdown files a board can hold (`MEDIA_EXTS` in `winshell.py`). Each type gets
+  a `pixelRef.Media` value under its `OpenWithProgids` key, and an entry in
+  `Applications\pixelRef.exe\SupportedTypes`. A type's default value is never
+  written, so pixelRef doesn't take over as the default app.
 - A **Start menu** shortcut makes pixelRef appear in Windows search. Users can
   pin it from there (right-click → Pin to taskbar). Windows doesn't let apps
   pin themselves to the taskbar.
@@ -194,11 +199,17 @@ callers:
 | Help → Windows Integration… | any time: set up, change the shortcuts, or **Remove** |
 | "Set up pixelRef for Windows…" link on the empty-board card | while not set up; its **Hide** link removes it for good |
 
-`pixelref-cli shell unregister` removes the association and shortcuts, and
+`pixelref-cli shell unregister` removes the association, the "Open with" entries
+(only pixelRef's own values, and keys that leaves empty) and the shortcuts, and
 `pixelref-cli shell status` shows what is set up. What was written is recorded
 under `HKCU\Software\pixelRef\ShellIntegration`. If a registered copy is
 moved, it follows itself on its next start, as long as the old path no longer
-exists.
+exists. A registered copy that lacks some of the "Open with" entries, because an
+older version set it up, adds them on its next start and leaves the shortcuts
+alone. Portable copies do neither by themselves.
+
+When a plugin gains a file type, add it to `MEDIA_EXTS` and to `pixelref.iss`;
+`tests/test_winshell.py` fails while they differ.
 
 If a user once chose another app for `.pxRef` through "Open with → Always",
 Windows keeps that choice. They can change it back in Settings → Default apps.
@@ -211,6 +222,10 @@ socket per user and per copy). It follows **File → Open on Double-Click**:
 either the current window, asking about unsaved changes first, or a new window.
 `--new-instance` skips the hand-over, and so do windows started by "Open in New
 Window".
+
+Media files are handed over the same way and follow the same preference, but they
+are added to the open board instead of replacing it, so nothing is asked. See
+[Opening files with pixelRef](user-guide.md#opening-files-with-pixelref).
 
 ### The installer
 
@@ -225,9 +240,13 @@ release workflow does this.
   uninstaller's own `unins000.*` files sit at the top level, which the updater
   never touches.
 - **Same setup as the zip.** The installer uses native Inno Setup `[Icons]` and
-  `[Registry]` entries to write the same `.pxRef` association, Start menu / desktop
-  shortcuts (when ticked), and `ShellIntegration` state as `pixelref-cli shell register`.
-  Inno Setup removes those shortcuts and registry keys on uninstall.
+  `[Registry]` entries to write the same `.pxRef` association, "Open with" entries,
+  Start menu / desktop shortcuts (when ticked), and `ShellIntegration` state as
+  `pixelref-cli shell register`. Inno Setup removes those shortcuts and registry
+  entries on uninstall. An uninstaller only knows what its own setup wrote: if an
+  older setup installed pixelRef and an in-app update added the "Open with" entries,
+  choose Help → Windows Integration… → **Remove** before uninstalling, or run the
+  newer setup first.
 - **Releases.** The setup exe is published next to the zip. Updates still use
   the signed zip. The setup exe isn't in the signed manifest, and it isn't
   Authenticode-signed, so expect a SmartScreen warning until it is.

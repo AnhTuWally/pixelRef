@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError
-from pixelref.plugin_api.contracts import IngestHandler, InspectorSection, PaletteButton, SelectionInfo
+from pixelref.plugin_api.contracts import FileImporter, IngestHandler, InspectorSection, PaletteButton, SelectionInfo
 from pixelref.plugin_api.ui import HANDLED, FoldButtons, InputHandler, PanelType, PointerEvent, icon, theme
 from pixelref.plugin_api.ui import widgets as w
 
@@ -655,6 +655,7 @@ def activate_markdown_ui(ui: Any) -> None:
 
     ui.contribute("ingest.handlers", IngestHandler("markdown.files", 17, lambda m: bool(md_files(m)),
                                                    describe_drop, ingest_drop))
+    ui.contribute("file.importers", FileImporter("markdown", lambda: MD_EXTS))
 
     def export_markdown_clip(names: list[str], mime: Any) -> None:
         texts = [str(canvas.nodes[n]["attrs"].get("markdown", "")) for n in names

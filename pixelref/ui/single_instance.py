@@ -68,7 +68,9 @@ def forward(paths: list[str], name: str | None = None, timeout: float = 1.5) -> 
     """Send ``paths`` to a running pixelRef. True when it was received (this process may exit)."""
     if not paths:
         return False
-    payload = encode([str(Path(p).resolve()) for p in paths])
+    # Absolute, but as given: a link's target may have another name (or no extension), and a mapped
+    # drive would become its network path.
+    payload = encode([os.path.abspath(p) for p in paths])
     address = listen_address(name)
     deadline = time.monotonic() + timeout
     while True:

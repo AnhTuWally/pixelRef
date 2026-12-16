@@ -18,7 +18,7 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from PySide6.QtWidgets import QFileDialog
 
 from pixelref.plugin_api import perf
-from pixelref.plugin_api.contracts import IngestHandler, InspectorSection, PaletteButton, SelectionInfo
+from pixelref.plugin_api.contracts import FileImporter, IngestHandler, InspectorSection, PaletteButton, SelectionInfo
 from pixelref.plugin_api.ui import widgets as w
 from pixelref.plugin_api.web import web_urls
 
@@ -870,6 +870,7 @@ def activate_image_ui(ui: Any) -> None:
         IngestHandler("image.remote", 50, lambda m: True, lambda m: None, ingest_remote),
     ):
         ui.contribute("ingest.handlers", handler, order=handler.order)
+    ui.contribute("file.importers", FileImporter("image", api.supported_exts))
 
     # ---- Clipboard export --------------------------------------------------------------------
 

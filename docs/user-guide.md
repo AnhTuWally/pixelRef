@@ -1569,6 +1569,9 @@ data, and every other image, import as before.
 
 - Scenes are `.pxref` files (readable JSON; `.json` files open too). See
   [file-format.md](file-format.md).
+- **Opening other files.** Images, movies, 3D models and Markdown files can be
+  opened with pixelRef too: see
+  [Opening files with pixelRef](#opening-files-with-pixelref).
 - **Recent files and the start panel.** Every save stores a small picture of
   the board in the file. On an empty board (at start-up, or after *New*) each
   canvas shows a start panel with the pixelRef version, *Open…* and your recent
@@ -1624,6 +1627,52 @@ data, and every other image, import as before.
   detaching them into their own windows and the double-click preference is in
   [design-multi-file.md](design-multi-file.md) (Files panel tab on the right
   edge; breadcrumb drawer as the alternative).
+
+### Opening files with pixelRef
+
+Give pixelRef any file a board can hold, on the command line
+(`pixelref photo.png clip.mov`) or, in Windows, with right-click → *Open with* →
+pixelRef:
+
+| Kind | Types | Stored as |
+| --- | --- | --- |
+| Images | png, jpg, jpeg, webp, gif, bmp, tif, tiff | embedded or linked, as *Embed New Images in Scene* says; files with a numbered name (`IMG_0001.jpg`) are always linked |
+| HDR images | exr, hdr, pic, pfm, dpx, cin | exr and numbered frames linked; otherwise as *Embed New Images in Scene* says |
+| Image sequences | numbered frames of any type above | linked |
+| Movies | mp4, mov, m4v, avi, mkv, webm, wmv | linked |
+| 3D models | obj, glb, gltf, stl, ply, abc | as the 3D plugin's own embed setting says |
+| Markdown | md, markdown | text in the board |
+
+A type opens only while the plugin that reads it is switched on. The command
+line also takes a folder (its contents, as when dropped) and a sequence pattern
+(`shot.####.exr` or `shot.%04d.exr`).
+
+- **Where the files go.** If pixelRef isn't running, they open on a new untitled
+  board. If it is running, or Session Resume brought a board back, *File →
+  Preferences → File Opening* decides: *Current Window* adds them to the open
+  board as one undo step, without moving the view; *New Window* opens one new
+  window with all of them. They never replace a board. With a board on the same
+  command line, the board opens first; if you cancel that, the files aren't added
+  either. While a dialog is open, files wait until you have answered it.
+- **A quick look leaves nothing to save.** An untitled board made only by
+  opening files closes without a save prompt until you change it or add more.
+  With Session Resume on it comes back at the next launch, still with nothing to
+  save; one in a *New Window* window doesn't.
+- **Sequences.** Several frames, a folder of frames or a pattern become one
+  sequence. A single numbered frame with its neighbours beside it depends on the
+  type: HDR types (exr, dpx…) open as the whole sequence; others (png, jpg…) open
+  as a still, and a notice offers *Open as sequence*, because cameras number
+  their files too. A version number isn't a frame number: `comp_v003.exr` opens as
+  a still with the same offer, `shot_v003.1001.exr` as its sequence. With *Dropped Frames Become Sequences* off, frames are always
+  stills.
+- **PNGs exported with an editable scene** add that scene, as when dropped
+  (see [Editable PNGs](#editable-pngs)).
+- **Windows *Open with*** needs pixelRef set up in Windows: the installer does
+  it, or use *Help → Windows Integration…*. pixelRef doesn't take over as the
+  default app for any of these types. Linux and macOS have the command line only.
+- **Known limit:** opening several files at once from Explorer while pixelRef
+  isn't running can give several windows, because Windows starts pixelRef once
+  per file. Start pixelRef first, or give all the files on one command line.
 
 ## Snapshots and the edit trail
 

@@ -1,20 +1,25 @@
 """The pixelRef desktop application (PySide6).
 
 ``python -m pixelref`` (or ``python -m pixelref.ui``) starts it; pass a
-``.pxref`` file to open it. See ``pixelref.ui.app.App`` for the kernel UI and
-``pixelref/builtins`` for the plugins that provide every feature.
+``.pxref`` file to open it, or images, movies and other files to put on a board.
+See ``pixelref.ui.app.App`` for the kernel UI and ``pixelref/builtins`` for the
+plugins that provide every feature.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
+from collections import deque
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .. import __version__ as APP_VERSION
 from ..core import paths
 from ..core.scene_file import SCENE_EXTS
+
+MODAL_POLL_MS = 200  # how often files waiting for a dialog to close look again
 
 
 def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugin_paths: tuple = (),
@@ -133,7 +138,7 @@ def run(argv: list[str] | None = None) -> int:
             pass
     plugin_paths = []
     trusted_paths = []
-    scene_args: list[Path] = []
+    file_args: list[str] = []
     args = iter(argv[1:])
     for arg in args:
         if arg == "--plugin-path":  # plugins there still need approving in Window → Plugins…
@@ -142,8 +147,8 @@ def run(argv: list[str] | None = None) -> int:
             trusted_paths.append(next(args, ""))
         elif arg == single_instance.NEW_INSTANCE_FLAG:
             continue
-        elif Path(arg).suffix:  # scene or a plugin-opened board; checked once the plugins are loaded
-            scene_args.append(Path(arg))
+        elif arg and (Path(arg).suffix or Path(arg).is_dir()):  # checked once the plugins are loaded
+            file_args.append(arg)
     app = create_app(argv, plugin_paths=tuple(p for p in plugin_paths if p),
                      trusted_plugin_paths=tuple(p for p in trusted_paths if p))
     restored = False
@@ -153,17 +158,7 @@ def run(argv: list[str] | None = None) -> int:
         # crash-recovery safety net, which still applies either way (and asks only once).
         restored = recovery.resume()
         restored = recovery.offer() or restored
-    scene_args = [p for p in scene_args if _openable(app, p)]
-    if scene_args and scene_args[0].exists():
-        if restored:
-            # The file that was double-clicked still opens, after the restored workspace (asking
-            # about unsaved changes there first).
-            app.run_command("file.open_path", str(scene_args[0]))
-        elif scene_args[0].suffix.lower() in SCENE_EXTS:
-            app.run_command("open_scene", str(scene_args[0]))
-        else:  # through File's open path so it lands in Recent and gets framed
-            app.run_command("file.open_path", str(scene_args[0]), False)
-    elif not restored:
+    if not _open_at_start(app, file_args, restored) and not restored:
         # The very first launch opens the Getting Started guide (once, ever); Help → Getting Started reopens it.
         onboarding = app.session.services.get("onboarding")
         if onboarding is not None:
@@ -171,6 +166,130 @@ def run(argv: list[str] | None = None) -> int:
     if not single_instance.wants_new_instance(argv):
         _listen_for_files(app)
     return QApplication.instance().exec()
+
+
+def _open_at_start(app: Any, args: list[str], restored: bool) -> bool:
+    """Open the files of the command line: the first board, then everything else onto a board.
+    ``restored``: the last session is open. False when there was nothing to open."""
+    boards, files = _sort_files(app, args)
+    board = boards[0] if boards and boards[0].exists() else None
+    opened: Any = True
+    if board is not None:
+        if restored:
+            # The file that was double-clicked still opens, after the restored workspace (asking
+            # about unsaved changes there first).
+            opened = app.run_command("file.open_path", str(board))
+        elif board.suffix.lower() in SCENE_EXTS:
+            opened = app.run_command("open_scene", str(board))
+        else:  # through File's open path so it lands in Recent and gets framed
+            opened = app.run_command("file.open_path", str(board), False)
+    if files and not opened:
+        _say_left_out(app, board)
+    elif files:
+        new_window = restored and board is None and app.session.services.require("file_imports").in_new_window
+        _add_files(app, files, new_window=new_window, after_board=restored or board is not None)
+    return board is not None or bool(files)
+
+
+def _sort_files(app: Any, args: list[str]) -> tuple[list[Path], list[str]]:
+    """(boards, absolute paths of what goes onto a board: files, folders and sequence patterns)."""
+    boards = [Path(a) for a in args if _openable(app, Path(a)) and not Path(a).is_dir()]
+    others = [os.path.abspath(a) for a in args if Path(a) not in boards]
+    imports = app.session.services.require("file_imports")
+    files = [p for p in others if imports.accepts(p)]
+    taken = set(files)
+    refused = [Path(p).name for p in others if p not in taken]
+    if refused:
+        app.set_status(f"pixelRef can't open {', '.join(refused[:3])}")
+    return boards, files
+
+
+def _say_left_out(app: Any, board: Path) -> None:
+    """The board was cancelled or failed: the files named with it don't belong on the one still open."""
+    app.set_status(f"{board.name} wasn't opened, so the other files weren't added")
+
+
+class _HandOvers:
+    """Files waiting to be opened, one step at a time and in order.
+
+    A hand-over can arrive while a dialog is up (the event loop runs in there): "save changes?" before
+    another board opens, say. Opening anything then would change the board the question is about, so
+    everything waits until no dialog is open and the step before it is done."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self.steps: deque[Callable[[], None]] = deque()
+        self.busy = False
+        self.scheduled = False
+
+    def add(self, step: Callable[[], None]) -> None:
+        """Do ``step`` after what is waiting already (now, if nothing is)."""
+        self.steps.append(step)
+        if not self.scheduled:
+            self._next()
+
+    def add_next(self, step: Callable[[], None]) -> None:
+        """Do ``step`` before anything else that waits, once the event loop has come round."""
+        self.steps.appendleft(step)
+        self._schedule(0)
+
+    def _schedule(self, ms: int) -> None:
+        if self.scheduled:
+            return
+        from PySide6.QtCore import QTimer
+
+        self.scheduled = True
+        QTimer.singleShot(ms, self._wake)
+
+    def _wake(self) -> None:
+        self.scheduled = False
+        self._next()
+
+    def _next(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        if self.app.closed:
+            self.steps.clear()
+        if self.busy or not self.steps:
+            return  # the running step looks at the queue when it is done
+        if QApplication.activeModalWidget() is not None:
+            self._schedule(MODAL_POLL_MS)
+            return
+        self.busy = True
+        try:
+            self.steps.popleft()()
+        finally:
+            self.busy = False
+            if self.steps:
+                self._schedule(0)
+
+
+def _hand_overs(app: Any) -> _HandOvers:
+    queue = getattr(app, "hand_overs", None)
+    if queue is None:
+        queue = app.hand_overs = _HandOvers(app)
+    return queue
+
+
+def _add_files(app: Any, files: list[str], new_window: bool, after_board: bool = False) -> None:
+    """Put files on the open board, or on an untitled one in a new window. ``after_board``: a board
+    was just opened; wait until its view is in place, since the files go to the view's centre."""
+    from ..builtins.file.panel import spawn_window
+    from ..builtins.file.workspace import is_child_window
+
+    if new_window and not is_child_window():
+        files = app.session.services.require("file_imports").for_new_window(files)
+        if not files:
+            return  # more frames of a sequence that has its window already
+        try:
+            spawn_window(*files)
+            return
+        except OSError as exc:
+            print(f"pixelRef: {exc}", file=sys.stderr)
+    if not after_board:
+        app.run_command("file.add_files", files)
+        return
+    _hand_overs(app).add_next(lambda: app.run_command("file.add_files", files))
 
 
 def _openable(app: Any, path: Path) -> bool:
@@ -184,8 +303,22 @@ def _forward_to_running(argv: list[str]) -> bool:
 
     if single_instance.wants_new_instance(argv) or any(a.startswith("--") for a in argv[1:]):
         return False
-    files = [a for a in argv[1:] if Path(a).suffix and Path(a).is_file()]
-    return single_instance.forward(files)
+    return single_instance.forward([a for a in argv[1:] if _worth_forwarding(a)])
+
+
+def _worth_forwarding(arg: str) -> bool:
+    """A file, a folder or a sequence pattern (shot.####.exr). What it holds is for the running
+    pixelRef to judge: no plugins are loaded here."""
+    path = Path(arg)
+    if not arg or path.is_dir():
+        return bool(arg)
+    if not path.suffix:
+        return False
+    if path.is_file():
+        return True
+    from ..builtins.sequence.seqscan import is_pattern
+
+    return is_pattern(arg) and path.parent.is_dir()
 
 
 def _listen_for_files(app: Any) -> None:
@@ -199,21 +332,34 @@ def _listen_for_files(app: Any) -> None:
 
 def open_forwarded(app: Any, paths: list[str]) -> None:
     """Files another launch handed over (a .pxRef double-clicked in Explorer while pixelRef runs).
-    The first one follows File → Open on Double-Click (this window, or a new one); any others open
-    in new windows. The window comes to the front either way."""
-    from ..builtins.file.panel import open_preference, spawn_window
-
-    files = [Path(p) for p in paths if Path(p).is_file() and _openable(app, Path(p))]
+    The first board follows File → Open on Double-Click (this window, or a new one); any others open
+    in new windows. Everything else goes together, onto the open board or one in a new window. The
+    window comes to the front either way, and an open dialog is answered first (see _HandOvers)."""
     _bring_to_front(app)
-    for index, path in enumerate(files):
-        if index == 0 and open_preference(app.settings) != "new":
-            app.run_command("file.open_path", str(path))
+    _hand_overs(app).add(lambda: _open_forwarded(app, paths))
+
+
+def _open_forwarded(app: Any, paths: list[str]) -> None:
+    from ..builtins.file.panel import spawn_window
+
+    boards, files = _sort_files(app, paths)
+    boards = [p for p in boards if p.is_file()]
+    opened: Any = True  # whether the board meant for this window is in it
+    new_window = app.session.services.require("file_imports").in_new_window
+    for index, path in enumerate(boards):
+        if index == 0 and not new_window:
+            opened = app.run_command("file.open_path", str(path))
             continue
         try:
             spawn_window(str(path))
         except OSError as exc:
-            app.run_command("file.open_path", str(path)) if index == 0 else None
+            if index == 0:
+                opened = app.run_command("file.open_path", str(path))
             print(f"pixelRef: {exc}", file=sys.stderr)
+    if files and not opened:
+        _say_left_out(app, boards[0])
+    elif files:
+        _add_files(app, files, new_window=new_window, after_board=bool(boards))
 
 
 def _bring_to_front(app: Any) -> None:

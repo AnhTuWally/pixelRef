@@ -1,4 +1,5 @@
-"""Windows integration: open ``.pxref`` files with pixelRef and add Start menu and desktop shortcuts.
+"""Windows integration: open ``.pxref`` files with pixelRef, list it under "Open with" for the media files
+a board can hold, and add Start menu and desktop shortcuts.
 
 Everything is written for the current user only (HKCU and the user's own Start menu and desktop
 folders), so no administrator rights are needed. The same code runs from the installer
@@ -25,6 +26,19 @@ PROG_ID_NAME = "pixelRef Board"
 APP_NAME = "pixelRef"
 EXE_NAME = "pixelRef.exe"
 SHORTCUT_NAME = "pixelRef.lnk"
+
+# The media types pixelRef is listed under "Open with" for (never as the default app). The plugins that
+# read them own the real lists; core can't import those, so tests/test_winshell.py keeps this one and
+# packaging/installer/pixelref.iss in step with them.
+MEDIA_PROG_ID = "pixelRef.Media"
+MEDIA_PROG_ID_NAME = "pixelRef Media"
+MEDIA_EXTS = (
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff",  # images
+    ".exr", ".hdr", ".pic", ".pfm", ".dpx", ".cin",                     # HDR images
+    ".mp4", ".mov", ".m4v", ".avi", ".mkv", ".webm", ".wmv",            # movies
+    ".obj", ".glb", ".gltf", ".stl", ".ply", ".abc",                    # 3D models
+    ".md", ".markdown",                                                 # Markdown
+)
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -125,6 +139,17 @@ def _get(path: str, name: str | None = None) -> str:
             return str(value)
     except OSError:
         return ""
+
+
+def _has_value(path: str, name: str) -> bool:
+    """Whether the value exists (the "Open with" entries are empty strings, which _get can't tell apart)."""
+    winreg = _winreg()
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as key:
+            winreg.QueryValueEx(key, name)
+            return True
+    except OSError:
+        return False
 
 
 def _delete_value(path: str, name: str) -> None:
@@ -310,38 +335,78 @@ def status(layout: Layout | None = None, exe: Path | None = None) -> Status:
                   owner_prog_id=_get(f"{layout.classes_key}\\{EXTENSION}"))
 
 
+def _write_prog_id(classes: str, prog_id: str, name: str, exe: Path) -> None:
+    key = f"{classes}\\{prog_id}"
+    _set(key, None, name)
+    _set(key, "FriendlyTypeName", name)
+    _set(f"{key}\\DefaultIcon", None, f'"{exe}",0')
+    _set(f"{key}\\shell", None, "open")
+    _set(f"{key}\\shell\\open", "FriendlyAppName", APP_NAME)
+    _set(f"{key}\\shell\\open\\command", None, open_command(exe))
+
+
+def _media_keys(classes: str, ext: str) -> tuple[tuple[str, str], tuple[str, str]]:
+    """The two (key, value name) entries that list pixelRef under "Open with" for ``ext``."""
+    return ((f"{classes}\\{ext}\\OpenWithProgids", MEDIA_PROG_ID),
+            (f"{classes}\\Applications\\{EXE_NAME}\\SupportedTypes", ext))
+
+
+def _register_media(classes: str, exe: Path) -> None:
+    """List pixelRef under "Open with" for MEDIA_EXTS. A type's default value (its default app) is
+    never written."""
+    _write_prog_id(classes, MEDIA_PROG_ID, MEDIA_PROG_ID_NAME, exe)
+    for ext in MEDIA_EXTS:
+        for key, name in _media_keys(classes, ext):
+            _set(key, name, "")
+
+
+def _media_registered(classes: str, exe: Path) -> bool:
+    command = _get(f"{classes}\\{MEDIA_PROG_ID}\\shell\\open\\command")
+    return (os.path.normcase(command) == os.path.normcase(open_command(exe))
+            and all(_has_value(key, name) for ext in MEDIA_EXTS for key, name in _media_keys(classes, ext)))
+
+
+def _unregister_media(classes: str) -> None:
+    """Remove our "Open with" values, then the keys that leaves empty. Other apps' entries stay."""
+    for ext in MEDIA_EXTS:
+        ext_key = f"{classes}\\{ext}"
+        progids = f"{ext_key}\\OpenWithProgids"
+        if not _has_value(progids, MEDIA_PROG_ID):
+            continue
+        _delete_value(progids, MEDIA_PROG_ID)
+        for key in (progids, ext_key):
+            if _is_empty(key):
+                _delete_tree(key)
+    _delete_tree(f"{classes}\\{MEDIA_PROG_ID}")
+
+
 def register(exe: Path, *, start_menu: bool = True, desktop: bool = False, layout: Layout | None = None,
              shortcut: ShortcutMaker = make_shortcut) -> Status:
-    """Make .pxref files open with ``exe`` and add the shortcuts asked for. Safe to repeat: it
-    rewrites everything for the new path and removes a desktop shortcut that's no longer wanted."""
+    """Make .pxref files open with ``exe``, list it under "Open with" for MEDIA_EXTS and add the
+    shortcuts asked for. Safe to repeat: it rewrites everything for the new path and removes a desktop
+    shortcut that's no longer wanted."""
     if not IS_WINDOWS:
         raise OSError("Windows integration is only available on Windows.")
     layout = layout or Layout()
     exe = Path(exe)
     classes = layout.classes_key
-    command = open_command(exe)
-    icon = f'"{exe}",0'
 
     _set(f"{classes}\\{EXTENSION}", None, PROG_ID)
     _set(f"{classes}\\{EXTENSION}", "Content Type", "application/x-pixelref")
     _set(f"{classes}\\{EXTENSION}", "PerceivedType", "document")
     _set(f"{classes}\\{EXTENSION}\\OpenWithProgids", PROG_ID, "")
 
-    _set(f"{classes}\\{PROG_ID}", None, PROG_ID_NAME)
-    _set(f"{classes}\\{PROG_ID}", "FriendlyTypeName", PROG_ID_NAME)
-    _set(f"{classes}\\{PROG_ID}\\DefaultIcon", None, icon)
-    _set(f"{classes}\\{PROG_ID}\\shell", None, "open")
-    _set(f"{classes}\\{PROG_ID}\\shell\\open", "FriendlyAppName", APP_NAME)
-    _set(f"{classes}\\{PROG_ID}\\shell\\open\\command", None, command)
+    _write_prog_id(classes, PROG_ID, PROG_ID_NAME, exe)
 
     app_key = f"{classes}\\Applications\\{EXE_NAME}"
     _set(app_key, "FriendlyAppName", APP_NAME)
-    _set(f"{app_key}\\DefaultIcon", None, icon)
+    _set(f"{app_key}\\DefaultIcon", None, f'"{exe}",0')
     _set(f"{app_key}\\SupportedTypes", EXTENSION, "")
-    _set(f"{app_key}\\shell\\open\\command", None, command)
+    _set(f"{app_key}\\shell\\open\\command", None, open_command(exe))
 
-    # Record first, so that a failed shortcut still leaves something unregister() can clean up.
+    # Record first, so that a failure below still leaves something unregister() can clean up.
     _set(layout.state_key, "Exe", str(exe))
+    _register_media(classes, exe)
     errors: list[str] = []
     for wanted, folder, flag in ((start_menu, layout.start_menu_dir, "StartMenu"),
                                  (desktop, layout.desktop_dir, "Desktop")):
@@ -380,6 +445,7 @@ def unregister(layout: Layout | None = None) -> Status:
     if _get(ext_key) == PROG_ID:
         _delete_tree(ext_key)
     _delete_tree(f"{classes}\\{PROG_ID}")
+    _unregister_media(classes)
     _delete_tree(f"{classes}\\Applications\\{EXE_NAME}")
     _delete_tree(layout.state_key)
     if layout.notify:
@@ -390,14 +456,24 @@ def unregister(layout: Layout | None = None) -> Status:
 def refresh_if_moved(exe: Path | None = None, layout: Layout | None = None,
                      shortcut: ShortcutMaker = make_shortcut) -> bool:
     """When this copy was registered from another folder (it was moved, or the zip was unpacked
-    somewhere new), point everything at the running exe. Returns True when something was rewritten.
+    somewhere new), point everything at the running exe. When this copy is the registered one but lacks
+    some of the "Open with" entries (it was set up by an older version and updated in place), add those
+    and leave the shortcuts alone. Returns True when something was rewritten.
     Never raises: it runs at every start."""
     try:
         exe = exe or current_exe()
         if exe is None or not IS_WINDOWS:
             return False
         state = status(layout, exe)
-        if not state.registered or state.current or Path(state.exe).is_file():
+        if state.current:
+            layout = layout or Layout()
+            if _media_registered(layout.classes_key, exe):
+                return False
+            _register_media(layout.classes_key, exe)
+            if layout.notify:
+                _notify_assoc_changed()
+            return True
+        if not state.registered or Path(state.exe).is_file():
             # Not ours to change: another copy that still exists keeps its registration.
             return False
         register(exe, start_menu=state.start_menu, desktop=state.desktop, layout=layout, shortcut=shortcut)

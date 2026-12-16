@@ -403,6 +403,7 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
+| `file.add_files(paths: list[str])` |  |  | Add files, folders and sequence patterns to the open board, as one undo step. |
 | `file.check_external()` |  |  | Look at the open file on disk now; returns "changed", "missing" or None. |
 | `file.clear_color(path: str \| None = None)` |  |  | Remove a file's colour label (default: the current file). |
 | `file.clear_recent()` |  |  | Forget the recent files list. |

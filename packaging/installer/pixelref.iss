@@ -79,6 +79,105 @@ Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\DefaultIcon"; Va
 Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".pxref"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\pixelRef.exe"" ""%1"""
 
+; "Open with" for the media types a board can hold: MEDIA_EXTS in winshell.py (a test compares the two).
+; The types' default values are never written, so nobody's default app changes. Uninstalling undoes these
+; lines last to first: our value and the OpenWithProgids key go before the (then maybe empty) type's key.
+Root: HKCU; Subkey: "Software\Classes\pixelRef.Media"; ValueType: string; ValueName: ""; ValueData: "pixelRef Media"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\pixelRef.Media"; ValueType: string; ValueName: "FriendlyTypeName"; ValueData: "pixelRef Media"
+Root: HKCU; Subkey: "Software\Classes\pixelRef.Media\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\pixelRef.exe"",0"
+Root: HKCU; Subkey: "Software\Classes\pixelRef.Media\shell"; ValueType: string; ValueName: ""; ValueData: "open"
+Root: HKCU; Subkey: "Software\Classes\pixelRef.Media\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "pixelRef"
+Root: HKCU; Subkey: "Software\Classes\pixelRef.Media\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\pixelRef.exe"" ""%1"""
+
+Root: HKCU; Subkey: "Software\Classes\.png"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.png\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.jpg"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.jpg\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.jpeg"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.jpeg\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.webp"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.webp\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.gif"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.gif\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.bmp"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.bmp\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.tif"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.tif\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.tiff"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.tiff\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.exr"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.exr\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.hdr"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.hdr\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.pic"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.pic\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.pfm"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.pfm\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.dpx"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.dpx\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.cin"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.cin\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mp4"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mp4\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mov"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mov\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m4v"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.m4v\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.avi"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.avi\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mkv"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.mkv\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.webm"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.webm\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.wmv"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.wmv\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.obj"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.obj\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.glb"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.glb\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.gltf"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.gltf\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.stl"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.stl\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.ply"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.ply\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.abc"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.abc\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.md"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.markdown"; ValueType: none; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "pixelRef.Media"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".png"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".jpg"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".jpeg"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".webp"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".gif"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".bmp"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".tif"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".tiff"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".exr"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".hdr"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".pic"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".pfm"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".dpx"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".cin"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".mp4"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".mov"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".m4v"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".avi"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".mkv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".webm"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".wmv"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".obj"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".glb"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".gltf"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".stl"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".ply"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".abc"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\Applications\pixelRef.exe\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""
+
 ; Sync state with Help -> Windows Integration... and winshell.refresh_if_moved()
 Root: HKCU; Subkey: "Software\pixelRef\ShellIntegration"; ValueType: string; ValueName: "Exe"; ValueData: "{app}\pixelRef.exe"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\pixelRef\ShellIntegration"; ValueType: string; ValueName: "StartMenu"; ValueData: "1"

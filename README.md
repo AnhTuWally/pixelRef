@@ -38,7 +38,9 @@ can replace or extend.
 - **`pixelRef-v<version>-windows-x64-setup.exe`** installs pixelRef for your
   user (no administrator rights). `.pxRef` files then open with it when
   double-clicked, and it is in the Start menu, so you can search for it. To pin
-  it, right-click it in Start → Pin to taskbar.
+  it, right-click it in Start → Pin to taskbar. Images, movies, 3D models and
+  Markdown files get pixelRef under right-click → *Open with*; their default
+  apps stay as they are.
 - **`pixelRef-v<version>-windows-x64.zip`**: unzip it anywhere and run
   `pixelRef.exe`. The first launch offers the same setup, once. Until it is
   set up, a small link on the empty board offers it again, and you can hide
@@ -52,10 +54,14 @@ Help → Windows Integration… changes or removes this setup later.
 pip install -r requirements.txt          # PySide6
 python -m pixelref                       # the desktop app
 python -m pixelref board.pxref           # open a scene
+python -m pixelref photo.png clip.mov    # put files on a board (see the user guide)
 ```
 
 New scenes are saved to `Documents/pixelRef/boards` by default, and the *Files* tab
 on the right panel bar switches between the boards open in the window.
+
+Everything a board can hold opens this way: see
+[Opening files with pixelRef](docs/user-guide.md#opening-files-with-pixelref).
 
 To build a standalone executable instead, see [Standalone build](#standalone-build).
 pixelRef tells you when a newer version exists: see [Updates](#updates).

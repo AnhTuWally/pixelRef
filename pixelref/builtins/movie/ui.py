@@ -15,7 +15,7 @@ from typing import Any
 from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QFileDialog
 
-from pixelref.plugin_api.contracts import IngestHandler, PaletteButton
+from pixelref.plugin_api.contracts import FileImporter, IngestHandler, PaletteButton
 from pixelref.plugin_api.web import web_urls
 
 from . import SUPPORTED_MOVIE_EXTS, is_movie_url
@@ -110,6 +110,7 @@ def activate_movie_ui(ui: Any) -> None:
     # Checked before image.remote (order 50) claims every drag as a download attempt.
     movie_handler = IngestHandler("movie.files", 15, lambda m: bool(m.hasUrls()), describe_files, ingest_files)
     ui.contribute("ingest.handlers", movie_handler, order=movie_handler.order)
+    ui.contribute("file.importers", FileImporter("movie", lambda: SUPPORTED_MOVIE_EXTS))
 
     # Web links straight to a video file stream from the web (nothing is downloaded).
     def movie_urls(mime: Any) -> list[str]:

@@ -441,7 +441,10 @@ adjusted by its handles without leaving the tool.
   `Ctrl+Alt+C` flattens the selection (or the whole board) and copies it to
   the clipboard as an image instead. `Ctrl+Shift+E` copies the original image
   files into a folder.
-- Commands: `file.open_path(path, confirm=False)`, `file.save_to(path)`,
+- Images, movies, sequences, 3D models and Markdown files given on the command
+  line or through Windows' *Open with* are added to a board, never replacing one:
+  see [Opening files with pixelRef](user-guide.md#opening-files-with-pixelref).
+- Commands: `file.open_path(path, confirm=False)`, `file.add_files(paths)`, `file.save_to(path)`,
   `save_scene`, `open_scene`, `import_scene`, `export.render(path, nodes)`,
   `export.copy_image(nodes)`, `export.originals(folder)`.
 
@@ -1011,6 +1014,7 @@ be called more than once, so keep state in a service, not in the widget.
 | Point | Contribute | Use it to |
 | --- | --- | --- |
 | `ingest.handlers` | `IngestHandler(name, order, accepts(mime), describe(mime), ingest(view, pos, mime))` | turn drops and pastes into nodes (for example, URLs or a new file type) |
+| `file.importers` | `FileImporter(name, extensions)`; `extensions` is a callable returning a set of suffixes | let files of your types be opened onto a board (command line, *Open with*, `file.add_files`); an ingest handler then adds them |
 | `clipboard.exporters` | `fn(names, QMimeData)` | add clipboard formats when copying |
 | `canvas.item_hooks` | `fn(item, node)` | add paint filters that change how any node is drawn |
 | `gizmo.handles` | a handle provider for one type | add handles of its own to a type (see `rect/ui.py`) |

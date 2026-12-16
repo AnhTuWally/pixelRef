@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from pixelref.plugin_api import differs
 from pixelref.plugin_api.contracts import (
-    IngestHandler, InspectorRows, InspectorSection, PaletteButton, QuickSection, SelectionInfo,
+    FileImporter, IngestHandler, InspectorRows, InspectorSection, PaletteButton, QuickSection, SelectionInfo,
 )
 from pixelref.plugin_api.ui import CanvasView, HANDLED, InputHandler, KeyEvent, PointerEvent, WheelEvent, icon, theme
 from pixelref.plugin_api.ui import widgets as w
@@ -959,6 +959,7 @@ def activate_model3d_ui(ui: Any) -> None:
 
     model_handler = IngestHandler("model3d.files", 16, lambda m: bool(m.hasUrls()), describe_files, ingest_files)
     ui.contribute("ingest.handlers", model_handler, order=model_handler.order)
+    ui.contribute("file.importers", FileImporter("model3d", lambda: SUPPORTED_MODEL_EXTS))
 
     # ---- UI Dialogs, Commands & Actions ---------------------------------------------------------
 

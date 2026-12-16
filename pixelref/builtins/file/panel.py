@@ -49,15 +49,17 @@ def set_open_preference(settings: Any, value: str) -> str:
     return value
 
 
-def spawn_window(path: str) -> bool:
-    """Open ``path`` in a new pixelRef process (a separate top-level window)."""
+def spawn_window(*paths: str) -> bool:
+    """Open ``paths`` in one new pixelRef process (a separate top-level window)."""
     kwargs: dict[str, Any] = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         # The new window never owns the saved workspace: only the first window does.
         env = {**os.environ, CHILD_ENV: "1"}
-        subprocess.Popen([sys.executable, "-m", "pixelref", str(path)], env=env, **kwargs)
+        # The standalone executable is pixelRef itself: to it these would be two more files to open.
+        module = [] if getattr(sys, "frozen", False) else ["-m", "pixelref"]
+        subprocess.Popen([sys.executable, *module, *map(str, paths)], env=env, **kwargs)
     except OSError as exc:
         raise OSError(f"Could not start pixelRef: {exc}") from exc
     return True

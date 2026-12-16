@@ -4,6 +4,16 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Open any supported file with pixelRef**: `pixelRef photo.png`, `pixelRef clip.mov` or `pixelRef shot.1001.exr` puts the file on a board, for images, HDR images, image sequences, movies, 3D models and Markdown. The command line also takes several files, a folder, or a sequence pattern (`shot.####.exr`, `shot.%04d.exr`). If pixelRef is already running, the files are added to the open board, or go to a new window, following *File ▸ Preferences ▸ File Opening*. One frame of an EXR or DPX sequence opens the whole sequence; one numbered PNG or JPEG opens as a still and offers the sequence.
+- **Windows: pixelRef is listed under *Open with*** for all of these types, without becoming their default app. Copies already set up in Windows get the entries by themselves after an update; *Help ▸ Windows Integration… ▸ Remove* takes them out again.
+- **Plugins**: the `file.importers` extension point (`FileImporter`) says which file types a plugin can put on a board, and the command `file.add_files(paths)` adds files the same way from a script.
+
+### Fixed
+
+- **File Opening ▸ New Window** was ignored for files opened from Explorer while pixelRef was running: they always opened in the current window. It now applies to them, boards as well.
+
 ## [1.7.6] - 2026-12-16
 
 ### Added

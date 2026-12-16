@@ -174,13 +174,15 @@ class RecoveryService:
 
     # ---- Autosave of the current board --------------------------------------------------------
 
-    def autosave(self, background: bool = False, extra_meta: dict[str, Any] | None = None) -> bool:
+    def autosave(self, background: bool = False, extra_meta: dict[str, Any] | None = None,
+                 force: bool = False) -> bool:
         """Write a recovery copy of unsaved work (images included). With ``background``
-        the file is written on a worker thread and True means the write has started."""
+        the file is written on a worker thread and True means the write has started.
+        ``force`` (closing) writes a board without unsaved work too."""
         session = self.session
-        if not session.unsaved or session.revision == self.autosaved_revision:
+        if not force and (not session.unsaved or session.revision == self.autosaved_revision):
             return False
-        if self.ui.canvas.interacting or session.context.get("editing.text"):
+        if not force and (self.ui.canvas.interacting or session.context.get("editing.text")):
             return False  # mid-drag or typing: try again next tick
         if self._writing is not None:
             return False  # the previous autosave is still being written
@@ -533,12 +535,17 @@ class RecoveryService:
             self.current_snapshot = info["key"]
         else:
             self.owns_recovery = True  # removed once the restored work is saved
-        self.session.mark_unsaved()
+        untouched = bool(info.get("untouched"))
+        if untouched:  # only opened files (see _suspend_untouched): still nothing to save
+            self.session.revision = self.session.saved_revision = 0
+        else:
+            self.session.mark_unsaved()
         files = self.session.services.get("files")
         if files is not None and original:
             files.register_open(original)
         QTimer.singleShot(0, lambda: self.ui.app.run_command("navigation.frame_all"))
-        self.ui.toast(f"Restored unsaved work from {info.get('saved_at', 'the last session')}")
+        what = "the board" if untouched else "unsaved work"
+        self.ui.toast(f"Restored {what} from {info.get('saved_at', 'the last session')}")
         return True
 
     def _restore_many(self, infos: list[dict[str, Any]]) -> bool:
@@ -624,12 +631,28 @@ class RecoveryService:
             self.clear()
             self.ui.settings.remove(RESUME_STATE_SETTING)
             return
+        if not session.unsaved:
+            self._suspend_untouched()
+            return
         if session.scene_path is None:
             self._embed_thumbnail()
         self.autosaved_revision = -1  # force a fresh write now even if the revision hasn't moved
         self.autosave(background=False, extra_meta={"clean": True})
         path = str(session.scene_path) if session.scene_path else None
         self.ui.settings.set_json(RESUME_STATE_SETTING, {"path": path})
+
+    def _suspend_untouched(self) -> None:
+        """``suspend`` for an Untitled board made only by opening files: nothing is unsaved and no
+        file has it, so it is written as a draft. A window that doesn't own the workspace (New
+        Window) leaves what the owner remembers for the next launch alone."""
+        files = self.session.services.get("files")
+        if files is None or not files.workspace_owner():
+            return
+        self._embed_thumbnail()
+        if self.autosave(extra_meta={"clean": True, "untouched": True}, force=True):
+            self.ui.settings.set_json(RESUME_STATE_SETTING, {"path": None})
+        else:  # nothing to come back to: don't point the next launch at it
+            self.ui.settings.remove(RESUME_STATE_SETTING)
 
     def _embed_thumbnail(self) -> None:
         """A picture of the board for the start panel's Untitled resume card."""
@@ -1794,3 +1817,7 @@ def activate_ui(ui: Any) -> None:
     from .panel import activate_files_panel_ui
 
     activate_files_panel_ui(ui)
+
+    from .importing import activate_file_imports
+
+    activate_file_imports(ui)

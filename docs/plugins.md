@@ -645,6 +645,7 @@ Extension points declared by the built-ins (contribution types are in
 | `canvas_background.rows` | canvas_background | `CanvasRow(key, label, order, build)`: a labelled setting in the Canvas panel; `build(parent)` returns a widget with `refresh()` |
 | `quick_edit.sections` | quick_edit | `QuickSection(key, title, order, applies(names), build(parent))`: controls in the canvas quick editor bar, before the fields; the widget has `refresh(names)` and keeps a fixed size (playback's transport is one) |
 | `ingest.handlers` | clipboard | `IngestHandler(name, order, accepts(mime), describe(mime), ingest(view, pos, mime))` |
+| `file.importers` | file | `FileImporter(name, extensions)`: file types that can be opened onto a board from the command line, Windows' *Open with* or `file.add_files(paths)`. `extensions` is a callable returning a set of suffixes (`{".png", ".exr"}`), so it can change while pixelRef runs. The files themselves go through `ingest.handlers`, so contribute a handler that accepts them too |
 | `clipboard.exporters` | clipboard | `fn(names, QMimeData)` adding formats when copying |
 | `palette.buttons` | tool_palette | `PaletteButton(key, label, icon, order)` in the Tools view's Add row |
 | `stroke.styles` | brush | `StrokeStyle(...)`: which Stroke-section controls a type has |
