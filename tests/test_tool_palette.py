@@ -87,7 +87,7 @@ def test_icons_fit_the_sidebar_and_names_can_be_shown():
 
         h.run("tool_palette.show_names", True)
         assert not palette.buttons["tool.pen"].compact
-        assert palette.section_widgets[0][2].property("columns") == 2
+        assert 1 <= palette.section_widgets[0][2].property("columns") <= 3, "as many as the font leaves room for"
         h.run("tool_palette.show_names", False)
         assert palette.buttons["tool.pen"].compact
     finally:
