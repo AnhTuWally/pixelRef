@@ -44,7 +44,7 @@ jobs:
             libxcb xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
             libwayland-client libwayland-cursor libwayland-egl libwayland-server \
             dbus-libs fontconfig freetype glib2 nss nspr alsa-lib pulseaudio-libs pulseaudio-libs-glib2 \
-            cups-libs krb5-libs dejavu-sans-fonts
+            cups-libs krb5-libs libva dejavu-sans-fonts
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

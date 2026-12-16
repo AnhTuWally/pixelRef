@@ -104,6 +104,15 @@ if HELPER.is_dir() and sys.platform != "linux":
     datas += [(str(path), str(Path("updater") / path.relative_to(HELPER).parent))
               for path in sorted(HELPER.rglob("*")) if path.is_file()]
 
+# Linux: libva for systems without it; packaging/launcher.py loads it only there.
+if sys.platform == "linux":
+    for name in ("libva.so.2", "libva-drm.so.2"):
+        found = [Path(folder) / name for folder in ("/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib")
+                 if (Path(folder) / name).is_file()]
+        if not found:
+            raise SystemExit(f"{name} is missing: install libva (on Debian and Ubuntu, libva2 and libva-drm2)")
+        datas.append((str(found[0]), "fallback"))
+
 a = Analysis(  # noqa: F821
     [str(ROOT / "packaging" / "launcher.py")],
     pathex=[str(ROOT)],
@@ -134,7 +143,7 @@ DROP_BINARIES = ("opengl32sw", "qt6pdf", "qt6virtualkeyboard", "qtvirtualkeyboar
 SYSTEM_LIBS = tuple(name + ".so" for name in (
     "libstdc++", "libgcc_s", "libgl", "libegl", "libglx", "libgldispatch", "libopengl", "libglapi", "libgbm",
     "libdrm", "libx11", "libx11-xcb", "libxcb", "libxcb-dri2", "libxcb-dri3", "libwayland-client", "libasound",
-    "libfontconfig", "libfreetype", "libexpat", "libz",
+    "libfontconfig", "libfreetype", "libexpat", "libz", "libva", "libva-drm", "libva-x11",
 ))
 if sys.platform == "linux":
     DROP_BINARIES += SYSTEM_LIBS + ("libqt6pdf", "libqt6virtualkeyboard", "libqtvirtualkeyboardplugin", "libqpdf")
@@ -146,6 +155,8 @@ def is_qt_debug_file(entry) -> bool:
 
 
 def wanted_binary(entry) -> bool:
+    if entry[0].startswith("fallback/"):
+        return True
     name = Path(entry[0]).name.lower()
     return not name.startswith(DROP_BINARIES) and not is_qt_debug_file(entry)
 

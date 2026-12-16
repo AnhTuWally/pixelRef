@@ -190,12 +190,15 @@ python packaging/build_exe.py --smoke-only FILE                # test a finished
 - **Some libraries are left out on purpose** (`SYSTEM_LIBS` in `pixelref.spec`): the C++ runtime, OpenGL, X11,
   Wayland, ALSA, fontconfig and a few more. The user's graphics driver uses them too, and our older copies could
   stop it from loading. Every desktop has them. On a bare system, install what the workflow's `setup` lines list.
+- **libva is in `_internal/fallback/`**, used only on systems without their own: Qt's video library can't load
+  without it, and the system's copy is the one that fits the graphics driver (`packaging/launcher.py`).
 - **No `release-inventory.json` and no update helper.** Linux copies announce a new version and open the release
   page; they don't install it.
 - **An AppImage's folder is different at every start**, so anything that has to find pixelRef again uses
   `core.paths.launch_executable()`, which is the `.AppImage` file there.
 - **Programs pixelRef opens** (browser, file manager) don't inherit its library and Qt plugin paths
-  (`core.paths.release_child_environment()`).
+  (`core.paths.release_child_environment()`). Qt WebEngine's own process does need them:
+  `packaging/linux/webengine-process.sh` takes its place and starts it with them.
 - **`packaging/linux/`** has the menu entry, the `.pxref` file type, `AppRun` and `install-desktop.sh`.
 
 The workflow then runs the finished files on Ubuntu 22.04 and 24.04, Rocky 9, Debian 12, Fedora and Arch, on a

@@ -77,6 +77,18 @@ def build() -> None:
         subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                         "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build" / work),
                         str(ROOT / "packaging" / spec)], check=True, cwd=ROOT)
+    if LINUX:
+        wrap_webengine_process()
+
+
+def wrap_webengine_process() -> None:
+    """Linux: put packaging/linux/webengine-process.sh in the place of Qt WebEngine's program."""
+    program = DIST / "_internal" / "PySide6" / "Qt" / "libexec" / "QtWebEngineProcess"
+    if not program.is_file():
+        raise SystemExit(f"FAILED: {program} is missing")
+    program.rename(program.with_name("QtWebEngineProcess.bin"))
+    shutil.copy(ROOT / "packaging" / "linux" / "webengine-process.sh", program)
+    program.chmod(0o755)
 
 
 def app_version() -> str:
@@ -351,6 +363,9 @@ def smoke_test(folder: Path = DIST, appimage: Path | None = None) -> None:
                                 encoding="utf-8", errors="replace", timeout=600)
         if result.returncode != 0:
             raise SystemExit(f"FAILED: pixelref-cli {' '.join(args)}\n{result.stdout}\n{result.stderr}")
+        # pixelRef starts without a plugin that can't load, so that alone doesn't end in an error.
+        if "failed to activate" in result.stderr + result.stdout:
+            raise SystemExit(f"FAILED: a built-in plugin doesn't load\n{result.stdout}\n{result.stderr}")
         return result.stdout
 
     print("1/6 bundled pip:", run("--run-pip", "--version").strip())
