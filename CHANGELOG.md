@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-17
+
 ### Added
 
 - **Linux downloads**: an AppImage (one file, nothing to install) and a `.tar.gz` (for shared drives and portable mode), for Ubuntu 22.04, Debian 12, Rocky/RHEL 9 and newer, Fedora and Arch. `linux/install-desktop.sh` in the `.tar.gz` adds pixelRef to the applications menu and opens `.pxref` boards with it. The downloads come with signed checksums (`SHA256SUMS-linux`).
