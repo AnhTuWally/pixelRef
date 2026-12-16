@@ -239,6 +239,7 @@ class ToolPalette(QWidget):
                 trailing_layout.addWidget(self.labels_btn)
             header = w.section_header(box, section.title, trailing)
             header.layout().setContentsMargins(2, 4, 0, 0)
+            header.setFixedHeight(20)  # naming a button never moves what is below (its font may be taller)
             header.setContextMenuPolicy(Qt.CustomContextMenu)
             header.customContextMenuRequested.connect(lambda _pos, sid=section.id: self.show_menu(None, sid))
             box_layout.addWidget(header)

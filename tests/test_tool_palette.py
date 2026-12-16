@@ -73,6 +73,8 @@ def test_icons_fit_the_sidebar_and_names_can_be_shown():
         assert palette.hints["add"].text().startswith("Sub-canvas"), "named at once, in its section's header"
         APP.sendEvent(button, QEvent(QEvent.Leave))
         assert palette.hints["add"].text() == ""
+        assert all(hint.parentWidget().parentWidget().minimumHeight() == 20 for hint in palette.hints.values()), \
+            "a header's height doesn't depend on the name it shows"
 
         h.run("tools.set", "rect")
         for _ in range(5):
@@ -81,7 +83,7 @@ def test_icons_fit_the_sidebar_and_names_can_be_shown():
         h.run("tools.set", "select")
         for _ in range(5):
             APP.processEvents()
-        assert section.height() == small
+        assert section.height() == small, "back to its own height once the options are gone"
 
         h.run("tool_palette.show_names", True)
         assert not palette.buttons["tool.pen"].compact

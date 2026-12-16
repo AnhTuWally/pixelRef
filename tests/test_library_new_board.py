@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
 from datetime import datetime
 from unittest import mock
 
@@ -174,7 +175,8 @@ def test_the_panel_makes_a_board_in_the_selected_bin_and_shows_it():
         (board,) = api.store.boards()
         assert api.store.bins_of(board["id"]) == [art] and panel.selected_board_ids() == [board["id"]]
         assert api.is_own(h.session.scene_path) and not h.session.unsaved
-        assert str(h.session.scene_path) in h.service("files").recent_files()
+        # Resolved, as the list is: Windows may give the temp folder by its short name (RUNNER~1).
+        assert str(Path(h.session.scene_path).resolve()) in h.service("files").recent_files()
 
         _action(panel.build_menu([]), "New Board").trigger()
         settle()
