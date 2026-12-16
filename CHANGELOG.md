@@ -4,6 +4,11 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Magnifier**: the Output no longer stays empty until it is brought to the front (it missed the images drawn before it in the same pass), and deleting an Input or Output no longer crashes the app. Images in the lens now load at the resolution the magnification needs, *Crisp pixel* samples scaled-down images at their real pixels, an Output whose Input was deleted shows *No linked Input* at once, and several Outputs overlapping one Input no longer repaint without end. An Input stacked behind other items shows its outline through them and can be clicked, dragged and right-clicked by it (Select tool). Dragging a resize handle of an Input or Output resizes both and keeps the magnification (it scaled only the dragged frame).
+- **Esc while dragging a resize handle** now restores the size too, for every item that resizes (rectangles, Magnifier…), and leaves no undo step.
+
 ## [1.7.5] - 2026-12-16
 
 ### Added

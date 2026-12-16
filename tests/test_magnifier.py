@@ -245,3 +245,212 @@ def test_magnifier_ui_live_capture_pixel_accuracy_overlap_and_export():
         assert pdf_out.is_file() and pdf_out.read_bytes().startswith(b"%PDF")
     finally:
         h.close()
+
+
+def _view_color_at(h, x: float, y: float, output: str) -> QColor:
+    """The color a render of the canvas view (what tiles use) gives at a scene point."""
+    view = h.app.view
+    view.grab_clean()  # settles pending repaints, which take another path and would fill the cache
+    h.item(output)._cache_image = None
+    p = view.to_viewport(QPointF(x, y))
+    return view.grab_clean().pixelColor(round(p.x()), round(p.y()))
+
+
+def test_output_painted_by_the_view_shows_the_image_under_the_input():
+    """Region lookups made while Qt paints skip items drawn earlier in the pass: the lens stayed empty."""
+    png = _make_split_png(tmp_dir() / "split.png", 200, 100)
+    h = make()
+    try:
+        h.session.services.require("images").create_from_path(png, 0.0, 0.0, centered=True)
+        pair = h.run("magnifier.create", -70.0, -20.0, 40.0, 40.0, 3.0, "rect", "callout", "smooth", [130.0, -60.0])
+        h.refresh()
+        for mode in ("smooth", "pixel"):
+            h.run("magnifier.set_attrs", {"sampling": mode}, [pair["output"]])
+            h.refresh()
+            c = _view_color_at(h, 190.0, 0.0, pair["output"])
+            assert c.red() > 180 and c.blue() < 60, f"{mode}: expected the red half, got {c.getRgb()}"
+    finally:
+        h.close()
+
+
+def test_outputs_overlapping_their_input_settle():
+    """Two Outputs over one Input took each other's repaints for changes and refreshed forever."""
+    from PySide6.QtTest import QTest
+
+    h = make()
+    try:
+        pair = h.run("magnifier.create", 0.0, 0.0, 40.0, 40.0, 3.0, "rect", "callout", "smooth", [10.0, 10.0])
+        second = h.run("create_node", OUTPUT_TYPE, "Second", translate=[-20.0, -20.0], size=[120.0, 120.0],
+                       input_ref=h.session.scene.get_node(pair["input"]).id)
+        h.refresh()
+        QTest.qWait(50)
+        before = [h.item(n)._capture_dirty_rev for n in (pair["output"], second)]
+        for _ in range(5):
+            h.app.view.grab_clean()
+            QTest.qWait(10)
+        assert [h.item(n)._capture_dirty_rev for n in (pair["output"], second)] == before
+    finally:
+        h.close()
+
+
+def test_connector_bounds_only_change_when_qt_is_told():
+    """Bounds changing without prepareGeometryChange() leave a dangling pointer in Qt's item index."""
+    from pixelref.builtins.magnifier.ui import _MagnifierConnectorItem
+
+    h = make()
+    try:
+        pair = h.run("magnifier.create", 1500.0, 900.0, 120.0, 120.0, 3.0)
+        h.refresh()
+        items = h.app.canvas.items
+        conn = next(i for i in h.app.canvas.scene.items() if isinstance(i, _MagnifierConnectorItem))
+        filed = conn.boundingRect()
+        assert not filed.isNull()
+        for partner in pair.values():
+            removed = items.pop(partner)  # what a refresh does before anyone is notified
+            assert conn.boundingRect() == filed
+            items[partner] = removed
+    finally:
+        h.close()
+
+
+def test_moving_then_deleting_a_partner_on_a_busy_board_does_not_crash():
+    import gc
+
+    from harness import make_png
+
+    small = make_png("magnifier_small.png", 60, 60)
+    h = make()
+    try:
+        images = h.session.services.require("images")
+        for i in range(400):  # enough items for Qt to split its index into cells
+            images.create_from_path(small, -3000.0 + (i % 28) * 250, -2800.0 + (i // 28) * 240, centered=True)
+        pair = h.run("magnifier.create", 1500.0, 900.0, 120.0, 120.0, 3.0)
+        h.refresh()
+        canvas = h.app.canvas
+
+        def look_everywhere() -> None:
+            for x in range(-3000, 4000, 200):
+                for y in range(-3000, 4000, 200):
+                    canvas.scene.items(QRectF(x, y, 5, 5))
+
+        for partner in ("output", "input"):
+            for step in range(3):
+                look_everywhere()
+                item = h.item(pair[partner])
+                canvas.begin_interaction()
+                item.set_local_transform(QTransform.fromTranslate(-2500 + step * 1700, -2000 + step * 900))
+                canvas.mark_dirty(item)
+                canvas.end_interaction("Move")
+                canvas.refresh()
+            look_everywhere()
+            h.session.selection.set([pair[partner]])
+            h.run("delete_selected")
+            h.refresh()
+            gc.collect()
+            look_everywhere()
+            h.run("undo")
+            h.refresh()
+            look_everywhere()
+            assert h.item(pair["output"]).linked_input_item() is h.item(pair["input"])
+    finally:
+        h.close()
+
+
+def test_input_behind_an_image_is_picked_and_moved_by_its_outline():
+    h = make()
+    try:
+        h.add_image("cover", -200.0, -150.0, 400, 300)
+        pair = h.run("magnifier.create", -50.0, -50.0, 100.0, 100.0, 3.0, "rect", "callout", "smooth", [400.0, -150.0])
+        inp = pair["input"]
+        h.run("reorder", [inp], "back")
+        h.refresh()
+        h.select([])
+        edge, inside = h.vp(-50.0, -25.0), h.vp(10.0, 10.0)
+        assert h.view.top_item_at(edge) is h.item("cover")
+        assert h.view.node_item_at(edge) is h.item(inp)
+
+        # The outline shows through the image on screen, and is not part of the clean render
+        assert h.grab() != h.grab(clean=True)
+
+        h.click(edge)
+        assert h.sel() == [inp]
+        h.click(inside)
+        assert h.sel() == ["cover"], "inside the outline the image on top is picked"
+
+        # A drag by the outline moves only the Input, in one undo step
+        cover_at = list(h.attr("cover", "translate"))
+        h.select([])
+        h.drag(edge, h.vp(-10.0, -5.0))
+        assert h.sel() == [inp]
+        assert approx(h.attr(inp, "translate")[0], -10.0, 1.5) and approx(h.attr(inp, "translate")[1], -30.0, 1.5)
+        assert h.attr("cover", "translate") == cover_at
+        h.undo()
+        assert h.attr(inp, "translate") == [-50.0, -50.0]
+
+        # A move of a multi-selection started on the outline takes everything along
+        h.select([inp, "cover"])
+        h.drag(edge, h.vp(-10.0, -5.0))
+        assert approx(h.attr("cover", "translate")[0], cover_at[0] + 40.0, 1.5)
+        h.undo()
+
+        # Locked Inputs, Inputs in the open and drawing tools pick as before
+        h.select([])
+        h.set_tool("pen")
+        assert h.view.node_item_at(edge) is h.item("cover")
+        h.set_tool("select")
+        h.run("set_attrs", inp, {"locked": 1})
+        h.refresh()
+        assert h.view.node_item_at(edge) is h.item("cover")
+        h.run("set_attrs", inp, {"locked": 0})
+        h.run("reorder", [inp], "front")
+        h.refresh()
+        assert h.view.node_item_at(inside) is h.item(inp)
+    finally:
+        h.close()
+
+
+def test_resize_handles_keep_input_and_output_in_sync():
+    from PySide6.QtCore import QPoint
+
+    h = make()
+    try:
+        pair = h.run("magnifier.create", -300.0, -50.0, 100.0, 80.0, 3.0, "rect", "callout", "smooth", [0.0, -120.0])
+        inp, out = pair["input"], pair["output"]
+        h.refresh()
+        start = {n: (h.attr(n, "translate"), h.attr(n, "size")) for n in (inp, out)}
+
+        def grab(name: str, handle: str, dx: int, dy: int, **kwargs) -> None:
+            h.select([name])
+            at = h.gizmo()["handles_vp"][handle].toPoint()
+            h.drag(at, at + QPoint(dx, dy), **kwargs)
+
+        def box(name: str) -> list[float]:
+            (x, y), (w, hgt) = h.attr(name, "translate"), h.attr(name, "size")
+            return [round(v, 1) for v in (x, y, x + w, y + hgt)]
+
+        # (dragged, handle, dx, dy) -> (Input box, Output box): the partner keeps its center
+        for name, handle, dx, dy, want_in, want_out in (
+            (inp, "br", 50, 20, [-300, -50, -150, 50], [-75, -150, 375, 150]),
+            (out, "tl", -60, -60, [-310, -60, -190, 40], [-60, -180, 300, 120]),
+            (inp, "tl", 95, 75, [-216, 14, -200, 30], [126, -24, 174, 24]),  # smallest: the corner stays put
+            (out, "tl", 280, 220, [-258, -18, -242, -2], [252, 72, 300, 120]),
+        ):
+            grab(name, handle, dx, dy)
+            assert (box(inp), box(out)) == (want_in, want_out), f"{name} {handle}"
+            assert h.attr(name, "scale") == [1.0, 1.0] and h.attr(out, "multiplier") == 3.0
+            assert h.undo_label() == "Resize magnifier"
+            h.undo()
+            assert {n: (h.attr(n, "translate"), h.attr(n, "size")) for n in (inp, out)} == start
+
+        # Esc in the middle of the drag puts both back and leaves nothing to undo
+        label = h.undo_label()
+        grab(inp, "br", 50, 50, release=False)
+        assert h.item(out).content_rect().width() > 400.0, "the partner follows live"
+        h.key(Qt.Key_Escape)
+        h.mouse("release", h.vp(0.0, 300.0))
+        h.refresh()
+        assert {n: (h.attr(n, "translate"), h.attr(n, "size")) for n in (inp, out)} == start
+        assert h.item(inp).content_rect().width() == 100.0 and h.item(out).content_rect().width() == 300.0
+        assert h.undo_label() == label
+    finally:
+        h.close()

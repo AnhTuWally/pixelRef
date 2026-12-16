@@ -196,6 +196,7 @@ class App:
             ("wm.scratchpad", "Tile specs placed in the scratchpad by default"),
             ("wm.bar_blocks", "(order, factory(app, output_name) -> QWidget) blocks in each window's bar"),
             ("canvas.header_widgets", "factory(view) -> QWidget added to every canvas tile header"),
+            ("canvas.pickers", "callable(view, pos) -> item or None: what a click there picks before the top-most item"),
             ("canvas.overlays", "(order, painter(view, QPainter)) drawn over every canvas"),
             ("canvas.background", "callable() -> BackgroundSpec for the canvas background"),
             ("app.close_handlers", "callable() -> bool; return False to cancel closing the app"),

@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import math
+from contextlib import nullcontext
 from typing import Any
 
-from PySide6.QtCore import QLineF, QPointF, QRectF, QTimer, Qt
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, QSizeF, QTimer, Qt
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -13,6 +14,7 @@ from PySide6.QtGui import (
     QImage,
     QPainter,
     QPainterPath,
+    QPainterPathStroker,
     QPen,
     QPolygonF,
     QTransform,
@@ -31,7 +33,9 @@ from pixelref.plugin_api.contracts import InspectorSection, PaletteButton, Selec
 from pixelref.plugin_api.ui import (
     NodeItemMixin,
     icon,
+    rendering_for,
     theme,
+    view_for,
     widgets as w,
 )
 
@@ -409,7 +413,6 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
         self._cache_image: QImage | None = None
         self._cache_cap_scale = 1.0
         self._capture_dirty_rev = 0
-        self._just_self_updated = False
 
         self.setAcceptHoverEvents(True)
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
@@ -463,7 +466,6 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
         self._capture_dirty_rev += 1
         self._cache_image = None
         self._cache_key = None
-        self._just_self_updated = True
         self.update()
 
     def boundingRect(self) -> QRectF:
@@ -511,11 +513,30 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
             cur = cur.parentItem()
         return max(0.0, min(1.0, op))
 
-    def _native_texel_density(self, input_item: MagnifierInputItem, scene_poly: QPolygonF) -> float:
+    def _captured_items(self, area: QRectF) -> list[QGraphicsItem]:
+        """The visible board items touching ``area`` (scene coordinates), bottom to top.
+
+        Captures run inside a paint, where the scene's region lookups (``items(rect)``) leave out
+        every item already drawn in the same pass: Qt marks those with the flag its lookups use to
+        skip duplicates. Only the unfiltered list is complete there, so the area is tested here.
+        """
+        return [
+            it for it in self._canvas.scene.items(Qt.AscendingOrder)
+            if it.sceneBoundingRect().intersects(area)  # first: it rules out nearly everything
+            and not isinstance(it, (MagnifierInputItem, MagnifierOutputItem, _MagnifierConnectorItem))
+            and it.isVisible()
+            and not (it.flags() & QGraphicsItem.ItemHasNoContents)
+        ]
+
+    @staticmethod
+    def _native_texel_density(items: list[QGraphicsItem]) -> float:
         density = 1.0
-        scene = self._canvas.scene
-        for it in scene.items(scene_poly, Qt.IntersectsItemBoundingRect, Qt.AscendingOrder):
-            if isinstance(it, (MagnifierInputItem, MagnifierOutputItem, _MagnifierConnectorItem)):
+        for it in items:
+            if hasattr(it, "image_size"):  # images: one local unit is one source pixel
+                t = it.sceneTransform()
+                sx, sy = math.hypot(t.m11(), t.m12()), math.hypot(t.m21(), t.m22())
+                if sx > 1e-4 and sy > 1e-4:
+                    density = max(density, 1.0 / sx, 1.0 / sy)
                 continue
             pix = getattr(it, "_pixmap", None)
             if pix is not None and not pix.isNull():
@@ -527,7 +548,8 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
                     density = max(density, pix.width() / (br.width() * sx), pix.height() / (br.height() * sy))
         return max(1.0, min(8.0, density))
 
-    def _render_capture(self, out_scale: float) -> tuple[QImage | None, float]:
+    def _render_capture(self, out_scale: float, view: Any = None) -> tuple[QImage | None, float]:
+        """The magnified picture and its scale; ``view`` is the canvas view it is drawn for, if any."""
         global _RENDERING_MAGNIFIER
         input_item = self.linked_input_item()
         if input_item is None or _RENDERING_MAGNIFIER:
@@ -544,10 +566,10 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
         if not ok:
             return None, 1.0
 
-        capture_poly = in_scene_t.map(QPolygonF(in_rect))
+        capture_area = in_scene_t.mapRect(in_rect)
 
         if self._sampling == "pixel":
-            cap_density = self._native_texel_density(input_item, capture_poly)
+            cap_density = self._native_texel_density(self._captured_items(capture_area))
             cap_density = min(cap_density, 1024.0 / max(in_w, in_h))
             img_w = max(1, int(round(in_w * cap_density)))
             img_h = max(1, int(round(in_h * cap_density)))
@@ -560,9 +582,12 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
             img_h = max(1, int(math.ceil(out_h * px_scale)))
             cap_density = img_w / in_w
 
-        in_tr = (round(input_item.pos().x(), 2), round(input_item.pos().y(), 2), round(input_item.rotation(), 2))
+        # The whole scene transform: a parent (group) can move, rotate or scale the Input too.
+        in_tr = tuple(round(v, 4) for v in (in_scene_t.m11(), in_scene_t.m12(), in_scene_t.m21(),
+                                            in_scene_t.m22(), in_scene_t.dx(), in_scene_t.dy()))
         key = (
             self._capture_dirty_rev,
+            id(view) if view is not None else None,  # views can hide different nodes
             in_tr,
             round(in_w, 2),
             round(in_h, 2),
@@ -595,23 +620,21 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
                 painter.setRenderHint(QPainter.SmoothPixmapTransform, False)
                 painter.setRenderHint(QPainter.Antialiasing, False)
 
-            scene = self._canvas.scene
-            for it in scene.items(capture_poly, Qt.IntersectsItemBoundingRect, Qt.AscendingOrder):
-                if isinstance(it, (MagnifierInputItem, MagnifierOutputItem, _MagnifierConnectorItem)):
-                    continue
-                if not it.isVisible() or (it.flags() & QGraphicsItem.ItemHasNoContents):
-                    continue
-                eff_op = self._effective_opacity(it)
-                if eff_op <= 1e-4:
-                    continue
-                painter.save()
-                painter.setOpacity(eff_op)
-                painter.setTransform(it.sceneTransform() * world_to_img, False)
-                opt = QStyleOptionGraphicsItem()
-                opt.state = QStyle.State_None
-                opt.exposedRect = it.boundingRect()
-                it.paint(painter, opt, None)
-                painter.restore()
+            # Items get no widget here, so name the view: they apply its display filters, and images
+            # ask for the resolution the magnified picture needs.
+            with rendering_for(view) if view is not None else nullcontext():
+                for it in self._captured_items(capture_area):
+                    eff_op = self._effective_opacity(it)
+                    if eff_op <= 1e-4:
+                        continue
+                    painter.save()
+                    painter.setOpacity(eff_op)
+                    painter.setTransform(it.sceneTransform() * world_to_img, False)
+                    opt = QStyleOptionGraphicsItem()
+                    opt.state = QStyle.State_None
+                    opt.exposedRect = it.boundingRect()
+                    it.paint(painter, opt, None)
+                    painter.restore()
         finally:
             painter.end()
             _RENDERING_MAGNIFIER = False
@@ -622,7 +645,7 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
             self._cache_cap_scale = cap_density
         return image, cap_density
 
-    def paint_content(self, painter: QPainter, _option: Any, _widget: Any = None) -> None:
+    def paint_content(self, painter: QPainter, _option: Any, widget: Any = None) -> None:
         if _RENDERING_MAGNIFIER:
             return
         painter.save()
@@ -631,7 +654,7 @@ class MagnifierOutputItem(NodeItemMixin, QGraphicsItem):
         path = _aperture_path(rect, self._shape)
 
         out_scale = _device_scale(painter)
-        captured, _cap_density = self._render_capture(out_scale)
+        captured, _cap_density = self._render_capture(out_scale, view_for(widget))
 
         painter.save()
         painter.setClipPath(path)
@@ -705,6 +728,10 @@ class _MagnifierConnectorItem(QGraphicsItem):
         self.setFlag(QGraphicsItem.ItemIsSelectable, False)
         self.setFlag(QGraphicsItem.ItemIsMovable, False)
         self.setZValue(-0.05)
+        # Kept, not computed on demand: Qt's item index files an item under its bounds, so they may only
+        # change after prepareGeometryChange(). Following the pair live changed them behind Qt's back
+        # (deleting a partner emptied them), which left a dangling pointer in the index: a crash.
+        self._bounds = QRectF()
 
     def _pair(self) -> tuple[MagnifierInputItem, MagnifierOutputItem] | None:
         out_it = self._canvas.item(self._output_name)
@@ -715,14 +742,7 @@ class _MagnifierConnectorItem(QGraphicsItem):
             return None
         return in_it, out_it
 
-    def sync(self) -> None:
-        self.prepareGeometryChange()
-        pair = self._pair()
-        if pair is not None:
-            self.setZValue(min(pair[0].zValue(), pair[1].zValue()) - 0.05)
-        self.update()
-
-    def boundingRect(self) -> QRectF:
+    def _measure(self) -> QRectF:
         pair = self._pair()
         if pair is None:
             return QRectF()
@@ -730,6 +750,28 @@ class _MagnifierConnectorItem(QGraphicsItem):
         r1 = in_it.sceneTransform().mapRect(in_it.content_rect())
         r2 = out_it.sceneTransform().mapRect(out_it.content_rect())
         return r1.united(r2).adjusted(-8.0, -8.0, 8.0, 8.0)
+
+    def sync_bounds(self) -> None:
+        """Follow the pair if it moved (or lost a partner); repaints only then."""
+        bounds = self._measure()
+        if bounds != self._bounds:
+            self.prepareGeometryChange()
+            self._bounds = bounds
+            self.update()
+            if bounds.isNull():  # the Input is gone: the Output still shows its last picture
+                out_it = self._canvas.item(self._output_name)
+                if isinstance(out_it, MagnifierOutputItem):
+                    out_it.invalidate_capture()
+
+    def sync(self) -> None:
+        self.sync_bounds()
+        pair = self._pair()
+        if pair is not None:
+            self.setZValue(min(pair[0].zValue(), pair[1].zValue()) - 0.05)
+        self.update()
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(self._bounds)
 
     def paint(self, painter: QPainter, _option: Any, _widget: Any = None) -> None:
         if _RENDERING_MAGNIFIER:
@@ -855,17 +897,17 @@ class MagnifierController:
         outputs = self._outputs()
         if not outputs:
             return
+        for conn in self._connectors.values():  # a moved parent (group) moves a partner without telling it
+            conn.sync_bounds()
+        # Outputs are never part of a capture. Their own repaints must not count as a change under an
+        # Input they overlap: each refresh would ask for the next one, forever.
+        own = [it.sceneBoundingRect() for it in outputs]
+        rects = [r for r in rects if not any(
+            abs(r.x() - o.x()) < 1.5 and abs(r.y() - o.y()) < 1.5
+            and abs(r.width() - o.width()) < 1.5 and abs(r.height() - o.height()) < 1.5 for o in own)]
+        if not rects:
+            return
         for out_it in outputs:
-            if out_it._just_self_updated:
-                out_sr = out_it.sceneBoundingRect()
-                # Consume single self-emit if every dirty rect matches this output's own bounds
-                if all(abs(r.x() - out_sr.x()) < 1.5 and abs(r.y() - out_sr.y()) < 1.5
-                       and abs(r.width() - out_sr.width()) < 1.5 and abs(r.height() - out_sr.height()) < 1.5
-                       for r in rects):
-                    out_it._just_self_updated = False
-                    continue
-                out_it._just_self_updated = False
-
             in_it = out_it.linked_input_item()
             if in_it is None:
                 continue
@@ -900,6 +942,82 @@ class MagnifierController:
         self.sync_connectors()
 
 
+# ---- Inputs covered by other items ---------------------------------------------------------------
+
+
+class CoveredInputs:
+    """Keeps an Input reachable when something is stacked over it: with the Select tool its outline
+    shows through and takes clicks, while clicks inside it still reach what covers it."""
+
+    GRAB = 6  # viewport pixels either side of the outline
+
+    def __init__(self, ui: Any) -> None:
+        self.ui = ui
+        self.canvas = ui.canvas
+
+    def _active(self) -> bool:
+        tool = self.ui.tools.active  # drawing tools use the item under the pointer: leave them alone
+        return tool is not None and tool.gizmo == "full"
+
+    @staticmethod
+    def _covers(it: Any, view: Any) -> bool:
+        return (isinstance(it, NodeItemMixin) and it.is_content and it.isVisible() and not it.ghosted
+                and view.display.shows(it.node_name))
+
+    def _usable(self, it: Any, view: Any) -> bool:
+        return (isinstance(it, MagnifierInputItem) and self._covers(it, view)
+                and bool(it.flags() & QGraphicsItem.ItemIsSelectable))  # not locked, not in a closed group
+
+    @staticmethod
+    def _band(path: QPainterPath, width: float) -> QPainterPath:
+        stroker = QPainterPathStroker()
+        stroker.setWidth(width)
+        return stroker.createStroke(path)
+
+    def pick(self, view: Any, pos: QPoint) -> Any:
+        """``canvas.pickers``: the covered Input whose outline is at a viewport position."""
+        if not self._active():
+            return None
+        near = QRect(pos.x() - self.GRAB, pos.y() - self.GRAB, 2 * self.GRAB + 1, 2 * self.GRAB + 1)
+        covered = False
+        for it in view.items(near):  # top to bottom
+            if self._usable(it, view):
+                if not covered:
+                    return None  # in the open: picked as usual
+                outline = (it.sceneTransform() * view.viewportTransform()).map(it.shape())
+                if self._band(outline, 2.0 * self.GRAB).contains(QPointF(pos)):
+                    return it
+            covered = covered or self._covers(it, view)
+        return None
+
+    def _covered(self, view: Any) -> list[MagnifierInputItem]:
+        found = []
+        for item in self.canvas.items.values():
+            if not self._usable(item, view):
+                continue
+            edge = self._band(item.mapToScene(item.shape()), 1.0)
+            for it in self.canvas.scene.items(edge, Qt.IntersectsItemShape, Qt.DescendingOrder):
+                if it is item:
+                    break
+                if self._covers(it, view):
+                    found.append(item)
+                    break
+        return found
+
+    def paint(self, view: Any, painter: QPainter) -> None:
+        if not self._active():
+            return
+        key = ("magnifier.covered", frozenset(view.display.hidden))
+        for item in self.canvas.cached(key, lambda: self._covered(view)):
+            if item.isSelected():
+                continue  # its handles are shown
+            color = QColor(item._border_color)
+            color.setAlpha(170)
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(color, 1.5, Qt.DashLine))
+            painter.drawPath((item.sceneTransform() * view.viewportTransform()).map(item.shape()))
+
+
 # ---- Interactive Corner/Edge Handles (with live partner preview) -------------------------------
 
 
@@ -908,8 +1026,9 @@ class MagnifierHandles:
 
     labels = {"magnifier_resize": "Resize magnifier"}
 
-    def __init__(self, controller: MagnifierController) -> None:
+    def __init__(self, controller: MagnifierController, node_type: str) -> None:
         self._controller = controller
+        self.node_type = node_type  # the gizmo looks providers up by it
 
     def build(self, _gizmo: Any, view: Any, item: Any, g: dict[str, Any]) -> None:
         if not isinstance(item, (MagnifierInputItem, MagnifierOutputItem)):
@@ -949,8 +1068,15 @@ class MagnifierHandles:
             corner_a = QPointF(2 * anchor.x() - x, 2 * anchor.y() - y) if about_center else anchor
             rect = QRectF(corner_a, QPointF(x, y)).normalized()
 
-        rect.setWidth(max(MIN_INPUT_SIZE, rect.width()))
-        rect.setHeight(max(MIN_INPUT_SIZE, rect.height()))
+        # An Output can't be smaller than its Input's smallest size, magnified.
+        least = MIN_INPUT_SIZE * (item._multiplier if isinstance(item, MagnifierOutputItem) else 1.0)
+        # At the smallest size the anchor (opposite side, or the center) still stays where it is.
+        for side, low, high, place in ((rect.width(), rect.left(), anchor.x(), rect.moveLeft),
+                                       (rect.height(), rect.top(), anchor.y(), rect.moveTop)):
+            if side < least:
+                before = low < high - 1e-9  # the dragged side lies before the anchor
+                place(high - least * (0.5 if about_center else 1.0 if before else 0.0))
+        rect.setSize(rect.size().expandedTo(QSizeF(least, least)))
         item.set_rect_size(rect.width(), rect.height())
         item.set_local_transform(QTransform.fromTranslate(rect.left(), rect.top()) * l0)
 
@@ -963,12 +1089,7 @@ class MagnifierHandles:
                 out_it = canvas.item(out_name)
                 if isinstance(out_it, MagnifierOutputItem) and scene.has(out_name):
                     m_val = out_it._multiplier
-                    nw, nh = rect.width() * m_val, rect.height() * m_val
-                    oc = out_it.content_rect().center()
-                    old_tr = QTransform(out_it.transform())
-                    out_it.set_rect_size(nw, nh)
-                    nc = out_it.content_rect().center()
-                    out_it.set_local_transform(QTransform.fromTranslate(oc.x() - nc.x(), oc.y() - nc.y()) * old_tr)
+                    self._resize_about_center(out_it, rect.width() * m_val, rect.height() * m_val)
                     canvas.mark_dirty(out_it)
             gizmo.ui.status(f"Magnifier Input {rect.width():.0f} × {rect.height():.0f}px")
         elif isinstance(item, MagnifierOutputItem):
@@ -977,13 +1098,17 @@ class MagnifierHandles:
                 m_val = max(MIN_MULTIPLIER, item._multiplier)
                 nw = max(MIN_INPUT_SIZE, rect.width() / m_val)
                 nh = max(MIN_INPUT_SIZE, rect.height() / m_val)
-                ic = in_it.content_rect().center()
-                old_tr = QTransform(in_it.transform())
-                in_it.set_rect_size(nw, nh)
-                nc = in_it.content_rect().center()
-                in_it.set_local_transform(QTransform.fromTranslate(ic.x() - nc.x(), ic.y() - nc.y()) * old_tr)
+                self._resize_about_center(in_it, nw, nh)
                 canvas.mark_dirty(in_it)
             gizmo.ui.status(f"Magnifier Output {rect.width():.0f} × {rect.height():.0f}px ({item._multiplier:g}×)")
+
+    @staticmethod
+    def _resize_about_center(item: MagnifierInputItem | MagnifierOutputItem, width: float, height: float) -> None:
+        old = item.content_rect().center()
+        placed = item.local_transform()  # with the position, which transform() leaves out
+        item.set_rect_size(width, height)
+        new = item.content_rect().center()
+        item.set_local_transform(QTransform.fromTranslate(old.x() - new.x(), old.y() - new.y()) * placed)
 
     def paint(self, _gizmo: Any, _view: Any, painter: QPainter, g: dict[str, Any]) -> bool:
         painter.setPen(QPen(theme.ACCENT, 1.2))
@@ -1174,7 +1299,11 @@ def activate_ui(ui: Any) -> None:
         live_attrs=OUTPUT_LIVE_ATTRS,
     )
 
-    ui.contribute("gizmo.handles", MagnifierHandles(controller))
+    for node_type in (INPUT_TYPE, OUTPUT_TYPE):
+        ui.contribute("gizmo.handles", MagnifierHandles(controller, node_type))
+    covered = CoveredInputs(ui)
+    ui.contribute("canvas.pickers", covered.pick)
+    ui.overlay(covered.paint, order=5.0)
     ui.track(canvas.add_interaction_handler(controller.after_edit))
 
     def _disconnect_scene() -> None:

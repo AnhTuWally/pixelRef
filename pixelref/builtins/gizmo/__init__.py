@@ -268,7 +268,7 @@ class GizmoService:
                 item.set_local_transform(l0)
             except RuntimeError:
                 pass
-        self.ui.canvas.end_interaction("Cancelled")
+        self.ui.canvas.cancel_interaction()  # not end_interaction: a provider may have changed more (a size)
         self.ui.canvas.request_full_refresh()
         return True
 

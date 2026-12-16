@@ -75,11 +75,15 @@ class SelectTool(Tool):
                 if e.shift:
                     self.ui.app.run_command("select", [item.node_name], toggle=True)
                     return HANDLED
+                # A picker's choice (canvas.pickers) lies under another item, which Qt would select and move.
+                grabbed = item is not e.view.top_item_at(e.pos.toPoint())
+                if grabbed and (e.ctrl or not item.isSelected()):
+                    self.ui.app.run_command("select", [item.node_name], toggle=e.ctrl)
                 canvas.begin_interaction()
                 # "armed": a press, not yet a move; it becomes one once the pointer leaves the dead zone.
-                self.op = {"kind": "move", "view": e.view, "press": e.scene_pos, "item": item}
+                self.op = {"kind": "move", "view": e.view, "press": e.scene_pos, "item": item, "grabbed": grabbed}
                 self.zone.press(e.view, e.pos)
-                return DEFAULT
+                return HANDLED if grabbed else DEFAULT
             additive = bool(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
             initial = set(canvas.selected_canvas_items()) if additive else set()
             if not additive and self.ui.session.selection.names:
@@ -102,9 +106,9 @@ class SelectTool(Tool):
                     # Where the selection was, drawn as a ghost until you let go (a copy: the cache changes).
                     op["ghost"] = QPainterPath(_outline_paths(self.ui, e.view)[0])
                 if op["own"] is None:
-                    return DEFAULT
+                    return HANDLED if op["grabbed"] else DEFAULT
                 if not op["taken"]:
-                    if not (snapping or magnet or e.shift):
+                    if not (snapping or magnet or e.shift or op["grabbed"]):
                         return DEFAULT  # a plain move: Qt moves the items
                     op["taken"] = True  # snapping or an axis lock: we move them, for the rest of the drag
                 self._snap_move(op, e.scene_pos - op["press"], snapping, e.shift, magnet)
@@ -122,13 +126,14 @@ class SelectTool(Tool):
             if op["kind"] == "move":
                 self._land(op)
                 canvas.end_interaction("Move")
+                done = HANDLED if op["grabbed"] else DEFAULT  # Qt never saw a grabbed item's press
                 if self.zone.armed:  # never moved: a click, so it selects just the clicked item, as a still click does
                     self.zone.release()
                     self._click(op["item"], e)
-                    return DEFAULT  # Qt still needs the release, to let go of the item
+                    return done  # Qt still needs the release, to let go of the item
                 if "own" in op:  # clear the ghost (and any guides)
                     e.view.viewport().update()
-                return DEFAULT
+                return done
             self.ui.app.set_selection_live(False)
             e.view.viewport().update()
             return HANDLED
