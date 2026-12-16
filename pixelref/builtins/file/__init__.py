@@ -1568,6 +1568,7 @@ def activate_ui(ui: Any) -> None:
     ui.provide_service("files", type("Files", (), {
         "open_path": staticmethod(open_path), "save_to": staticmethod(save_to),
         "recent_files": staticmethod(recent_files), "may_discard": staticmethod(may_discard),
+        "new_name": staticmethod(lambda: fun_name(ui.settings)),
         "reload": staticmethod(reload),
         "open_files_list": staticmethod(open_files_list),
         "open_files_state": staticmethod(open_files_state),

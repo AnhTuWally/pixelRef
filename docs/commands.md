@@ -583,12 +583,13 @@ the rest also work headless (batch mode, scripts).
 | --- | --- | --- | --- |
 | `library.add(path: str, bin: str \| None = None)` |  |  | Add a board file to the library (Unsorted, or into ``bin``); returns its entry. |
 | `library.apply_template_at(board: str, x: float \| None = None, y: float \| None = None)` |  | yes | Add a library board's template to the open board (templates.instantiate), centred on (x, y). |
-| `library.backup()` |  |  | Back up the library now (and drop old backups by the keep rules); returns the backup. |
+| `library.backup()` |  |  | Back up the library and its own boards now (and drop old backups by the keep rules); returns the |
 | `library.backups()` |  |  | The library's backups, newest first: name, path, time, row counts and whether it checks out. |
 | `library.bin_delete(bin: str)` |  |  | Delete a bin and its sub-bins into Recently Removed (boards stay); returns the trash id. |
 | `library.bin_move(bin: str, parent: str \| None = None)` |  |  | Move a bin into another (None: to the root); never into itself or its own sub-bins. |
 | `library.bin_new(name: str, parent: str \| None = None, smart_query: str \| None = None)` |  |  | A new bin (or a smart bin: a saved search) at the root or in ``parent``; returns its id. |
 | `library.bin_set(bin: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None, query: str \| None = None)` |  |  | Change a bin's name, colour, icon, note or (smart bin) search; returns the bin. |
+| `library.board_backups(board: str)` |  |  | The backup copies of one of the library's own boards, newest first: name, path and save time. |
 | `library.board_set(board: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None)` |  |  | Change a board's library name, colour, icon or note (never its file); returns its entry. |
 | `library.check()` |  |  | A full integrity check of the library database. |
 | `library.dismiss(board: str)` |  |  | Remove a board and never add it again automatically; returns the trash id. |
@@ -602,6 +603,8 @@ the rest also work headless (batch mode, scripts).
 | `library.locate(folder: str \| None = None, boards: list[str] \| None = None)` |  |  | Find missing boards in ``folder`` (and their known folders) by the id in their header; |
 | `library.locate_missing()` |  |  | Locate Missing Boards…: look for every missing board in a folder (by id, then file name). |
 | `library.move(board: str, from_bin: str \| None, to_bin: str)` |  |  | Move a board from one bin (None: from Unsorted) to another, keeping its other placements. |
+| `library.new_board(name: str \| None = None, bin: str \| None = None)` |  |  | Make an empty board in the library's own folder, saved and filed (in ``bin``, else Unsorted) at once. |
+| `library.new_board_here(bin_id: str \| None = None)` |  |  | Make, save, file and open a board in the library, then show it in the open panels. |
 | `library.open(board: str)` |  |  | Open a library board (in the app through File > Open, so unsaved changes are asked about). |
 | `library.open_map()` |  |  | Open the Library Map (or focus it when it is open). |
 | `library.place(board: str, bin: str)` |  |  | Put a board in a bin too (a clone when it is already in another); False if already there. |
@@ -612,6 +615,7 @@ the rest also work headless (batch mode, scripts).
 | `library.relink(board: str, path: str)` |  |  | Point a board's entry at the file it moved to; refused when that file is another board. |
 | `library.remove(board: str)` |  |  | Remove a board from the library (never its file) into Recently Removed; returns the trash id. |
 | `library.restore(name: str)` |  |  | Replace the library with a backup (by file name); the current library is backed up first. |
+| `library.restore_board(board: str, name: str \| None = None)` |  |  | Put one of the library's own boards back from a backup copy (the newest, or by file name). |
 | `library.show_backups()` |  |  | Open the Backups window. |
 | `library.show_board(ref: str)` |  |  | Open the panel and select the board (by id or file path). |
 | `library.show_trash()` |  |  | Open Recently Removed. |

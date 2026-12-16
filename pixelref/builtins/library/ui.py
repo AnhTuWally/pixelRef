@@ -14,6 +14,8 @@ panels.
 * **Missing check**: a worker thread with its own read-only connection stats every board (and reads
   its id), folder by folder with a timeout, so an offline network folder shows its boards as missing
   instead of freezing; results are written on the UI thread. At startup and when the panel shows.
+* **New Board** (the **+** beside the search box, the menus): an empty board in the library's own folder,
+  saved, filed in the selected bin (else Unsorted) and opened, without a file dialog.
 * **Search box** (top): the library's query syntax (:mod:`.query`); typing (debounced) turns the tree
   into a flat list of matching boards, best first, and the detail strip says what matched. Escape
   clears it and brings the tree back as it was.
@@ -47,6 +49,7 @@ from pixelref.core.scene_file import read_board_id
 from pixelref.plugin_api import CommandError
 from pixelref.plugin_api.contracts import IngestHandler
 from pixelref.plugin_api.ui import PanelType
+from pixelref.ui.icons import icon
 
 from .model import COUNT_ROLE, LIBRARY_MIME, LibraryModel, Node, is_smart, library_items
 from .query import COLORS
@@ -774,7 +777,17 @@ class LibraryPanel(QWidget):
         self.search_timer.setInterval(SEARCH_DELAY)
         self.search_timer.timeout.connect(self.apply_search)
         self.search.textChanged.connect(lambda _t: self.search_timer.start())
-        layout.addWidget(self.search)
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        top.addWidget(self.search, 1)
+        self.new_button = QToolButton(self)
+        self.new_button.setObjectName("libraryNewBoard")
+        self.new_button.setIcon(icon("plus"))
+        self.new_button.setAutoRaise(True)
+        self.new_button.setToolTip("New Board: saved in the library at once, in the selected bin (else Unsorted)")
+        self.new_button.clicked.connect(lambda: self.lib.new_board(self.selected_bin()))
+        top.addWidget(self.new_button)
+        layout.addLayout(top)
         self._tree_state: dict[str, Any] | None = None
         self.model = LibraryModel(self.api, on_error=lib.error, on_info=lib.info, parent=self)
         self.tree = LibraryTree(self)
@@ -815,6 +828,7 @@ class LibraryPanel(QWidget):
             self.message.setText(f"The board library isn't available: {self.model.error}")
         self.message.setVisible(store is None)
         writable = store is not None and not store.read_only
+        self.new_button.setEnabled(writable)
         self.tree.setAcceptDrops(writable)
         self.tree.setEditTriggers(QAbstractItemView.EditKeyPressed if writable else QAbstractItemView.NoEditTriggers)
 
@@ -1116,6 +1130,17 @@ class LibraryPanel(QWidget):
             self.tree.setCurrentIndex(index)
             self.tree.edit(index)
 
+    def selected_bin(self) -> str | None:
+        """The bin a new board goes in: the selected one, else the one the selected boards are in."""
+        bins = {n.id if n.kind == "bin" else n.source_bin() if n.kind == "board" else None
+                for n in self.selected_nodes()}
+        return bins.pop() if len(bins) == 1 else None
+
+    def restore_board(self, board_id: str) -> None:
+        info = self.run("library.restore_board", board_id)
+        if info:
+            self.lib.info(f"Restored '{info['name']}' from its newest backup")
+
     def new_bin(self, parent: str | None = None) -> str | None:
         name = self.run("ui.prompt_dialog", "Name:", "New Sub-bin" if parent else "New Bin", "")
         if not name or not name.strip():
@@ -1334,6 +1359,8 @@ class LibraryPanel(QWidget):
             missing = [b for b in board_ids if any(n.id == b and n.row.get("missing") for n in boards)]
             if missing:
                 add("Locate…", lambda: self.locate(missing), writable)
+                if len(board_ids) == 1 and self.lib.has_backup(first.id):
+                    add("Restore from Backup", lambda: self.restore_board(first.id), writable)
             menu.addSeparator()
             add("Rename", lambda: self.rename(first), writable and len(boards) == 1)
             if any(n.source_bin() for n in boards):
@@ -1346,6 +1373,8 @@ class LibraryPanel(QWidget):
             if boards:
                 menu.addSeparator()
             first_bin = bins[0]
+            add("New Board Here", lambda: self.lib.new_board(first_bin.id),
+                writable and len(bins) == 1 and not is_smart(first_bin))
             add("New Sub-bin…", lambda: self.new_bin(first_bin.id), writable and not is_smart(first_bin))
             add("Rename", lambda: self.rename(first_bin), writable and len(bins) == 1)
             add("Delete Bin", lambda: self.delete_bins([n.id for n in bins]), writable)
@@ -1357,6 +1386,7 @@ class LibraryPanel(QWidget):
         if any(n.kind == "missing" for n in virtual):
             add("Locate Missing Boards…", lambda: self.locate(None), writable)
         if not boards and not bins:
+            add("New Board", lambda: self.lib.new_board(None), writable)
             add("New Bin…", lambda: self.new_bin(None), writable)
         owners = self.owners_of(nodes)
         if owners:
@@ -1562,6 +1592,23 @@ class LibraryUi:
 
     # ---- Drop on a canvas --------------------------------------------------------------------
 
+    def new_board(self, bin_id: str | None = None) -> dict[str, Any] | None:
+        """Make, save, file and open a board in the library, then show it in the open panels."""
+        info = self.ui.app.run_command("library.new_board", None, bin_id)
+        if info:
+            for panel in list(self.panels):
+                panel.reload()
+                panel.reveal(info["id"])
+            self.info(f"'{info['name']}' is saved in the library")
+        return info
+
+    def has_backup(self, board_id: str) -> bool:
+        try:
+            row = self.api.store.get_board(board_id) or {}
+            return self.api.is_own(self.api.resolve(row.get("path", ""))) and bool(self.api.board_backups(board_id))
+        except (LibraryError, CommandError):
+            return False
+
     def board_file(self, board_id: str) -> Path | None:
         row = self.api.store.get_board(board_id) or {}
         file = self.api.resolve(row.get("path", "")) if row else None
@@ -1731,6 +1778,9 @@ def activate_library_ui(ui: Any, api: Any) -> LibraryUi:
 
     ui.action("library.show_panel", "panels.toggle", "Board Library", args=("library",), icon="folder",
               category="Window", keywords="library boards bins unsorted inbox panel")
+    ui.command("new_board_here", lib.new_board, undoable=False, echo=False)
+    ui.action("library.new_board", "library.new_board_here", "New Library Board", icon="plus", category="File",
+              keywords="library new board create quick save instantly blank")
     ui.action("library.undo_change", "library.undo", "Undo Library Change", category="File",
               keywords="library undo bin move", enabled=lambda: api.is_open and not api.closed)
     # Its menu entry is File ▸ Library ▸ Board Library (see backup_ui).

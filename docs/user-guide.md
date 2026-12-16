@@ -1655,6 +1655,12 @@ doesn't lose it: the entry heals the next time the board is opened or saved.
 
 **The panel** (`Alt+B`, or *File → Library → Board Library*):
 
+- **New Board** (the **+** beside the search box, right-click → *New Board* /
+  *New Board Here*, or *File → Library → New Library Board*) makes an empty
+  board, saves it and opens it at once, with no file dialog. It goes into the
+  selected bin, else Unsorted, and its file is kept in the library's own
+  folder, which the library backs up. It gets a name by itself (`F2` renames it
+  in the library); from then on `Ctrl+S` saves it like any other board.
 - **Bins** come first. A board can sit in several bins at once: `Ctrl`-drag it
   onto another bin to place a clone (renaming it renames every row). Plain
   drags move boards between bins and move bins into other bins.
@@ -1720,6 +1726,12 @@ the organisation lives in its database, and that is protected in layers.
   and bin counts and whether they pass their check, and offers *Restore* (the
   current library is backed up first), *Back Up Now*, *Export JSON…*, *Import
   JSON…* (replace or merge), *Check Library* and *Open Backup Folder*.
+- **Boards made in the library** are backed up too: at startup, once a day and
+  with *Back Up Now*, each one that changed is copied to `backups/boards/`. The
+  last 3 versions are kept, then one a day for a week and one a week for 4
+  weeks. If such a board's file goes missing, right-click it → *Restore from
+  Backup*. Removing it from the library keeps its file. Boards saved anywhere
+  else are not copied.
 - **Recovery.** If the library database is damaged, pixelRef sets it aside
   (never deletes it), rescues what it can, compares that with the newest good
   backup and uses the more complete one. A dialog says what it used, from
@@ -1735,7 +1747,8 @@ the organisation lives in its database, and that is protected in layers.
 
 **What is stored where.** The library lives in pixelRef's data folder, in
 `library/`: `library.sqlite` (the library), `cache.sqlite` (thumbnails and the
-search index, rebuilt if lost) and `backups/`. Board files get nothing but
+search index, rebuilt if lost), `boards/` (the boards made in the library,
+ordinary `.pxref` files) and `backups/`. Board files get nothing but
 their ID, so sending someone a board never shows your bins or tags. Only one
 pixelRef window writes the library; another opened at the same time shows it
 read-only. Settings (`plugins/library/…` in pixelRef's settings):

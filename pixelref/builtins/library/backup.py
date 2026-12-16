@@ -15,6 +15,11 @@ skipped), and that copy is compared with the newest backup that passes its integ
 holding more rows wins (the rescued copy on a tie: it is newer). A database from a newer app is
 never treated as damaged: ``SchemaTooNewError`` reaches the caller and the file stays untouched.
 
+**Board copies** (``backup_boards``): the boards the library keeps itself (``<library>/boards``) are copied
+to ``<backups>/boards/<board id>/<when it was saved>.pxref.bak``, one copy per saved version, pruned per
+board. The extra suffix keeps a folder scan from taking a copy for a board. Plain file work: it runs on a
+worker thread.
+
 **Rebuild** (``rebuild_from_folders``) is the last resort: board files carry only their id, so a scan
 recreates every board in Unsorted, then a JSON export (if any) puts bins, placements, tags and notes
 back by id.
@@ -23,11 +28,13 @@ back by id.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
 import sqlite3
 import tempfile
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -39,10 +46,15 @@ from pixelref.builtins.library.store import (
     acquire_writer, canonical_id, export_connection,
 )
 
+log = logging.getLogger(__name__)
+
 EXPORT_FORMAT = "pixelref-library"
 NAME_RE = re.compile(r"^library-(\d{8}-\d{6})(?:-(\d+))?\.sqlite$")
 STAMP = "%Y%m%d-%H%M%S"
 KEEP_LAST, KEEP_DAYS, KEEP_WEEKS = 10, 7, 8
+BOARD_COPIES = "boards"  # the backups' subfolder for copies of the library's own boards
+COPY_SUFFIX = ".pxref.bak"
+COPY_LAST, COPY_DAYS, COPY_WEEKS = 3, 7, 4  # boards can be big: fewer copies than of the database
 BACKUP_MARK = "backup_changes"  # meta key: the store's change count at its last backup
 
 
@@ -212,6 +224,74 @@ def prune(folder: Path, now: datetime | None = None) -> list[Path]:
 
 def newest_good_backup(folder: Path) -> BackupInfo | None:
     return next((b for b in list_backups(folder) if check_file(b.path)), None)
+
+
+# ---- Copies of the library's own boards -----------------------------------------------------------
+
+def list_board_copies(folder: Path, board_id: str) -> list[BackupInfo]:
+    """The copies of a board in the backups ``folder``, newest first (``time``: when it was saved)."""
+    out = []
+    try:
+        entries = list((Path(folder) / BOARD_COPIES / board_id).iterdir())
+    except OSError:
+        return []
+    for path in entries:
+        if path.name.endswith(COPY_SUFFIX):
+            try:
+                out.append(BackupInfo(path, datetime.strptime(path.name[:-len(COPY_SUFFIX)], STAMP)))
+            except ValueError:
+                continue
+    return sorted(out, key=lambda b: b.time, reverse=True)
+
+
+def copy_board(file: Path, board_id: str, folder: Path, min_age: float = 0.0) -> Path | None:
+    """Copy a board's saved version into the backups ``folder``; None when that version is already
+    there, or when the newest copy was made less than ``min_age`` seconds ago."""
+    info = file.stat()
+    target = Path(folder) / BOARD_COPIES / board_id / (
+        datetime.fromtimestamp(info.st_mtime).strftime(STAMP) + COPY_SUFFIX)
+    if target.is_file() and target.stat().st_size == info.st_size:
+        return None
+    copies = list_board_copies(folder, board_id)
+    if min_age and copies and time.time() - copies[0].path.stat().st_mtime < min_age:
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Read in one go: on Windows a save can't replace the file while a slow copy holds it open.
+    data = file.read_bytes()
+    partial = target.with_name(target.name + ".partial")
+    try:
+        partial.write_bytes(data)
+        os.replace(partial, target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    return target
+
+
+def backup_boards(boards: Path, folder: Path, read_board_id: Callable[[Path], str | None],
+                  min_age: float = 0.0, now: datetime | None = None) -> dict[str, int]:
+    """Copy every changed board of the library's own folder ``boards`` into the backups ``folder`` and
+    prune each board's old copies. A board that can't be copied is logged and counted, not fatal."""
+    result = {"copied": 0, "unchanged": 0, "failed": 0}
+    for file in sorted(Path(boards).glob("*.pxref")):
+        try:
+            board_id = read_board_id(file)
+            if not board_id:  # unreadable, or not a board: its good copies stay as they are
+                result["failed"] += 1
+                continue
+            if copy_board(file, board_id, folder, min_age) is None:
+                result["unchanged"] += 1
+                continue
+            result["copied"] += 1
+            copies = list_board_copies(folder, board_id)
+            doomed = retention([c.time for c in copies], now or datetime.now(), COPY_LAST, COPY_DAYS, COPY_WEEKS)
+            for info in copies:
+                if info.time in doomed:
+                    info.path.unlink(missing_ok=True)
+        except OSError:
+            log.exception("The library couldn't back up the board %s", file)
+            result["failed"] += 1
+    return result
 
 
 # ---- JSON export / import -----------------------------------------------------------------------

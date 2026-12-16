@@ -252,7 +252,13 @@ class BackupsWindow(QDialog):
         with busy():
             result = self.run("library.backup")
         if result is not None:
-            self.show_result(f"Backed up as {result['name']}.")
+            boards = result.get("boards") or {}
+            text = f"Backed up as {result['name']}."
+            if boards.get("copied"):
+                text += f" Copied {_plural(boards['copied'], 'changed board')} kept in the library."
+            if boards.get("failed"):
+                text += f" {_plural(boards['failed'], 'board')} couldn't be copied (see the log)."
+            self.show_result(text, error=bool(boards.get("failed")))
         self.refresh()
         return result
 
@@ -541,6 +547,9 @@ class SafetyUi:
         dialog = RebuildDialog(self.backups_window if self.backups_window is not None and
                                self.backups_window.isVisible() else self.ui.app.main_window(),
                                str(newest) if newest else "")
+        own = self.api.boards_folder()
+        if own is not None and own.is_dir():
+            dialog.add_folder(str(own))
         if dialog.exec() != QDialog.Accepted:
             return None
         return dialog.values()
@@ -689,6 +698,7 @@ def activate_backup_ui(ui: Any, api: Any, lib: Any) -> SafetyUi:
     ui.place_submenu("canvas", "File/Library", "file.snapshots", 2, icon="folder")
     for group, order, key in (
         ("library.browse", 0, "library.show_panel"), ("library.browse", 1, "library.open_map"),
+        ("library.browse", 2, "library.new_board"),
         ("library.keep", 0, "library.backups"), ("library.keep", 1, "library.recently_removed"),
         ("library.repair", 0, "library.rebuild_index"), ("library.repair", 1, "library.locate_missing"),
         ("library.repair", 2, "library.rebuild_folders"),

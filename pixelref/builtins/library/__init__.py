@@ -12,6 +12,11 @@ In order, the library folder is: ``LibraryApi.configure(folder)``, ``$PIXELREF_L
 ``location`` setting, then the data dir. The library opens lazily, on first use; one store is shared
 by every session of a process, and only one process writes it (others get it read-only).
 
+**The library's own boards.** ``library.new_board`` makes an empty board in ``<library folder>/boards``, saves
+and files it in one go, no file dialog. It is an ordinary ``.pxref`` with an ordinary entry; what is special
+is that the library looks after the folder: its boards are copied into the backups (on a worker thread), and
+boards found there without an entry are added back after a restore or a recovery.
+
 **Hooks.** ``scene.opened`` / ``scene.saved`` report ``(path, board_id)``. A known id heals its
 entry's path, unless the recorded file still holds that id: then it is a duplicate (a copy made
 outside pixelRef), reported with ``library.duplicate`` and the entry stays. An unknown board is
@@ -58,10 +63,13 @@ log = logging.getLogger(__name__)
 
 ENV_DIR = "PIXELREF_LIBRARY_DIR"
 DB_NAME = "library.sqlite"
+BOARDS_DIR = "boards"  # the library's own boards, beside the database
 DAILY = timedelta(hours=24)
 MAX_DUPLICATES = 20
 SEARCH_CACHE = 64  # queries whose results are kept (until the library or its content index changes)
 DOC_CACHE = 2000  # parsed content documents kept between searches
+_BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
+_RESERVED = re.compile(r"^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$", re.IGNORECASE)
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -82,6 +90,17 @@ def default_data_dir() -> Path | None:
 
 def _norm(path: Path | str) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(str(path))))
+
+
+def _board_file(folder: Path, name: str) -> Path:
+    """A free ``.pxref`` path in ``folder`` for a board called ``name`` (valid on every system)."""
+    stem = _BAD_CHARS.sub("-", name).strip(" .")[:100].rstrip(" .") or "Board"
+    if _RESERVED.match(stem):
+        stem = f"_{stem}"
+    path, n = folder / f"{stem}.pxref", 2
+    while path.exists():
+        path, n = folder / f"{stem} {n}.pxref", n + 1
+    return path
 
 
 def _same_file(a: Path | str, b: Path | str) -> bool:
@@ -192,6 +211,8 @@ class LibraryApi:
         self._docs: dict[str, q.Document] = {}
         self._docs_generation = -1
         self.reindex_state: dict[str, Any] = {"running": False, "done": 0, "total": 0}
+        self._creating = False  # new_board is saving: it files the board itself, in one undo step
+        self._copying = threading.Lock()  # held while the library's own boards are being backed up
 
     # ---- Location ----------------------------------------------------------------------------
 
@@ -217,6 +238,16 @@ class LibraryApi:
     def database(self) -> Path | None:
         folder = self.folder()
         return folder / DB_NAME if folder is not None else None
+
+    def boards_folder(self) -> Path | None:
+        """Where the library keeps the boards made in it (``library.new_board``)."""
+        folder = self.folder()
+        return folder / BOARDS_DIR if folder is not None else None
+
+    def is_own(self, path: Path | str | None) -> bool:
+        """``path`` is in the library's own boards folder."""
+        folder = self.boards_folder()
+        return path is not None and folder is not None and _norm(Path(path).parent) == _norm(folder)
 
     def backups_folder(self) -> Path | None:
         configured = str(self.settings.value("backup_dir", "") or "").strip()
@@ -289,6 +320,11 @@ class LibraryApi:
                 raise CommandError(f"The board library can't be opened: {exc}") from exc
             self.error = ""
             self._shared.store.add_listener(self._changed)
+            # A rescued or restored library can be older than its boards; a new one beside existing boards
+            # has lost its file (with a backup to restore, the user is asked first: see restore).
+            status = self._shared.report.status
+            if status == "recovered" or (status == "new" and not bk.list_backups(backups)):
+                self._adopt_own_boards(self._shared.store)
         store = self._shared.store
         store.excluded_folders = self.excluded_folders()
         return store
@@ -319,6 +355,27 @@ class LibraryApi:
             self._shared.store.remove_listener(self._changed)
             _release(self._shared)
             self._shared = None
+
+    def _adopt_own_boards(self, store: LibraryStore) -> int:
+        """Add the boards in the library's own folder that have no entry (to Unsorted), except those
+        that were removed or dismissed. Returns how many."""
+        folder = self.boards_folder()
+        if folder is None or store.read_only or not folder.is_dir():
+            return 0
+        added = 0
+        try:
+            removed = {t["item_id"] for t in store.trash_list() if t["kind"] == "board"}
+            with store.batch("Add the library's own boards", undoable=False):
+                for file in sorted(folder.glob("*.pxref")):
+                    board_id = read_board_id(file)
+                    if (not board_id or board_id in removed or self.is_excluded(file)
+                            or store.get_board(board_id) is not None or store.is_ignored(board_id)):
+                        continue
+                    store.add_board(self.stored(file), board_id, stamped=True, **self._file_fields(file))
+                    added += 1
+        except Exception:  # noqa: BLE001 - never keeps the library closed; Rebuild from Folders finds them too
+            log.exception("The library couldn't add back the boards in %s", folder)
+        return added
 
     def _changed(self, label: str) -> None:
         self.session.events.emit("library.changed", {"label": label})
@@ -447,7 +504,7 @@ class LibraryApi:
     def seen(self, path: str | None, board_id: str | None, saved: bool) -> str | None:
         """A board was opened or saved at ``path`` carrying ``board_id``: heal, reconcile or add it.
         Returns the entry's id, or None when the library left it alone."""
-        if not path or not self.hooks_enabled():
+        if not path or self._creating or not self.hooks_enabled():
             return None
         real = Path(path)
         if self.is_excluded(real):
@@ -638,6 +695,51 @@ class LibraryApi:
                 self._give_id(real, board_id)
         if bin is not None:
             store.place(board_id, self.bin_id(bin))
+        return self.board_info(board_id)
+
+    @_command
+    def new_board(self, name: str | None = None, bin: str | None = None) -> dict[str, Any] | None:  # noqa: A002
+        """Make an empty board in the library's own folder, saved and filed (in ``bin``, else Unsorted) at once.
+
+        It becomes the open board (the app asks about unsaved changes first); returns its entry, or None
+        when the user cancelled."""
+        store = self.store
+        # Everything that can be refused is, before the open board is closed.
+        if store.read_only:
+            raise CommandError("The library is open in another pixelRef window: make the board there")
+        bin_id = self.bin_id(bin) if bin else None
+        if bin_id is not None and (store.get_bin(bin_id) or {}).get("kind") != "bin":
+            raise CommandError("A smart bin lists what matches its search: choose an ordinary bin")
+        folder = self.boards_folder()
+        if folder is None:  # pragma: no cover  (the store opened, so there is one)
+            raise CommandError("This session has no board library")
+        if self.is_excluded(folder):
+            raise CommandError(f"The library's boards folder {folder.as_posix()} is in an excluded folder")
+        files = self.session.services.get("files")
+        title = str(name or "").strip() or (files.new_name() if files is not None else "New Board")
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise CommandError(f"The library's boards folder can't be made: {exc}") from exc
+        target = _board_file(folder, title)
+        commands = self.session.commands
+        in_app = commands.exists("file.new")
+        commands.execute("file.new" if in_app else "new_scene")
+        if in_app and self.session.unsaved:  # cancelled: the board with the changes is still open
+            return None
+        self._creating = True
+        try:
+            saved = commands.execute("file.save_to" if in_app else "save_scene", str(target))
+        finally:
+            self._creating = False
+        if not saved:  # the app has said why
+            return None
+        board_id = board_id_of(self.session.scene)
+        with store.batch("New board"):
+            store.add_board(self.stored(target), board_id, name=name.strip() if name and name.strip() else target.stem,
+                            stamped=True, **self._file_fields(target))
+            if bin_id is not None:
+                store.place(board_id, bin_id)
         return self.board_info(board_id)
 
     @_command
@@ -858,6 +960,10 @@ class LibraryApi:
         if folder:
             for path in Path(folder).expanduser().rglob("*.pxref"):
                 take(path)
+        own = self.boards_folder()
+        if own is not None and own.is_dir():
+            for path in own.glob("*.pxref"):
+                take(path)
         known: set[str] = set()
         for row in store.boards():
             parent = self.resolve(row["path"])
@@ -947,8 +1053,69 @@ class LibraryApi:
 
     @_command
     def backup(self) -> dict[str, Any]:
-        """Back up the library now (and drop old backups by the keep rules); returns the backup."""
-        return self._backup_dict(self._backup())
+        """Back up the library and its own boards now (and drop old backups by the keep rules); returns the
+        backup, with how many boards were copied, unchanged or failed."""
+        info = self._backup_dict(self._backup())
+        return {**info, "boards": self.backup_boards(wait=True)}
+
+    def backup_boards(self, wait: bool = False, min_age: float = 0.0) -> dict[str, int]:
+        """Copy the library's own boards that changed into the backups, on a worker thread (``wait``:
+        here, returning the counts). ``min_age``: not a board copied less than that many seconds ago."""
+        boards, folder = self.boards_folder(), self.backups_folder()
+        if boards is None or folder is None or self.store.read_only or not boards.is_dir():
+            return {}
+        if not self._copying.acquire(blocking=wait):
+            return {}  # already being done
+
+        def work() -> dict[str, int]:
+            try:
+                return bk.backup_boards(boards, folder, read_board_id, min_age)
+            except Exception:  # noqa: BLE001
+                log.exception("Backing up the library's boards failed")
+                return {"copied": 0, "unchanged": 0, "failed": 1}
+            finally:
+                self._copying.release()
+
+        if wait:
+            return work()
+        threading.Thread(target=work, daemon=True, name="library-boards-backup").start()
+        return {}
+
+    @_command
+    def board_backups(self, board: str) -> list[dict[str, Any]]:
+        """The backup copies of one of the library's own boards, newest first: name, path and save time."""
+        folder = self.backups_folder()
+        copies = bk.list_board_copies(folder, self.board_id(board)) if folder is not None else []
+        return [self._backup_dict(c) for c in copies]
+
+    @_command
+    def restore_board(self, board: str, name: str | None = None) -> dict[str, Any]:
+        """Put one of the library's own boards back from a backup copy (the newest, or by file name).
+
+        A file that is still there is copied into the backups first; returns the board's entry."""
+        store, folder = self.store, self.backups_folder()
+        if store.read_only:
+            raise CommandError("The library is open in another pixelRef window: restore the board there")
+        board_id = self.board_id(board)
+        row = store.get_board(board_id) or {}
+        path = self.resolve(row.get("path", ""))
+        if path is None or folder is None or not self.is_own(path):
+            raise CommandError(f"'{row.get('name', board)}' isn't kept in the library's own folder: it has no backups")
+        copies = [c for c in bk.list_board_copies(folder, board_id) if name is None or c.path.name == name]
+        if not copies:
+            raise CommandError(f"No backup of '{row['name']}'" + (f" called '{name}'" if name else ""))
+        try:
+            data = copies[0].path.read_bytes()
+            if path.is_file():
+                bk.copy_board(path, board_id, folder)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            partial = path.with_name(path.name + ".partial")
+            partial.write_bytes(data)
+            os.replace(partial, path)
+        except OSError as exc:
+            raise CommandError(f"The board couldn't be restored: {exc}") from exc
+        store.touch(board_id, missing=0, stamped=1, **self._file_fields(path))
+        return self.board_info(board_id)
 
     @_command
     def backups(self) -> list[dict[str, Any]]:
@@ -987,6 +1154,7 @@ class LibraryApi:
         finally:
             conn.close()
         store.import_data(tables)
+        self._adopt_own_boards(store)  # boards made since that backup
         return {"restored": source.path.name, "backup": before.path.name, "counts": store.counts()}
 
     @_command
@@ -1038,7 +1206,8 @@ def activate(ctx: Any) -> None:
     ctx.on("scene.opened", api.on_opened)
     ctx.on("scene.saved", api.on_saved)
     for name, label in (
-        ("status", None), ("info", None), ("add", "Add board"), ("remove", "Remove board"),
+        ("status", None), ("info", None), ("add", "Add board"),
+        ("new_board", "New library board"), ("board_backups", None), ("restore_board", "Restore board"), ("remove", "Remove board"),
         ("dismiss", "Dismiss board"), ("bin_new", "New bin"), ("bin_set", "Edit bin"), ("bin_move", "Move bin"),
         ("bin_delete", "Delete bin"), ("place", "Place board"), ("move", "Move board"),
         ("unplace", "Remove from bin"), ("tag", "Set tags"), ("board_set", "Edit board"), ("find", None),
@@ -1066,8 +1235,13 @@ def activate_ui(ui: Any) -> None:
     def daily() -> None:
         try:
             api.daily_backup()
+            copy_boards(DAILY.total_seconds())
         except Exception:  # noqa: BLE001
             log.exception("The library's daily backup failed")
+
+    def copy_boards(min_age: float = 0.0) -> None:
+        if not api.closed and api.is_open:
+            api.backup_boards(min_age=min_age)
 
     timer = QTimer()
     timer.setInterval(60 * 60 * 1000)  # look hourly; daily_backup backs up once a day at most
@@ -1076,4 +1250,5 @@ def activate_ui(ui: Any) -> None:
     ui.track(timer.stop)
     lib = activate_library_ui(ui, api)
     activate_backup_ui(ui, api, lib)  # opens the library at startup: recovery dialog, duplicate prompt
+    QTimer.singleShot(0, copy_boards)  # after activate_backup_ui's startup, which opens the library
     from .map_ui import activate_map_ui; activate_map_ui(ui, api)  # noqa: E702 - the Library Map view

@@ -4,6 +4,10 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **New Board in the Board Library** (the **+** in the panel, right-click a bin ▸ *New Board Here*, *File ▸ Library ▸ New Library Board*): an empty board, named, saved, filed in the selected bin and opened at once, with no file dialog. Its file is kept in the library's own folder (`library/boards/`); the library's backups now include those boards, and one whose file goes missing can be put back with *Restore from Backup*.
+
 ### Changed
 
 - **Document Stacks** show what a drag does: the stack (or item) you are about to join lights up with a label (*Add to stack*, *New stack with …*, *Move within stack*, *Take out of stack*), the stack flashes and a message confirms the drop, and selecting an item in a stack shows the stack's frame with its name and item count.
