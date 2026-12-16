@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-12-16
+
 ### Added
 
 - **New Board in the Board Library** (the **+** in the panel, right-click a bin ▸ *New Board Here*, *File ▸ Library ▸ New Library Board*): an empty board, named, saved, filed in the selected bin and opened at once, with no file dialog. Its file is kept in the library's own folder (`library/boards/`); the library's backups now include those boards, and one whose file goes missing can be put back with *Restore from Backup*.
