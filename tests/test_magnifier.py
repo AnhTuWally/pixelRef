@@ -454,3 +454,38 @@ def test_resize_handles_keep_input_and_output_in_sync():
         assert h.undo_label() == label
     finally:
         h.close()
+
+
+def test_dragging_never_puts_a_magnifier_in_a_stack():
+    def board(h):
+        pair = h.run("magnifier.create", -60.0, 180.0, 100.0, 100.0, 2.0, "rect", "callout", "smooth", [200.0, 150.0])
+        h.refresh()
+        return pair["input"], pair["output"]
+
+    h = make()
+    try:  # the Input onto a picture that is in a stack
+        h.add_image("a", -300.0, -200.0, 200, 150)
+        h.add_image("b", -300.0, -40.0, 200, 150)
+        stack = h.run("stacks.wrap", ["a", "b"])
+        inp, _out = board(h)
+        order = h.scene.children_of(stack)
+        h.drag(h.vp(-10.0, 230.0), h.vp(-200.0, 30.0))
+        assert approx(h.attr(inp, "translate")[0], -250.0, 2.0)
+        assert h.parent_of(inp) is None and h.scene.children_of(stack) == order
+    finally:
+        h.close()
+
+    h = make()
+    try:  # flush beside a loose picture, whichever of the two is dragged
+        h.add_image("loose", 0.0, -200.0, 100, 100)
+        _inp, out = board(h)
+        h.drag(h.vp(300.0, 250.0), h.vp(205.0, -150.0))
+        assert approx(h.attr(out, "translate")[0], 105.0, 2.0)
+        assert h.nodes_of("doc_stack") == []
+        h.run("set_attrs", out, {"translate": [200.0, 150.0]})
+        h.refresh()
+        h.drag(h.vp(50.0, -150.0), h.vp(145.0, 250.0))
+        assert approx(h.attr("loose", "translate")[0], 95.0, 2.0)
+        assert h.nodes_of("doc_stack") == []
+    finally:
+        h.close()

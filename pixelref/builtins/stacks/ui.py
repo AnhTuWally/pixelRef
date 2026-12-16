@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPointF, QRectF, QTimer, Qt
+from PySide6.QtCore import QPointF, QRectF, QTimer, Qt, QVariantAnimation
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from pixelref.builtins.markdown.items import measure_markdown_attrs
-from pixelref.plugin_api import CommandError, xform
+from pixelref.plugin_api import CAP_OVERLAY, CommandError, xform
 from pixelref.plugin_api.contracts import InspectorSection, PaletteButton, SelectionInfo
 from pixelref.plugin_api.ui import (
     HANDLED,
@@ -95,6 +95,14 @@ FIT_CHOICES = (
 
 _DROP_DETACH_MARGIN = 28.0
 _CHAIN_SOCKET_DIST = 22.0
+# What stacks when dropped edge to edge. Pictures and shapes are lined up side by side all the time (the
+# magnet does it for you), so they only join a stack they are dropped into.
+_CHAIN_TYPES = frozenset({STACK, "annotation_markdown", "annotation_code", "annotation_text"})
+
+_JOIN_COLOR = QColor(115, 205, 130)  # the drop puts the item in a stack
+_MOVE_COLOR = QColor(91, 165, 250)  # it stays in its stack
+_LEAVE_COLOR = QColor(238, 154, 77)  # it comes out
+_FLASH_MS = 900
 _SPLIT_EDGE_RATIO = 0.18
 _SEAM_HIT_HALF = 12.0
 
@@ -171,6 +179,8 @@ def _make_ui_measurer(session: Any, canvas: Any):
 
 class StackItem(NodeItemMixin, QGraphicsItem):
     """Canvas container rendering ``seamless``, ``rail``, ``card``, ``page``, and collapsed pill."""
+
+    drags_by_parts = True  # while selected, dragging any of its items moves the whole stack (Select tool)
 
     def __init__(self, node_name: str, listener: Any = None) -> None:
         QGraphicsItem.__init__(self)
@@ -537,7 +547,7 @@ class StackFoldButtons(FoldButtons):
         self.ui.app.run_command("stacks.collapse", name, not self.is_collapsed(name))
 
 
-class StackDropController:
+class StackDropController(InputHandler):
     """Visual drop preview + post-drag stack reorder / insert / split-row / detach / magnetic chain."""
 
     def __init__(self, ui: Any, service: Any) -> None:
@@ -546,6 +556,9 @@ class StackDropController:
         self.session = ui.session
         self.canvas = ui.canvas
         self.app = ui.app
+        self._flash: tuple[str, float] | None = None  # (stack, strength 1..0) of the last drop into one
+        self._flash_anim: QVariantAnimation | None = None
+        self._hovered: tuple[Any, str] | None = None  # (view, stack) under the pointer
 
     def _world_rect(self, name: str) -> QRectF:
         node = self.session.scene.get_node(name)
@@ -654,6 +667,10 @@ class StackDropController:
             "line": line,
         }
 
+    def _overlay(self, node: Any) -> bool:
+        """Whether the node lies over other items (a magnifier): dropping it near or on them stacks nothing."""
+        return self.session.types.has_capability(node.node_type, CAP_OVERLAY)
+
     def evaluate_drop(
         self,
         dragged_name: str,
@@ -685,7 +702,7 @@ class StackDropController:
                 return None
             return self._stack_slot_target(cur_parent, dragged_name, drag_rect, exclude_self=True)
 
-        if alt_bypass:
+        if alt_bypass or self._overlay(drag_node):
             return None
 
         # Loose node: check if hovering inside an eligible existing non-collapsed doc_stack
@@ -712,10 +729,13 @@ class StackDropController:
             chosen_stack = candidates[0][1]
             return self._stack_slot_target(chosen_stack, dragged_name, drag_rect, exclude_self=False)
 
+        if drag_node.node_type not in _CHAIN_TYPES:
+            return None
+
         # Otherwise check 22px magnetic edge midpoint sockets against nearby loose non-link nodes
         best: tuple[float, dict[str, Any]] | None = None
         for cname, cnode in scene.nodes.items():
-            if cname == dragged_name or cnode.node_type == "link":
+            if cname == dragged_name or cnode.node_type not in _CHAIN_TYPES:
                 continue
             if _parent_stack_of(scene, cname) is not None:
                 continue
@@ -750,6 +770,49 @@ class StackDropController:
                     )
         return best[1] if best is not None else None
 
+    # ---- What a drop does, in words and on the canvas -------------------------------------------
+
+    def _shown_stack(self, name: str | None) -> str | None:
+        """The stack the user knows ``name`` (a stack) as: a side-by-side row made by a drop is part of the one around it."""
+        scene = self.session.scene
+        while name and bool(scene.get_node(name).attrs.get("auto_row", False)):
+            outer = _parent_stack_of(scene, name)
+            if outer is None:
+                break
+            name = outer
+        return name
+
+    def stack_holding(self, name: str) -> str | None:
+        return self._shown_stack(_parent_stack_of(self.session.scene, name))
+
+    def _count(self, stack: str) -> int:
+        scene = self.session.scene
+        return sum(self._count(c) if scene.get_node(c).attrs.get("auto_row", False) else 1
+                   for c in stack_children(scene, stack))
+
+    def _title(self, stack: str) -> str:
+        title = str(self.session.scene.get_node(stack).attrs.get("title", "") or "").strip()
+        return f"\u201c{title}\u201d" if title else "stack"
+
+    def describe_drop(self, intent: dict[str, Any]) -> tuple[str, QColor, str | None]:
+        """What letting go now does: (words, color, the item or stack it joins or leaves)."""
+        scene = self.session.scene
+        kind, dragged = intent["kind"], intent["dragged"]
+        if kind == "detach":
+            stack = self._shown_stack(intent["stack"])
+            return f"Take out of {self._title(stack)}", _LEAVE_COLOR, stack
+        if kind == "chain" and scene.get_node(intent["anchor"]).node_type != STACK:
+            return f"New stack with {intent['anchor']}", _JOIN_COLOR, intent["anchor"]
+        if kind == "split_row":
+            stack = self.stack_holding(intent["target_child"])
+        else:
+            stack = self._shown_stack(intent["anchor"] if kind == "chain" else intent["stack"])
+        stays = self.stack_holding(dragged) == stack
+        beside = f", beside {intent['target_child']}" if kind == "split_row" else ""
+        if stays:
+            return f"Move within {self._title(stack)}{beside}", _MOVE_COLOR, stack
+        return f"Add to {self._title(stack)}{beside}", _JOIN_COLOR, stack
+
     def _active_drag_name(self) -> str | None:
         if self.app.tools.active_id != "select" or not self.canvas.interacting or self.canvas.drop_claim:
             return None
@@ -757,41 +820,234 @@ class StackDropController:
         op = getattr(tool, "op", None)
         if not isinstance(op, dict) or op.get("kind") != "move":
             return None
+        zone = getattr(tool, "zone", None)
+        if zone is not None and zone.armed:
+            return None  # still a click: nothing moves yet
         names = [n for n in self.session.selection.names if self.session.scene.has(n)]
         return names[0] if len(names) == 1 else None
 
+    @staticmethod
+    def _viewport_rect(view: Any, rect: QRectF) -> QRectF:
+        return QRectF(view.mapFromScene(rect).boundingRect())
+
+    @staticmethod
+    def _tinted(color: QColor, alpha: int) -> QColor:
+        c = QColor(color)
+        c.setAlpha(alpha)
+        return c
+
+    def _paint_frame(self, view: Any, painter: QPainter, rect: QRectF, color: QColor, strength: float = 1.0) -> QRectF:
+        box = self._viewport_rect(view, rect).adjusted(-5.0, -5.0, 5.0, 5.0)
+        painter.setPen(QPen(self._tinted(color, int(235 * strength)), 2.5))
+        painter.setBrush(self._tinted(color, int(38 * strength)))
+        painter.drawRoundedRect(box, 7.0, 7.0)
+        return box
+
+    @staticmethod
+    def _paint_label(view: Any, painter: QPainter, text: str, hint: str, anchor: QPointF, color: QColor) -> None:
+        """A pill centered above ``anchor`` (viewport), kept inside the view."""
+        font = QFont(painter.font())
+        font.setPointSizeF(10.5)
+        font.setWeight(QFont.DemiBold)
+        painter.setFont(font)
+        metrics = painter.fontMetrics()
+        text_w = metrics.horizontalAdvance(text)
+        hint_w = metrics.horizontalAdvance(hint) + 12 if hint else 0
+        size = view.viewport().rect()
+        w_, h_ = text_w + hint_w + 46.0, metrics.height() + 12.0
+        pill = QRectF(anchor.x() - w_ * 0.5, anchor.y() - h_ - 10.0, w_, h_)
+        pill.moveLeft(max(8.0, min(pill.left(), size.width() - w_ - 8.0)))
+        pill.moveTop(max(8.0, min(pill.top(), size.height() - h_ - 8.0)))
+        painter.setPen(QPen(color, 1.5))
+        painter.setBrush(QColor(20, 24, 32, 240))
+        painter.drawRoundedRect(pill, h_ * 0.5, h_ * 0.5)
+        icon("stack").paint(painter, QRectF(pill.left() + 12.0, pill.center().y() - 8.0, 16.0, 16.0).toRect())
+        painter.setPen(QColor(238, 243, 250))
+        painter.drawText(QRectF(pill.left() + 34.0, pill.top(), text_w + 2.0, h_), Qt.AlignVCenter | Qt.AlignLeft, text)
+        if hint:
+            painter.setPen(QColor(150, 160, 178))
+            painter.drawText(QRectF(pill.left() + 46.0 + text_w, pill.top(), hint_w, h_),
+                             Qt.AlignVCenter | Qt.AlignLeft, hint)
+
     def paint(self, view: Any, painter: QPainter) -> None:
-        dragged = self._active_drag_name()
-        if not dragged:
-            return
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        try:
+            dragged = self._active_drag_name()
+            if dragged:
+                self._paint_intent(view, painter, dragged)
+            elif not self.canvas.interacting:
+                self._paint_membership(view, painter)
+                self._paint_flash(view, painter)
+        finally:
+            painter.restore()
+
+    def _paint_intent(self, view: Any, painter: QPainter, dragged: str) -> None:
         alt = bool(QApplication.keyboardModifiers() & Qt.AltModifier)
         intent = self.evaluate_drop(dragged, use_live_item=True, alt_bypass=alt)
         if intent is None:
             return
-
-        painter.save()
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        kind = intent["kind"]
-        if kind == "detach":
-            vr = view.mapFromScene(intent["rect"]).boundingRect().toRectF()
-            painter.setPen(QPen(QColor(238, 154, 77, 210), 1.6, Qt.DashLine))
-            painter.setBrush(QColor(238, 154, 77, 24))
-            painter.drawRoundedRect(vr.adjusted(-3.0, -3.0, 3.0, 3.0), 6.0, 6.0)
-        elif "line" in intent:
-            sp0, sp1 = intent["line"]
-            vp0 = QPointF(view.mapFromScene(sp0))
-            vp1 = QPointF(view.mapFromScene(sp1))
-            color = QColor(115, 205, 130, 235) if kind == "chain" else QColor(91, 165, 250, 240)
-            painter.setPen(QPen(color, 3.0, Qt.SolidLine, Qt.RoundCap))
+        text, color, target = self.describe_drop(intent)
+        if target is not None:
+            self._paint_frame(view, painter, self._world_rect(target), color)
+        if "line" in intent:
+            vp0, vp1 = (QPointF(view.mapFromScene(p)) for p in intent["line"])
+            painter.setPen(QPen(color, 5.0, Qt.SolidLine, Qt.RoundCap))
             painter.drawLine(vp0, vp1)
             painter.setBrush(color)
             painter.setPen(Qt.NoPen)
-            painter.drawEllipse(vp0, 4.0, 4.0)
-            painter.drawEllipse(vp1, 4.0, 4.0)
-            if kind == "chain" and "socket" in intent:
-                vs = QPointF(view.mapFromScene(intent["socket"]))
-                painter.drawEllipse(vs, 5.5, 5.5)
-        painter.restore()
+            painter.drawEllipse(vp0, 5.5, 5.5)
+            painter.drawEllipse(vp1, 5.5, 5.5)
+        item = self._viewport_rect(view, self._live_item_world_rect(dragged))
+        hint = "Alt: just move it" if color == _JOIN_COLOR else ""
+        self._paint_label(view, painter, text, hint, QPointF(item.center().x(), item.top()), color)
+
+    # ---- The frame and tab of a stack: where to grab the whole of it ---------------------------------
+
+    def _framed(self, view: Any) -> list[tuple[str, QRectF, str, bool]]:
+        """(stack, scene rect, tab text, selected) of the stacks shown with a frame: the selected ones,
+        those holding something selected, and the one under the pointer."""
+        if self.app.tools.active_id != "select" or self.canvas.interacting or not view.display.show_overlays:
+            return []
+        scene = self.session.scene
+
+        def describe(stack: str, selected: bool) -> tuple[str, QRectF, str, bool]:
+            title = str(scene.get_node(stack).attrs.get("title", "") or "").strip() or "Stack"
+            count = self._count(stack)
+            return stack, self._world_rect(stack), f"{title} \u00b7 {count} item{'' if count == 1 else 's'}", selected
+
+        def usable(stack: str | None) -> bool:
+            return (stack is not None and scene.has(stack) and view.display.shows(stack)
+                    and not bool(scene.get_node(stack).attrs.get("collapsed", False)))
+
+        def find() -> list[tuple[str, QRectF, str, bool]]:
+            stacks: dict[str | None, None] = {}
+            for name in self.session.selection.names:
+                if scene.has(name):
+                    stacks[name if scene.get_node(name).node_type == STACK else self.stack_holding(name)] = None
+            return [describe(s, True) for s in stacks if usable(s)]
+
+        framed = self.canvas.cached(("stacks.framed", frozenset(view.display.hidden)), find)
+        hovered = self._hovered[1] if self._hovered is not None and self._hovered[0] is view else None
+        if usable(hovered) and all(hovered != entry[0] for entry in framed):
+            framed = [*framed, describe(hovered, False)]
+        return framed
+
+    @staticmethod
+    def _tab_font(view: Any) -> QFont:
+        font = QFont(view.font())
+        font.setPointSizeF(9.0)
+        font.setWeight(QFont.DemiBold)
+        return font
+
+    def _frame_and_tab(self, view: Any, rect: QRectF, text: str) -> tuple[QRectF, QRectF]:
+        """The frame and its tab, in viewport coordinates (the tab stays in view while the frame is)."""
+        box = self._viewport_rect(view, rect).adjusted(-5.0, -5.0, 5.0, 5.0)
+        metrics = QFontMetricsF(self._tab_font(view))
+        tab = QRectF(box.left(), box.top() - metrics.height() - 9.0, metrics.horizontalAdvance(text) + 46.0,
+                     metrics.height() + 8.0)
+        size = view.viewport().rect()
+        if box.intersects(QRectF(size)):
+            tab.moveLeft(max(min(tab.left(), size.width() - tab.width() - 4.0), 4.0))
+            tab.moveTop(max(tab.top(), 4.0))
+        return box, tab
+
+    def pick(self, view: Any, pos: Any) -> Any:
+        """``canvas.pickers``: the stack whose tab or frame line is at a viewport position."""
+        p = QPointF(pos)
+        for stack, rect, text, _selected in self._framed(view):
+            box, tab = self._frame_and_tab(view, rect, text)
+            on_line = box.adjusted(-4.0, -4.0, 4.0, 4.0).contains(p) and not box.adjusted(4.0, 4.0, -4.0, -4.0).contains(p)
+            if tab.contains(p) or on_line:
+                item = self.canvas.item(stack)
+                if item is not None and item.flags() & QGraphicsItem.ItemIsSelectable:
+                    return item
+        return None
+
+    def hover(self, e: PointerEvent) -> None:
+        held = self._hovered[1] if self._hovered is not None and self._hovered[0] is e.view else None
+        if self.pick(e.view, e.pos.toPoint()) is not None:
+            e.set_cursor(Qt.SizeAllCursor)
+            self.ui.status("Drag to move the whole stack, click to select it")
+            return
+        item = e.view.top_item_at(e.pos.toPoint())
+        stack = None
+        if item is not None and self.session.scene.has(item.node_name):
+            stack = item.node_name if isinstance(item, StackItem) else self.stack_holding(item.node_name)
+        elif held is not None and self.session.scene.has(held):
+            # In a gap between items, or on the way to the tab: keep what is shown.
+            near = self._viewport_rect(e.view, self._world_rect(held)).adjusted(-10.0, -12.0, 10.0, 10.0)
+            stack = held if near.contains(e.pos) else None
+        if stack != held:
+            self._hovered = (e.view, stack) if stack is not None else None
+            e.view.viewport().update()
+
+    def leave(self, view: Any) -> None:
+        if self._hovered is not None and self._hovered[0] is view:
+            self._hovered = None
+            if isValid(view):
+                view.viewport().update()
+
+    def _paint_membership(self, view: Any, painter: QPainter) -> None:
+        for _stack, rect, text, selected in self._framed(view):
+            box, tab = self._frame_and_tab(view, rect, text)
+            painter.setPen(QPen(self._tinted(_MOVE_COLOR, 190 if selected else 110), 1.5, Qt.DashLine))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(box, 7.0, 7.0)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(38, 70, 112, 240))
+            painter.drawRoundedRect(tab, 5.0, 5.0)
+            painter.setBrush(QColor(190, 210, 240, 200))  # grip dots: this is something to drag
+            for dx in (8.0, 12.0):
+                for dy in (-4.0, 0.0, 4.0):
+                    painter.drawEllipse(QPointF(tab.left() + dx, tab.center().y() + dy), 1.1, 1.1)
+            icon("stack").paint(painter, QRectF(tab.left() + 19.0, tab.center().y() - 7.0, 14.0, 14.0).toRect())
+            painter.setFont(self._tab_font(view))
+            painter.setPen(QColor(225, 236, 250))
+            painter.drawText(tab.adjusted(38.0, 0.0, 0.0, 0.0), Qt.AlignVCenter | Qt.AlignLeft, text)
+
+    # ---- After the drop ---------------------------------------------------------------------------
+
+    def stop_flash(self) -> None:
+        self._flash = None
+        if self._flash_anim is not None:
+            self._flash_anim.stop()
+
+    def _start_flash(self, stack: str) -> None:
+        self.stop_flash()
+        self._flash = (stack, 1.0)
+        if self._flash_anim is None:
+            self._flash_anim = QVariantAnimation()
+            self._flash_anim.setStartValue(1.0)
+            self._flash_anim.setEndValue(0.0)
+            self._flash_anim.setDuration(_FLASH_MS)
+            self._flash_anim.valueChanged.connect(self._fade_flash)
+        self._flash_anim.start()
+
+    def _fade_flash(self, value: Any) -> None:
+        if self._flash is not None:
+            self._flash = (self._flash[0], float(value)) if float(value) > 0.0 else None
+            self.app.update_views()
+
+    def _paint_flash(self, view: Any, painter: QPainter) -> None:
+        if self._flash is None or not self.session.scene.has(self._flash[0]):
+            return
+        stack, strength = self._flash
+        if view.display.shows(stack):
+            self._paint_frame(view, painter, self._world_rect(stack), _JOIN_COLOR, strength)
+
+    def _confirm(self, dragged: str, before: str | None, new: bool) -> None:
+        """Say what the drop did when the item went into or out of a stack."""
+        after = self.stack_holding(dragged) if self.session.scene.has(dragged) else None
+        if after == before:
+            return
+        if after is None:
+            self.ui.toast("Taken out of the stack")
+            return
+        self._start_flash(after)
+        count = self._count(after)
+        what = "Made a new stack" if new else f"Added to {self._title(after)}"
+        self.ui.toast(f"{what} \u00b7 {count} items \u00b7 Undo to take it back out")
 
     def _sync_qt_stack_items(self) -> None:
         scene = self.session.scene
@@ -808,7 +1064,9 @@ class StackDropController:
                 if not scene.has(cname):
                     continue
                 c_item = self.canvas.item(cname)
-                if c_item is not None:
+                # A child that just joined is still placed on the board until the refresh moves it into the
+                # stack's item: its new position, relative to the stack, would flash it somewhere else.
+                if c_item is not None and s_item is not None and c_item.parentItem() is s_item:
                     c_attrs = scene.get_node(cname).attrs
                     if hasattr(c_item, "update_live_attrs"):
                         c_item.update_live_attrs(c_attrs)
@@ -817,6 +1075,7 @@ class StackDropController:
     def after_edit(self, label: str, committed: list[str]) -> None:
         if not committed:
             return
+        moved = None
         if label == "Move" and not self.canvas.drop_claim:
             alt = bool(QApplication.keyboardModifiers() & Qt.AltModifier)
             if len(committed) == 1:
@@ -824,6 +1083,8 @@ class StackDropController:
                 intent = self.evaluate_drop(dragged, use_live_item=False, alt_bypass=alt)
                 if intent is not None:
                     kind = intent["kind"]
+                    new = kind == "chain" and self.session.scene.get_node(intent["anchor"]).node_type != STACK
+                    moved = (dragged, self.stack_holding(dragged), new)
                     if kind == "detach":
                         self.session.run("stacks.remove", dragged, None, list(intent["world_pos"]))
                     elif kind == "split_row":
@@ -837,6 +1098,8 @@ class StackDropController:
 
         self.service.tidy(force=True)
         self._sync_qt_stack_items()
+        if moved is not None:
+            self._confirm(*moved)
 
 
 class StackSeamInserter(InputHandler):
@@ -1228,6 +1491,9 @@ def activate_ui(ui: Any) -> None:
 
     controller = StackDropController(ui, service)
     ui.overlay(controller.paint, order=92)
+    ui.track(controller.stop_flash)
+    ui.input_handler(controller, 783)
+    ui.contribute("canvas.pickers", controller.pick)
     ui.track(canvas.add_interaction_handler(controller.after_edit))
 
     seam = StackSeamInserter(ui, service)

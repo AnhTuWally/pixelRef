@@ -400,11 +400,16 @@ class CanvasView(QGraphicsView):
     def node_item_at(self, pos: QPoint) -> Any:
         """The content item a click at a viewport position picks: one a plugin puts first
         (``canvas.pickers``, e.g. a frame covered by an image), else the top-most visible one."""
+        item = self.claimed_item_at(pos)
+        return item if item is not None else self.top_item_at(pos)
+
+    def claimed_item_at(self, pos: QPoint) -> Any:
+        """The item a plugin puts first at a viewport position (``canvas.pickers``), or None."""
         for picker in self.app.session.extensions.contributions("canvas.pickers"):
             item = picker(self, pos)
             if item is not None:
                 return item
-        return self.top_item_at(pos)
+        return None
 
     def top_item_at(self, pos: QPoint) -> Any:
         """Top-most visible content item under a viewport position (the one Qt gives a press to)."""

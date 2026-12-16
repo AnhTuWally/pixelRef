@@ -4,9 +4,16 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **Document Stacks** show what a drag does: the stack (or item) you are about to join lights up with a label (*Add to stack*, *New stack with …*, *Move within stack*, *Take out of stack*), the stack flashes and a message confirms the drop, and selecting an item in a stack shows the stack's frame with its name and item count.
+- **Only notes, code, text and stacks stack when dropped edge to edge.** Pictures and shapes just line up (the magnet no longer turns them into a stack); drop them into a stack, or select them and press `Alt+Shift+V` / `Alt+Shift+H`.
+- **Moving a Document Stack**: pointing at a stack shows its frame and a tab; drag either to move the whole stack, or click to select it. While a stack is selected, dragging any of its items moves all of it (a click still selects the item).
+
 ### Fixed
 
-- **Magnifier**: the Output no longer stays empty until it is brought to the front (it missed the images drawn before it in the same pass), and deleting an Input or Output no longer crashes the app. Images in the lens now load at the resolution the magnification needs, *Crisp pixel* samples scaled-down images at their real pixels, an Output whose Input was deleted shows *No linked Input* at once, and several Outputs overlapping one Input no longer repaint without end. An Input stacked behind other items shows its outline through them and can be clicked, dragged and right-clicked by it (Select tool). Dragging a resize handle of an Input or Output resizes both and keeps the magnification (it scaled only the dragged frame).
+- **Document Stacks**: items dropped into a stack no longer jump across the board for a frame, and pressing an item without moving it no longer shows a drop preview.
+- **Magnifier**: the Output no longer stays empty until it is brought to the front (it missed the images drawn before it in the same pass), and deleting an Input or Output no longer crashes the app. Images in the lens now load at the resolution the magnification needs, *Crisp pixel* samples scaled-down images at their real pixels, an Output whose Input was deleted shows *No linked Input* at once, and several Outputs overlapping one Input no longer repaint without end. An Input stacked behind other items shows its outline through them and can be clicked, dragged and right-clicked by it (Select tool). Dragging a resize handle of an Input or Output resizes both and keeps the magnification (it scaled only the dragged frame). Dropping a Magnifier frame on or beside other items, or an item beside a frame, no longer puts them in a Document Stack.
 - **Esc while dragging a resize handle** now restores the size too, for every item that resizes (rectangles, Magnifier…), and leaves no undo step.
 
 ## [1.7.5] - 2026-12-16

@@ -39,6 +39,7 @@ from ..core.nodetypes import (
     CAP_CONTAINER,
     CAP_CONTENT,
     CAP_ERASABLE,
+    CAP_OVERLAY,
     NodeType,
     TypeExtension,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "CAP_CONTAINER",
     "CAP_CONTENT",
     "CAP_ERASABLE",
+    "CAP_OVERLAY",
     "CommandError",
     "Disposable",
     "DocEntry",

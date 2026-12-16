@@ -409,6 +409,11 @@ class GizmoHandler(InputHandler):
         tool = self.ui.tools.active
         return tool.gizmo if tool is not None else None
 
+    @staticmethod
+    def _zones(e: PointerEvent, mode: str) -> bool:
+        """The invisible rotate zones give way to something visible to grab there (a stack's tab)."""
+        return mode == "full" and e.view.claimed_item_at(e.pos.toPoint()) is None
+
     def pointer(self, e: PointerEvent) -> str | None:
         service = self.service
         if e.kind == "press":
@@ -419,7 +424,7 @@ class GizmoHandler(InputHandler):
             if item is not None and getattr(item, "editing", False):
                 return None
             g = service.gizmo(e.view)
-            handle = service.hit(e.view, e.pos, g, zones=(mode == "full"))
+            handle = service.hit(e.view, e.pos, g, zones=self._zones(e, mode))
             if handle is None or g is None:
                 return None
             service.start(e.view, handle, g, e.scene_pos)
@@ -458,7 +463,7 @@ class GizmoHandler(InputHandler):
         if not mode:
             return
         g = self.service.gizmo(e.view)
-        handle = self.service.hit(e.view, e.pos, g, zones=(mode == "full"))
+        handle = self.service.hit(e.view, e.pos, g, zones=self._zones(e, mode))
         if handle is not None and g is not None:
             e.set_cursor(self.service.cursor_for(handle, g, e.view))
 

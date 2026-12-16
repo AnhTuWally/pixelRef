@@ -350,3 +350,159 @@ def test_stacks_ui_chromes_live_measurer_collapse_drags_and_pdf():
         assert pdf_out.is_file() and pdf_out.read_bytes().startswith(b"%PDF")
     finally:
         h.close()
+
+
+def test_drag_into_and_out_of_a_stack_says_what_happens():
+    from PySide6.QtCore import QPointF
+    from PySide6.QtWidgets import QApplication
+
+    h = make()
+    try:
+        h.create("annotation_text", "ideas", text="Ideas", text_width=260.0, translate=[-420.0, -200.0])
+        h.create("annotation_text", "todo", text="To do", text_width=260.0, translate=[80.0, -60.0])
+        h.add_image("lamp", 250.0, 170.0, 150, 100)
+        h.add_image("desk", 80.0, 170.0, 150, 100)
+        h.select([])
+        controller = next(p.__self__ for _o, p in h.app.overlay_painters()
+                          if type(getattr(p, "__self__", None)).__name__ == "StackDropController")
+
+        def words() -> str | None:
+            name = controller._active_drag_name()
+            intent = controller.evaluate_drop(name) if name else None
+            return controller.describe_drop(intent)[0] if intent else None
+
+        def toast() -> str:
+            return h.view._toast["text"] if h.view._toast else ""
+
+        def at(point: QPointF):
+            return h.vp(point.x(), point.y())
+
+        # A press that hasn't moved promises nothing
+        todo, ideas = controller._world_rect("todo"), controller._world_rect("ideas")
+        h.mouse("press", at(todo.center()))
+        assert controller._active_drag_name() is None
+        h.mouse("release", at(todo.center()))
+
+        # Its top edge against the other note's bottom edge
+        drop = at(todo.center() + QPointF(ideas.center().x() - todo.center().x(), ideas.bottom() + 4.0 - todo.top()))
+        h.drag(at(todo.center()), drop, release=False)
+        assert words() == "New stack with ideas"
+        h.grab()
+        h.mouse("release", drop)
+        # Before the canvas refreshes, nothing jumps to the middle of the board
+        assert h.item("ideas").scenePos().x() == -420.0
+        QApplication.processEvents()
+        stack = h.parent_of("todo")
+        assert stack and h.parent_of("ideas") == stack
+        assert toast().startswith("Made a new stack \u00b7 2 items")
+        assert controller._flash is not None and controller._flash[0] == stack
+
+        # The selected item's stack is framed, also once the flash is over
+        controller.stop_flash()
+        assert [(s, text) for s, _r, text, _sel in controller._framed(h.view)] == [(stack, "Stack \u00b7 2 items")]
+        h.grab()
+
+        h.run("set_attrs", stack, {"title": "Moods"})
+        h.refresh()
+        drop = at(controller._world_rect(stack).center())
+        h.drag(h.vp(325.0, 220.0), drop, release=False)
+        assert words() == "Add to \u201cMoods\u201d"
+        h.mouse("release", drop)
+        QApplication.processEvents()
+        assert h.parent_of("lamp") == stack and toast().startswith("Added to \u201cMoods\u201d \u00b7 3 items")
+
+        h.select([])
+        start = at(controller._world_rect("ideas").center())
+        h.drag(start, start + h.vp(0.0, 20.0) - h.vp(0.0, 0.0), release=False)
+        assert words() == "Move within \u201cMoods\u201d"
+        for x in (100.0, 300.0, 500.0):
+            h.mouse("move", h.vp(x, -60.0), buttons=Qt.LeftButton)
+        assert words() == "Take out of \u201cMoods\u201d"
+        h.grab()
+        h.mouse("release", h.vp(500.0, -60.0))
+        QApplication.processEvents()
+        assert h.parent_of("ideas") is None and toast() == "Taken out of the stack"
+    finally:
+        h.close()
+
+
+def test_pictures_side_by_side_do_not_stack():
+    h = make()
+    try:
+        h.add_image("left", -300.0, -100.0, 200, 100)
+        h.add_image("right", 100.0, 100.0, 200, 100)
+        h.select([])
+        h.drag(h.vp(200.0, 150.0), h.vp(4.0, -50.0))  # its left edge 4 px from the other's right edge
+        h.refresh()
+        assert approx(h.attr("right", "translate")[0], -96.0, 1.5)
+        assert h.nodes_of(STACK) == []
+    finally:
+        h.close()
+
+
+def test_whole_stack_moves_by_its_tab_its_frame_and_once_selected_by_any_item():
+    from PySide6.QtWidgets import QApplication
+
+    h = make()
+    try:
+        h.add_image("a", -300.0, -150.0, 200, 100)
+        h.add_image("b", -300.0, 0.0, 200, 100)
+        stack = h.run("stacks.wrap", ["a", "b"])
+        h.run("stacks.set_attrs", {"width": 300.0}, [stack])
+        h.refresh()
+        h.select([])
+        controller = next(p.__self__ for _o, p in h.app.overlay_painters()
+                          if type(getattr(p, "__self__", None)).__name__ == "StackDropController")
+        home = list(h.attr(stack, "translate"))
+        inside = {n: h.attr(n, "translate") for n in ("a", "b")}
+
+        def moved(dx: float, dy: float) -> bool:
+            now = h.attr(stack, "translate")
+            return (approx(now[0], home[0] + dx, 1.5) and approx(now[1], home[1] + dy, 1.5)
+                    and {n: h.attr(n, "translate") for n in inside} == inside)
+
+        def tab():
+            (_s, rect, text, _sel), = controller._framed(h.view)
+            return controller._frame_and_tab(h.view, rect, text)[1]
+
+        on_a = h.vp(-150.0, -60.0)
+        assert controller._framed(h.view) == []
+        h.mouse("move", on_a, buttons=Qt.NoButton)  # pointing at an item shows the tab
+        start = tab().center().toPoint()
+        h.mouse("move", start, buttons=Qt.NoButton)
+        assert h.view.node_item_at(start) is h.item(stack), "still there on the way to it"
+        h.drag(start, start + h.vp(60.0, 80.0) - h.vp(0.0, 0.0))
+        QApplication.processEvents()
+        assert h.sel() == [stack] and moved(60.0, 80.0)
+        h.undo()
+        assert moved(0.0, 0.0)
+
+        # An item selected: its rotate zone reaches over the tab, which still wins
+        h.select(["a"])
+        corner = tab().bottomLeft().toPoint()
+        corner.setX(corner.x() + 8)
+        corner.setY(corner.y() - 4)
+        h.drag(corner, corner + h.vp(60.0, 80.0) - h.vp(0.0, 0.0))
+        QApplication.processEvents()
+        assert moved(60.0, 80.0) and h.attr("a", "rotate") in (None, 0.0)
+        h.undo()
+
+        # The stack selected: any item drags it, a click picks the item
+        h.select([stack])
+        h.drag(on_a, on_a + h.vp(60.0, 80.0) - h.vp(0.0, 0.0))
+        QApplication.processEvents()
+        assert h.sel() == [stack] and moved(60.0, 80.0)
+        h.undo()
+        h.select([stack])
+        h.click(on_a)
+        assert h.sel() == ["a"]
+
+        # The frame line is a handle too
+        h.select([])
+        h.mouse("move", on_a, buttons=Qt.NoButton)
+        line = h.vp(home[0] - 5.0, home[1] + 120.0)
+        h.drag(line, line + h.vp(60.0, 80.0) - h.vp(0.0, 0.0))
+        QApplication.processEvents()
+        assert moved(60.0, 80.0)
+    finally:
+        h.close()

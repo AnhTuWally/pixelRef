@@ -76,12 +76,17 @@ class SelectTool(Tool):
                     self.ui.app.run_command("select", [item.node_name], toggle=True)
                     return HANDLED
                 # A picker's choice (canvas.pickers) lies under another item, which Qt would select and move.
+                clicked = item
+                whole = None if e.ctrl or item.isSelected() else self._selected_whole(item)
+                if whole is not None:
+                    item = whole  # a drag moves the selected whole; a click still picks the part
                 grabbed = item is not e.view.top_item_at(e.pos.toPoint())
                 if grabbed and (e.ctrl or not item.isSelected()):
                     self.ui.app.run_command("select", [item.node_name], toggle=e.ctrl)
                 canvas.begin_interaction()
                 # "armed": a press, not yet a move; it becomes one once the pointer leaves the dead zone.
-                self.op = {"kind": "move", "view": e.view, "press": e.scene_pos, "item": item, "grabbed": grabbed}
+                self.op = {"kind": "move", "view": e.view, "press": e.scene_pos, "item": item, "grabbed": grabbed,
+                           "clicked": clicked}
                 self.zone.press(e.view, e.pos)
                 return HANDLED if grabbed else DEFAULT
             additive = bool(e.modifiers & (Qt.ControlModifier | Qt.ShiftModifier))
@@ -129,7 +134,7 @@ class SelectTool(Tool):
                 done = HANDLED if op["grabbed"] else DEFAULT  # Qt never saw a grabbed item's press
                 if self.zone.armed:  # never moved: a click, so it selects just the clicked item, as a still click does
                     self.zone.release()
-                    self._click(op["item"], e)
+                    self._click(op["clicked"], e, part=op["clicked"] is not op["item"])
                     return done  # Qt still needs the release, to let go of the item
                 if "own" in op:  # clear the ghost (and any guides)
                     e.view.viewport().update()
@@ -158,10 +163,20 @@ class SelectTool(Tool):
             return None
         return None
 
-    def _click(self, item: Any, e: PointerEvent) -> None:
+    @staticmethod
+    def _selected_whole(item: Any) -> Any:
+        """The selected item around ``item`` that moves as one when dragged by its parts (a stack), if any."""
+        parent = item.parentItem()
+        while parent is not None:
+            if getattr(parent, "drags_by_parts", False) and parent.isSelected():
+                return parent
+            parent = parent.parentItem()
+        return None
+
+    def _click(self, item: Any, e: PointerEvent, part: bool = False) -> None:
         """A press that wobbled inside the dead zone counts as a click: Qt only treats a release at the
         exact press point as one, so do what it would: within a selection, select just the clicked item."""
-        if e.ctrl or not item.isSelected():
+        if not part and (e.ctrl or not item.isSelected()):
             return
         if self.ui.session.selection.names != [item.node_name]:
             self.ui.app.run_command("select", [item.node_name])
