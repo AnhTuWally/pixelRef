@@ -33,7 +33,7 @@ from .workspace import CHILD_ENV, PALETTE
 OPEN_PREF_SETTING = "open_double_click"  # "current" (default) or "new"
 ROW_MIME = "application/x-pixelref-file-row"
 ROW_MENU_POINT = "files.row_menu"  # callables (menu, path): more entries in a row's menu
-THUMB = QSize(64, 44)
+THUMB = QSize(48, 34)
 ORANGE = "#e8863c"
 ACCENT = "#6ea8fe"
 
@@ -88,7 +88,7 @@ class FileRow(QFrame):
         self.setToolTip(path)
         self.setAcceptDrops(True)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 5, 6, 5)
+        layout.setContentsMargins(4, 3, 4, 3)
         layout.setSpacing(8)
         # A narrow colour strip (the user's label); it keeps its width when unlabelled so rows
         # line up, and it is separate from the active highlight and the unsaved border.
@@ -107,12 +107,10 @@ class FileRow(QFrame):
         titles.setContentsMargins(0, 0, 0, 0)
         titles.setSpacing(1)
         file = Path(path)
-        self.name = QLabel(file.stem, self)
+        self.name = ElidedLabel(file.stem, Qt.ElideRight, self)
         self.name.setObjectName("fileRowName")
-        self.folder = QLabel(self)
+        self.folder = ElidedLabel(str(file.parent), Qt.ElideMiddle, self)
         self.folder.setObjectName("fileRowFolder")
-        metrics = self.folder.fontMetrics()
-        self.folder.setText(metrics.elidedText(str(file.parent), Qt.ElideMiddle, 180))
         titles.addWidget(self.name)
         titles.addWidget(self.folder)
         layout.addWidget(self.thumb)
@@ -281,6 +279,23 @@ def _row_pixmap(image: QImage | None, ratio: float) -> QPixmap:
     return pixmap
 
 
+class ElidedLabel(QLabel):
+    """One line of text, shortened with "…" to the width it has (so it never widens its row)."""
+
+    def __init__(self, text: str, mode: Any, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._mode = mode
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(20, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event: Any) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        painter.drawText(self.contentsRect(), Qt.AlignLeft | Qt.AlignVCenter,
+                         self.fontMetrics().elidedText(self.text(), self._mode, self.contentsRect().width()))
+
+
 class FilesPanel(QWidget):
     """The list of recent files; one instance per host window."""
 
@@ -295,6 +310,7 @@ class FilesPanel(QWidget):
         self.scroll = QScrollArea(self)
         self.scroll.setObjectName("filesScroll")
         self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # the names shorten instead
         self.scroll.setFrameShape(QFrame.NoFrame)
         host = QWidget(self.scroll)
         host.setObjectName("filesHost")
@@ -311,6 +327,12 @@ class FilesPanel(QWidget):
         self.empty.setWordWrap(True)
         layout.addWidget(self.empty)
         self.refresh()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """As tall as its rows (the sidebar gives it that height, up to a share)."""
+        margins = self.layout().contentsMargins()
+        inner = self.list_layout.sizeHint().height() if self.rows else self.empty.heightForWidth(260)
+        return QSize(300, inner + margins.top() + margins.bottom())
 
     def refresh(self) -> None:
         """Re-read the window's open files (in their fixed order); keep scroll position."""
@@ -346,6 +368,7 @@ class FilesPanel(QWidget):
             self.rows.append(row)
         self.empty.setVisible(not self.rows)
         self.scroll.setVisible(bool(self.rows))
+        self.updateGeometry()
         if at_end:
             bar.setValue(bar.maximum())
 
@@ -411,7 +434,7 @@ def activate_files_panel_ui(ui: Any) -> None:
 
     ui.panel(PanelType(id="files", title="Files", icon="files", color="#e8863c", factory=make_panel,
                        dispose=dispose_panel, order=30, popup_keys=("Alt+F",), popup_size=(300, 420),
-                       float_size=(300, 380), stretch=2,
+                       float_size=(300, 380), stretch=0, max_share=0.25,
                        keywords="recent files scenes open switch windows unsaved"))
 
     def refresh_all(_event: Any = None) -> None:

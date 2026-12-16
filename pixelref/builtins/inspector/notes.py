@@ -45,7 +45,7 @@ class NoteSection(w.InspectorSection):
         self.edit = w.TextField(self.body)
         self.edit.setPlaceholderText("Add a note about this item…")
         self.edit.setMinimumHeight(72)
-        self.edit.setMaximumHeight(180)
+        self.edit.setMaximumHeight(110)
         self.edit.setTabChangesFocus(True)
         self.edit.editingFinished.connect(self._commit)
         self.form.addRow(self.edit)

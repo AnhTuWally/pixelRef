@@ -145,7 +145,7 @@ has a mode, remembered between sessions:
 
 | Mode | Where |
 | --- | --- |
-| **Docked** (default) | a section of the sidebar beside the tiles. Click a section's title to collapse it, drag between sections to share the height, drag the sidebar's edge to resize it (220–640 px). |
+| **Docked** (default) | a section of the sidebar beside the tiles. Click a section's title to collapse it, drag between sections to share the height, drag the sidebar's edge to resize it (220–640 px). Tools and Files are as tall as what is in them until you drag them to another height. |
 | **Floating** | a card over the canvas: drag its title to move it, its corner to resize, double-click the title to collapse it. |
 | **Hidden** | not on screen; pop it up when you need it. |
 
@@ -165,7 +165,8 @@ there).
 Each panel has a colour (Tools blue, Outliner green, Attribute Editor amber)
 shown on its header and on its **tab**: the tabs run down the window's outer
 edge, beside the sidebar (on the right by default). Click a tab to show or
-hide its panel; right-click it for the modes, the pop-up, or to move the
+hide its panel (in a short window the closed ones show only their icon);
+right-click it for the modes, the pop-up, or to move the
 panels to the other side.
 
 Change modes with the buttons in each panel's title (float, dock, hide), the

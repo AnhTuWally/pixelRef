@@ -960,7 +960,8 @@ def activate_interactions_ui(ui: Any) -> None:
     ui.menu("canvas", "interactions.cancel", group="state", order=1, when="interactions.demonstrating")
 
     ui.contribute("inspector.sections", InspectorSection(
-        key="click_action", title="Click Action", order=80, generic=True,
+        key="click_action", title="Click Action", order=80, generic=True, collapsed=True,
+        has_content=lambda info: bool(info.attrs.get("on_click")),
         applies=lambda info: info.single and session.types.is_canvas((info.node or {}).get("type", "")),
         build=lambda parent, _inspector: ClickActionSection(ui, controller, parent)))
 

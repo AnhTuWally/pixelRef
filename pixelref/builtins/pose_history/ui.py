@@ -449,6 +449,6 @@ def activate_pose_history_ui(ui: Any) -> None:
     ui.on("document.changed", forget_thumbs)
     ui.on("document.replaced", forget_thumbs)
     ui.contribute("inspector.sections", InspectorSection(
-        key="pose_history", title="Pose history", order=5, generic=True,
+        key="pose_history", title="Pose history", order=97, generic=True, collapsed=True,
         applies=lambda info: info.single and session.scene.has(info.names[0]),
         build=build_section))

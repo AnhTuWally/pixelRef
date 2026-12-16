@@ -623,7 +623,8 @@ ui.panel(PanelType(
     popup_keys=("Alt+S",),                      # keys that pop it up
     popup_anchor="cursor",                      # or "selection"
     popup_closes_on=("tool.changed",),          # UI events that close the pop-up
-    stretch=1,                                  # share of the sidebar height (0: its content's height)
+    stretch=1,                                  # share of the sidebar height (0: its content's sizeHint)
+    max_share=0.4,                              # with stretch=0: the most of the sidebar it takes
 ))
 ```
 
@@ -638,7 +639,7 @@ Extension points declared by the built-ins (contribution types are in
 
 | Extension point | Declared by | Contribute |
 | --- | --- | --- |
-| `inspector.sections` | inspector | `InspectorSection(key, title, order, applies(info), build(parent, inspector), generic=False)`; `generic=True` for sections that apply to every type (they don't replace a type's generated Attributes section) |
+| `inspector.sections` | inspector | `InspectorSection(key, title, order, applies(info), build(parent, inspector), generic=False, collapsed=False, has_content=None)`; `collapsed=True` starts it folded, and `has_content(info)` opens it for items that use it; `generic=True` for sections that apply to every type (they don't replace a type's generated Attributes section) |
 | `inspector.rows` | inspector | `InspectorRows(section, order, build)`: rows inside another plugin's section |
 | `inspector.empty_panels` | inspector | `EmptyPanel(key, order, build)`: shown when nothing is selected |
 | `canvas_background.rows` | canvas_background | `CanvasRow(key, label, order, build)`: a labelled setting in the Canvas panel; `build(parent)` returns a widget with `refresh()` |

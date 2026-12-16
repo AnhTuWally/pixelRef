@@ -79,6 +79,18 @@ def _draw(name: str, painter: QPainter, color: QColor) -> None:
         painter.setPen(Qt.NoPen)
         painter.setBrush(color)
         painter.drawPolygon(QPolygonF([QPointF(6.5, 5.8), QPointF(6.5, 10.2), QPointF(10.2, 8)]))
+    elif name == "sequence":  # a pile of frames, the front one playing
+        _line(painter, (5, 2), (14.2, 2), (14.2, 9.5))
+        painter.drawRoundedRect(QRectF(1.8, 4.8, 9.6, 8.8), 1.2, 1.2)
+        _filled(painter, color, (5.2, 6.9), (5.2, 11.5), (9, 9.2))
+    elif name == "web":  # a globe: something online
+        painter.drawEllipse(QPointF(8, 8), 6.2, 6.2)
+        painter.drawEllipse(QPointF(8, 8), 2.7, 6.2)
+        _line(painter, (2, 8), (14, 8))
+    elif name == "list_names":  # icons with a name beside each
+        for y in (3.5, 8, 12.5):
+            painter.drawRect(QRectF(2, y - 1.2, 2.4, 2.4))
+            _line(painter, (7.2, y), (14, y))
     elif name == "text":
         painter.setPen(_pen(color, 1.8))
         painter.drawLine(QPointF(3, 3.5), QPointF(13, 3.5))

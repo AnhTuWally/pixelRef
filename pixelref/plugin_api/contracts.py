@@ -72,6 +72,10 @@ class InspectorSection:
     A type-specific section replaces the generated "Attributes" section of
     its type. ``generic`` sections (they apply to any type, e.g. Effects)
     don't: types without a section of their own keep the generated one.
+
+    ``collapsed`` sections start folded (for the ones rarely needed) until the
+    user opens or closes them, which is remembered. ``has_content(info)`` opens
+    such a section by itself for an item that has something in it.
     """
 
     key: str
@@ -80,6 +84,8 @@ class InspectorSection:
     applies: Callable[[SelectionInfo], bool]
     build: Callable[[Any, Any], Any]
     generic: bool = False
+    collapsed: bool = False
+    has_content: Callable[[SelectionInfo], bool] | None = None
 
 
 @dataclass

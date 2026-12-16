@@ -157,7 +157,7 @@ def activate_sequence_ui(ui: Any) -> None:
             view.fit_rect(bounds)
         return True
 
-    ui.node_ui("sequence", factory=factory, label="Sequence", icon="movie", badge=("#9b6ec9", "S"),
+    ui.node_ui("sequence", factory=factory, label="Sequence", icon="sequence", badge=("#9b6ec9", "S"),
                describe=describe, double_click=double_click)
 
     # ---- Drops -----------------------------------------------------------------------------------
@@ -287,7 +287,7 @@ def activate_sequence_ui(ui: Any) -> None:
     ui.command("insert_dialog", insert_dialog, undoable=False)
     ui.command("open_folder", open_folder, undoable=False, echo=False)
     ui.command("toggle_detect", toggle_detect, undoable=False, echo=False)
-    ui.action("sequence.insert", "sequence.insert_dialog", "Insert Image Sequence…", icon="movie",
+    ui.action("sequence.insert", "sequence.insert_dialog", "Insert Image Sequence…", icon="sequence",
               keywords="add import frames render exr png numbered sequence", category="File")
     ui.command("refresh_frames", refresh_frames, undoable=False)
     ui.action("sequence.rescan", "sequence.refresh_frames", "Refresh Frames",
@@ -297,7 +297,7 @@ def activate_sequence_ui(ui: Any) -> None:
               keywords="reveal explorer finder frames sequence", category="Image", icon="folder")
     ui.action("sequence.detect", "sequence.toggle_detect", "Dropped Frames Become Sequences",
               keywords="detect numbered frames sequence drop", category="File", checked=lambda: api.detect_on_drop,
-              icon="movie")
+              icon="sequence")
 
     def has_sequence() -> bool:
         return bool(selected_sequences())
@@ -307,7 +307,7 @@ def activate_sequence_ui(ui: Any) -> None:
     ui.menu("canvas", "sequence.detect", path="File/Preferences", group="file.storage", order=5)
     for order, key in enumerate(("sequence.rescan", "sequence.open_folder")):
         ui.menu("canvas", key, path="Image", group="sequence", order=order, when=has_sequence)
-    ui.contribute("palette.buttons", PaletteButton("sequence.insert", "Sequence", "movie", order=12))
+    ui.contribute("palette.buttons", PaletteButton("sequence.insert", "Sequence", "sequence", order=12))
     ui.contribute("inspector.sections", InspectorSection(
         key="sequence_files", title="Sequence", order=30, generic=True,  # keeps the Attributes editor
         applies=lambda info: info.single and info.node["type"] == "sequence",

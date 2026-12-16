@@ -688,7 +688,8 @@ def activate_backdrops_ui(ui: Any) -> None:
             ui.app.run_command("backdrops.toggle", self.names, self.mode.currentData(), True)
 
     ui.contribute("inspector.sections", InspectorSection(
-        key="backdrop", title="Backdrop", order=45, generic=True,
+        key="backdrop", title="Backdrop", order=45, generic=True, collapsed=True,
+        has_content=lambda info: any(session.scene.has(n) and engine.mode(n) != "off" for n in info.names),
         applies=lambda info: bool(info.nodes) and all(engine.policy(n.get("type", "")) is not None
                                                       for n in info.nodes),
         build=lambda parent, _inspector: BackdropSection(parent)))

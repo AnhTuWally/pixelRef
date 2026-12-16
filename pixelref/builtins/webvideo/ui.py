@@ -239,7 +239,7 @@ def activate_webvideo_ui(ui: Any) -> None:
                 player.play(view, item, page_url(canvas.nodes.get(item.node_name, {})))
         return True
 
-    ui.node_ui("webvideo", factory=factory, label="Online Video", icon="movie", badge=("#c96e6e", "V"),
+    ui.node_ui("webvideo", factory=factory, label="Online Video", icon="web", badge=("#c96e6e", "V"),
                describe=describe, double_click=double_click, live_attrs=LIVE_ATTRS)
 
     # ---- Ingest: before movie.files (15) and image.remote (50), which would try to download the page
@@ -354,9 +354,9 @@ def activate_webvideo_ui(ui: Any) -> None:
     ui.command("previous_bookmark", previous_bookmark, undoable=False)
     ui.command("open_in_browser", open_in_browser, undoable=False)
     ui.command("copy_link", copy_link, undoable=False)
-    ui.action("webvideo.add", "webvideo.add_dialog", "Add Online Video…", icon="movie",
+    ui.action("webvideo.add", "webvideo.add_dialog", "Add Online Video…", icon="web",
               keywords="youtube vimeo link url web online video stream", category="File")
-    ui.action("webvideo.play", "webvideo.play", "Play Online Video", icon="movie",
+    ui.action("webvideo.play", "webvideo.play", "Play Online Video", icon="web",
               keywords="youtube vimeo play watch", category="Online Video")
     ui.action("webvideo.stop", "webvideo.stop", "Stop Online Video", keywords="youtube vimeo stop close",
               category="Online Video")
@@ -380,7 +380,7 @@ def activate_webvideo_ui(ui: Any) -> None:
     ui.menu("canvas", "webvideo.play", group="item", order=20, when=has_video)
     ui.menu("canvas", "webvideo.open_in_browser", group="item", order=21, when=has_video)
     ui.menu("canvas", "webvideo.copy_link", group="item", order=22, when=has_video)
-    ui.contribute("palette.buttons", PaletteButton("webvideo.add", "Online Video", "movie", order=12.5))
+    ui.contribute("palette.buttons", PaletteButton("webvideo.add", "Online Video", "web", order=12.5))
 
     def escape() -> bool:
         if player.is_playing():

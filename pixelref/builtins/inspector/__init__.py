@@ -24,6 +24,7 @@ from .sections import CORE_ATTRS, AppearanceSection, AttributeEditor, TransformS
 from .tags import TagsSection
 
 COLLAPSED_KEY = "collapsed"
+EXPANDED_KEY = "expanded"  # sections that start folded and the user opened
 
 
 class Inspector(QWidget):
@@ -32,8 +33,10 @@ class Inspector(QWidget):
     def __init__(self, ui: Any) -> None:
         super().__init__()
         self.ui = ui
-        stored = ui.settings.value(COLLAPSED_KEY, [])
-        self.collapsed: set[str] = set([stored] if isinstance(stored, str) else (stored or []))
+        self.collapsed = self._stored(COLLAPSED_KEY)
+        self.expanded = self._stored(EXPANDED_KEY)
+        self._auto: dict[str, list[str]] = {}  # folded-by-default section -> the selection it was set for
+        self._setting_auto = False
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.scroll = QScrollArea(self)
@@ -44,7 +47,7 @@ class Inspector(QWidget):
         self.box = QWidget()
         self.box.setObjectName("inspector")
         self.layout_ = QVBoxLayout(self.box)
-        self.layout_.setContentsMargins(6, 4, 6, 8)
+        self.layout_.setContentsMargins(4, 4, 3, 8)
         self.layout_.setSpacing(2)
         self.scroll.setWidget(self.box)
 
@@ -100,6 +103,10 @@ class Inspector(QWidget):
         self.info: SelectionInfo | None = None
         self.rebuild()
 
+    def _stored(self, key: str) -> set[str]:
+        value = self.ui.settings.value(key, [])
+        return set([value] if isinstance(value, str) else (value or []))
+
     # ---- Building --------------------------------------------------------------------
 
     def rebuild(self) -> None:
@@ -151,7 +158,8 @@ class Inspector(QWidget):
         # show, which would pop up a section that doesn't apply.
         section.hide()
         if hasattr(section, "set_expanded"):
-            section.set_expanded(key not in self.collapsed)
+            section.set_expanded(key not in self.collapsed and (not spec.collapsed or key in self.expanded))
+            self._auto.pop(key, None)
             section.toggled.connect(self._on_section_toggled)
         order = list(self._specs)
         index = sum(1 for built in self.sections if order.index(built) < order.index(key))
@@ -175,17 +183,38 @@ class Inspector(QWidget):
         self._shown.add(key)
         section.setVisible(visible)
         if visible:
+            self._unfold_if_filled(key, section, info)
             section.refresh(info)
             for row in self.rows.get(key, []):
                 if hasattr(row, "refresh"):
                     row.refresh(info)
 
+    def _unfold_if_filled(self, key: str, section: Any, info: SelectionInfo) -> None:
+        """A section folded by default opens for an item with something in it, unless the user
+        chose for it. It closes again with the next selection, never while its item is edited."""
+        spec = self._specs[key]
+        if not spec.collapsed or spec.has_content is None or key in self.collapsed or key in self.expanded:
+            return
+        try:
+            filled = bool(spec.has_content(info))
+        except Exception:  # noqa: BLE001
+            filled = False
+        if not filled and self._auto.get(key) == info.names:
+            return
+        self._auto[key] = list(info.names)
+        self._setting_auto = True
+        try:
+            section.set_expanded(filled)
+        finally:
+            self._setting_auto = False
+
     def _on_section_toggled(self, key: str, expanded: bool) -> None:
-        if expanded:
-            self.collapsed.discard(key)
-        else:
-            self.collapsed.add(key)
+        if self._setting_auto:
+            return
+        (self.expanded if expanded else self.collapsed).add(key)
+        (self.collapsed if expanded else self.expanded).discard(key)
         self.ui.settings.setValue(COLLAPSED_KEY, sorted(self.collapsed))
+        self.ui.settings.setValue(EXPANDED_KEY, sorted(self.expanded))
 
     # ---- Refresh ---------------------------------------------------------------------------
 
@@ -400,10 +429,12 @@ def activate_ui(ui: Any) -> None:
         key="tags", title="Tags", order=94, applies=has_nodes, generic=True,
         build=lambda parent, _i: TagsSection(ui, parent)))
     ui.contribute("inspector.sections", InspectorSection(
-        key="note", title="Note", order=95, applies=has_node, generic=True,
+        key="note", title="Note", order=95, applies=has_node, generic=True, collapsed=True,
+        has_content=lambda info: bool(info.attrs.get("note")),
         build=lambda parent, _i: NoteSection(ui, parent)))
     ui.contribute("inspector.sections", InspectorSection(
-        key="metadata", title="Metadata", order=96, applies=has_node, generic=True,
+        key="metadata", title="Metadata", order=96, applies=has_node, generic=True, collapsed=True,
+        has_content=lambda info: bool(info.attrs.get("metadata")),
         build=lambda parent, _i: MetadataSection(ui, parent)))
 
     def make_panel(_parent: Any = None) -> Inspector:

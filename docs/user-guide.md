@@ -853,6 +853,11 @@ attribute schema**. Plugin node types get an editor for free, and dynamic
 attributes added with `pxcmd.add_attr` appear under *Extra attributes*. Drag a
 field's label to scrub its value.
 
+The sections rarely needed (*Backdrop*, *Click Action*,
+*Note*, *Metadata*, *Pose history*, *Edit trail*) start folded: click a title to
+open it, which is remembered. All but the last two open by themselves for an item
+that uses them.
+
 Every node (one selected) also has a **Note** (free text, applied when you
 click away) and **Metadata** (your own key / value fields: *+ Add field*, type
 a key and a value, ✕ removes it). Values can be text, numbers or `true` /
@@ -1832,7 +1837,12 @@ batch mode without a window. See [scripting.md](scripting.md) and the
 
 ## Your tools palette
 
-The Tools view is yours to arrange, however many plugins add tools:
+The Tools view shows an icon for each tool, with its one-letter key in the
+corner. Point at one and its name and key appear in the section's title. The
+list button at the top right (or right-click ▸ *Show Names*) shows the names
+beside the icons instead. The active tool's options open under its section.
+
+The view is yours to arrange, however many plugins add tools:
 
 - **Right-click a button** to give it a key (*Set Shortcut…*: press the key;
   if something else has it you're asked before it moves), move it to another

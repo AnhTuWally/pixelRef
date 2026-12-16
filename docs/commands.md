@@ -1144,6 +1144,7 @@ the rest also work headless (batch mode, scripts).
 | `tool_palette.reset()` |  |  | Back to the plugins' default palette. |
 | `tool_palette.set_layout(sections: list[dict[str, Any]], hidden: Any = ())` |  |  | Replace the whole layout: ``[{"id", "title", "items": [action keys]}]`` and the hidden keys. |
 | `tool_palette.show(key: str)` |  |  | Show a hidden button again. |
+| `tool_palette.show_names(show: bool = True)` |  |  | Show the buttons' names beside their icons (False: icons only); remembered. |
 
 ## transform
 

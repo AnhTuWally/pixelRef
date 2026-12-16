@@ -60,6 +60,7 @@ QLineEdit, QPlainTextEdit, QDoubleSpinBox, QSpinBox, QTextEdit {
     padding: 2px 4px;
 }
 QLabel { color: #aeb4bf; }
+QToolTip { background-color: #23262d; color: #d5d8df; border: 1px solid #3a404c; padding: 3px 5px; }
 #pathLabel { color: #606878; font-size: 10px; }
 #toolBtn {
     background-color: #21242b;
@@ -147,6 +148,7 @@ QSplitter::handle:hover { background-color: #3d8ef0; }
     letter-spacing: 1px;
 }
 #sectionHint { color: #4f5562; font-size: 10px; }
+#paletteHint { color: #c8cdd8; font-size: 11px; }
 #inspectorCard {
     background-color: #20232a;
     border: 1px solid #2a2e37;
@@ -179,6 +181,8 @@ QSplitter::handle:hover { background-color: #3d8ef0; }
     text-align: left;
 }
 #sectionToggle:hover { color: #d5d8df; }
+/* Plain buttons in the Attribute Editor (named ones have their own rules): as tall as its fields */
+#inspector QPushButton[objectName=""] { padding: 4px 7px; }
 #scrubLabel { color: #8a93a3; }
 #compactSpin { padding: 2px 6px; }
 #compactSpin::up-button, #compactSpin::down-button { width: 0px; border: none; }

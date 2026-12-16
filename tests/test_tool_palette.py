@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from harness import make, tmp_dir
-from PySide6.QtCore import QSettings, Qt
+from harness import APP, make, tmp_dir
+from PySide6.QtCore import QEvent, QSettings, Qt
 
 from pixelref.builtins.tool_palette.layout import Section, merge
 from pixelref.ui import keymap_file
@@ -55,6 +55,39 @@ def test_default_palette_comes_from_the_plugins():
         assert tools_menu_texts(h)[:2] == ["Select Tool", "Rectangle Tool"]
         # The palette's settings close the menu ("Pasted Text Width…" sits beside Customize).
         assert "Customize Tools Palette…" in tools_menu_texts(h)[-2:]
+    finally:
+        h.close()
+
+
+def test_icons_fit_the_sidebar_and_names_can_be_shown():
+    h = fresh()
+    try:
+        palette, section = h.palette, h.app.panels.sections["tool_palette"]
+        h.window.resize(1500, 1000)
+        for _ in range(5):
+            APP.processEvents()
+        assert palette.scroll.verticalScrollBar().maximum() == 0, "every tool shows without scrolling"
+        small = section.height()
+        button = palette.buttons["subcanvas.new"]
+        APP.sendEvent(button, QEvent(QEvent.Enter))
+        assert palette.hints["add"].text().startswith("Sub-canvas"), "named at once, in its section's header"
+        APP.sendEvent(button, QEvent(QEvent.Leave))
+        assert palette.hints["add"].text() == ""
+
+        h.run("tools.set", "rect")
+        for _ in range(5):
+            APP.processEvents()
+        assert section.height() > small, "room for the tool's options"
+        h.run("tools.set", "select")
+        for _ in range(5):
+            APP.processEvents()
+        assert section.height() == small
+
+        h.run("tool_palette.show_names", True)
+        assert not palette.buttons["tool.pen"].compact
+        assert palette.section_widgets[0][2].property("columns") == 2
+        h.run("tool_palette.show_names", False)
+        assert palette.buttons["tool.pen"].compact
     finally:
         h.close()
 

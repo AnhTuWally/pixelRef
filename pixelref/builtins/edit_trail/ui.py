@@ -92,6 +92,6 @@ def activate_edit_trail_ui(ui: Any) -> None:
     trail.listeners.append(trail_changed)
     ui.track(lambda: trail_changed in trail.listeners and trail.listeners.remove(trail_changed))
     ui.contribute("inspector.sections", InspectorSection(
-        key="edit_trail", title="Edit trail", order=6, generic=True,
+        key="edit_trail", title="Edit trail", order=98, generic=True, collapsed=True,
         applies=lambda info: bool(info.names) and all(session.scene.has(n) for n in info.names),
         build=build_section))

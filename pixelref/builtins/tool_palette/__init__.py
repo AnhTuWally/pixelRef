@@ -5,14 +5,17 @@ Add section, both by ``order``); the user can reorder buttons, move them into
 their own sections, hide them, add any other action (a command, a script, a
 macro) and give any button a key: right-click a button, or *Customize Palette…*.
 See :mod:`.layout` for how a plugin added later fits into a customized palette.
+
+The buttons are icons with their key in the corner; pointing at one names it in its
+section's header at once. The button at the top right shows the names beside the icons.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor
+from PySide6.QtCore import QEvent, QObject, QRect, QSize, Qt
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -20,7 +23,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
+    QStyle,
+    QStyleOptionButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +37,64 @@ from pixelref.plugin_api.ui import PanelType, icon
 from pixelref.plugin_api.ui import widgets as w
 
 from .layout import HOME_SECTIONS, PaletteLayout, Section
+
+
+LABELS_KEY = "labels"  # setting: names beside the icons
+GAP = 2
+
+
+class PaletteTile(w.ShortcutButton):
+    """A palette button: just its icon with the key in the corner, or icon, name and key."""
+
+    SIZE = QSize(32, 30)
+    ICON = 16
+
+    def __init__(self, text: str, shortcut: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(text, shortcut, parent)
+        self.compact = True
+
+    def set_compact(self, compact: bool) -> None:
+        if compact != self.compact:
+            self.compact = compact
+            self.updateGeometry()
+            self.update()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(self.SIZE) if self.compact else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        if self.compact:
+            return QSize(self.SIZE)
+        # Without the key: it is left out when there is no room, so one long key
+        # ("Ctrl+Alt+N") doesn't cost the whole palette a column.
+        hint = self.sizeHint()
+        return QSize(hint.width() - self._extra_width(), hint.height())
+
+    def paintEvent(self, event) -> None:  # noqa: ANN001, N802
+        if not self.compact:
+            super().paintEvent(event)
+            return
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+        option.icon = QIcon()
+        painter = QPainter(self)
+        self.style().drawControl(QStyle.ControlElement.CE_PushButton, option, painter, self)
+        key = self._shortcut if len(self._shortcut) == 1 else ""  # longer ones: in the section header
+        x = (self.width() - self.ICON) // 2 - (3 if key else 0)
+        y = (self.height() - self.ICON) // 2 - (2 if key else 0)
+        if self.icon().isNull():  # an added command without an icon: its first letters
+            painter.setPen(QColor("#c8cdd8"))
+            painter.drawText(self.rect(), Qt.AlignCenter, self.text()[:2])
+        else:
+            self.icon().paint(painter, QRect(x, y, self.ICON, self.ICON))
+        if key:
+            font = QFont(self.font())
+            font.setPixelSize(9)
+            painter.setFont(font)
+            painter.setPen(QColor("#a9c8f5") if self.isChecked() else QColor("#7d8594"))
+            painter.drawText(self.rect().adjusted(0, 0, -3, -1), Qt.AlignRight | Qt.AlignBottom, key)
+        painter.end()
 
 
 class ToolPalette(QWidget):
@@ -88,43 +153,99 @@ class ToolPalette(QWidget):
         header_layout.addWidget(self.more_btn)
         options_layout.addWidget(header)
         self.options_stack = QStackedWidget(self.tool_options)
+        content.installEventFilter(self)  # its height follows the options shown
         options_layout.addWidget(self.options_stack)
         self.tool_options.setVisible(False)
         self.layout_.addWidget(self.tool_options)
         self.layout_.addStretch()
 
-        self.buttons: dict[str, w.ShortcutButton] = {}  # action key -> button
+        self.labels_btn: QWidget | None = None
+        self.hints: dict[str, QLabel] = {}  # section id -> where its header names the button pointed at
+        self.buttons: dict[str, PaletteTile] = {}  # action key -> button
         self.section_of: dict[str, str] = {}  # action key -> section id
-        self.section_widgets: list[tuple[str, QWidget, QGridLayout, list[w.ShortcutButton]]] = []
+        self.section_widgets: list[tuple[str, QWidget, QGridLayout, list[PaletteTile]]] = []
         self.option_panels: dict[str, QWidget | None] = {}
         self.rebuild()
 
     @property
-    def tool_buttons(self) -> dict[str, w.ShortcutButton]:
+    def tool_buttons(self) -> dict[str, PaletteTile]:
         """The buttons of tools, by tool id."""
         return {key[5:]: b for key, b in self.buttons.items() if key.startswith("tool.") and key[5:] in self.ui.tools.tools}
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        """As tall as everything in it (the sidebar gives it that height when it can)."""
+        layout, width = self.layout_, self.scroll.viewport().width()
+        height = layout.totalHeightForWidth(width) if layout.hasHeightForWidth() else layout.totalSizeHint().height()
+        return QSize(300, height)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.LayoutRequest and obj is self.content:
+            self.updateGeometry()
+        elif kind in (QEvent.Enter, QEvent.Leave) and isinstance(obj, PaletteTile):
+            self._name_button(obj if kind == QEvent.Enter else None, obj)
+        return super().eventFilter(obj, event)
+
+    def _name_button(self, button: PaletteTile | None, left: PaletteTile) -> None:
+        """Name the icon under the pointer in its section's header (no waiting for a tooltip)."""
+        key = left.property("actionKey")
+        hint = self.hints.get(self.section_of.get(key, ""))
+        if hint is None:
+            return
+        text = ""
+        if button is not None and button.compact:
+            keys = self.ui.app.actions.shortcut_label(key, compact=False)
+            text = f"{button.text()}  ·  {keys}" if keys else button.text()
+        hint.setText(text)
+
+    def _make_labels_button(self, parent: QWidget) -> QWidget:
+        button = QToolButton(parent)
+        button.setObjectName("tileHeaderButton")
+        button.setIcon(icon("list_names", "#8a93a3"))
+        button.setIconSize(QSize(14, 14))
+        button.setFixedHeight(16)
+        button.setFocusPolicy(Qt.NoFocus)
+        button.setAutoRaise(True)
+        button.setToolTip("Show icons only" if self.service.labels else "Show the names beside the icons")
+        button.clicked.connect(lambda _c=False: self.ui.app.run_command(
+            "tool_palette.show_names", not self.service.labels))
+        return button
 
     def rebuild(self) -> None:
         for _sid, box, _grid, _buttons in self.section_widgets:
             self.layout_.removeWidget(box)
+            box.hide()  # not painted under the new ones until it's deleted
             box.deleteLater()
         self.section_widgets = []
         self.buttons = {}
         self.section_of = {}
+        self.hints = {}
+        self.labels_btn = None
         specs = self.service.button_specs()
         for section in self.service.sections():
             box = QWidget(self.content)
             box_layout = QVBoxLayout(box)
             box_layout.setContentsMargins(0, 0, 0, 0)
-            box_layout.setSpacing(4)
-            header = w.section_header(box, section.title)
+            box_layout.setSpacing(3)
+            trailing = QWidget(box)
+            trailing_layout = QHBoxLayout(trailing)
+            trailing_layout.setContentsMargins(0, 0, 0, 0)
+            trailing_layout.setSpacing(2)
+            hint = self.hints[section.id] = QLabel("", trailing)
+            hint.setObjectName("paletteHint")
+            trailing_layout.addWidget(hint)
+            if self.labels_btn is None:  # on the first section: no row of its own
+                self.labels_btn = self._make_labels_button(trailing)
+                trailing_layout.addWidget(self.labels_btn)
+            header = w.section_header(box, section.title, trailing)
+            header.layout().setContentsMargins(2, 4, 0, 0)
             header.setContextMenuPolicy(Qt.CustomContextMenu)
             header.customContextMenuRequested.connect(lambda _pos, sid=section.id: self.show_menu(None, sid))
             box_layout.addWidget(header)
             grid_widget = QWidget(box)
             grid = QGridLayout(grid_widget)
             grid.setContentsMargins(0, 0, 0, 0)
-            grid.setSpacing(3)
+            grid.setSpacing(GAP)
             box_layout.addWidget(grid_widget)
             buttons = [self._make_button(key, specs.get(key), grid_widget) for key in section.items]
             for key, button in zip(section.items, buttons):
@@ -142,7 +263,7 @@ class ToolPalette(QWidget):
                     panel.deleteLater()
         self.sync()
 
-    def _make_button(self, key: str, spec: Any, parent: QWidget) -> w.ShortcutButton:
+    def _make_button(self, key: str, spec: Any, parent: QWidget) -> PaletteTile:
         app = self.ui.app
         action = app.actions[key]
         tool = self.ui.tools.get(key[5:]) if key.startswith("tool.") else None
@@ -152,8 +273,12 @@ class ToolPalette(QWidget):
             label, icon_name, tip = spec.label, spec.icon, w.action_label(app, key)
         else:
             label, icon_name, tip = w.action_label(app, key), "", action.toolTip() or w.action_label(app, key)
-        button = w.ShortcutButton(label, app.actions.shortcut_label(key), parent)
+        button = PaletteTile(label, app.actions.shortcut_label(key), parent)
+        button.set_compact(not self.service.labels)
         button.setObjectName("toolBtn")
+        button.setAccessibleName(label)
+        button.setProperty("actionKey", key)
+        button.installEventFilter(self)
         if icon_name:
             button.setIcon(icon(icon_name))
         elif not action.icon().isNull():
@@ -176,7 +301,7 @@ class ToolPalette(QWidget):
             self._set_tip(key, button)
         self._place_buttons()
 
-    def _set_tip(self, key: str, button: w.ShortcutButton) -> None:
+    def _set_tip(self, key: str, button: PaletteTile) -> None:
         tip = button.property("baseTip")
         full = self.ui.app.actions.shortcut_label(key, compact=False) if button.property("tipShowsKey") else ""
         button.setToolTip(f"{tip} ({full})" if full else tip)
@@ -185,15 +310,17 @@ class ToolPalette(QWidget):
         self.ui.app.trigger(key)
         self.sync()  # a checkable action that isn't a tool: show its new state
 
-    # ---- Layout: as many columns (up to 3) as the view's width allows ------------------------
+    # ---- Layout: as many columns as the view's width allows (with names: up to 3) -------------
 
     def _fitting_columns(self, buttons: list[Any]) -> int:
         if not buttons:
             return 3
-        widest = max(max(b.sizeHint().width(), b.minimumSizeHint().width()) for b in buttons)
         available = self.scroll.viewport().width() - 14  # the content margins
+        if not self.service.labels:
+            return max(1, (available + GAP) // (PaletteTile.SIZE.width() + GAP))
+        widest = max(b.minimumSizeHint().width() for b in buttons)
         for columns in (3, 2):
-            if columns * widest + (columns - 1) * 3 <= available:
+            if columns * widest + (columns - 1) * GAP <= available:
                 return columns
         return 1
 
@@ -203,6 +330,9 @@ class ToolPalette(QWidget):
         for _sid, _box, grid, buttons in self.section_widgets:
             if not force and grid.property("columns") == columns:
                 continue
+            for column in range(max(columns, grid.columnCount())):  # equal columns, also in a short row
+                grid.setColumnStretch(column, 1 if column < columns else 0)
+                grid.setColumnMinimumWidth(column, PaletteTile.SIZE.width() if column < columns else 0)
             grid.setProperty("columns", columns)
             for button in buttons:
                 grid.removeWidget(button)
@@ -237,6 +367,10 @@ class ToolPalette(QWidget):
         self.tool_options.setVisible(panel is not None)
         if panel is not None:
             self.options_stack.setCurrentWidget(panel)
+            for index in range(self.options_stack.count()):  # as tall as this tool's options, not the tallest
+                page = self.options_stack.widget(index)
+                page.setSizePolicy(page.sizePolicy().horizontalPolicy(),
+                                   QSizePolicy.Preferred if page is panel else QSizePolicy.Ignored)
             self.tool_options_title.setText((tool.options_title or f"{tool.title} options").upper())
         has_options = bool(getattr(tool, "options", None))
         for button in (self.save_defaults_btn, self.reset_btn, self.more_btn):
@@ -285,6 +419,9 @@ class ToolPalette(QWidget):
             for hidden_key in hidden:
                 show.addAction(w.action_label(app, hidden_key), lambda k=hidden_key: service.show(k))
         menu.addSeparator()
+        names = menu.addAction("Show Names", lambda: app.run_command("tool_palette.show_names", not service.labels))
+        names.setCheckable(True)
+        names.setChecked(service.labels)
         menu.addAction("Customize Palette…", self.customize)
         reset = menu.addAction("Reset Palette", service.reset)
         reset.setEnabled(service.layout.customized())
@@ -337,6 +474,14 @@ class PaletteService:
         self.ui = ui
         self.palettes: list[ToolPalette] = []
         self.layout = PaletteLayout(ui.settings)
+        self.labels = bool(ui.settings.value(LABELS_KEY, False, type=bool))
+
+    def show_names(self, show: bool = True) -> bool:
+        """Show the buttons' names beside their icons (False: icons only); remembered."""
+        self.labels = bool(show)
+        self.ui.settings.setValue(LABELS_KEY, self.labels)
+        self.changed()
+        return self.labels
 
     def palette(self) -> ToolPalette | None:
         """The panel on screen (sidebar, floating card or pop-up), else any."""
@@ -524,7 +669,7 @@ def activate_ui(ui: Any) -> None:
                      ("move", service.move), ("hide", service.hide), ("show", service.show),
                      ("remove", service.remove), ("add_section", service.add_section),
                      ("rename_section", service.rename_section), ("remove_section", service.remove_section),
-                     ("reset", service.reset), ("customize", customize)):
+                     ("reset", service.reset), ("show_names", service.show_names), ("customize", customize)):
         ui.command(name, fn, undoable=False, echo=name not in ("layout", "customize"))
     ui.action("tool_palette.customize", "tool_palette.customize", "Customize Tools Palette…", icon="tools",
               keywords="tools palette buttons order hide sections shortcut keys", category="Tools")

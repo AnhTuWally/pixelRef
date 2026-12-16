@@ -1266,6 +1266,73 @@ def test_shutdown_does_not_rebuild_shortcuts_per_binding():
 # ---- Note and metadata ----------------------------------------------------------------------------
 
 
+def test_rarely_used_sections_start_folded_and_open_when_filled():
+    h = make()
+    keys = ("collapsed", "expanded")
+    for key in keys:
+        h.app.settings.remove(f"plugins/inspector/{key}")
+    h.inspector.collapsed, h.inspector.expanded = set(), set()
+    try:
+        h.add_image("Plain", 0, 0)
+        h.add_image("Noted", 200, 0)
+        h.run("set_attr", "Noted", "note", "check the sky")
+        h.select(["Plain"])
+        assert h.section("transform").expanded and not h.section("note").expanded
+        h.select(["Noted"])
+        assert h.section("note").expanded, "it has a note: show it"
+        h.run("set_attr", "Noted", "note", "")
+        h.refresh()
+        assert h.section("note").expanded, "never folds while its item is edited"
+        h.select(["Plain"])
+        assert not h.section("note").expanded
+        h.section("note").header.click()
+        h.select(["Noted"])
+        h.select(["Plain"])
+        assert h.section("note").expanded, "the user's choice stays"
+    finally:
+        for key in keys:
+            h.app.settings.remove(f"plugins/inspector/{key}")
+        h.close()
+
+
+def test_panel_tab_tooltips_are_readable():
+    from PySide6.QtWidgets import QToolTip
+
+    h = make()
+    try:
+        tab = h.app.panels.rail.tabs["library"]
+        QToolTip.showText(tab.mapToGlobal(QPoint(5, 5)), tab.toolTip(), tab)
+        QApplication.processEvents()
+        tip = next(t for t in QApplication.topLevelWidgets()
+                   if t.metaObject().className() == "QTipLabel" and t.isVisible())
+        back = tip.grab().toImage().pixelColor(4, 4)
+        text = tip.palette().color(tip.foregroundRole())
+        assert back.alpha() == 255 and text.lightness() - back.lightness() > 100, (back.name(), text.name())
+    finally:
+        QToolTip.hideText()
+        h.close()
+
+
+def test_dragged_tools_height_is_kept():
+    h = make()
+    try:
+        panels = h.app.panels
+        h.window.resize(1500, 1000)
+        QApplication.processEvents()
+        handle = panels.sidebar.splitter.handle(1)
+        start = handle.rect().center()
+        QTest.mousePress(handle, Qt.LeftButton, Qt.NoModifier, start)
+        QTest.mouseMove(handle, start - QPoint(0, 50))
+        QTest.mouseRelease(handle, Qt.LeftButton, Qt.NoModifier, start - QPoint(0, 50))
+        height = panels.sidebar.splitter.sizes()[0]
+        assert panels.dragged_heights() == {"tool_palette": height}
+        h.run("tools.set", "rect")
+        QApplication.processEvents()
+        assert panels.sidebar.splitter.sizes()[0] == height
+    finally:
+        h.close()
+
+
 def test_note_and_metadata_editing_round_trips_and_undoes():
     h = make()
     try:

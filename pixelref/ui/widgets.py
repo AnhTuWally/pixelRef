@@ -231,8 +231,7 @@ class ShortcutButton(QPushButton):
         return QSize(hint.width() + self._extra_width(), hint.height())
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        hint = super().minimumSizeHint()
-        return QSize(hint.width() + self._extra_width(), hint.height())
+        return self.sizeHint()  # (QPushButton's is sizeHint() too: adding the key again counted it twice)
 
     def paintEvent(self, event) -> None:  # noqa: ANN001
         super().paintEvent(event)
@@ -389,7 +388,7 @@ class InspectorSection(QWidget):
         self.form = QFormLayout(self.body)
         self.form.setContentsMargins(4, 0, 2, 0)
         self.form.setHorizontalSpacing(8)
-        self.form.setVerticalSpacing(6)
+        self.form.setVerticalSpacing(4)
         self.form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         layout.addWidget(self.body)
         self._refresh_title()
@@ -400,6 +399,7 @@ class InspectorSection(QWidget):
 
     def _on_toggled(self, expanded: bool) -> None:
         self.body.setVisible(expanded)
+        self.layout().setContentsMargins(0, 2, 0, 4 if expanded else 0)
         self._refresh_title()
         self.toggled.emit(self.key, expanded)
 

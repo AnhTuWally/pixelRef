@@ -77,9 +77,10 @@ class PanelType:
     popup_size: tuple[int, int] = (320, 440)
     popup_closes_on: tuple[str, ...] = ()  # UI events that close the pop-up (tools: "tool.changed")
     float_size: tuple[int, int] = (300, 380)
-    stretch: int = 1  # share of the sidebar's height (0: as tall as its content needs)
+    stretch: int = 1  # share of the sidebar's height (0: as tall as its content needs, see max_share)
     keywords: str = ""
     plugin: str | None = None
+    max_share: float = 0.4  # with stretch=0: the most of the sidebar's height its content gets
 
 
 def _tool_button(icon_name: str, tip: str, parent: QWidget) -> QToolButton:
@@ -162,7 +163,19 @@ class PanelSection(QFrame):
         self.body_layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.body, 1)
         self.widget: QWidget | None = None
+        self._content_height = -1
+        if ptype.stretch == 0:  # follows its content: watch for it growing and shrinking
+            self.body.installEventFilter(self)
         self.set_collapsed(ptype.id in manager.collapsed)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if event.type() == QEvent.LayoutRequest and obj is self.body and self.widget is not None:
+            height = self.widget.sizeHint().height()
+            if height != self._content_height:
+                self._content_height = height
+                if self.manager.sidebar is not None and not self.collapsed:
+                    self.manager.sidebar.reflow()
+        return super().eventFilter(obj, event)
 
     def set_widget(self, widget: QWidget) -> None:
         if self.widget is widget:
@@ -206,6 +219,7 @@ class Sidebar(QFrame):
         self.splitter = QSplitter(Qt.Vertical, self)
         self.splitter.setChildrenCollapsible(False)
         self.splitter.splitterMoved.connect(lambda *_a: manager.remember_section_sizes())
+        self._fitted: dict[str, int] = {}  # the height each content-sized section was last given
         layout.addWidget(self.splitter, 1)
         layout.addStretch(0)  # takes the leftover height once fit_collapsed caps the splitter
         self.sections: dict[str, PanelSection] = {}
@@ -239,21 +253,41 @@ class Sidebar(QFrame):
         if not sections or total < 100:
             return
         stored = self.manager.section_sizes()
-        if stored and all(s.ptype.id in stored for s in sections):
-            sizes = [int(stored[s.ptype.id]) for s in sections]
+        sized = {s.ptype.id: self.content_height(s, total) for s in sections if s.ptype.stretch == 0}
+        others = [s for s in sections if s.ptype.stretch]
+        if stored and all(s.ptype.id in stored for s in others):
+            sized.update({s.ptype.id: int(stored[s.ptype.id]) for s in others})
         else:
-            fixed = {s.ptype.id: min(total // 3, s.sizeHint().height() if s.widget is None else
-                                      s.header.height() + s.widget.sizeHint().height())
-                     for s in sections if s.ptype.stretch == 0}
-            rest = max(0, total - sum(fixed.values()))
-            weights = sum(max(1, s.ptype.stretch) for s in sections if s.ptype.stretch) or 1
-            sizes = [fixed[s.ptype.id] if s.ptype.id in fixed else rest * s.ptype.stretch // weights
-                     for s in sections]
+            rest = max(0, total - sum(sized.values()))
+            weights = sum(s.ptype.stretch for s in others) or 1
+            sized.update({s.ptype.id: rest * s.ptype.stretch // weights for s in others})
+        sizes = [sized[s.ptype.id] for s in sections]
         self.splitter.setSizes(sizes)
         self.reflow()
 
+    def content_height(self, section: PanelSection, total: int) -> int:
+        """The height of a content-sized section (``stretch=0``): what the user dragged it to, else
+        what its content needs, up to its ``max_share`` of the sidebar."""
+        dragged = self.manager.dragged_heights().get(section.ptype.id)
+        content = section.widget.sizeHint().height() if section.widget is not None else 0
+        want = int(dragged) if dragged else section.header.height() + content + 1
+        limit = total if dragged else int(total * section.ptype.max_share)
+        return max(section.minimumSizeHint().height(), min(want, limit))
+
+    def dragged_sections(self) -> dict[str, int]:
+        """The content-sized sections whose height isn't the one they were given: the user dragged them."""
+        sizes = self.splitter.sizes()
+        out = {}
+        for panel_id, given in self._fitted.items():
+            section = self.sections.get(panel_id)
+            index = self.splitter.indexOf(section) if section is not None else -1
+            if index >= 0 and not section.collapsed and not section.isHidden() and sizes[index] != given:
+                out[panel_id] = sizes[index]
+        return out
+
     def reflow(self, opened: PanelSection | None = None) -> None:
-        """Shrink collapsed sections' slots to their headers and share the freed height among the open
+        """Give content-sized sections the height they need, shrink collapsed sections' slots to their
+        headers and share the freed height among the open
         ones (the splitter keeps a slot's size when its widget's maximum shrinks, leaving a gap).
         ``opened``, a section just expanded, gets its remembered height back from the others."""
         widgets = [self.splitter.widget(i) for i in range(self.splitter.count())]
@@ -262,17 +296,24 @@ class Sidebar(QFrame):
         if total <= 0:
             return
         fixed: dict[int, int] = {}
+        content: dict[int, int] = {}
         for index, widget in enumerate(widgets):
             if widget.isHidden():
                 fixed[index] = 0
             elif isinstance(widget, PanelSection) and widget.collapsed:
                 fixed[index] = widget.maximumHeight()
-        free = [i for i in range(len(widgets)) if i not in fixed]
-        if not free:
+            elif isinstance(widget, PanelSection) and widget.ptype.stretch == 0:
+                content[index] = self.content_height(widget, total)
+        free = [i for i in range(len(widgets)) if i not in fixed and i not in content]
+        if free:
+            fixed.update(content)
+        elif content:  # nothing else is open: they share the whole height
+            free = list(content)
+        else:
             return  # all collapsed: fit_collapsed pins them to the top
         spare = max(0, total - sum(fixed.values()))
-        if opened is not None and opened in widgets and len(free) > 1:
-            index = widgets.index(opened)
+        index = widgets.index(opened) if opened is not None and opened in widgets else -1
+        if index in free and len(free) > 1:
             stored = self.manager.section_sizes().get(opened.ptype.id)
             want = int(stored) if stored else min(total // 3, opened.header.height() + (
                 opened.widget.sizeHint().height() if opened.widget is not None else 0))
@@ -284,12 +325,16 @@ class Sidebar(QFrame):
         shares[-1] += spare - sum(shares)
         fixed.update(zip(free, shares))
         self.splitter.setSizes([fixed[i] for i in range(len(widgets))])
+        applied = self.splitter.sizes()
+        self._fitted = {widgets[i].ptype.id: applied[i] for i in content if i not in free}
 
     def resizeEvent(self, event) -> None:  # noqa: ANN001, N802
         first = event.oldSize().height() < 100 <= event.size().height()
         super().resizeEvent(event)
         if first:
             self.distribute()
+        elif event.oldSize().height() != event.size().height():
+            self.reflow()  # the splitter scales every section: content-sized ones keep their height
 
 
 # ---- Floating cards ------------------------------------------------------------------------------------
@@ -433,18 +478,29 @@ class PanelTab(QAbstractButton):
     """A vertical tab on the window edge: the panel's icon and its name, read top to bottom."""
 
     WIDTH = 26
+    ICON_HEIGHT = 32
 
     def __init__(self, ptype: PanelType, rail: "PanelRail") -> None:
         super().__init__(rail)
         self.ptype = ptype
         self.rail = rail
+        self.icon_only = False
         self.setCheckable(True)
         self.setFocusPolicy(Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor)
         self.setAttribute(Qt.WA_Hover, True)
 
+    def set_icon_only(self, icon_only: bool) -> None:
+        if icon_only != self.icon_only:
+            self.icon_only = icon_only
+            self.updateGeometry()
+            self.update()
+
     def sizeHint(self) -> QSize:  # noqa: N802
-        return QSize(self.WIDTH, 8 + 16 + 8 + self.fontMetrics().horizontalAdvance(self.ptype.title) + 10)
+        return QSize(self.WIDTH, self.ICON_HEIGHT if self.icon_only else self.full_height())
+
+    def full_height(self) -> int:
+        return 8 + 16 + 8 + self.fontMetrics().horizontalAdvance(self.ptype.title) + 10
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return self.sizeHint()
@@ -464,6 +520,8 @@ class PanelTab(QAbstractButton):
             accent.setAlpha(170 if hover else 120)
         painter.drawPixmap(QPointF((rect.width() - 16) / 2, 8),
                            icon_pixmap(self.ptype.icon or "window", 16, accent.name(QColor.HexArgb)))
+        if self.icon_only:
+            return
         painter.setPen(QColor("#d5e8ff" if checked else "#c8cdd8" if hover else "#7d8594"))
         metrics = self.fontMetrics()
         # Rotated a quarter turn clockwise: the text reads top to bottom, centred in the tab.
@@ -473,8 +531,9 @@ class PanelTab(QAbstractButton):
 
 
 class PanelRail(QFrame):
-    """The column of panel tabs on the window edge, beside the sidebar. The tabs scroll (mouse
-    wheel) when the window is too short for them all, so they never set its minimum height."""
+    """The column of panel tabs on the window edge, beside the sidebar. When the window is too
+    short for every name, the closed panels' tabs show only their icon; past that the tabs scroll
+    (mouse wheel), so they never set the window's minimum height."""
 
     def __init__(self, manager: "PanelManager") -> None:
         super().__init__(None)
@@ -490,9 +549,11 @@ class PanelRail(QFrame):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("background: transparent;")
+        # By name: a bare "background: transparent" reaches the tabs' tooltips too (black on black).
+        self.scroll.setStyleSheet("#railTabs { background: transparent; }")
         outer.addWidget(self.scroll)
         content = QWidget()
+        content.setObjectName("railTabs")
         self.scroll.setWidget(content)
         self._layout = QVBoxLayout(content)
         self._layout.setContentsMargins(0, 4, 0, 4)
@@ -532,6 +593,21 @@ class PanelRail(QFrame):
     def refresh(self) -> None:
         for panel_id, tab in self.tabs.items():
             tab.setChecked(self.manager.is_open(panel_id))
+        self.fit()
+
+    def fit(self) -> None:
+        """Drop the names of closed panels' tabs when there isn't room for them all."""
+        tabs = list(self.tabs.values())
+        margins = self._layout.contentsMargins()
+        needed = (margins.top() + margins.bottom() + self._layout.spacing() * len(tabs)
+                  + sum(tab.full_height() for tab in tabs))
+        short = needed > self.height()
+        for tab in tabs:
+            tab.set_icon_only(short and not tab.isChecked())
+
+    def resizeEvent(self, event) -> None:  # noqa: ANN001, N802
+        super().resizeEvent(event)
+        self.fit()
 
     def show_menu(self, panel_id: str, tab: QWidget, pos: QPoint) -> None:
         actions = self.manager.app.actions
@@ -663,6 +739,10 @@ class PanelManager:
     def section_sizes(self) -> dict[str, int]:
         return self._json("section_sizes", {})
 
+    def dragged_heights(self) -> dict[str, int]:
+        """Heights the user gave content-sized sections; without one they follow their content."""
+        return self._json("dragged_heights", {})
+
     def remember_section_sizes(self) -> None:
         if self.sidebar is None:
             return
@@ -671,6 +751,9 @@ class PanelManager:
             if not section.collapsed:
                 sizes[section.ptype.id] = section.height()
         self._store("section_sizes", sizes)
+        dragged = self.sidebar.dragged_sections()
+        if dragged:
+            self._store("dragged_heights", {**self.dragged_heights(), **dragged})
 
     def card_geometry(self, panel_id: str) -> list[int] | None:
         value = self._json("cards", {}).get(panel_id)
