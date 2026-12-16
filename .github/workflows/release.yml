@@ -1,10 +1,12 @@
 name: Release
 
 # Builds, signs and publishes a release when a version tag is pushed. Never runs for pull requests.
-# Four jobs with different powers (test and build run side by side; both must pass before signing):
+# Five jobs with different powers (test, build and linux run side by side; all must pass before signing,
+# so every release has the same version for Windows and Linux):
 #   test     no secrets      the update system's tests, on Windows
 #   build    no secrets      builds and smoke-tests the Windows x64 one-folder app, zips it, and
 #                            builds the per-user installer (setup.exe) from the same folder
+#   linux    no secrets      linux-build.yml: the .tar.gz and AppImage, tested on six distributions
 #   sign     SECRET KEY      only here, only in the protected "release" environment (manual approval)
 #   publish  write access    creates a DRAFT, re-verifies the uploaded files from GitHub, then publishes
 # See docs/update-release-process.md for the one-time setup (key, environment, tag protection).
@@ -83,8 +85,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  linux:
+    uses: ./.github/workflows/linux-build.yml   # gets no secrets: none are passed
+
   sign:
-    needs: [test, build]
+    needs: [test, build, linux]
     runs-on: ubuntu-latest
     environment: release   # holds PIXELREF_RELEASE_KEY; configure required reviewers on it
     steps:
@@ -99,6 +104,10 @@ jobs:
         with:
           name: archive
           path: archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: linux
       - name: Sign the manifest
         env:
           TAG: ${{ github.ref_name }}
@@ -123,12 +132,16 @@ jobs:
           python packaging/sign_release.py sign --private "$KEYFILE" --archive "signed/$NAME.zip" \
             --release-id "$TAG" --sequence "$((RUN_NUMBER + OFFSET))" --channel "$CHANNEL" --inventory \
             --out "signed/manifest-${NAME#pixelRef-}.json"
+          # Linux copies don't install updates themselves: their downloads get signed checksums.
+          for EXT in tar.gz AppImage; do mv "linux/pixelRef-$TAG-linux-x64.$EXT" signed/; done
+          python packaging/release_sums.py sign --private "$KEYFILE" --folder signed
       - name: Verify with the key embedded in this commit (what users will have)
         run: |
           set -eu
           for M in signed/manifest-*.json; do
             python packaging/verify_release.py --manifest "$M" --archive "signed/$(basename "$M" .json | sed 's/^manifest-/pixelRef-/').zip"
           done
+          python packaging/release_sums.py verify --folder signed
       - uses: actions/upload-artifact@v4
         with:
           name: signed
@@ -175,5 +188,6 @@ jobs:
           for M in downloaded/manifest-*.json; do
             python packaging/verify_release.py --manifest "$M" --archive "downloaded/$(basename "$M" .json | sed 's/^manifest-/pixelRef-/').zip"
           done
+          python packaging/release_sums.py verify --folder downloaded
       - name: Publish (only after verification passed)
         run: gh release edit "$TAG" --draft=false

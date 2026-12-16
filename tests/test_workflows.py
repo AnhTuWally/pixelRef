@@ -51,7 +51,8 @@ def test_release_runs_only_on_tags_and_only_sign_job_sees_the_key():
     assert "secrets." not in yaml.safe_dump({k: v for k, v in doc["jobs"].items() if k != "sign"})
     writers = [name for name, job in doc["jobs"].items() if job.get("permissions", {}).get("contents") == "write"]
     assert writers == ["publish"]
-    assert doc["jobs"]["publish"]["needs"] == "sign" and set(doc["jobs"]["sign"]["needs"]) == {"test", "build"}
+    assert doc["jobs"]["publish"]["needs"] == "sign" and set(doc["jobs"]["sign"]["needs"]) == {"test", "build", "linux"}
+    assert doc["jobs"]["linux"] == {"uses": "./.github/workflows/linux-build.yml"}, "it must be given no secrets"
 
 
 def test_ci_parts_cover_the_whole_suite():
@@ -74,7 +75,7 @@ def test_untrusted_values_never_expand_inside_shell_scripts():
     for path in WORKFLOWS.glob("*.yml"):
         doc, _ = load(path.name)
         for job in doc["jobs"].values():
-            for step in job["steps"]:
+            for step in job.get("steps", ()):
                 assert "${{" not in step.get("run", ""), (path.name, step.get("name"))
 
 
@@ -82,7 +83,7 @@ def test_actions_are_versioned_and_publish_verifies_before_releasing():
     for path in WORKFLOWS.glob("*.yml"):
         doc, _ = load(path.name)
         for job in doc["jobs"].values():
-            for step in job["steps"]:
+            for step in job.get("steps", ()):
                 if "uses" in step:
                     assert re.match(r"^[\w.-]+/[\w.-]+@(v\d+|[0-9a-f]{40})$", step["uses"]), step["uses"]
     publish = load("release.yml")[0]["jobs"]["publish"]["steps"]
@@ -91,4 +92,5 @@ def test_actions_are_versioned_and_publish_verifies_before_releasing():
     verify = next(i for i, n in enumerate(names) if n.startswith("Re-download"))
     final = next(i for i, n in enumerate(names) if n.startswith("Publish"))
     assert draft < verify < final
+    assert all(tool in publish[verify]["run"] for tool in ("verify_release.py", "release_sums.py verify"))
     assert "--draft" in publish[draft]["run"] and "--draft=false" in publish[final]["run"]
