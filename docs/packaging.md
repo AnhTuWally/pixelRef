@@ -218,10 +218,10 @@ release workflow does this.
   updates keep replacing files there as they do in an unzipped copy. The
   uninstaller's own `unins000.*` files sit at the top level, which the updater
   never touches.
-- **Same setup as the zip.** The installer runs `pixelref-cli shell register`
-  (adding `--desktop` if that box was ticked), so an installed copy is set up
-  exactly like a zip copy that accepted the first-launch offer. Uninstalling
-  runs `shell unregister`.
+- **Same setup as the zip.** The installer uses native Inno Setup `[Icons]` and
+  `[Registry]` entries to write the same `.pxRef` association, Start menu / desktop
+  shortcuts (when ticked), and `ShellIntegration` state as `pixelref-cli shell register`.
+  Inno Setup removes those shortcuts and registry keys on uninstall.
 - **Releases.** The setup exe is published next to the zip. Updates still use
   the signed zip. The setup exe isn't in the signed manifest, and it isn't
   Authenticode-signed, so expect a SmartScreen warning until it is.

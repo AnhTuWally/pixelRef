@@ -177,11 +177,11 @@ else:
     app_args = cli_args = icon_args
 
 app_exe = EXE(  # noqa: F821
-    pyz, a.scripts, [], exclude_binaries=True, name="pixelRef", console=False, **app_args,
+    pyz, a.scripts, [], exclude_binaries=True, name="pixelRef", console=False, upx=False, **app_args,
 )
 cli_exe = EXE(  # noqa: F821
-    pyz, a.scripts, [], exclude_binaries=True, name="pixelref-cli", console=True, **cli_args,
+    pyz, a.scripts, [], exclude_binaries=True, name="pixelref-cli", console=True, upx=False, **cli_args,
 )
 coll = COLLECT(  # noqa: F821
-    app_exe, cli_exe, a.binaries, a.datas, name="pixelRef",
+    app_exe, cli_exe, a.binaries, a.datas, name="pixelRef", upx=False,
 )

@@ -33,7 +33,20 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad tag: $TAG"; exit 1; }
           VERSION=$(python -c "import re;print(re.search(r'__version__\s*=\s*\"([^\"]+)\"', open('pixelref/__init__.py').read())[1])")
           [ "$TAG" = "v$VERSION" ] || { echo "tag $TAG does not match pixelref.__version__ $VERSION"; exit 1; }
-      - run: python -m pip install -r packaging/requirements-build.txt pyyaml
+      - name: Install build dependencies (compile PyInstaller bootloader from source)
+        shell: cmd
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          @echo off
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSINSTALL=%%i"
+          if not defined VSINSTALL (
+            echo MSVC build tools not found
+            exit /b 1
+          )
+          call "%VSINSTALL%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          python -m pip install --no-cache-dir --no-binary pyinstaller -r packaging/requirements-build.txt pyyaml
       - name: Update system tests
         env:
           QT_QPA_PLATFORM: offscreen

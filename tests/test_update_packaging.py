@@ -48,3 +48,5 @@ def test_the_specs_and_the_build_wire_the_helper_into_the_app():
 
     assert flow.HELPER_BUNDLE_NAME == "updater" and flow.HELPER_EXE["windows"] == "pixelref-updater.exe"
     assert re.search(r'name="pixelref-updater"', helper_spec)  # the name flow.HELPER_EXE expects (plus .exe)
+    assert "upx=False" in app_spec and "upx=False" in helper_spec
+    assert "VSVersionInfo" in helper_spec and "logo.ico" in helper_spec

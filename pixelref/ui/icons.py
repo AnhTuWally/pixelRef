@@ -873,6 +873,17 @@ def _draw_command(name: str, painter: QPainter, color: QColor) -> bool:
         painter.drawRoundedRect(QRectF(9.7, 10.2, 4.8, 3.8), 1, 1)
         painter.setPen(_pen(color, 1.5))
         painter.drawLine(QPointF(12.5, 3.5), QPointF(3.5, 12.5))
+    elif name == "magnifier":
+        painter.setPen(_pen(color, 1.3))
+        painter.drawRect(QRectF(1.8, 2.0, 4.2, 4.2))
+        painter.setPen(QPen(color, 1.0, Qt.DashLine))
+        painter.drawLine(QPointF(6.0, 2.2), QPointF(9.2, 4.4))
+        painter.drawLine(QPointF(2.2, 6.2), QPointF(5.5, 9.6))
+        painter.setPen(_pen(color, 1.6))
+        painter.setBrush(QColor(color.red(), color.green(), color.blue(), color.alpha() // 5))
+        painter.drawEllipse(QPointF(9.5, 8.6), 4.0, 4.0)
+        painter.setPen(QPen(color, 2.2, Qt.SolidLine, Qt.RoundCap))
+        painter.drawLine(QPointF(12.4, 11.5), QPointF(14.5, 13.6))
     else:
         return False
     return True

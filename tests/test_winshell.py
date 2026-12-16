@@ -179,3 +179,34 @@ def test_cli_is_routed_from_the_entry_point() -> None:
         result = subprocess.run([sys.executable, "-m", "pixelref", "shell", "register"], capture_output=True,
                                 text=True, cwd=root, timeout=60)
         assert result.returncode == 2 and "pixelRef.exe" in result.stderr
+
+
+def test_winshell_and_installer_avoid_powershell_and_hidden_exec() -> None:
+    """Antivirus heuristic guard: no hidden powershell / ExecutionPolicy Bypass / runhidden shortcuts."""
+    root = Path(__file__).resolve().parents[1]
+    ws_src = (root / "pixelref" / "core" / "winshell.py").read_text(encoding="utf-8")
+    for forbidden in ("powershell", "ExecutionPolicy", "WScript.Shell", "import subprocess"):
+        assert forbidden.lower() not in ws_src.lower(), forbidden
+
+    # Verify COM CLSID_ShellLink GUID layout (little-endian Data1/Data2/Data3 + big-endian Data4)
+    g = winshell._guid("00021401-0000-0000-C000-000000000046")
+    assert g.Data1 == 0x00021401 and g.Data2 == 0 and g.Data3 == 0
+    assert list(g.Data4) == [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46]
+    assert bytes(g) == bytes.fromhex("0114020000000000c000000000000046")
+
+    iss_src = (root / "packaging" / "installer" / "pixelref.iss").read_text(encoding="utf-8")
+    assert "runhidden" not in iss_src.lower()
+    assert "[UninstallRun]" not in iss_src
+    for required in ("[Icons]", "[Registry]", r"Software\pixelRef\ShellIntegration", "pixelRef.Scene", "SolidCompression=no"):
+        assert required in iss_src, required
+
+
+def test_make_shortcut_creates_real_lnk(tmp_path: Path) -> None:
+    if sys.platform != "win32":
+        skip("Windows COM shortcut")
+    exe = tmp_path / "app" / "pixelRef.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    lnk = tmp_path / "links" / "pixelRef.lnk"
+    winshell.make_shortcut(lnk, exe)
+    assert lnk.is_file() and lnk.read_bytes().startswith(b"\x4c\x00\x00\x00")

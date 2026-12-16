@@ -1,0 +1,7 @@
+id = "magnifier"
+name = "Magnifier"
+version = "1.0.0"
+api = 1
+requires = ["gizmo"]
+optional = ["clipboard", "style_vary"]
+description = "Magnifier loupe: link a movable Input capture region on the board to a magnified Output viewer frame with adjustable multiplier, rectangle/circle lens, callout connectors, smooth/pixel zoom, and live playback capture."

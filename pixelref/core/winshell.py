@@ -11,12 +11,13 @@ to another folder. Pinning to the taskbar is left to the user: Windows doesn't l
 
 from __future__ import annotations
 
+import ctypes
 import os
-import subprocess
 import sys
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 EXTENSION = ".pxref"
 PROG_ID = "pixelRef.Scene"
@@ -170,26 +171,124 @@ def _notify_assoc_changed() -> None:
         pass
 
 
-# ---- Shortcuts -------------------------------------------------------------------------------------
+# ---- Shortcuts (native Windows COM IShellLinkW + IPersistFile) -----------------------------------
 
-_PS_SHORTCUT = (
-    "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:PXR_LNK); "
-    "$s.TargetPath = $env:PXR_TARGET; $s.WorkingDirectory = $env:PXR_DIR; "
-    "$s.IconLocation = $env:PXR_TARGET + ',0'; $s.Description = 'pixelRef reference board'; $s.Save()"
-)
+
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+def _guid(text: str) -> _GUID:
+    return _GUID.from_buffer_copy(uuid.UUID(text).bytes_le)
+
+
+_CLSID_SHELL_LINK = _guid("00021401-0000-0000-C000-000000000046")
+_IID_ISHELL_LINK_W = _guid("000214F9-0000-0000-C000-000000000046")
+_IID_IPERSIST_FILE = _guid("0000010b-0000-0000-C000-000000000046")
+
+
+def _com_call(ptr: ctypes.c_void_p, index: int, restype: Any, argtypes: list[Any], *args: Any) -> Any:
+    vtable = ctypes.c_void_p.from_address(ptr.value).value
+    fn_addr = ctypes.c_void_p.from_address(vtable + index * ctypes.sizeof(ctypes.c_void_p)).value
+    proto = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)
+    return proto(fn_addr)(ptr, *args)
+
+
+def _check_hr(hr: int, action: str, lnk: Path) -> None:
+    if hr < 0:
+        raise OSError(f"Couldn't create the shortcut {lnk} ({action}: 0x{hr & 0xFFFFFFFF:08X})")
 
 
 def make_shortcut(lnk: Path, target: Path) -> None:
-    """Write a .lnk to ``target`` (through Windows Script Host; values go in the environment, so
-    no path is ever parsed as PowerShell)."""
+    """Write a ``.lnk`` to ``target`` through Windows COM ``IShellLinkW`` + ``IPersistFile``."""
+    if not IS_WINDOWS:
+        raise OSError("Windows shortcuts are only available on Windows.")
     lnk.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, PXR_LNK=str(lnk), PXR_TARGET=str(target), PXR_DIR=str(target.parent))
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                             "-Command", _PS_SHORTCUT], env=env, capture_output=True, text=True, timeout=30,
-                            creationflags=flags)
-    if result.returncode != 0 or not lnk.is_file():
-        raise OSError(f"Couldn't create the shortcut {lnk}: {(result.stderr or result.stdout).strip()}")
+    ole32 = ctypes.WinDLL("ole32")
+    ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    ole32.CoInitializeEx.restype = ctypes.c_int32
+    ole32.CoUninitialize.argtypes = []
+    ole32.CoUninitialize.restype = None
+    ole32.CoCreateInstance.argtypes = [
+        ctypes.POINTER(_GUID),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(_GUID),
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    ole32.CoCreateInstance.restype = ctypes.c_int32
+
+    coinit_apartment = 0x2
+    clsctx_inproc_server = 0x1
+    rpc_e_changed_mode = -2147417850  # 0x80010106
+
+    hr = int(ole32.CoInitializeEx(None, coinit_apartment))
+    should_uninit = hr in (0, 1)
+    if hr < 0 and hr != rpc_e_changed_mode:
+        _check_hr(hr, "CoInitializeEx", lnk)
+
+    shell_link = ctypes.c_void_p()
+    persist_file = ctypes.c_void_p()
+    try:
+        _check_hr(
+            int(ole32.CoCreateInstance(
+                ctypes.byref(_CLSID_SHELL_LINK),
+                None,
+                clsctx_inproc_server,
+                ctypes.byref(_IID_ISHELL_LINK_W),
+                ctypes.byref(shell_link),
+            )),
+            "CoCreateInstance",
+            lnk,
+        )
+        _check_hr(int(_com_call(shell_link, 20, ctypes.c_int32, [ctypes.c_wchar_p], str(target))), "SetPath", lnk)
+        _check_hr(
+            int(_com_call(shell_link, 9, ctypes.c_int32, [ctypes.c_wchar_p], str(target.parent))),
+            "SetWorkingDirectory",
+            lnk,
+        )
+        _check_hr(
+            int(_com_call(shell_link, 17, ctypes.c_int32, [ctypes.c_wchar_p, ctypes.c_int], str(target), 0)),
+            "SetIconLocation",
+            lnk,
+        )
+        _check_hr(
+            int(_com_call(shell_link, 7, ctypes.c_int32, [ctypes.c_wchar_p], "pixelRef reference board")),
+            "SetDescription",
+            lnk,
+        )
+        _check_hr(
+            int(_com_call(
+                shell_link,
+                0,
+                ctypes.c_int32,
+                [ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)],
+                ctypes.byref(_IID_IPERSIST_FILE),
+                ctypes.byref(persist_file),
+            )),
+            "QueryInterface(IPersistFile)",
+            lnk,
+        )
+        _check_hr(
+            int(_com_call(persist_file, 6, ctypes.c_int32, [ctypes.c_wchar_p, ctypes.c_int], str(lnk), 1)),
+            "IPersistFile::Save",
+            lnk,
+        )
+    finally:
+        if persist_file.value:
+            _com_call(persist_file, 2, ctypes.c_ulong, [])
+        if shell_link.value:
+            _com_call(shell_link, 2, ctypes.c_ulong, [])
+        if should_uninit:
+            ole32.CoUninitialize()
+
+    if not lnk.is_file():
+        raise OSError(f"Couldn't create the shortcut {lnk}")
 
 
 ShortcutMaker = Callable[[Path, Path], None]
@@ -251,7 +350,7 @@ def register(exe: Path, *, start_menu: bool = True, desktop: bool = False, layou
             try:
                 shortcut(lnk, exe)
                 _set(layout.state_key, flag, "1")
-            except (OSError, subprocess.SubprocessError) as exc:
+            except OSError as exc:
                 errors.append(str(exc))
                 _set(layout.state_key, flag, "0")
         else:
