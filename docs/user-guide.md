@@ -1669,7 +1669,9 @@ line also takes a folder (its contents, as when dropped) and a sequence pattern
   (see [Editable PNGs](#editable-pngs)).
 - **Windows *Open with*** needs pixelRef set up in Windows: the installer does
   it, or use *Help → Windows Integration…*. pixelRef doesn't take over as the
-  default app for any of these types. Linux and macOS have the command line only.
+  default app for any of these types.
+- **Linux *Open with***: `linux/install-desktop.sh` in the `.tar.gz` sets up the same for
+  your user. macOS has the command line only.
 - **Known limit:** opening several files at once from Explorer while pixelRef
   isn't running can give several windows, because Windows starts pixelRef once
   per file. Start pixelRef first, or give all the files on one command line.

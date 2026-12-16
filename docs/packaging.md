@@ -96,7 +96,8 @@ boards/                   where new scenes are saved by default (a folder you ch
   (or deleted in) the per-user folders. Copy what you want by hand.
 - A `portable.toml` that can't be used (bad TOML, an absolute path, `..`, a name the program uses) is
   ignored with a logged warning and the per-user folders are used, rather than guessing a location.
-- Running from source (`python -m pixelref`) is never portable.
+- Running from source (`python -m pixelref`) is never portable. Neither is an AppImage: its program folder
+  is read-only. Use the `.tar.gz` on Linux.
 - `$PIXELREF_PACKAGES_DIR` still overrides the package folder.
 - The folder must be writable. If the settings folder can't be created pixelRef still starts and keeps
   settings in the usual place for that run.
@@ -171,6 +172,34 @@ antivirus tools treat unsigned PyInstaller apps with suspicion.
 Both executables carry a Windows version resource (product name and version,
 read from `pixelref/__init__.py`). It is what Properties → Details and the
 "Open with" list show.
+
+## Linux downloads
+
+Releases have a `.tar.gz` (`dist/pixelRef/` as it is) and an AppImage (the same folder as one file that runs by
+itself). GitHub builds both: `.github/workflows/linux-build.yml`, which `release.yml` calls. To get a build without
+a release, use Actions → *Linux build* → *Run workflow* and download the `linux` artifact.
+
+```text
+python packaging/build_exe.py --appimage --max-glibc 2.34      # what the workflow runs
+python packaging/build_exe.py --smoke-only FILE                # test a finished .tar.gz or .AppImage
+```
+
+- **Built on AlmaLinux 9.** A build runs only on systems with at least the glibc of the machine that made it, so
+  one made on a current desktop fails elsewhere. 2.34 is the oldest the PySide6 and cryptography wheels allow;
+  `--max-glibc` fails the build when a file needs more.
+- **Some libraries are left out on purpose** (`SYSTEM_LIBS` in `pixelref.spec`): the C++ runtime, OpenGL, X11,
+  Wayland, ALSA, fontconfig and a few more. The user's graphics driver uses them too, and our older copies could
+  stop it from loading. Every desktop has them. On a bare system, install what the workflow's `setup` lines list.
+- **No `release-inventory.json` and no update helper.** Linux copies announce a new version and open the release
+  page; they don't install it.
+- **An AppImage's folder is different at every start**, so anything that has to find pixelRef again uses
+  `core.paths.launch_executable()`, which is the `.AppImage` file there.
+- **Programs pixelRef opens** (browser, file manager) don't inherit its library and Qt plugin paths
+  (`core.paths.release_child_environment()`).
+- **`packaging/linux/`** has the menu entry, the `.pxref` file type, `AppRun` and `install-desktop.sh`.
+
+The workflow then runs the finished files on Ubuntu 22.04 and 24.04, Rocky 9, Debian 12, Fedora and Arch, on a
+virtual X11 screen. It can't check real graphics drivers, Wayland or sound: try those by hand on a beta.
 
 ## Windows integration and the installer
 

@@ -188,6 +188,12 @@ An individual key can also carry an end date: `TrustedKey(raw, expires="2027-06-
 
 ## Automated releases (GitHub Actions)
 
+**Linux** is part of every release: `release.yml` calls `linux-build.yml`, and `sign` waits for it, so a failed Linux
+build or test stops the Windows release too. Its downloads have no update manifest. The `sign` job writes
+`SHA256SUMS-linux` and `SHA256SUMS-linux.sig` with the same release key, and `publish` verifies them again from the
+draft. To check a published release yourself, download its files into a folder and run
+`python packaging/release_sums.py verify --folder FOLDER`.
+
 `.github/workflows/` holds `ci.yml` (tests on pull requests and `main`; no secrets, read-only) and
 `release.yml` (builds, signs and publishes when you push a `v*` tag). The manual steps above still work and
 are the fallback.
@@ -233,5 +239,5 @@ only in `publish`, no `${{ }}` inside scripts, and draft → verify → publish 
   Dependabot for Actions) when you have network access.
 - **Windows executables are not code-signed** (Authenticode). Signing the manifest does not replace it;
   SmartScreen and antivirus will still distrust unsigned builds.
-- Only **Windows x64** is built. macOS and Linux need their own layouts defined first.
+- In-app installing covers **Windows x64** only. Linux x64 is built and published, but only announced; macOS is not built.
 - The full test suite is non-blocking in CI until the four tests that already failed are fixed.

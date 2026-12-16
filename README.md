@@ -48,6 +48,19 @@ can replace or extend.
 
 Help → Windows Integration… changes or removes this setup later.
 
+**On Linux** (64-bit Intel/AMD: Ubuntu 22.04, Debian 12, Rocky/RHEL 9 or newer, current Fedora
+and Arch), download one of these from the same page:
+
+- **`pixelRef-v<version>-linux-x64.AppImage`** is one file that runs by itself. Make it
+  executable (`chmod +x`, or file properties → *Executable*), then open it.
+- **`pixelRef-v<version>-linux-x64.tar.gz`**: unpack it anywhere, including a shared
+  drive, and run `pixelRef/pixelRef`. `pixelRef/linux/install-desktop.sh` adds it to your
+  applications menu and opens `.pxref` boards with it (`--remove` undoes that).
+
+`sha256sum -c SHA256SUMS-linux`, beside the downloads, checks that they arrived intact.
+On a very small system you may have to install the graphics and font libraries a desktop
+already has; [docs/packaging.md](docs/packaging.md#linux-downloads) lists them.
+
 **From source**, you need Python 3.11 or newer.
 
 ```bash
@@ -527,7 +540,8 @@ but switched off until the first signed release; see
 > and gotchas are in [UPDATE_HANDOFF.md](UPDATE_HANDOFF.md).
 
 To keep everything beside the program (a USB stick, a shared folder), put a
-`portable.toml` next to `pixelRef.exe`: settings, plugins, caches and boards
+`portable.toml` next to `pixelRef.exe` (on Linux, next to `pixelRef` from the
+`.tar.gz`; an AppImage can't be portable): settings, plugins, caches and boards
 then live in `user-data/`. See
 [Fully portable mode](docs/packaging.md#fully-portable-mode).
 
