@@ -34,6 +34,14 @@ def test_ci_has_no_secrets_and_runs_on_pull_requests():
     assert "secrets." not in text and "environment:" not in text
 
 
+def test_linux_build_has_no_secrets_and_publishes_nothing():
+    doc, text = load("linux-build.yml")
+    assert set(triggers(doc)) == {"workflow_call", "workflow_dispatch", "pull_request"}
+    assert "secrets." not in text and "environment:" not in text
+    assert not any("permissions" in job for job in doc["jobs"].values())
+    assert "--max-glibc 2.34" in text  # what the README promises
+
+
 def test_release_runs_only_on_tags_and_only_sign_job_sees_the_key():
     doc, text = load("release.yml")
     assert set(triggers(doc)) == {"push"} and triggers(doc)["push"] == {"tags": ["v*"]}

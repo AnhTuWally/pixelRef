@@ -1,0 +1,170 @@
+name: Linux build
+
+# Builds the Linux downloads (.tar.gz and AppImage) and runs them on the distributions pixelRef supports.
+# It publishes nothing and has no secrets: release.yml calls it and publishes what it made.
+#   build         one build, in an AlmaLinux 9 container: its glibc (2.34) is the oldest the Qt packages
+#                 allow, and a build only runs on systems at least as new as the one that made it
+#   smoke-vm      the AppImage as a desktop user runs it, with the web engine's sandbox on
+#   smoke-distro  both downloads on other distributions, in containers
+# To get a build without a release: Actions → Linux build → Run workflow, then download "linux".
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "requirements.txt"
+      - ".github/workflows/linux-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (AlmaLinux 9)
+    runs-on: ubuntu-latest
+    container: almalinux:9
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # PyInstaller copies the system libraries Qt needs from here, so they must be installed.
+      - name: Compiler and Qt's system libraries
+        run: |
+          set -eu
+          dnf install -y epel-release dnf-plugins-core
+          dnf config-manager --set-enabled crb
+          dnf install -y gcc make binutils file tar gzip git zlib-devel \
+            mesa-libEGL mesa-libGL mesa-libgbm mesa-dri-drivers libglvnd-opengl libdrm \
+            libX11 libX11-xcb libXcomposite libXcursor libXdamage libXext libXfixes libXi libXrandr libXrender \
+            libXtst libxkbfile libxshmfence libxkbcommon libxkbcommon-x11 \
+            libxcb xcb-util xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
+            libwayland-client libwayland-cursor libwayland-egl libwayland-server \
+            dbus-libs fontconfig freetype glib2 nss nspr alsa-lib pulseaudio-libs pulseaudio-libs-glib2 \
+            cups-libs krb5-libs dejavu-sans-fonts
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # setup-python's builds are for Ubuntu. uv's are for any distribution, and have the shared
+      # libpython PyInstaller needs.
+      - name: Python
+        env:
+          UV_URL: https://github.com/astral-sh/uv/releases/download/0.13.16/uv-x86_64-unknown-linux-musl.tar.gz
+          UV_SHA256: c8fea3319e17287db480499fc84d24047001f5d556415e119101efefa16b1121
+        run: |
+          set -eu
+          curl -fsSL --retry 3 -o /tmp/uv.tar.gz "$UV_URL"
+          echo "$UV_SHA256  /tmp/uv.tar.gz" | sha256sum -c
+          tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components 1
+          uv venv --seed --managed-python --python 3.13.16 /opt/build-venv
+          /opt/build-venv/bin/python -V
+      - name: Install build dependencies (compile PyInstaller bootloader from source)
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+          CC: gcc
+        run: /opt/build-venv/bin/python -m pip install --no-cache-dir --no-binary pyinstaller -r packaging/requirements-build.txt
+      - name: Build, smoke-test, check the glibc it needs, package
+        env:
+          PYTHONUNBUFFERED: "1"
+          QTWEBENGINE_DISABLE_SANDBOX: "1"   # containers run as root, where the sandbox can't start
+        run: /opt/build-venv/bin/python packaging/build_exe.py --appimage --max-glibc 2.34
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/pixelRef-v*-linux-x64.tar.gz
+            dist/pixelRef-v*-linux-x64.AppImage
+          if-no-files-found: error
+          compression-level: 0   # already compressed
+
+  smoke-vm:
+    name: AppImage on ${{ matrix.os }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: What a desktop has
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libegl1 libgl1 libgl1-mesa-dri libopengl0 libgbm1 libwayland-client0 \
+            libfontconfig1 libfreetype6 fonts-dejavu-core
+          sudo apt-get install -y libasound2t64 || sudo apt-get install -y libasound2
+      # Ubuntu 24.04 desktops block the kernel feature Qt WebEngine's sandbox uses. Test it that way.
+      - name: Restrict user namespaces, as Ubuntu desktops do
+        if: matrix.os == 'ubuntu-24.04'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+      - name: Smoke-test the AppImage
+        env:
+          PIXELREF_SMOKE_PLATFORM: xcb
+          PYTHONUNBUFFERED: "1"
+        run: |
+          set -eu
+          chmod +x dist/*.AppImage
+          xvfb-run -a python3 packaging/build_exe.py --smoke-only dist/*.AppImage
+
+  smoke-distro:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Rocky Linux 9
+            image: rockylinux:9
+            setup: >-
+              dnf install -y tar gzip python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-libEGL mesa-libGL
+              mesa-dri-drivers mesa-libgbm libglvnd-opengl libwayland-client alsa-lib fontconfig freetype dejavu-sans-fonts
+          - name: Debian 12
+            image: debian:12
+            setup: >-
+              apt-get update && apt-get install -y python3 xvfb xauth libegl1 libgl1 libgl1-mesa-dri libopengl0 libgbm1
+              libwayland-client0 libasound2 libfontconfig1 libfreetype6 fonts-dejavu-core
+          - name: Fedora
+            image: fedora:latest
+            setup: >-
+              dnf install -y tar gzip python3 xorg-x11-server-Xvfb xorg-x11-xauth mesa-libEGL mesa-libGL
+              mesa-dri-drivers mesa-libgbm libglvnd-opengl libwayland-client alsa-lib fontconfig freetype dejavu-sans-fonts
+          - name: Arch Linux
+            image: archlinux:latest
+            setup: >-
+              pacman -Syu --noconfirm python xorg-server-xvfb xorg-xauth mesa libglvnd wayland alsa-lib fontconfig
+              freetype2 ttf-dejavu
+    env:
+      PIXELREF_SMOKE_PLATFORM: xcb
+      PYTHONUNBUFFERED: "1"
+      QTWEBENGINE_DISABLE_SANDBOX: "1"   # containers run as root, where the sandbox can't start
+      APPIMAGE_EXTRACT_AND_RUN: "1"      # and have no FUSE to mount an AppImage with
+    steps:
+      - name: What a desktop has
+        env:
+          SETUP: ${{ matrix.setup }}
+        run: sh -c "$SETUP"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: Smoke-test the .tar.gz
+        run: xvfb-run -a python3 packaging/build_exe.py --smoke-only dist/*.tar.gz
+      - name: Smoke-test the AppImage
+        run: |
+          chmod +x dist/*.AppImage
+          xvfb-run -a python3 packaging/build_exe.py --smoke-only dist/*.AppImage
