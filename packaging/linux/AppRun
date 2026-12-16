@@ -1,0 +1,5 @@
+#!/bin/sh
+# Entry point of the AppImage. The same program handles the window and every command-line mode
+# (--batch, mcp, docs, plugin...), so all arguments go straight to it.
+HERE="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+exec "$HERE/usr/lib/pixelRef/pixelRef" "$@"

@@ -3,9 +3,21 @@
     python packaging/build_exe.py              build dist/pixelRef/, smoke-test it, zip it for release
     python packaging/build_exe.py --test-only  smoke-test (and zip) an existing build
     ... --installer                            fail if the Windows installer can't be built
+    ... --appimage                             Linux: also build the AppImage (downloads its tools)
+    ... --max-glibc 2.34                       Linux: fail if a file needs a newer glibc than this
+    python packaging/build_exe.py --smoke-only PATH   smoke-test a finished .tar.gz or .AppImage
 
 On Windows, when Inno Setup 6 is installed, it also builds the per-user installer
 (dist/pixelRef-v<version>-windows-x64-setup.exe, from packaging/installer/pixelref.iss).
+
+On Linux the result is a .tar.gz and an AppImage. Releases are built by
+.github/workflows/linux-build.yml on an old distribution: a build needs at least
+the glibc of the machine that made it, so one made on a current desktop doesn't
+run elsewhere.
+
+``--smoke-only`` needs no packages, only Python 3.9 or newer, so it runs on a
+bare distribution. ``$PIXELREF_SMOKE_PLATFORM`` (default ``offscreen``) is the
+Qt platform to test with; ``xcb`` under xvfb-run checks the real X11 one.
 
 Needs PyInstaller (``pip install -r packaging/requirements-build.txt``).
 
@@ -29,16 +41,28 @@ import hashlib
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
+import urllib.request
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist" / "pixelRef"
 EXE_SUFFIX = ".exe" if sys.platform == "win32" else ""
+LINUX = sys.platform == "linux"
+# What makes the AppImage, pinned: the packer, and the small program at the front of every AppImage
+# (the static one, so users don't need libfuse2).
+APPIMAGE_TOOLS = {
+    "appimagetool": ("https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
+                     "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"),
+    "runtime": ("https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+                "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"),
+}
 
 
 def build() -> None:
@@ -48,6 +72,8 @@ def build() -> None:
         raise SystemExit("PyInstaller is missing: pip install -r packaging/requirements-build.txt") from None
     # The update helper first: the app's spec bundles dist/pixelref-updater/ into dist/pixelRef/_internal/updater/.
     for spec, work in (("updater/helper.spec", "pyinstaller-helper"), ("pixelref.spec", "pyinstaller")):
+        if LINUX and work == "pyinstaller-helper":
+            continue  # Linux copies only say that an update exists: nothing would run the helper
         subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
                         "--distpath", str(ROOT / "dist"), "--workpath", str(ROOT / "build" / work),
                         str(ROOT / "packaging" / spec)], check=True, cwd=ROOT)
@@ -57,9 +83,17 @@ def app_version() -> str:
     return re.search(r'__version__\s*=\s*"([^"]+)"', (ROOT / "pixelref" / "__init__.py").read_text(encoding="utf-8"))[1]
 
 
-def package_all(installer_required: bool = False) -> None:
+def package_all(installer_required: bool = False, appimage: bool = False) -> None:
     """The release zip and the Windows installer, side by side: both only read dist/pixelRef/, and
-    compressing it is most of what is left of a build."""
+    compressing it is most of what is left of a build. On Linux, the .tar.gz and the AppImage."""
+    if LINUX:
+        # No release-inventory.json: it is for installing updates in the app, which Linux doesn't have
+        # yet, and it can't describe the symbolic links a Linux build contains.
+        add_desktop_files()
+        package_tar()
+        if appimage:
+            package_appimage()
+        return
     sys.path.insert(0, str(ROOT))
     from pixelref.core.updates.inventory import write_inventory
 
@@ -76,12 +110,16 @@ def package_all(installer_required: bool = False) -> None:
         finish_installer(installer)
 
 
-def package() -> Path:
-    """Zip dist/pixelRef/ as dist/pixelRef-v<version>-<os>-<arch>.zip, ready for a GitHub release."""
-    version = app_version()
+def release_name() -> str:
+    """pixelRef-v<version>-<os>-<arch>, the start of every download's name."""
     system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
     arch = {"amd64": "x64", "x86_64": "x64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
-    target = DIST.parent / f"pixelRef-v{version}-{system}-{arch}.zip"
+    return f"pixelRef-v{app_version()}-{system}-{arch}"
+
+
+def package() -> Path:
+    """Zip dist/pixelRef/ as dist/pixelRef-v<version>-<os>-<arch>.zip, ready for a GitHub release."""
+    target = DIST.parent / f"{release_name()}.zip"
     target.unlink(missing_ok=True)
     # Level 6, not 9: nearly three times faster for a zip 0.4% larger.
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -92,10 +130,99 @@ def package() -> Path:
     return target
 
 
+def add_desktop_files() -> None:
+    """dist/pixelRef/linux/: the menu entry, file type and icon, and the script that installs them."""
+    folder = DIST / "linux"
+    folder.mkdir(exist_ok=True)
+    for name in ("install-desktop.sh", "pixelref.desktop", "pixelref-mime.xml"):
+        shutil.copy(ROOT / "packaging" / "linux" / name, folder / name)
+    shutil.copy(ROOT / "pixelref" / "resources" / "logo_256.png", folder / "pixelref.png")
+
+
+def package_tar() -> Path:
+    """dist/pixelRef-v<version>-linux-<arch>.tar.gz. Unlike a zip it keeps symbolic links and, with
+    every tool that unpacks it, which files are programs."""
+    def anonymous(info: tarfile.TarInfo) -> tarfile.TarInfo:
+        info.uid = info.gid = 0
+        info.uname = info.gname = ""
+        return info
+
+    target = DIST.parent / f"{release_name()}.tar.gz"
+    target.unlink(missing_ok=True)
+    with tarfile.open(target, "w:gz", compresslevel=6) as archive:
+        archive.add(DIST, DIST.name, filter=anonymous)
+    print(f"Release archive: {target} ({target.stat().st_size / 1e6:.0f} MB)")
+    return target
+
+
+def appimage_tool(name: str) -> Path:
+    """One of APPIMAGE_TOOLS, downloaded once and always checked against its pinned hash."""
+    url, expected = APPIMAGE_TOOLS[name]
+    path = ROOT / "build" / "appimage" / name
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with urllib.request.urlopen(url, timeout=120) as response:
+            path.write_bytes(response.read())
+    actual = hashlib.sha256(path.read_bytes()).hexdigest()
+    if actual != expected:
+        path.unlink()
+        raise SystemExit(f"FAILED: {url} has SHA-256 {actual}, expected {expected}")
+    path.chmod(0o755)
+    return path
+
+
+def package_appimage() -> Path:
+    """dist/pixelRef-v<version>-linux-x64.AppImage: the same folder as one file that runs by itself."""
+    if platform.machine() != "x86_64":
+        raise SystemExit("FAILED: the AppImage tools are pinned for x86_64 only")
+    tool, runtime = appimage_tool("appimagetool"), appimage_tool("runtime")
+    root = ROOT / "build" / "appimage" / "AppDir"
+    shutil.rmtree(root, ignore_errors=True)
+    shutil.copytree(DIST, root / "usr" / "lib" / "pixelRef", symlinks=True)
+    source = DIST / "linux"
+    shutil.copy(ROOT / "packaging" / "linux" / "AppRun", root / "AppRun")
+    (root / "AppRun").chmod(0o755)
+    for name, places in {"pixelref.desktop": (".", "usr/share/applications"),
+                         "pixelref.png": (".", "usr/share/icons/hicolor/256x256/apps"),
+                         "pixelref-mime.xml": ("usr/share/mime/packages",)}.items():
+        for place in places:
+            (root / place).mkdir(parents=True, exist_ok=True)
+            shutil.copy(source / name, root / place / name)
+    (root / ".DirIcon").symlink_to("pixelref.png")
+    target = DIST.parent / f"{release_name()}.AppImage"
+    target.unlink(missing_ok=True)
+    # The tool is an AppImage itself; extracting it first works where FUSE doesn't (containers).
+    subprocess.run([str(tool), "--no-appstream", "--runtime-file", str(runtime), str(root), str(target)], check=True,
+                   env=dict(os.environ, ARCH="x86_64", APPIMAGE_EXTRACT_AND_RUN="1"))
+    target.chmod(0o755)
+    print(f"AppImage: {target} ({target.stat().st_size / 1e6:.0f} MB)")
+    return target
+
+
+def check_glibc(limit: str) -> None:
+    """Every bundled file must run with glibc ``limit``: one built for a newer system stops the app there."""
+    def number(version: str) -> tuple[int, ...]:
+        return tuple(map(int, version.split(".")))
+
+    too_new, scanned = [], 0
+    for path in sorted(DIST.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as handle:
+            if handle.read(4) != b"\x7fELF":
+                continue
+        scanned += 1
+        symbols = subprocess.run(["objdump", "-T", str(path)], capture_output=True, text=True, check=True).stdout
+        needs = max(re.findall(r"GLIBC_(\d+(?:\.\d+)+)", symbols), key=number, default="0")
+        if number(needs) > number(limit):
+            too_new.append(f"{path.relative_to(DIST)} needs glibc {needs}")
+    if too_new or not scanned:
+        raise SystemExit(f"FAILED: built for a newer system than glibc {limit}:\n" + "\n".join(too_new or ["no files found"]))
+    print(f"glibc: all {scanned} binaries run with {limit}")
+
+
 def find_iscc() -> Path | None:
     """Inno Setup's compiler: ISCC on PATH, or where its installer puts it."""
-    import shutil
-
     found = shutil.which("ISCC") or shutil.which("iscc")
     if found:
         return Path(found)
@@ -174,7 +301,6 @@ def make_wheel(folder: Path, name: str, version: str, code: str) -> Path:
 def smoke_test_helper(work: Path, env: dict) -> None:
     """The update helper must be bundled, run on its own, and find its install from where it sits."""
     import json
-    import shutil
 
     bundled = DIST / "_internal" / "updater"
     name = f"pixelref-updater{EXE_SUFFIX}"
@@ -208,15 +334,16 @@ def smoke_test_helper(work: Path, env: dict) -> None:
     print(f"5/6 update helper: bundled, runs on its own, finds its install, {status}")
 
 
-def smoke_test() -> None:
-    cli = DIST / f"pixelref-cli{EXE_SUFFIX}"
-    app = DIST / f"pixelRef{EXE_SUFFIX}"
+def smoke_test(folder: Path = DIST, appimage: Path | None = None) -> None:
+    """Test the program in ``folder``, or ``appimage``: one program that does what both executables do."""
+    cli = appimage or folder / f"pixelref-cli{EXE_SUFFIX}"
+    app = appimage or folder / f"pixelRef{EXE_SUFFIX}"
     for exe in (cli, app):
         if not exe.is_file():
             raise SystemExit(f"Missing {exe}: build first")
     work = Path(tempfile.mkdtemp(prefix="pixelref-smoke-"))
     env = dict(os.environ, PIXELREF_PACKAGES_DIR=str(work / "packages"), PIP_NO_INDEX="1",
-               QT_QPA_PLATFORM="offscreen", PYTHONIOENCODING="utf-8")
+               QT_QPA_PLATFORM=os.environ.get("PIXELREF_SMOKE_PLATFORM", "offscreen"), PYTHONIOENCODING="utf-8")
     env.pop("PYTHONPATH", None)
 
     def run(*args: str) -> str:
@@ -314,7 +441,7 @@ def smoke_test() -> None:
         assert found == [1], found
         print("ui: Qt WebEngine loads the online video player")
     """), encoding="utf-8")
-    print("3/6 UI kernel (offscreen):")
+    print(f"3/6 UI kernel ({env['QT_QPA_PLATFORM']}):")
     print(textwrap.indent(run("--batch", str(ui_script)).strip(), "    "))
 
     plugin = work / "signed" / "smoke_plugin"
@@ -328,22 +455,42 @@ def smoke_test() -> None:
     print("4/6 plugin signing:", run("plugin", "verify", str(plugin), "--publisher",
                                      str(work / "smoke.pub.toml")).strip())
 
-    smoke_test_helper(work, env)
+    if not LINUX:
+        smoke_test_helper(work, env)
+    if appimage:
+        print("Smoke test passed.")
+        return
 
-    debug = [f.name for f in (DIST / "_internal" / "PySide6").rglob("*.debug.*")]
+    debug = [f.name for f in (folder / "_internal" / "PySide6").rglob("*.debug.*")]
     if debug:
         raise SystemExit(f"FAILED: Qt debug files are in the build (see packaging/pixelref.spec): {debug}")
-    size = sum(f.stat().st_size for f in DIST.rglob("*") if f.is_file())
-    print(f"6/6 build size: {size / 1e6:.0f} MB in {DIST}")
+    size = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
+    print(f"6/6 build size: {size / 1e6:.0f} MB in {folder}")
     print("Smoke test passed.")
 
 
+def smoke_test_download(path: Path) -> None:
+    """Smoke-test a finished download, the way a user gets it."""
+    path = path.resolve()
+    if path.suffix == ".AppImage":
+        smoke_test(appimage=path)
+        return
+    with tempfile.TemporaryDirectory(prefix="pixelref-unpacked-") as unpacked:
+        subprocess.run(["tar", "-xzf", str(path), "-C", unpacked], check=True)
+        smoke_test(Path(unpacked) / DIST.name)
+
+
 def main(argv: list[str]) -> int:
+    if "--smoke-only" in argv:
+        smoke_test_download(Path(argv[argv.index("--smoke-only") + 1]))
+        return 0
     if "--test-only" not in argv:
         build()
+    if "--max-glibc" in argv:
+        check_glibc(argv[argv.index("--max-glibc") + 1])
     smoke_test()
     smoke_test_shell(dict(os.environ))
-    package_all(installer_required="--installer" in argv)
+    package_all(installer_required="--installer" in argv, appimage="--appimage" in argv)
     return 0
 
 

@@ -98,8 +98,9 @@ datas = (
 # under _internal/updater/, copied out by the app when an update is installed (core/updates/flow.py).
 # Without it the app still builds and runs; it just reports installing as unavailable, and build_exe.py's
 # smoke test fails so a release without it is never made.
+# Not on Linux, where pixelRef only says that an update exists.
 HELPER = ROOT / "dist" / "pixelref-updater"
-if HELPER.is_dir():
+if HELPER.is_dir() and sys.platform != "linux":
     datas += [(str(path), str(Path("updater") / path.relative_to(HELPER).parent))
               for path in sorted(HELPER.rglob("*")) if path.is_file()]
 
@@ -126,6 +127,17 @@ a = Analysis(  # noqa: F821
 # Qt WebEngine's *.debug.pak / *.debug.bin (about 80 MB on Windows) are read only by debug builds of Qt.
 # The smoke test in build_exe.py runs the real UI to catch a mistake here.
 DROP_BINARIES = ("opengl32sw", "qt6pdf", "qt6virtualkeyboard", "qtvirtualkeyboardplugin", "qpdf")
+# Linux: libraries that must come from the user's system, because its graphics driver and display
+# server use them too. The build machine is old on purpose, and its older copies would stop newer
+# drivers from loading. From the AppImage project's list of libraries to leave out:
+# https://github.com/AppImageCommunity/pkg2appimage/blob/master/excludelist
+SYSTEM_LIBS = tuple(name + ".so" for name in (
+    "libstdc++", "libgcc_s", "libgl", "libegl", "libglx", "libgldispatch", "libopengl", "libglapi", "libgbm",
+    "libdrm", "libx11", "libx11-xcb", "libxcb", "libxcb-dri2", "libxcb-dri3", "libwayland-client", "libasound",
+    "libfontconfig", "libfreetype", "libexpat", "libz",
+))
+if sys.platform == "linux":
+    DROP_BINARIES += SYSTEM_LIBS + ("libqt6pdf", "libqt6virtualkeyboard", "libqtvirtualkeyboardplugin", "libqpdf")
 
 
 def is_qt_debug_file(entry) -> bool:

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=pixelRef
+GenericName=Reference Board
+Comment=Arrange images, videos and notes on a reference board
+Exec=pixelRef %F
+Icon=pixelref
+Terminal=false
+Categories=Graphics;Viewer;
+StartupWMClass=pixelRef
+MimeType=application/x-pixelref;image/png;image/jpeg;image/webp;image/gif;image/bmp;image/tiff;image/x-exr;image/vnd.radiance;image/x-dpx;video/mp4;video/quicktime;video/x-m4v;video/x-msvideo;video/vnd.avi;video/x-matroska;video/webm;video/x-ms-wmv;model/obj;model/gltf-binary;model/gltf+json;model/stl;text/markdown;
