@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-12-16
+
 ### Added
 
 - **Open any supported file with pixelRef**: `pixelRef photo.png`, `pixelRef clip.mov` or `pixelRef shot.1001.exr` puts the file on a board, for images, HDR images, image sequences, movies, 3D models and Markdown. The command line also takes several files, a folder, or a sequence pattern (`shot.####.exr`, `shot.%04d.exr`). If pixelRef is already running, the files are added to the open board, or go to a new window, following *File ▸ Preferences ▸ File Opening*. One frame of an EXR or DPX sequence opens the whole sequence; one numbered PNG or JPEG opens as a still and offers the sequence.
