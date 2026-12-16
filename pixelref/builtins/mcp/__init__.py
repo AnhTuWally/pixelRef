@@ -21,11 +21,14 @@ from pathlib import Path
 from typing import Any
 
 from pixelref.core.packages import is_frozen
+from pixelref.core.paths import launch_executable
 
 
 def server_command() -> list[str]:
     """How an AI app starts the server on this computer."""
     if is_frozen():
+        if launch_executable() != Path(sys.executable):  # an AppImage: one file for everything
+            return [str(launch_executable()), "mcp"]
         cli = Path(sys.executable).with_name("pixelref-cli" + (".exe" if sys.platform == "win32" else ""))
         return [str(cli), "mcp"]
     return [sys.executable, "-m", "pixelref", "mcp"]

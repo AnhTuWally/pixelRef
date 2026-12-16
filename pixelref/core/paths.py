@@ -21,6 +21,7 @@ them (docs/update-security.md).
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -40,6 +41,37 @@ def application_root() -> Path | None:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return None
+
+
+def launch_executable() -> Path:
+    """The file that starts this copy of pixelRef again, now or later (Python, when running from source).
+
+    An AppImage runs from a temporary folder that is different at every start and gone after it, so there
+    it is the .AppImage file itself. It does everything ``pixelref-cli`` does. The variables naming it are
+    inherited by programs started from any AppImage, hence the check that this program is inside it."""
+    executable = Path(sys.executable)
+    appimage, mounted = os.environ.get("APPIMAGE"), os.environ.get("APPDIR")
+    if getattr(sys, "frozen", False) and appimage and mounted:
+        if executable.resolve().is_relative_to(Path(mounted).resolve()):
+            return Path(appimage)
+    return executable
+
+
+def release_child_environment() -> None:
+    """Linux executable: stop telling the programs pixelRef opens (browser, file manager) to use its libraries.
+
+    PyInstaller sets these for pixelRef itself, which has read the first by now and finds its plugins
+    without the others. A system Qt program given them would load pixelRef's Qt plugins and crash."""
+    if not getattr(sys, "frozen", False) or sys.platform != "linux":
+        return
+    original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+    if original is None:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    else:
+        os.environ["LD_LIBRARY_PATH"] = original
+    for name in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH"):
+        if os.environ.get(name, "").startswith(str(getattr(sys, "_MEIPASS", "\0"))):
+            del os.environ[name]
 
 
 @dataclass(frozen=True)

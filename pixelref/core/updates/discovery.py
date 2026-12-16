@@ -19,6 +19,9 @@ TIMEOUT_SECONDS = 10.0
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_NOTES_CHARS = 4000
 ASSET_PATTERN = re.compile(r"^pixelRef-v(?P<version>[^/\\]+)-(?P<system>[a-z]+)-(?P<arch>[a-z0-9_]+)\.zip$")
+# Linux downloads are never installed by the app (it opens the release page), so nothing that verifies or
+# signs an update accepts these names: that stays with ASSET_PATTERN.
+LINUX_PATTERN = re.compile(r"^pixelRef-v(?P<version>[^/\\]+)-(?P<system>linux)-(?P<arch>[a-z0-9_]+)\.(?:tar\.gz|AppImage)$")
 MANIFEST_PATTERN = re.compile(r"^manifest-v(?P<version>[^/\\]+)-(?P<system>[a-z]+)-(?P<arch>[a-z0-9_]+)\.json$")
 ALLOWED_HOSTS = ("github.com", "api.github.com")
 
@@ -84,10 +87,14 @@ def eligible(release: Release, channel: Channel) -> bool:
     return channel is Channel.BETA or release.channel is Channel.STABLE
 
 
+def match_download(name: str) -> re.Match[str] | None:
+    return ASSET_PATTERN.match(name) or LINUX_PATTERN.match(name)
+
+
 def find_asset(release: Release, target: Platform) -> ReleaseAsset | None:
-    """The portable archive for ``target``: its name must carry the release's own version."""
+    """The portable archive (or AppImage) for ``target``: its name must carry the release's own version."""
     for asset in release.assets:
-        match = ASSET_PATTERN.match(asset.name)
+        match = match_download(asset.name)
         if (match and match["system"] == target.system and match["arch"] == target.arch
                 and try_parse_version(match["version"]) is not None
                 and try_parse_version(match["version"]).same_precedence(release.version)):
@@ -116,7 +123,7 @@ def select_update(releases: list[Release], current: Version, channel: Channel, t
         if not eligible(release, channel) or not release.version > current:
             continue
         asset = find_asset(release, target)
-        if asset is None and any(ASSET_PATTERN.match(a.name) for a in release.assets):
+        if asset is None and any(match_download(a.name) for a in release.assets):
             continue
         if best is None or release.version > best[0].version:
             best = (release, asset)

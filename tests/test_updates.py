@@ -7,6 +7,7 @@ import json
 from pixelref.core.settings import MemorySettings
 from pixelref.core.updates import (Channel, InstallMode, Platform, UpdatePreferences, UpdateState, parse_releases,
                                    parse_version, check_for_updates, try_parse_version)
+from pixelref.core.updates.discovery import ASSET_PATTERN
 from pixelref.core.updates.models import FetchResponse
 
 WIN = Platform("windows", "x64")
@@ -61,6 +62,20 @@ def test_platform_filtering():
     assert mismatch.state is UpdateState.UP_TO_DATE  # asset version must match the release
     result = check_for_updates("1.1.0", fetch=fetcher([release("v1.2.0")]), target=Platform("plan9", "x64"))
     assert result.state is UpdateState.UNSUPPORTED_PLATFORM
+
+
+def test_linux_downloads_are_announced_but_never_installed():
+    linux = Platform("linux", "x64")
+    windows_only = ["pixelRef-v1.2.0-windows-x64.zip"]
+    for name in ("pixelRef-v1.2.0-linux-x64.tar.gz", "pixelRef-v1.2.0-linux-x64.AppImage"):
+        payload = [release("v1.2.0", assets=[*windows_only, name, "SHA256SUMS-linux"])]
+        result = check_for_updates("1.1.0", fetch=fetcher(payload), target=linux, mode=InstallMode.STANDALONE)
+        assert result.state is UpdateState.AVAILABLE and result.asset.name == name
+        assert not result.can_install
+        assert not ASSET_PATTERN.match(name)  # what signing and verification accept
+        assert check([release("v1.2.0", assets=[name])]).state is UpdateState.UP_TO_DATE  # Windows: not for it
+    skipped = check_for_updates("1.1.0", fetch=fetcher([release("v1.2.0", assets=windows_only)]), target=linux)
+    assert skipped.state is UpdateState.UP_TO_DATE
 
 
 def test_failures_never_read_as_up_to_date():

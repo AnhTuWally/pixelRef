@@ -20,6 +20,10 @@ if sys.version_info < (3, 11):
 
 
 def main() -> None:
+    if getattr(sys, "frozen", False):
+        from .core.paths import release_child_environment
+
+        release_child_environment()
     if sys.argv[1:2] == ["--run-pip"]:  # the package manager, in the standalone executable
         from .pip_runner import run_pip
 

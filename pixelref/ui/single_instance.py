@@ -33,7 +33,13 @@ def server_name() -> str:
         user = getpass.getuser()
     except Exception:  # noqa: BLE001
         user = os.environ.get("USERNAME") or os.environ.get("USER") or "user"
-    copy = str(Path(sys.executable).resolve().parent) if getattr(sys, "frozen", False) else "source"
+    copy = "source"
+    if getattr(sys, "frozen", False):
+        from ..core.paths import launch_executable
+
+        program = launch_executable().resolve()
+        # An AppImage is one file, and other versions may sit beside it: the file is the copy.
+        copy = str(program if program != Path(sys.executable).resolve() else program.parent)
     digest = hashlib.sha1(f"{user}|{os.path.normcase(copy)}".encode("utf-8")).hexdigest()[:12]
     return f"pixelRef-{digest}"
 

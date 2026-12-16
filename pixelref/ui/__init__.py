@@ -44,6 +44,8 @@ def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugi
     qapp.setApplicationName("pixelRef")
     qapp.setApplicationVersion(APP_VERSION)
     qapp.setOrganizationName("pixelRef")
+    if sys.platform == "linux":
+        qapp.setDesktopFileName("pixelref")  # packaging/linux/pixelref.desktop: Wayland finds the icon through it
     qapp.setWindowIcon(app_icon())
     session = Session(settings=settings if settings is not None else QtSettings(), plugin_paths=tuple(Path(p) for p in plugin_paths),
                       trusted_plugin_paths=tuple(Path(p) for p in trusted_plugin_paths),

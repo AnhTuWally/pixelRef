@@ -24,6 +24,7 @@ from PySide6.QtGui import QColor, QDrag, QIcon, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QFrame, QLabel, QMenu,
                                QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
+from pixelref.core.paths import launch_executable
 from pixelref.plugin_api.contracts import IngestHandler
 from pixelref.ui.panels import PanelType
 
@@ -59,7 +60,7 @@ def spawn_window(*paths: str) -> bool:
         env = {**os.environ, CHILD_ENV: "1"}
         # The standalone executable is pixelRef itself: to it these would be two more files to open.
         module = [] if getattr(sys, "frozen", False) else ["-m", "pixelref"]
-        subprocess.Popen([sys.executable, *module, *map(str, paths)], env=env, **kwargs)
+        subprocess.Popen([str(launch_executable()), *module, *map(str, paths)], env=env, **kwargs)
     except OSError as exc:
         raise OSError(f"Could not start pixelRef: {exc}") from exc
     return True

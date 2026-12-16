@@ -392,6 +392,10 @@ def smoke_test(folder: Path = DIST, appimage: Path | None = None) -> None:
         assert 0.0 < float(pixel[0, 0, 0]) < 1.0, pixel
         print("ocio: ok (OpenColorIO", ocio.__version__ + ")")
         print("frozen:", getattr(sys, "frozen", False))
+        # Programs pixelRef opens must not be pointed at its own libraries (core.paths).
+        import os
+        leaked = [n for n in ("LD_LIBRARY_PATH", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH") if sys._MEIPASS in os.environ.get(n, "")]
+        assert sys.platform != "linux" or not leaked, leaked
     """), encoding="utf-8")
     print("2/6 batch mode + package install:")
     print(textwrap.indent(run("--batch", str(script)).strip(), "    "))
