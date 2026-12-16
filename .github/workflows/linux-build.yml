@@ -10,6 +10,8 @@ name: Linux build
 on:
   workflow_call:
   workflow_dispatch:
+  push:   # TEMPORARY, while this is being developed: remove before merging
+    branches: [linux-release]
   pull_request:
     paths:
       - "packaging/**"
