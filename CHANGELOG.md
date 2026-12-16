@@ -4,7 +4,7 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
-## [1.7.7] - 2026-12-16
+## [1.7.7] - 2026-12-17
 
 ### Added
 

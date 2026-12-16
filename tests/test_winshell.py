@@ -377,7 +377,7 @@ def test_forward_reaches_listener(tmp_path: Path) -> None:
     sender.join(5)
     listener.close()
     assert result == [True]
-    assert received == [[str(board.resolve())]]
+    assert received == [[os.path.abspath(board)]]
 
 
 def test_cli_is_routed_from_the_entry_point() -> None:

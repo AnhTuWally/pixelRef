@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from harness import APP, approx, make, make_png, raises, tmp_dir
+from harness import APP, approx, make, make_png, raises, skip, tmp_dir
 from PySide6.QtCore import QMimeData, QPointF, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
@@ -65,6 +65,14 @@ def _file(folder: Path, name: str, content: str | bytes = b"\0" * 32) -> Path:
 def _kinds(folder: Path) -> dict[str, Path]:
     return {"image": _png(folder, "photo.png"), "movie": _file(folder, "clip.mov"),
             "model3d": _file(folder, "tri.obj", OBJ), "markdown": _file(folder, "notes.md", "# Title\n\nText\n")}
+
+
+def _needs_movies() -> None:
+    """The movie plugin takes no files where Qt Multimedia can't load (Linux without libva, as in CI)."""
+    try:
+        import PySide6.QtMultimedia  # noqa: F401
+    except ImportError as exc:
+        skip(f"needs Qt Multimedia: {exc}")
 
 
 def _add(h: Any, *paths: Any) -> list[str]:
@@ -145,6 +153,7 @@ def _board(h: Any, path: Path, item: str) -> Path:
 
 
 def test_each_kind_starts_a_clean_untitled_board():
+    _needs_movies()
     folder = tmp_dir()
     for kind, path in _kinds(folder).items():
         h = make()
@@ -164,6 +173,7 @@ def test_each_kind_starts_a_clean_untitled_board():
 
 
 def test_files_join_a_board_with_content_in_one_undo_step():
+    _needs_movies()
     kinds = _kinds(tmp_dir())
     h = make()
     try:
@@ -222,6 +232,7 @@ def test_an_editable_png_adds_its_scene():
 
 
 def test_a_folder_adds_what_it_holds():
+    _needs_movies()
     folder = tmp_dir()
     _kinds(folder)
     _file(folder, "readme.txt", "no")
@@ -238,6 +249,7 @@ def test_a_folder_adds_what_it_holds():
 
 
 def test_unsupported_files_and_disabled_plugins():
+    _needs_movies()
     folder = tmp_dir()
     kinds = _kinds(folder)
     text = _file(folder, "readme.txt", "no")
@@ -260,6 +272,7 @@ def test_unsupported_files_and_disabled_plugins():
 
 
 def test_one_bad_file_does_not_lose_the_other_kinds():
+    _needs_movies()
     folder = tmp_dir()
     h = make()
     try:
@@ -427,6 +440,7 @@ def test_the_offer_leaves_a_waiting_question_alone():
 
 
 def test_files_handed_over_one_by_one_line_up():
+    _needs_movies()
     folder = tmp_dir()
     h = make()
     try:
@@ -495,6 +509,7 @@ def test_photo_frames_handed_over_one_by_one_share_one_offer():
 
 
 def test_starting_with_files():
+    _needs_movies()
     folder = tmp_dir()
     kinds = _kinds(folder)
     h = make()
@@ -520,6 +535,7 @@ def test_starting_with_files():
 
 
 def test_starting_with_files_after_the_session_was_restored():
+    _needs_movies()
     kinds = _kinds(tmp_dir())
     args = [str(kinds["image"]), str(kinds["movie"])]
     h = make()
@@ -539,6 +555,7 @@ def test_starting_with_files_after_the_session_was_restored():
 
 
 def test_handed_over_files_follow_the_file_opening_preference():
+    _needs_movies()
     folder = tmp_dir()
     kinds = _kinds(folder)
     paths = [str(p) for p in kinds.values()] + [str(_file(folder, "readme.txt", "no"))]
@@ -604,6 +621,7 @@ def test_spawn_window_takes_several_files():
 
 
 def test_importers_cover_the_types_the_plugins_read():
+    _needs_movies()
     h = make()
     try:
         exts = {e for i in h.session.extensions.contributions("file.importers") for e in i.extensions()}
@@ -634,6 +652,7 @@ def test_files_arriving_during_the_save_question_go_to_the_board_that_opens():
 
 
 def test_hand_overs_wait_for_an_open_dialog_in_order():
+    _needs_movies()
     folder = tmp_dir()
     photo, movie = _png(folder, "photo.png"), _file(folder, "clip.mov")
     h = make()
@@ -777,7 +796,8 @@ def test_a_quick_look_in_a_new_window_leaves_the_main_windows_session_alone():
             child.close()
             del os.environ[CHILD_ENV]
         h2 = make()
-        assert h2.service("recovery").resume() and h2.session.scene_path == folder / "board.pxref"
+        assert h2.service("recovery").resume(), "the main window's board comes back"
+        assert h2.session.scene_path.resolve() == (folder / "board.pxref").resolve()
     finally:
         os.environ.pop(CHILD_ENV, None)
         _reset_resume(h2 or h)
