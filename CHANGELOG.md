@@ -12,6 +12,7 @@ All notable changes to pixelRef are documented here.
 
 ### Fixed
 
+- **Document Stacks**: dragging a side handle changes the stack's width and lays its items out again (a horizontal stack keeps them in one row of that width); it stretched them out of shape. **Reflow** straightens a stack that was stretched. Moving a collapsed stack no longer changes its width.
 - **Document Stacks**: items dropped into a stack no longer jump across the board for a frame, and pressing an item without moving it no longer shows a drop preview.
 - **Magnifier**: the Output no longer stays empty until it is brought to the front (it missed the images drawn before it in the same pass), and deleting an Input or Output no longer crashes the app. Images in the lens now load at the resolution the magnification needs, *Crisp pixel* samples scaled-down images at their real pixels, an Output whose Input was deleted shows *No linked Input* at once, and several Outputs overlapping one Input no longer repaint without end. An Input stacked behind other items shows its outline through them and can be clicked, dragged and right-clicked by it (Select tool). Dragging a resize handle of an Input or Output resizes both and keeps the magnification (it scaled only the dragged frame). Dropping a Magnifier frame on or beside other items, or an item beside a frame, no longer puts them in a Document Stack.
 - **Esc while dragging a resize handle** now restores the size too, for every item that resizes (rectangles, Magnifier…), and leaves no undo step.

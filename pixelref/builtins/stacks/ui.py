@@ -192,6 +192,7 @@ class StackItem(NodeItemMixin, QGraphicsItem):
         self._hovered = False
         self._w = DEFAULT_WIDTH
         self._h = 120.0
+        self._resized = False  # the width was dragged and isn't saved yet
         self._chrome = "seamless"
         self._direction = "vertical"
         self._title = ""
@@ -224,6 +225,7 @@ class StackItem(NodeItemMixin, QGraphicsItem):
         self._padding = max(0.0, float(attrs.get("padding", 0.0)))
 
         b = stack_bounds(attrs)
+        self._resized = False
         self._w = max(MIN_WIDTH, float(b[2]))
         self._h = max(COLLAPSED_PILL_H if self._collapsed else 32.0, float(b[3]))
 
@@ -257,11 +259,15 @@ class StackItem(NodeItemMixin, QGraphicsItem):
         if abs(w - self._w) > 0.25:
             self.prepareGeometryChange()
             self._w = w
+            self._resized = True
             self.update()
 
     def commit_values(self) -> dict[str, Any]:
         vals = dict(self.transform_attrs())
-        vals["width"] = round(self._w, 2)
+        if self._resized:  # not on a plain move: a row's or a pill's width isn't the width to lay out with
+            vals["width"] = round(self._w, 2)
+            if self._direction == "horizontal":
+                vals["fit_children"] = "width"  # a row as high as its items ignores the width
         return vals
 
     def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value: Any) -> Any:
@@ -485,6 +491,9 @@ class StackTitleOverlay(QLineEdit):
 
 class StackHandles:
     """Expose left/right resize handles on expanded ``StackItem``s."""
+
+    node_type = STACK  # the gizmo looks providers up by it
+    labels = {"stack_width": "Resize stack"}
 
     def build(self, _gizmo: Any, _view: Any, item: Any, g: dict[str, Any]) -> None:
         if not isinstance(item, StackItem):

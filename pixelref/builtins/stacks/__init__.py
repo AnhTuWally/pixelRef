@@ -1,6 +1,7 @@
 """Document stacks (``doc_stack``): headless node type, layout orchestration, and commands."""
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -626,6 +627,10 @@ def activate(ctx: Any) -> None:
 
     def reflow_cmd(name: str | None = None) -> None:
         if name is not None:
+            # Resizing used to stretch the stack, and everything in it, out of shape: undo that here.
+            scale = [float(v) for v in scene.get_node(name).attrs.get("scale", [1.0, 1.0])] if scene.has(name) else []
+            if len(scale) == 2 and abs(abs(scale[0]) - abs(scale[1])) > 1e-4:
+                session.run("set_attrs", name, {"scale": [math.copysign(scale[1], scale[0]), scale[1]]})
             reflow_stack(session, name, measurer=service._measurer)
             return
         stacks = [n for n, node in scene.nodes.items() if node.node_type == STACK]

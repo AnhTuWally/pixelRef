@@ -506,3 +506,63 @@ def test_whole_stack_moves_by_its_tab_its_frame_and_once_selected_by_any_item():
         assert moved(60.0, 80.0)
     finally:
         h.close()
+
+
+def test_side_handles_resize_a_stack_without_distorting_its_items():
+    from PySide6.QtCore import QPoint
+    from PySide6.QtWidgets import QApplication
+
+    for direction in ("horizontal", "vertical"):
+        h = make()
+        try:
+            h.add_image("a", -450.0, -200.0, 200, 100)
+            h.add_image("b", -200.0, -200.0, 100, 100)
+            stack = h.run("stacks.wrap", ["a", "b"], direction)
+            h.refresh()
+
+            def shape(name: str) -> tuple[float, float]:
+                r = h.item(name).sceneBoundingRect()
+                return r.width(), r.height()
+
+            for handle, dx in (("mr", 90), ("ml", 60), ("mr", -120)):
+                h.select([stack])
+                before = h.item(stack).sceneBoundingRect()
+                at = h.gizmo()["handles_vp"][handle].toPoint()
+                h.drag(at, at + QPoint(dx, 0))
+                QApplication.processEvents()
+                assert h.undo_label() == "Resize stack"
+                now = h.item(stack).sceneBoundingRect()
+                wanted = before.width() + (dx if handle == "mr" else -dx)
+                assert approx(now.width(), wanted, 1.5), (direction, handle)
+                still = "left" if handle == "mr" else "right"
+                assert approx(getattr(now, still)(), getattr(before, still)(), 1.5)
+                assert h.attr(stack, "scale") in (None, [1.0, 1.0])
+                for name, aspect in (("a", 2.0), ("b", 1.0)):
+                    w, hgt = shape(name)
+                    assert approx(w / hgt, aspect, 0.01), (direction, handle, name)
+                if direction == "horizontal":  # one row, filling the width
+                    assert approx(shape("a")[1], shape("b")[1], 0.5)
+                    assert approx(h.item("b").sceneBoundingRect().right(), now.right(), 1.5)
+
+            # A stack stretched by an older version is straightened by Reflow
+            h.run("set_attrs", stack, {"scale": [1.3, 1.0]})
+            h.run("stacks.reflow", stack)
+            assert h.attr(stack, "scale") == [1.0, 1.0]
+        finally:
+            h.close()
+
+
+def test_moving_a_collapsed_stack_keeps_its_width():
+    h = make()
+    try:
+        h.add_image("a", -300.0, -100.0, 200, 100)
+        stack = h.run("stacks.wrap", ["a"])
+        width = h.attr(stack, "width")
+        h.run("stacks.collapse", stack, True)
+        h.refresh()
+        at = h.vp(-280.0, -85.0)
+        h.drag(at, at + h.vp(80.0, 120.0) - h.vp(0.0, 0.0))
+        h.refresh()
+        assert approx(h.attr(stack, "translate")[0], -220.0, 1.5) and h.attr(stack, "width") == width
+    finally:
+        h.close()
