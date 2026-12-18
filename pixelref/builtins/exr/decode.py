@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -215,7 +216,24 @@ class FloatCache:
         light, kept that way under ``key``. ``codes``: from a film frame's code values
         (``read_layer(…, encoded=True)``, read from the file); else from the pixels as stored
         (the cached ones when there are: switching between log spaces reads nothing)."""
-        key = (source_id(source), layer, convert[0] if convert else ())
+
+        def build() -> Any:
+            if convert and not convert[2]:
+                return convert[1](self.get(source, layer).copy())  # the stored pixels, kept too
+            array = read_layer(source, layer, bool(convert))
+            if convert:
+                array = convert[1](array)
+            self.reads += 1
+            return array
+
+        return self._cached((source_id(source), layer, convert[0] if convert else ()), build)
+
+    def derived(self, key: tuple, build: Any) -> Any:
+        """An array made from cached layers (a matted beauty: ``apply_matte``), kept under ``key``
+        in the same budget, so each level of an image doesn't make it again."""
+        return self._cached(("derived",) + tuple(key), build)
+
+    def _cached(self, key: tuple, build: Any) -> Any:
         while True:
             with self._lock:
                 array = self.entries.get(key)
@@ -228,13 +246,7 @@ class FloatCache:
                     break
             event.wait()  # another thread is reading it; take its result (or read it after a failure)
         try:
-            if convert and not convert[2]:
-                array = convert[1](self.get(source, layer).copy())  # the stored pixels, kept too
-            else:
-                array = read_layer(source, layer, bool(convert))
-                if convert:
-                    array = convert[1](array)
-                self.reads += 1
+            array = build()
             with self._lock:
                 self.entries[key] = array
                 self.bytes += array.nbytes
@@ -254,6 +266,78 @@ class FloatCache:
 
 
 FLOATS = FloatCache()
+
+
+# ---- Mattes ------------------------------------------------------------------------------------
+#
+# An image's alpha can be built from a layer of the same file (a Nuke-style matte): the matte
+# value is a weighted sum of that layer's channels, ``r``, ``1-r-g``, ``0.5*r + 0.5*g``…, taken
+# from the linear values as stored (no colour transform), optionally inverted, clamped to 0..1,
+# then multiplied into the image's alpha or replacing it.
+
+MATTE_MODES = ("multiply", "replace")
+MATTE_MODE_LABELS = {"multiply": "Multiply alpha", "replace": "Replace alpha"}
+_MATTE_TERM = re.compile(r"\s*([+-])?\s*(?:(\d+(?:\.\d*)?|\.\d+)\s*(\*)?\s*)?([rgba])?\s*(?:\*\s*(\d+(?:\.\d*)?|\.\d+))?\s*")
+
+
+def parse_matte(text: str) -> tuple[float, tuple[float, float, float, float]]:
+    """A matte expression as (constant, (weight of r, g, b, a)). It is a sum of terms, each a
+    number, a channel (``r g b a``) or a weighted channel (``0.5*r``, ``0.5r``, ``r*0.5``):
+    ``r``, ``1-r``, ``1-r-g``, ``0.3*r+0.7*g``. Raises ValueError for anything else."""
+    source = str(text or "").strip().lower()
+    if not source:
+        raise ValueError("the matte expression is empty")
+    constant, weights = 0.0, [0.0, 0.0, 0.0, 0.0]
+    position, first = 0, True
+    while position < len(source):
+        match = _MATTE_TERM.match(source, position)
+        sign, number, star, channel, after = match.groups() if match else (None,) * 5
+        if not match or match.end() == position or (number is None and channel is None) \
+                or (star and channel is None) or (after is not None and (channel is None or number is not None)) \
+                or (sign is None and not first):
+            raise ValueError(f"can't read the matte expression {text!r} (use channels r g b a, numbers, + - *, "
+                             "for example 1-r-g)")
+        value = float(number if number is not None else after if after is not None else 1.0)
+        value = -value if sign == "-" else value
+        if channel is None:
+            constant += value
+        else:
+            weights["rgba".index(channel)] += value
+        position, first = match.end(), False
+    return constant, (weights[0], weights[1], weights[2], weights[3])
+
+
+def matte_values(matte: Any, expression: str, invert: bool = False) -> Any:
+    """The matte (H×W, 0..1) from a layer's RGBA floats and an expression (``parse_matte``)."""
+    import numpy as np
+
+    constant, weights = parse_matte(expression)
+    data = np.nan_to_num(matte.astype(np.float32, copy=False), nan=0.0, posinf=65504.0, neginf=0.0)
+    value = np.full(data.shape[:2], constant, dtype=np.float32)
+    for index, weight in enumerate(weights):
+        if weight:
+            value += data[..., index] * np.float32(weight)
+    if invert:
+        value = 1.0 - value
+    return np.clip(value, 0.0, 1.0)
+
+
+def apply_matte(rgba: Any, matte: Any, expression: str, invert: bool = False, mode: str = "multiply") -> Any:
+    """A new premultiplied RGBA array with its alpha built from ``matte`` (a layer's RGBA floats):
+    ``multiply`` scales alpha (and so the premultiplied colour) by the matte, ``replace`` makes the
+    matte the alpha, the colour kept. ``rgba`` is left as it is (it may be a cached layer)."""
+    import numpy as np
+
+    value = matte_values(matte, expression, invert)
+    out = rgba.astype(np.float32, copy=True)
+    if mode == "replace":
+        alpha = out[..., 3:4]
+        np.divide(out[..., :3], alpha, out=out[..., :3], where=alpha > 1e-6)  # the real colour
+        out[..., :3] *= value[..., None]
+        out[..., 3] = value
+    else:
+        out *= value[..., None]
+    return out
 
 
 # ---- The view transform ------------------------------------------------------------------------

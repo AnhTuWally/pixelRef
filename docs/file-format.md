@@ -159,7 +159,10 @@ The exr plugin adds sparse attributes to image and sequence nodes, written
 only once changed: `exr_layer` (`""` is the beauty; `"diffuse"`, or
 `"part/layer"` in multi-part files), `exposure` (stops), `gamma`, `channel`
 (`"rgb"`, `"r"`, `"g"`, `"b"`, `"a"`, `"luma"`) and `colorspace` (the OCIO
-input colour space; `""` = the board default).
+input colour space; `""` = the board default). A matte adds `matte_channels`
+(the matte as a sum of channels, `"r"`, `"1-r-g"`; absent = no matte),
+`matte_layer` (the layer it is read from; `""` the beauty), `matte_invert`
+(`true`) and `matte_mode` (`"multiply"` or `"replace"`), each only when set.
 
 A board saved with its colour settings (*Save with this board*) has
 `plugins.ocio`: `{"mode": "builtin" | "ocio", "config": "", "display": "",

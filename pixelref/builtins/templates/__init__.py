@@ -55,9 +55,12 @@ UPSCALES = ("warn", "allow", "never")
 UPSCALE_LABELS = {"warn": "Allow, warn", "allow": "Allow", "never": "Never enlarge"}
 # How an EXR is shown (the exr plugin's attributes on image nodes): input key → node attribute.
 VIEW = {"colorspace": "colorspace", "exposure": "exposure", "gamma": "gamma", "layer": "exr_layer",
-        "channel": "channel"}
-VIEW_DEFAULTS = {"colorspace": "", "exposure": 0.0, "gamma": 1.0, "layer": "", "channel": "rgb"}
+        "channel": "channel", "matte_layer": "matte_layer", "matte_channels": "matte_channels",
+        "matte_invert": "matte_invert", "matte_mode": "matte_mode"}
+VIEW_DEFAULTS = {"colorspace": "", "exposure": 0.0, "gamma": 1.0, "layer": "", "channel": "rgb",
+                 "matte_layer": "", "matte_channels": "", "matte_invert": False, "matte_mode": "multiply"}
 CHANNELS = ("rgb", "r", "g", "b", "a", "luma")  # the exr plugin's (plugins don't import each other)
+MATTE_MODES = ("multiply", "replace")  # the exr plugin's too
 EXPOSURE_RANGE = (-20.0, 20.0)
 GAMMA_RANGE = (0.1, 5.0)
 BUILTIN = {"fit": "contain", "anchor": "center", "upscale": "warn", "focus": None, **VIEW_DEFAULTS}
@@ -83,7 +86,7 @@ ATTRS = (
     Attr("tpl_box", "any", None, group="Template", hidden=True, omit_default=True,
          doc="The slot: [x, y, w, h] in the parent's space"),
     Attr("tpl_view", "any", None, group="Template", hidden=True, omit_default=True,
-         doc="The slot's own EXR view ({colorspace, exposure, gamma, layer, channel}, those set)"),
+         doc="The slot's own EXR view ({colorspace, exposure, gamma, layer, channel, matte_…}, those set)"),
     Attr("tpl_sample", "any", None, group="Template", hidden=True, omit_default=True,
          doc="The image the template was made with: {asset, path, crop}"),
     Attr("tpl_value", "any", None, group="Template", hidden=True, omit_default=True,
@@ -200,9 +203,10 @@ def grid_layout(count: int, region: list[float], cell: list[float], gap: list[fl
     return boxes, k
 
 
-def check_settings(values: Any, where: str, colorspace_ok: Any = None) -> dict[str, Any]:
+def check_settings(values: Any, where: str, colorspace_ok: Any = None, matte_check: Any = None) -> dict[str, Any]:
     """The image settings in ``values`` (a dict), checked; errors name the JSON path.
-    ``colorspace_ok(name)`` says whether the colour management in use knows a colour space."""
+    ``colorspace_ok(name)`` says whether the colour management in use knows a colour space;
+    ``matte_check(text)`` tidies a matte expression, raising CommandError when it is bad."""
     if not isinstance(values, dict):
         raise CommandError(f"{where}: expected an object, got {type(values).__name__}")
     out: dict[str, Any] = {}
@@ -233,6 +237,17 @@ def check_settings(values: Any, where: str, colorspace_ok: Any = None) -> dict[s
                 raise CommandError(f"{where}.colorspace: the OCIO config has no colour space {value!r}")
         if key == "channel" and value not in CHANNELS:
             raise CommandError(f"{where}.channel: {value!r} is not one of {', '.join(CHANNELS)}")
+        if key in ("matte_layer", "matte_channels") and not isinstance(value, str):
+            raise CommandError(f"{where}.{key}: expected text")
+        if key == "matte_channels" and value and matte_check is not None:
+            try:
+                value = matte_check(value)
+            except CommandError as exc:
+                raise CommandError(f"{where}.matte_channels: {exc}") from None
+        if key == "matte_invert" and not isinstance(value, bool):
+            raise CommandError(f"{where}.matte_invert: expected true or false")
+        if key == "matte_mode" and value not in MATTE_MODES:
+            raise CommandError(f"{where}.matte_mode: {value!r} is not one of {', '.join(MATTE_MODES)}")
         out[key] = value
     return out
 
@@ -281,7 +296,8 @@ def activate(ctx: Any) -> None:
         return config is None or config.getColorSpace(name) is not None
 
     def validate_settings(values: Any, where: str) -> dict[str, Any]:  # noqa: F811 - knows the OCIO config
-        return check_settings(values, where, colorspace_ok)
+        exr = session.services.get("exr")
+        return check_settings(values, where, colorspace_ok, getattr(exr, "check_matte", None))
 
     # ---- EXR view ---------------------------------------------------------------------------
 

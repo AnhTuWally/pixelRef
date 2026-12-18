@@ -18,7 +18,8 @@ from . import ARRANGE_GAP, DEFAULT_SIZE, seqscan
 from .items import SequenceItem
 
 # The exr plugin's view and the ocio plugin's colour attributes, applied to every frame.
-VIEW_ATTRS = ("exr_layer", "exposure", "gamma", "channel", "colorspace", "lut", "lut_mode", "lut_space", "color_role",
+VIEW_ATTRS = ("exr_layer", "exposure", "gamma", "channel", "matte_layer", "matte_channels", "matte_invert", "matte_mode",
+              "colorspace", "lut", "lut_mode", "lut_space", "color_role",
               "cdl", "grade_space", "_context")
 _SCANS: dict[tuple[str, int], seqscan.SeqInfo] = {}  # (pattern, folder mtime) -> frames on disk
 

@@ -10,7 +10,7 @@ from pixelref.plugin_api.contracts import ImageDecoder, InspectorSection, Select
 from pixelref.plugin_api.ui import widgets as w
 
 from . import EXR_MIME, FLOAT_EXTS, FLOAT_MIMES, VIEW_ATTRS, VIEW_TYPES, decode, formats
-from .reader import ExrReader, cdl_of, colorspace_of, context_of, lut_of, view_of
+from .reader import ExrReader, cdl_of, colorspace_of, context_of, lut_of, matte_of, view_of
 
 EXPOSURE_STEP = 0.5  # stops per [ / ] press
 PACKAGES = ("OpenEXR>=3.3", "numpy>=1.26")  # plugin.toml's [python] optional
@@ -56,6 +56,27 @@ class ExrViewSection(w.InspectorSection):
         w.fields.bind_edits(ui.app, self.gamma, lambda v: self._set(gamma=v), label="EXR gamma")
         self.form.addRow("Gamma", self.gamma)
 
+        # The matte: the image's alpha built from a layer (exr.set_matte).
+        self.matte_layer = w.make_combo((("", decode.BASE_LABEL),), self)
+        self.matte_layer.setToolTip("The EXR layer the matte is read from")
+        self.matte_layer.currentIndexChanged.connect(self._on_matte_layer)
+        self.form.addRow("Matte layer", self.matte_layer)
+
+        self.matte_channels = w.fields.editor_for(specs["matte_channels"], self)
+        self.matte_channels.setToolTip("The matte from the layer's channels: r, 1-r-g, 0.5*r+0.5*g "
+                                       "(linear values, before the view). Empty: no matte")
+        w.fields.bind_edits(ui.app, self.matte_channels, lambda v: self._set_matte(channels=str(v or "")),
+                            label="EXR matte")
+        self.matte_invert = w.fields.editor_for(specs["matte_invert"], self)
+        w.fields.bind_edits(ui.app, self.matte_invert, lambda v: self._set_matte(invert=bool(v)),
+                            label="EXR matte")
+        self.form.addRow("Matte", w.hrow(self, self.matte_channels, self.matte_invert, QLabel("Invert", self)))
+
+        self.matte_mode = w.make_combo(tuple((m, decode.MATTE_MODE_LABELS[m]) for m in decode.MATTE_MODES), self)
+        self.matte_mode.setToolTip("Multiply the image's alpha by the matte, or replace it")
+        self.matte_mode.currentIndexChanged.connect(self._on_matte_mode)
+        self.form.addRow("Matte mode", self.matte_mode)
+
         reset = w.make_tool_button("Reset", "Beauty layer, exposure 0, gamma 1, RGB", width=56, parent=self)
         reset.clicked.connect(lambda: self._name and ui.app.run_command("exr.reset_view", [self._name]))
         self.info = QLabel(self)
@@ -79,6 +100,16 @@ class ExrViewSection(w.InspectorSection):
                 self.layer.addItem(f"{layer} (missing)", layer)
             w.set_combo(self.layer, layer)
             w.set_combo(self.channel, channel)
+            matte_layer = str(node.attrs.get("matte_layer", "") or "")
+            self.matte_layer.clear()
+            for name in layers or [""]:
+                self.matte_layer.addItem(decode.layer_label(name), name)
+            if matte_layer and matte_layer not in layers:
+                self.matte_layer.addItem(f"{matte_layer} (missing)", matte_layer)
+            w.set_combo(self.matte_layer, matte_layer)
+            self.matte_channels.write(str(node.attrs.get("matte_channels", "") or ""))
+            self.matte_invert.write(bool(node.attrs.get("matte_invert", False)))
+            w.set_combo(self.matte_mode, str(node.attrs.get("matte_mode", "multiply") or "multiply"))
             self.exposure.write(exposure)
             self.gamma.write(gamma)
             display = self._display()
@@ -101,6 +132,16 @@ class ExrViewSection(w.InspectorSection):
     def _set(self, **view: Any) -> None:
         if not self._updating and self._name:
             self.ui.app.run_command("exr.set_view", [self._name], **view)
+
+    def _set_matte(self, **matte: Any) -> None:
+        if not self._updating and self._name:
+            self.ui.app.run_command("exr.set_matte", [self._name], **matte)
+
+    def _on_matte_layer(self, _index: int) -> None:
+        self._set_matte(layer=str(self.matte_layer.currentData() or ""))
+
+    def _on_matte_mode(self, _index: int) -> None:
+        self._set_matte(mode=str(self.matte_mode.currentData() or "multiply"))
 
     def _on_layer(self, _index: int) -> None:
         self._set(layer=str(self.layer.currentData() or ""))
@@ -125,7 +166,9 @@ def activate_exr_ui(ui: Any) -> None:
         return display, (display.key if display is not None else ())
 
     def view_key(attrs: dict[str, Any]) -> tuple:
-        return view_of(attrs) + ((colorspace_of(attrs),) + lut_of(attrs) + cdl_of(attrs) + context_of(attrs)
+        # A matte changes the pixels whatever the colour settings: only boards that use one get it.
+        matte = matte_of(attrs)
+        return view_of(attrs) + ((("matte",) + matte) if matte else ()) + ((colorspace_of(attrs),) + lut_of(attrs) + cdl_of(attrs) + context_of(attrs)
                                  + state["color_key"]
                                  if state["display"] is not None else ())
 

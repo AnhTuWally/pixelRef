@@ -12,6 +12,18 @@ shown through a per-node *view*:
 * ``gamma``: applied after the sRGB curve (1 = plain sRGB);
 * ``channel``: ``rgb``, or one of ``r g b a luma`` shown as grey.
 
+A *matte* builds the image's alpha from a layer of the same file (a Nuke-style matte, so a render
+area's background shows through, say, a render's backdrop):
+
+* ``matte_channels``: the matte, a sum of the matte layer's channels, ``r``, ``1-r-g``,
+  ``0.5*r+0.5*g`` (``decode.parse_matte``); "" for no matte (the image keeps its alpha);
+* ``matte_layer``: the layer it is read from ("" the beauty);
+* ``matte_invert``: use 1 − the matte;
+* ``matte_mode``: ``multiply`` (alpha × matte) or ``replace`` (the matte is the alpha).
+
+The matte is read from the linear values as stored and applied before the view (exposure, OCIO):
+no colour transform touches it, and the result is premultiplied like the image itself.
+
 The colour attributes every image has (``colorspace``, ``lut``, ``lut_mode``,
 ``lut_space``; the ocio plugin's) apply to EXRs too: the OCIO input colour space
 ("" for the board's default) and the image's LUT ("" the board's, ``"none"``).
@@ -53,7 +65,16 @@ VIEW_ATTRS = (
          step=0.05, precision=2, omit_default=True, doc="Display gamma applied after the sRGB curve (1 = sRGB)"),
     Attr("channel", "enum", "rgb", choices=decode.CHANNELS, group="EXR View", omit_default=True,
          doc="Show the colour, or one channel (red, green, blue, alpha, luminance) as grey"),
+    Attr("matte_layer", "string", "", group="EXR View", label="Matte layer", omit_default=True,
+         doc="EXR layer the matte is read from; empty for the beauty (RGBA)"),
+    Attr("matte_channels", "string", "", group="EXR View", label="Matte", omit_default=True,
+         doc="The matte as a sum of the matte layer's channels (r, 1-r-g, 0.5*r+0.5*g); empty for none"),
+    Attr("matte_invert", "bool", False, group="EXR View", label="Invert matte", omit_default=True,
+         doc="Use one minus the matte"),
+    Attr("matte_mode", "enum", "multiply", choices=decode.MATTE_MODES, group="EXR View", label="Matte mode",
+         omit_default=True, doc="Multiply the image's alpha by the matte, or replace it"),
 )
+MATTE_ATTRS = ("matte_layer", "matte_channels", "matte_invert", "matte_mode")
 # The colour attributes (the ocio plugin's, on every image), which set_view also sets on EXRs.
 COLOR_DEFAULTS = {"colorspace": "", "lut": "", "lut_mode": "after_view", "lut_space": ""}
 VIEW_DEFAULTS = {**{attr.name: attr.default for attr in VIEW_ATTRS}, **COLOR_DEFAULTS}
@@ -204,6 +225,50 @@ def activate(ctx: Any) -> None:
                 put(name, "lut_space", str(lut_space))
         return names
 
+    def check_matte(channels: Any) -> str:
+        """A matte expression, tidied; CommandError when it can't be read ("" is no matte)."""
+        if not isinstance(channels, str):
+            raise CommandError("The matte must be text, for example r or 1-r-g")
+        try:
+            if channels.strip():
+                decode.parse_matte(channels)
+        except ValueError as exc:
+            raise CommandError(f"Bad matte: {exc}") from None
+        return " ".join(channels.split())
+
+    api.check_matte = check_matte  # the templates plugin checks inputs with it
+
+    def set_matte(nodes: Any = None, layer: str | None = None, channels: str | None = None,
+                  invert: bool | None = None, mode: str | None = None) -> list[str]:
+        """Build EXR images' alpha from a layer (a Nuke-style matte): layer ("" = beauty), channels
+        (the matte as a sum of the layer's channels: "r", "1-r-g", "0.5*r+0.5*g"; "" = no matte),
+        invert (use 1 - matte) and mode ("multiply" the alpha, or "replace" it). Naming a layer
+        (not the beauty) on an image without a matte uses its red channel."""
+        if mode is not None and mode not in decode.MATTE_MODES:
+            raise CommandError(f"mode must be one of {', '.join(decode.MATTE_MODES)}")
+        if channels is not None:
+            channels = check_matte(channels)
+        names = targets(nodes)
+        for name in names:
+            node = scene.get_node(name)
+            if layer is not None:
+                if layer and layer not in api.layers(node):
+                    raise CommandError(f"{name} has no EXR layer '{layer}'")
+                put(name, "matte_layer", str(layer))
+                if layer and channels is None and not node.attrs.get("matte_channels"):
+                    put(name, "matte_channels", "r")
+            if channels is not None:
+                put(name, "matte_channels", channels)
+            if invert is not None:
+                put(name, "matte_invert", bool(invert))
+            if mode is not None:
+                put(name, "matte_mode", mode)
+        return names
+
+    def clear_matte(nodes: Any = None) -> list[str]:
+        """Take the matte off EXR images: they show their own alpha again."""
+        return set_matte(nodes, layer="", channels="", invert=False, mode="multiply")
+
     def adjust_exposure(stops: float, nodes: Any = None) -> list[str]:
         """Brighten (positive stops) or darken the selected EXR images."""
         names = targets(nodes)
@@ -229,6 +294,8 @@ def activate(ctx: Any) -> None:
 
     ctx.command("layers", layers, alias="exr_layers", label="EXR layers", undoable=False)
     ctx.command("set_view", set_view, alias="exr_set_view", label="EXR view")
+    ctx.command("set_matte", set_matte, alias="exr_set_matte", label="EXR matte")
+    ctx.command("clear_matte", clear_matte, label="Clear EXR matte")
     ctx.command("adjust_exposure", adjust_exposure, label="Adjust exposure")
     ctx.command("cycle_channel", cycle_channel, label="Cycle EXR channel")
     ctx.command("reset_view", reset_view, label="Reset EXR view")

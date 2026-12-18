@@ -4,7 +4,7 @@ version = "1.0.0"
 api = 1
 requires = ["image"]
 optional = ["sequence", "inspector", "ocio"]
-description = "OpenEXR images and EXR frames of image sequences: a linear-to-sRGB view with per-image exposure, gamma, layer (AOV) and channel. The OpenEXR and numpy packages it uses ship with pixelRef; a source install missing them can add them with Image → Install EXR Support… (right-click menu or Ctrl+K)."
+description = "OpenEXR images and EXR frames of image sequences: a linear-to-sRGB view with per-image exposure, gamma, layer (AOV), channel and matte (alpha from a layer). The OpenEXR and numpy packages it uses ship with pixelRef; a source install missing them can add them with Image → Install EXR Support… (right-click menu or Ctrl+K)."
 
 [python]
 # Bundled with the app (requirements.txt, packaging/pixelref.spec). Still optional here rather than

@@ -270,6 +270,18 @@ curve and an extra display gamma.
   primaries, e.g. ACEScg's), the **exposure** and the **gamma**. `[` and `]` step the exposure by
   half a stop; *Image → Cycle Channel (EXR)* and *Reset EXR View* are in the
   right-click menu. Each image keeps its own view, saved with the board.
+- **Mattes** (the *Matte* rows of the EXR View section) build an image's alpha
+  from a layer of its own file, like a matte in Nuke, so the render area's
+  background shows through. Pick the **matte layer** (say `matte_backdrop`),
+  type the **matte** as a sum of its channels (`r`, `1-r-g`, `0.5*r+0.5*g`; empty
+  for no matte), tick **Invert** to use one minus it, and choose whether it
+  **multiplies** the image's alpha or **replaces** it. With a backdrop matte that
+  is 1 on the backdrop, `r` inverted gives alpha = beauty alpha × (1 − red);
+  `1-r-g` keeps only the character off a backdrop (red) and floor (green). The
+  matte is read from the file's linear values before exposure and colour
+  management, so the view never changes it, and the result is premultiplied
+  over whatever is behind it, on screen and in renders. From a script:
+  `exr.set_matte(nodes, layer, channels, invert, mode)` and `exr.clear_matte(nodes)`.
 - **EXRs are always linked** when added, even with *File → Preferences → Embed
   New Images in Scene* on: they're often hundreds of MB and would swell the board file.
   To pack one into the scene anyway, use *Embed in Scene* on it (or *Embed All
@@ -1519,9 +1531,11 @@ locks a slot (a logo that must always show whole).
 - **EXR images and colour.** An image's input can also set how an EXR is
   shown: `colorspace` (OCIO input colour space), `exposure` (stops, −20 to 20),
   `gamma` (0.1 to 5), `layer` (an AOV; `""` is the beauty) and `channel` (`rgb`,
-  `r`, `g`, `b`, `a`, `luma`), in the same places and order as `fit` (`defaults`
+  `r`, `g`, `b`, `a`, `luma`), plus its matte: `matte_layer`, `matte_channels`
+  (`"1-r-g"`…), `matte_invert` (true/false) and `matte_mode` (`multiply`,
+  `replace`), in the same places and order as `fit` (`defaults`
   included). What the inputs leave out comes from the slot: the EXR settings the
-  designer gave its image. Changing them by hand on a slot changes the slot.
+  designer gave its image, its matte included. Changing them by hand on a slot changes the slot.
   A colour space the OCIO config doesn't have is an error before anything changes.
 - **Colour in renders.** EXRs render through the board's colour view: OCIO
   when colour management is on (the board's saved colour settings, else your

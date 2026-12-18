@@ -4,6 +4,10 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **EXR mattes**: build an image's alpha from a layer of its EXR, like a matte in Nuke, so a render area's background shows through a render's backdrop. In the Attribute Editor's EXR View, pick the matte layer, type the matte as a sum of its channels (`r`, `1-r-g`…), and choose invert and multiply or replace. The matte is read from the linear values before the colour view, and works on screen, in render-area exports, in templates (inputs can set `matte_layer`, `matte_channels`, `matte_invert` and `matte_mode`) and in `pixelref render`. From a script: `exr.set_matte` and `exr.clear_matte`.
+
 ## [1.8.0] - 2026-12-17
 
 ### Added
