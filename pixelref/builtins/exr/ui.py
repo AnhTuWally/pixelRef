@@ -9,7 +9,8 @@ from PySide6.QtWidgets import QLabel
 from pixelref.plugin_api.contracts import ImageDecoder, InspectorSection, SelectionInfo
 from pixelref.plugin_api.ui import widgets as w
 
-from . import EXR_MIME, FLOAT_EXTS, FLOAT_MIMES, VIEW_ATTRS, VIEW_TYPES, decode, formats
+from . import EXR_MIME, FLOAT_EXTS, FLOAT_MIMES, VIEW_ATTRS, VIEW_TYPES, decode, formats, matte
+from .matte_ui import ChannelButton, MattePickTool, channel_image
 from .reader import ExrReader, cdl_of, colorspace_of, context_of, lut_of, matte_of, view_of
 
 EXPOSURE_STEP = 0.5  # stops per [ / ] press
@@ -56,11 +57,31 @@ class ExrViewSection(w.InspectorSection):
         w.fields.bind_edits(ui.app, self.gamma, lambda v: self._set(gamma=v), label="EXR gamma")
         self.form.addRow("Gamma", self.gamma)
 
-        # The matte: the image's alpha built from a layer (exr.set_matte).
+        # Transparency: the image's alpha from a matte layer (exr.set_matte). The usual case is
+        # clicking the channels to remove (thumbnails, or the pick tool on the canvas); the
+        # expression, invert and mode are under Advanced.
+        self.matte_summary = QLabel("Opaque", self)
+        self.matte_summary.setWordWrap(True)
+        pick = w.make_tool_button("Pick on Image", "Click the parts of the image to make transparent", width=96,
+                                  parent=self)
+        pick.clicked.connect(self._pick)
+        self.form.addRow("Transparent", w.hrow(self, self.matte_summary, None, pick))
+
         self.matte_layer = w.make_combo((("", decode.BASE_LABEL),), self)
-        self.matte_layer.setToolTip("The EXR layer the matte is read from")
+        self.matte_layer.setToolTip("The EXR layer holding the mattes (white = what can be made transparent)")
         self.matte_layer.currentIndexChanged.connect(self._on_matte_layer)
         self.form.addRow("Matte layer", self.matte_layer)
+
+        self.matte_buttons = [ChannelButton(role, self) for role in matte.ROLES]
+        for button in self.matte_buttons:
+            button.clicked.connect(lambda _checked=False, b=button: self._toggle(b.role))
+        self.matte_row = w.hrow(self, *self.matte_buttons, None)
+        self.form.addRow("", self.matte_row)
+
+        self.advanced = w.make_tool_button("Advanced", "The matte as an expression, invert and mode",
+                                           checkable=True, width=72, parent=self)
+        self.advanced.toggled.connect(self._show_advanced)
+        self.form.addRow("", w.hrow(self, self.advanced, None))
 
         self.matte_channels = w.fields.editor_for(specs["matte_channels"], self)
         self.matte_channels.setToolTip("The matte from the layer's channels: r, 1-r-g, 0.5*r+0.5*g "
@@ -70,12 +91,16 @@ class ExrViewSection(w.InspectorSection):
         self.matte_invert = w.fields.editor_for(specs["matte_invert"], self)
         w.fields.bind_edits(ui.app, self.matte_invert, lambda v: self._set_matte(invert=bool(v)),
                             label="EXR matte")
-        self.form.addRow("Matte", w.hrow(self, self.matte_channels, self.matte_invert, QLabel("Invert", self)))
+        self.matte_expression_row = w.hrow(self, self.matte_channels, self.matte_invert, QLabel("Invert", self))
+        self.form.addRow("Matte", self.matte_expression_row)
 
         self.matte_mode = w.make_combo(tuple((m, decode.MATTE_MODE_LABELS[m]) for m in decode.MATTE_MODES), self)
         self.matte_mode.setToolTip("Multiply the image's alpha by the matte, or replace it")
         self.matte_mode.currentIndexChanged.connect(self._on_matte_mode)
         self.form.addRow("Matte mode", self.matte_mode)
+        self._show_advanced(False)
+        self._shown_layer = ""  # the matte layer the buttons show (the image's, or a likely one)
+        self._shown_for = ""  # … for this image
 
         reset = w.make_tool_button("Reset", "Beauty layer, exposure 0, gamma 1, RGB", width=56, parent=self)
         reset.clicked.connect(lambda: self._name and ui.app.run_command("exr.reset_view", [self._name]))
@@ -100,18 +125,7 @@ class ExrViewSection(w.InspectorSection):
                 self.layer.addItem(f"{layer} (missing)", layer)
             w.set_combo(self.layer, layer)
             w.set_combo(self.channel, channel)
-            matte_layer = str(node.attrs.get("matte_layer", "") or "")
-            self.matte_layer.clear()
-            for name in layers or [""]:
-                self.matte_layer.addItem(decode.layer_label(name), name)
-            if matte_layer and matte_layer not in layers:
-                self.matte_layer.addItem(f"{matte_layer} (missing)", matte_layer)
-            w.set_combo(self.matte_layer, matte_layer)
-            self.matte_channels.write(str(node.attrs.get("matte_channels", "") or ""))
-            self.matte_invert.write(bool(node.attrs.get("matte_invert", False)))
-            w.set_combo(self.matte_mode, str(node.attrs.get("matte_mode", "multiply") or "multiply"))
-            self.exposure.write(exposure)
-            self.gamma.write(gamma)
+            self._refresh_matte(node, exr, layers)
             display = self._display()
         finally:
             self._updating = False
@@ -133,12 +147,81 @@ class ExrViewSection(w.InspectorSection):
         if not self._updating and self._name:
             self.ui.app.run_command("exr.set_view", [self._name], **view)
 
+    def _refresh_matte(self, node: Any, exr: Any, layers: list[str]) -> None:
+        """The transparency rows (called with ``_updating`` set)."""
+        attrs = node.attrs
+        expression = str(attrs.get("matte_channels", "") or "")
+        invert = bool(attrs.get("matte_invert", False))
+        layer = str(attrs.get("matte_layer", "") or "")
+        if not expression and exr is not None:  # no matte yet: the layer looked at, else the likeliest
+            kept = self._shown_for == node.name and self._shown_layer in layers
+            layer = self._shown_layer if kept else (matte.default_layer(exr) or layer)
+        self._shown_layer, self._shown_for = layer, node.name
+        self.matte_layer.clear()
+        for name in (matte.candidate_layers(exr) if exr is not None else []) or [""]:
+            self.matte_layer.addItem(decode.layer_label(name), name)
+        if layer and layer not in layers:
+            self.matte_layer.addItem(f"{layer} (missing)", layer)
+        w.set_combo(self.matte_layer, layer)
+        self.matte_channels.write(expression)
+        self.matte_invert.write(invert)
+        w.set_combo(self.matte_mode, str(attrs.get("matte_mode", "multiply") or "multiply"))
+        roles = matte.removed(expression, invert)
+        if roles is None:
+            self.matte_summary.setText(f"Custom matte <i>{expression}</i> (see Advanced)")
+            self.advanced.setChecked(True)
+        elif roles:
+            self.matte_summary.setText(f"where {matte.describe(layer, roles)} is white")
+        else:
+            self.matte_summary.setText("Nowhere (click a channel below, or Pick on Image)")
+        table = decode.layer_table(exr) if exr is not None else {}
+        have = matte.layer_roles(table[layer]) if layer in table else ()
+        source = self.api.source(node)
+        for button in self.matte_buttons:
+            button.setVisible(button.role in have)
+            if button.role in have:
+                image = channel_image(source, exr, layer, button.role, 160)
+                button.show_channel(image, layer, bool(roles) and button.role in roles)
+                button.setEnabled(roles is not None)
+
+    def _show_advanced(self, shown: bool) -> None:
+        for row in (self.matte_expression_row, self.matte_mode):
+            self.form.setRowVisible(row, shown)
+
+    def _pick(self) -> None:
+        if self._name:
+            self.ui.app.run_command("exr.start_make_transparent")
+
+    def _toggle(self, role: str) -> None:
+        if not self._updating and self._name:
+            self.ui.app.run_command("exr.toggle_transparent", self._name, self._shown_layer, role)
+
     def _set_matte(self, **matte: Any) -> None:
         if not self._updating and self._name:
             self.ui.app.run_command("exr.set_matte", [self._name], **matte)
 
     def _on_matte_layer(self, _index: int) -> None:
-        self._set_matte(layer=str(self.matte_layer.currentData() or ""))
+        if self._updating or not self._name:
+            return
+        layer = str(self.matte_layer.currentData() or "")
+        attrs = self.ui.session.scene.get_node(self._name).attrs
+        if attrs.get("matte_channels"):
+            self._set_matte(layer=layer)  # a matte in use reads from the new layer
+        else:  # nothing transparent yet: just show that layer's channels
+            self._shown_layer = layer
+            node = self.ui.session.scene.get_node(self._name)
+            self._updating = True
+            try:
+                exr = self.api.info(node)
+                table = decode.layer_table(exr) if exr is not None else {}
+                have = matte.layer_roles(table[layer]) if layer in table else ()
+                for button in self.matte_buttons:
+                    button.setVisible(button.role in have)
+                    if button.role in have:
+                        button.show_channel(channel_image(self.api.source(node), exr, layer, button.role, 160),
+                                            layer, False)
+            finally:
+                self._updating = False
 
     def _on_matte_mode(self, _index: int) -> None:
         self._set_matte(mode=str(self.matte_mode.currentData() or "multiply"))
@@ -271,6 +354,25 @@ def activate_exr_ui(ui: Any) -> None:
         build=lambda parent, _inspector: ExrViewSection(ui, parent),
     ))
 
+    ui.register_tool(MattePickTool(ui))
+
+    def start_make_transparent() -> None:
+        """Click the parts of the selected EXR (or any EXR) to make transparent, from its matte
+        layers: hovering shows what a click removes; Shift+click brings it back; Enter or Esc ends."""
+        ui.tools.activate("exr.matte_pick")
+
+    ui.command("start_make_transparent", start_make_transparent, undoable=False)
+    ui.action("exr.make_transparent", "exr.start_make_transparent", "Make Transparent…",
+              keywords="matte alpha backdrop remove background holdout exr transparent cut out",
+              category="Image", icon="pick")
+    ui.action("exr.clear_matte", "exr.clear_matte", "Make Opaque Again",
+              keywords="matte alpha transparent remove clear exr", category="Image", icon="refresh")
+
+    def selection_has_matte() -> bool:
+        scene = session.scene
+        return selection_has_exr() and any(scene.has(n) and scene.get_node(n).attrs.get("matte_channels")
+                                           for n in session.selection.names)
+
     ui.action("exr.exposure_up", "exr.adjust_exposure", "Exposure Up (EXR)", args=[EXPOSURE_STEP],
               keywords="brighter stop hdr exr exposure", category="Image", icon="exposure_up")
     ui.action("exr.exposure_down", "exr.adjust_exposure", "Exposure Down (EXR)", args=[-EXPOSURE_STEP],
@@ -283,5 +385,7 @@ def activate_exr_ui(ui: Any) -> None:
     ui.bind("[", "exr.exposure_down", when=selection_has_exr, scope="canvas")
     for order, key in enumerate(("exr.exposure_up", "exr.exposure_down", "exr.cycle_channel", "exr.reset_view")):
         ui.menu("canvas", key, path="Image", group="exr", order=order, when=selection_has_exr)
+    ui.menu("canvas", "exr.make_transparent", path="Image", group="exr_matte", order=0, when=selection_has_exr)
+    ui.menu("canvas", "exr.clear_matte", path="Image", group="exr_matte", order=1, when=selection_has_matte)
     ui.menu("canvas", "exr.install", path="Image", group="exr", order=10,
             when=lambda: state["decoder"] is None and selection_has_exr())

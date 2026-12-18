@@ -270,17 +270,30 @@ curve and an extra display gamma.
   primaries, e.g. ACEScg's), the **exposure** and the **gamma**. `[` and `]` step the exposure by
   half a stop; *Image → Cycle Channel (EXR)* and *Reset EXR View* are in the
   right-click menu. Each image keeps its own view, saved with the board.
-- **Mattes** (the *Matte* rows of the EXR View section) build an image's alpha
-  from a layer of its own file, like a matte in Nuke, so the render area's
-  background shows through. Pick the **matte layer** (say `matte_backdrop`),
-  type the **matte** as a sum of its channels (`r`, `1-r-g`, `0.5*r+0.5*g`; empty
-  for no matte), tick **Invert** to use one minus it, and choose whether it
-  **multiplies** the image's alpha or **replaces** it. With a backdrop matte that
-  is 1 on the backdrop, `r` inverted gives alpha = beauty alpha × (1 − red);
-  `1-r-g` keeps only the character off a backdrop (red) and floor (green). The
-  matte is read from the file's linear values before exposure and colour
-  management, so the view never changes it, and the result is premultiplied
-  over whatever is behind it, on screen and in renders. From a script:
+- **Making an EXR transparent** with its matte layers (a render's
+  `matte_backdrop`, `holdout`, `mask`… AOVs), like a matte in Nuke: the render
+  area's background then shows through. Two ways, both in plain sight:
+  - **Click it on the image**: right-click the EXR → *Image → Make
+    Transparent…* (or *Pick on Image* in the EXR View section). Hovering
+    highlights in pink the part a click would remove (the matte channel under
+    the cursor); click to make it transparent, click elsewhere to remove more
+    (the backdrop, then the floor…), **Shift+click** to bring a part back, and
+    **Enter** or **Esc** when done. Clicking the character does nothing: no
+    matte covers it.
+  - **Click its picture**: the EXR View section's *Transparent* rows show each
+    channel of the matte layer as a small black-and-white picture (white is
+    what the channel covers). Click a picture to make that part transparent;
+    it turns into a checkerboard where the image will be see-through. The
+    layer most likely to hold mattes (by its name) is offered first.
+
+  *Image → Make Opaque Again* takes the matte off. *Advanced* shows the matte
+  as an expression (`1-r-g`: alpha × max(0, 1 − red − green); any sum of
+  channels such as `0.5*r+0.5*g`), with *Invert* and *Multiply* / *Replace*
+  alpha. The matte is read from the file's linear values before exposure and
+  colour management, so the view never changes it, and the result is
+  premultiplied over whatever is behind it, on screen and in renders. To get a
+  transparent file, put the image in a render area with *Transparent* on and
+  export a PNG. From a script: `exr.make_transparent(nodes, layer, ["r", "g"])`,
   `exr.set_matte(nodes, layer, channels, invert, mode)` and `exr.clear_matte(nodes)`.
 - **EXRs are always linked** when added, even with *File → Preferences → Embed
   New Images in Scene* on: they're often hundreds of MB and would swell the board file.

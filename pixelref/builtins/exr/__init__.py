@@ -44,7 +44,7 @@ from typing import Any
 
 from pixelref.plugin_api import Attr, CommandError, differs
 
-from . import decode, formats
+from . import decode, formats, matte
 
 EXR_MIME = "image/x-exr"
 # Every format the plugin shows through its float view: OpenEXR and the other HDR / film formats.
@@ -265,6 +265,35 @@ def activate(ctx: Any) -> None:
                 put(name, "matte_mode", mode)
         return names
 
+    def make_transparent(nodes: Any = None, layer: str | None = None, channels: Any = ()) -> list[str]:
+        """Make the parts of EXR images that a matte layer's channels cover transparent:
+        make_transparent("hero", "matte_backdrop", ["r", "g"]) removes the backdrop (red) and the
+        floor (green), alpha × max(0, 1 − r − g). channels: a list or a string ("rg") of r g b a;
+        none takes the matte off. layer None: the matte layer the images already use."""
+        roles = [c for c in (channels if not isinstance(channels, str) else list(channels.replace(",", "")))]
+        bad = [c for c in roles if c not in matte.ROLES]
+        if bad:
+            raise CommandError(f"Channels must be some of r, g, b, a (got {', '.join(map(str, bad))})")
+        names = targets(nodes)
+        if not roles:
+            return clear_matte(names)
+        for name in names:
+            use = layer if layer is not None else str(scene.get_node(name).attrs.get("matte_layer", "") or "")
+            set_matte([name], layer=use, channels=matte.expression_for(roles), invert=False, mode="multiply")
+        return names
+
+    def toggle_transparent(node: str, layer: str, channel: str, on: bool | None = None) -> list[str]:
+        """Add one channel of a matte layer to what makes an EXR transparent, or take it out
+        (on: True / False; None flips it). Another layer than the one in use starts afresh."""
+        name = targets([node])[0]
+        attrs = scene.get_node(name).attrs
+        current = matte.removed(str(attrs.get("matte_channels", "") or ""), bool(attrs.get("matte_invert", False)))
+        if current is None or str(attrs.get("matte_layer", "") or "") != layer:
+            current = frozenset()
+        on = channel not in current if on is None else bool(on)
+        chosen = (current | {channel}) if on else (current - {channel})
+        return make_transparent([name], layer, sorted(chosen, key=matte.ROLES.index))
+
     def clear_matte(nodes: Any = None) -> list[str]:
         """Take the matte off EXR images: they show their own alpha again."""
         return set_matte(nodes, layer="", channels="", invert=False, mode="multiply")
@@ -296,6 +325,8 @@ def activate(ctx: Any) -> None:
     ctx.command("set_view", set_view, alias="exr_set_view", label="EXR view")
     ctx.command("set_matte", set_matte, alias="exr_set_matte", label="EXR matte")
     ctx.command("clear_matte", clear_matte, label="Clear EXR matte")
+    ctx.command("make_transparent", make_transparent, label="Make transparent")
+    ctx.command("toggle_transparent", toggle_transparent, label="Make transparent")
     ctx.command("adjust_exposure", adjust_exposure, label="Adjust exposure")
     ctx.command("cycle_channel", cycle_channel, label="Cycle EXR channel")
     ctx.command("reset_view", reset_view, label="Reset EXR view")

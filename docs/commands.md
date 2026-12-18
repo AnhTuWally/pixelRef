@@ -397,9 +397,12 @@ the rest also work headless (batch mode, scripts).
 | `exr.cycle_channel(nodes: Any = None)` |  | yes | Show the next channel (RGB → R → G → B → A → luminance → RGB). Returns it. |
 | `exr.install_support()` |  |  | Install the OpenEXR and numpy Python packages EXR images need (in the background). |
 | `exr.layers(node: str \| None = None)` | `exr_layers` |  | The layers (AOVs) of an EXR image or sequence ("" is the beauty, RGBA). |
+| `exr.make_transparent(nodes: Any = None, layer: str \| None = None, channels: Any = ())` |  | yes | Make the parts of EXR images that a matte layer's channels cover transparent: |
 | `exr.reset_view(nodes: Any = None)` |  | yes | Back to the plain view: beauty layer, exposure 0, gamma 1, RGB, the default input colour |
 | `exr.set_matte(nodes: Any = None, layer: str \| None = None, channels: str \| None = None, invert: bool \| None = None, mode: str \| None = None)` | `exr_set_matte` | yes | Build EXR images' alpha from a layer (a Nuke-style matte): layer ("" = beauty), channels |
 | `exr.set_view(nodes: Any = None, exposure: float \| None = None, gamma: float \| None = None, layer: str \| None = None, channel: str \| None = None, colorspace: str \| None = None, lut: str \| None = None, lut_mode: str \| None = None, lut_space: str \| None = None)` | `exr_set_view` | yes | Change how EXR images are shown: exposure (stops), gamma, layer ("" = beauty), channel, |
+| `exr.start_make_transparent()` |  |  | Click the parts of the selected EXR (or any EXR) to make transparent, from its matte |
+| `exr.toggle_transparent(node: str, layer: str, channel: str, on: bool \| None = None)` |  | yes | Add one channel of a matte layer to what makes an EXR transparent, or take it out |
 
 ## file
 

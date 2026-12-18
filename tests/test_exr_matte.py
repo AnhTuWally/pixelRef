@@ -224,9 +224,12 @@ def test_the_exr_view_section_sets_the_matte():
         APP.processEvents()
         section = h.section("exr_view")
         assert [section.matte_layer.itemText(i) for i in range(section.matte_layer.count())] == \
-            ["RGBA", "matte_backdrop"]
+            ["matte_backdrop", "RGBA"], "matte-like layers first"
         section.matte_layer.setCurrentIndex(1)
-        assert h.attr(name, "matte_layer") == "matte_backdrop" and h.attr(name, "matte_channels") == "r"
+        assert "matte_channels" not in h.attrs(name), "looking at a layer changes nothing"
+        section.matte_layer.setCurrentIndex(0)
+        section.matte_buttons[0].click()
+        assert h.attr(name, "matte_layer") == "matte_backdrop" and h.attr(name, "matte_channels") == "1-r"
         section.matte_mode.setCurrentIndex(1)
         assert h.attr(name, "matte_mode") == "replace"
     finally:
@@ -356,3 +359,109 @@ def test_pixelref_render_applies_the_matte_headless():
     covered = alpha > 0.99
     assert covered.any() and (np.abs(got - GREY).max(axis=-1)[covered] > 0).mean() > 0.9, \
         "the character shows the beauty"
+
+
+# ---- Making transparent by clicking (thumbnails and the pick tool) ----------------------------------------
+
+
+def test_removal_sets_map_to_and_from_matte_expressions():
+    from pixelref.builtins.exr import matte
+
+    assert matte.expression_for(["g", "r"]) == "1-r-g" and matte.expression_for([]) == ""
+    assert matte.removed("1-r-g") == {"r", "g"} and matte.removed("") == frozenset()
+    assert matte.removed("r", invert=True) == {"r"}, "the first version's inverted r is a removal too"
+    assert matte.removed("0.5*r") is None and matte.removed("r") is None, "anything else is custom"
+    assert matte.describe("matte_backdrop", {"g", "r"}) == "matte_backdrop red and green"
+    assert [matte.matte_score(n) < 99 for n in ("matte_backdrop", "albedo", "spec/holdout", "normal")] == \
+        [True, False, True, False]
+
+
+def test_picking_finds_the_matte_under_a_pixel_and_never_the_aovs():
+    _needs_exr()
+    from pixelref.builtins.exr import decode, matte
+
+    path = _write_matte_exr("pick_matte.exr", 64, 32)
+    info = decode.info_of(str(path))
+    assert matte.default_layer(info) == "matte_backdrop"
+    assert matte.pick(str(path), info, 2, 2) == ("matte_backdrop", "r"), "the backdrop"
+    floor = matte.picks(str(path), info, 32, 31)
+    assert floor == [("matte_backdrop", "r"), ("matte_backdrop", "g")], "the floor is inside the backdrop"
+    assert matte.pick(str(path), info, 32, 31, "matte_backdrop", {"r"}) == ("matte_backdrop", "g"), \
+        "a click goes on to the matte not yet transparent"
+    assert matte.pick(str(path), info, 32, 31, "matte_backdrop", {"r", "g"}, restore=True) == \
+        ("matte_backdrop", "r"), "Shift+click brings back the strongest one that is"
+    assert matte.pick(str(path), info, 32, 16) is None, "the character: no matte there"
+
+
+def test_make_transparent_and_toggle_build_the_matte_and_undo():
+    _needs_exr()
+    h = make_builtin()
+    try:
+        path = _write_matte_exr("toggle_matte.exr", 64, 32)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.run("exr.make_transparent", name, "matte_backdrop", ["r", "g"])
+        assert (h.attr(name, "matte_layer"), h.attr(name, "matte_channels")) == ("matte_backdrop", "1-r-g")
+        h.run("exr.toggle_transparent", name, "matte_backdrop", "r")
+        assert h.attr(name, "matte_channels") == "1-g"
+        h.run("exr.toggle_transparent", name, "matte_backdrop", "g", False)
+        assert "matte_channels" not in h.attrs(name) and "matte_layer" not in h.attrs(name), "opaque: sparse"
+        h.undo()
+        assert h.attr(name, "matte_channels") == "1-g"
+        try:
+            h.run("exr.make_transparent", name, "matte_backdrop", "rx")
+            raise AssertionError("an unknown channel should be refused")
+        except Exception as exc:  # noqa: BLE001
+            assert "r, g, b, a" in str(exc)
+    finally:
+        h.close()
+
+
+def test_the_section_shows_matte_channels_as_pictures_to_click():
+    _needs_exr()
+    h = make_builtin()
+    try:
+        path = _write_matte_exr("thumbs_matte.exr", 64, 32)
+        name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
+        h.refresh()
+        h.select([name])
+        APP.processEvents()
+        section = h.section("exr_view")
+        assert section.matte_layer.currentData() == "matte_backdrop", "the likeliest matte layer is offered"
+        shown = [b.role for b in section.matte_buttons if not b.isHidden()]
+        assert shown == ["r", "g", "b"] and not section.matte_channels.isVisible()
+        section.matte_buttons[0].click()
+        assert h.attr(name, "matte_channels") == "1-r" and h.attr(name, "matte_layer") == "matte_backdrop"
+        APP.processEvents()
+        assert section.matte_buttons[0].isChecked() and "matte_backdrop red" in section.matte_summary.text()
+        section.matte_buttons[1].click()
+        assert h.attr(name, "matte_channels") == "1-r-g"
+        h.run("exr.set_matte", [name], channels="0.5*r")
+        APP.processEvents()
+        assert "Custom matte" in section.matte_summary.text() and section.advanced.isChecked()
+    finally:
+        h.close()
+
+
+def test_the_pick_tool_makes_what_is_clicked_transparent():
+    _needs_exr()
+    from PySide6.QtCore import Qt
+
+    h = make_builtin()
+    try:
+        path = _write_matte_exr("tool_matte.exr", 400, 200)
+        name = h.create("image", "plate", path=path.as_posix(), translate=[0.0, 0.0])
+        h.select([name])
+        h.run("exr.start_make_transparent")
+        assert h.tool() == "exr.matte_pick"
+        tool = h.app.tools.active
+        h.click(h.vp(200, 100))  # the character
+        assert "matte_channels" not in h.attrs(name), "nothing to remove on the character"
+        h.click(h.vp(10, 10))  # the backdrop
+        assert (h.attr(name, "matte_layer"), h.attr(name, "matte_channels")) == ("matte_backdrop", "1-r")
+        h.click(h.vp(200, 195))  # the floor
+        assert h.attr(name, "matte_channels") == "1-r-g"
+        h.click(h.vp(10, 10), Qt.ShiftModifier)  # bring the backdrop back
+        assert h.attr(name, "matte_channels") == "1-g"
+        assert tool.under is not None and tool.under[1:3] == ("matte_backdrop", "r")
+    finally:
+        h.close()
