@@ -263,12 +263,13 @@ class LibraryApi:
         self._location = Path(folder) if folder else None
 
     def excluded_folders(self) -> list[str]:
-        """Folders whose boards are never added or healed from: the recovery folder, the temp
-        folder (``exclude_temp``) and the ``excluded_folders`` setting."""
+        """Folders whose boards are never added or healed from: the recovery and agent-sessions
+        folders, the temp folder (``exclude_temp``) and the ``excluded_folders`` setting."""
         out: list[str] = []
         data = self.data_dir()
         if data is not None:
             out.append(str(data / "recovery"))
+            out.append(str(data / "agent-sessions"))
         if self.settings.value("exclude_temp", True, type=bool):
             out.append(tempfile.gettempdir())
         extra = self.settings.json_value("excluded_folders", [])

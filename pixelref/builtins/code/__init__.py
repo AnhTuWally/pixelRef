@@ -53,6 +53,7 @@ LANGUAGES: dict[str, tuple[str, str, tuple[str, ...], tuple[str, str] | None, st
             ("--",), ("/*", "*/"), "'\""),
     "shell": ("Shell", "if then else elif fi for while do done case esac function in return export local echo cd "
               "exit set unset source", ("#",), None, "\"'"),
+    "diff": ("Diff", "", (), None, ""),  # highlighted by line: see _diff_spans
 }
 LANGUAGE_CHOICES = tuple(LANGUAGES)
 
@@ -65,11 +66,30 @@ _CALL = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?=\()")
 _CSS_PROP = re.compile(r"[a-z-]+(?=\s*:)")
 
 
+DIFF_KINDS = (("+++", "comment"), ("---", "comment"), ("@@", "function"), ("+", "string"), ("-", "tag"),
+              ("\\", "comment"))
+
+
+def _diff_spans(code: str) -> list[tuple[int, int, str]]:
+    """A unified diff, a line at a time: added lines, removed lines and hunk headers."""
+    spans = []
+    start = 0
+    for line in code.splitlines(keepends=True):
+        text = line.rstrip("\r\n")
+        kind = next((k for prefix, k in DIFF_KINDS if text.startswith(prefix)), None)
+        if kind and text:
+            spans.append((start, start + len(text), kind))
+        start += len(line)
+    return spans
+
+
 def tokenize(code: str, language: str) -> list[tuple[int, int, str]]:
     """Spans ``(start, end, kind)`` of the highlighted parts of ``code`` (sorted, non-overlapping)."""
     spec = LANGUAGES.get(language)
     if spec is None or language == "plain" or not code:
         return []
+    if language == "diff":
+        return _diff_spans(code)
     _label, keyword_text, line_comments, block, quotes = spec
     keywords = frozenset(keyword_text.split())
     ignore_case = language == "sql"
@@ -156,7 +176,11 @@ def estimate_bounds(_session: Any, node: Any) -> list[float]:
     else:
         width = max(len(line) for line in lines) * size * 0.6 + 2 * padding + gutter
         rows = len(lines)
-    return [0.0, 0.0, max(width, 40.0), rows * size * 1.45 + 2 * padding]
+    height = rows * size * 1.45 + 2 * padding
+    max_height = float(attrs.get("max_height", 0.0) or 0.0)
+    if max_height > 0.0:
+        height = min(height, max(40.0, max_height))
+    return [0.0, 0.0, max(width, 40.0), height]
 
 
 CODE_TYPE = NodeType(
@@ -178,6 +202,10 @@ CODE_TYPE = NodeType(
              doc="Block width when word wrap is on"),
         Attr("padding", "float", 12.0, minimum=0.0, soft_max=60.0, step=1.0, precision=0, group="Box"),
         Attr("corner_radius", "float", 6.0, minimum=0.0, soft_max=40.0, step=1.0, precision=0, group="Box"),
+        Attr("max_height", "float", 0.0, minimum=0.0, soft_max=2000.0, step=20.0, precision=0, group="Box",
+             omit_default=True, doc="Longest the block gets (0: no limit); longer code fades out at the bottom"),
+        Attr("accent_color", "color4", [0, 0, 0, 0], group="Box", omit_default=True,
+             doc="A stripe down the block's left edge (transparent: none)"),
     ),
     quick_attrs=("language", "wrap", "line_numbers", "theme", "font_size"),
 )

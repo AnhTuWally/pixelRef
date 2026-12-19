@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QPainter, QTextCharFormat, QTextCursor,
-                           QTextDocument, QTextOption, QTransform)
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QLinearGradient, QPainter, QPainterPath,
+                           QTextCharFormat, QTextCursor, QTextDocument, QTextOption, QTransform)
 from PySide6.QtWidgets import (QApplication, QDialog, QDialogButtonBox, QGraphicsItem, QLabel, QPlainTextEdit,
                                QVBoxLayout)
 
@@ -56,6 +56,7 @@ class CodeItem(NodeItemMixin, QGraphicsItem):
         self._gutter = 0.0
         self._palette = PALETTES["dark"]
         self._size = QPointF(DEFAULT_WIDTH, 40.0)
+        self._clipped = False  # max_height cut the code off: it fades out at the bottom
         self.setFlag(QGraphicsItem.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
@@ -115,8 +116,13 @@ class CodeItem(NodeItemMixin, QGraphicsItem):
         else:
             doc.setTextWidth(-1)
             width = max(self.MIN_WIDTH, doc.idealWidth() + 2 * pad + self._gutter)
+        height = doc.size().height() + 2 * pad
+        limit = float(attrs.get("max_height", 0.0) or 0.0)
+        self._clipped = limit > 0.0 and height > max(40.0, limit)
+        if self._clipped:
+            height = max(40.0, limit)
         self.prepareGeometryChange()
-        self._size = QPointF(width, doc.size().height() + 2 * pad)
+        self._size = QPointF(width, height)
 
     # ---- Box width (word wrap) --------------------------------------------------------------------
 
@@ -167,6 +173,8 @@ class CodeItem(NodeItemMixin, QGraphicsItem):
 
         pad = self._padding
         painter.save()
+        if self._clipped:
+            painter.setClipRect(rect.adjusted(0.0, 0.0, 0.0, -pad))
         painter.translate(pad + self._gutter, pad)
         self._doc.drawContents(painter)
         painter.restore()
@@ -182,9 +190,37 @@ class CodeItem(NodeItemMixin, QGraphicsItem):
             while block.isValid():
                 top = layout.blockBoundingRect(block).top()
                 height = QFontMetricsF(self._doc.defaultFont()).lineSpacing()
+                if pad + top > rect.height() - pad:
+                    break
                 painter.drawText(QRectF(0.0, pad + top, right, height), Qt.AlignRight | Qt.AlignVCenter, str(number))
                 number += 1
                 block = block.next()
+            painter.restore()
+
+        if self._clipped:  # the code goes on: fade the last lines into the background
+            fade = min(rect.height() / 2.0, 48.0)
+            gradient = QLinearGradient(0.0, rect.bottom() - fade, 0.0, rect.bottom())
+            clear = QColor(*palette["bg"])
+            clear.setAlpha(0)
+            gradient.setColorAt(0.0, clear)
+            gradient.setColorAt(1.0, QColor(*palette["bg"]))
+            painter.save()
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(gradient)
+            painter.drawRect(QRectF(rect.left(), rect.bottom() - fade, rect.width(), fade - radius))
+            painter.restore()
+
+        accent = self._attrs.get("accent_color") or [0, 0, 0, 0]
+        if len(accent) >= 3 and (len(accent) < 4 or accent[3] > 0):
+            painter.save()
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(*[int(v) for v in accent[:4]]))
+            stripe = QRectF(rect.left(), rect.top(), min(4.0, rect.width()), rect.height())
+            path = QPainterPath()
+            path.addRoundedRect(rect, radius, radius)
+            painter.setClipPath(path)
+            painter.drawRect(stripe)
             painter.restore()
 
 

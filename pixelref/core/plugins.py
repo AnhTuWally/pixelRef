@@ -1100,17 +1100,27 @@ class PluginManager:
                               f"review it in Window → Plugins…, or run pxcmd.plugin_trust('{plugin_id}')")
         disabled = self._disabled_ids()
         enabled_ids = self._enabled_ids()
+        needed: list[str] = []
         if enabled:
             disabled.discard(plugin_id)
             enabled_ids.add(plugin_id)
+            # Switching a plugin on switches on the plugins it requires (when they can run), so
+            # e.g. the Agent panel brings its bridge along instead of failing "requires …".
+            closure = self._required_closure({plugin_id}) - {plugin_id}
+            needed = [dep for dep in self.load_order() if dep in closure]
+            for dep in needed:
+                dep_record = self.records[dep]
+                if not dep_record.broken and dep_record.trusted and not self.is_enabled(dep):
+                    disabled.discard(dep)
+                    enabled_ids.add(dep)
         else:
             disabled.add(plugin_id)
             enabled_ids.discard(plugin_id)
         self.session.settings.setValue(DISABLED_KEY, sorted(disabled))
         self.session.settings.setValue(ENABLED_KEY, sorted(enabled_ids))
         if enabled:
-            for dep in record.manifest.requires:
-                if dep in self.records and not self.records[dep].active and self.is_enabled(dep):
+            for dep in needed:
+                if not self.records[dep].active and self.is_enabled(dep):
                     self.activate(dep)
             if record.state in ("error", "unavailable", "untrusted"):
                 record.state = "discovered"
