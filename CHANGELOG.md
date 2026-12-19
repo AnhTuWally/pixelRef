@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-20
+
 ### Added
 
 - **Agent panel** (Linux for now; off by default, *Window ▸ Plugins… ▸ Agent panel*): your own Claude Code runs in a docked terminal beside the board, in the project folder you choose, with your login, settings, skills and permissions. pixelRef attaches its board tools and hooks to that session only, so your own Claude Code setup is never changed. A strip above the terminal shows how full the conversation is.
