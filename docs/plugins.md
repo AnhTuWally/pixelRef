@@ -682,7 +682,12 @@ board: `collab.live` is the `LiveBoard` while one is open, with `peers`, `holds`
 `relay(channel, data)` / the `relayed` signal for passing data such as cursors to everyone; see
 [collab.md](collab.md)), `ghost_ink`, `color` (the ocio plugin: `display()` is the OCIO display EXRs are
 shown through, or None for the built-in sRGB view; `display().apply(rgba,
-input_space)` runs linear float pixels through it) and
+input_space)` runs linear float pixels through it),
+`agent_bridge` (the Agent Board: `sessions` holds the Claude Code conversations it knows, `handle(op, args)`
+runs one of the ops the MCP server and hooks send, `context.listing(record)` lists a conversation's context
+items; it emits `agent.session`, `agent.status` and `agent.recap` events), `agent_panel` (the Agent panel's
+`controller`, with `start()`, `stop()` and `restart()`, and its `flow`, with `new_session()`, `rebuild()` and
+`resume(session_id)`; Linux only for now) and
 `find` (the search index: `ctx.service("find").search("#hero type:image")` returns
 `Match` objects best first; it works headless).
 

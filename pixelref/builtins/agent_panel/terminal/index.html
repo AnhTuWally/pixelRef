@@ -1,0 +1,22 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>pixelRef terminal</title>
+<link rel="stylesheet" href="vendor/xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, #14161a); }
+  #terminal { position: absolute; inset: 4px 2px 2px 6px; }
+  .xterm-viewport { scrollbar-width: thin; }
+</style>
+</head>
+<body>
+<div id="terminal"></div>
+<!-- qwebchannel.js is injected by Python as a page script (terminal_view.py): loading it from qrc:
+     makes WebEngine build a URL request job that the app's Python event filters crash on. -->
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-web-links.js"></script>
+<script src="glue.js"></script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+id = "agent_bridge"
+name = "Agent Board bridge"
+version = "1.0.0"
+api = 1
+requires = ["backdrops", "code", "markdown", "text", "image"]
+optional = ["library", "file", "links", "grouping", "webvideo", "navigation", "clipboard"]
+enabled_by_default = false
+category = "AI"
+tags = ["ai", "agent", "claude", "mcp", "assistant", "context"]
+description = "Lets a Claude Code conversation started from pixelRef put files, code, notes, images and links on a board for its project, and see what you select. A local connection only you can use; it never runs code or overwrites files, and changes only what the agent made or what you selected. Off by default."

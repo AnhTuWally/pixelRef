@@ -82,10 +82,18 @@ hiddenimports = (
     + ["OpenEXR", "Imath", "numpy", "PyOpenColorIO"]
     # Online videos import Qt WebEngine (and QtQuick, see webvideo/items.py) when one is first played.
     + ["PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtQuick"]
+    # The Agent panel's terminal (builtins/agent_panel) talks to its web page through QWebChannel.
+    + ["PySide6.QtWebChannel"]
     + stdlib_modules()
 )
 datas = (
     collect_data_files("pixelref", includes=["**/*.toml", "**/*.png", "**/*.ico", "**/*.svg"])
+    # the Agent panel's terminal page (xterm.js, its licences), the agent's instructions and the user
+    # guides: only those files, so no other .js/.css/.html/.md/.txt under pixelref is swept in
+    + collect_data_files("pixelref", includes=["builtins/agent_panel/terminal/**/*",
+                                               "builtins/agent_panel/README.md",
+                                               "builtins/agent_bridge/README.md",
+                                               "builtins/agent_bridge/agent_instructions.txt"])
     + collect_data_files("pip")  # certificates (cacert.pem) and vendored data
     # the Getting Started board (builtins/help looks for it under _internal/examples/scenes)
     + [(str(ROOT / "examples" / "scenes" / "onboard.pxref"), "examples/scenes")]

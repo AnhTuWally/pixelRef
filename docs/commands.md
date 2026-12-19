@@ -180,6 +180,48 @@ the rest also work headless (batch mode, scripts).
 | `wm.workspace(ref: Any)` |  |  | Show a workspace (by number, name or title); numbers that don't exist yet are created. |
 | `wm.workspace_templates()` |  |  | Every workspace template: name and whether it is built in. |
 
+## agent_bridge
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `agent_bridge.add_feedback(target: Any = None, text: str = '')` |  | yes | Create an anchored feedback note linked to the selected card. |
+| `agent_bridge.add_to_library(title: str = '')` |  |  | Promote the open session board into the user's Board Library. |
+| `agent_bridge.clear_ideas(keep: int = 0, session_id: str = '')` |  | yes | Clear old ideas from the Ideas zone (optionally keeping the newest ``keep`` items). |
+| `agent_bridge.context(session_id: str = '')` |  |  | The conversation's context items (the latest conversation by default) and their counts. |
+| `agent_bridge.context_add(nodes: Any = None)` |  | yes | Add the selected items to the agent's context (the agent gets a short summary with your next message). |
+| `agent_bridge.context_aside(nodes: Any = None)` |  | yes | Set the selected items aside: the agent is told not to rely on them any more. |
+| `agent_bridge.context_aside_stale(session_id: str = '')` |  | yes | Set aside every context item the agent hasn't used for a while (one undo step). |
+| `agent_bridge.context_decision(nodes: Any = None)` |  | yes | Mark the selected items as settled decisions (sent to the agent and carried across sessions). |
+| `agent_bridge.context_expand(nodes: Any = None)` |  | yes | Show the selected "Agent read" or "Agent changed" cards in full, as cards of their own in the |
+| `agent_bridge.context_idea(nodes: Any = None)` |  | yes | Park the selected items as ideas (carried across sessions as memory without using prompt tokens). |
+| `agent_bridge.context_related(nodes: Any = None)` |  |  | Select the items on the board that come from the same files as the selected cards. |
+| `agent_bridge.context_remove(nodes: Any = None)` |  | yes | Take the selected items out of the agent's context (neither added nor set aside). |
+| `agent_bridge.context_reread(nodes: Any = None)` |  |  | Ask the agent, with your next message, to read the selected cards' files again. |
+| `agent_bridge.context_rows(nodes: Any = None, expanded: Any = None)` |  | yes | Show every row of the selected "Agent read" / "Agent changed" lists (or of the lists the |
+| `agent_bridge.resolve_feedback(nodes: Any = None)` |  | yes | Mark the selected anchored feedback notes as resolved. |
+| `agent_bridge.save_to_project(path: str = '')` |  |  | Promote the open session board to a project file (so it can be kept or tracked in git). |
+| `agent_bridge.status()` |  |  | Whether the bridge is listening, its socket, and the conversations it knows. |
+| `agent_bridge.suggestion_accept(nodes: Any = None)` |  | yes | Accept the agent's suggestion on the selected items (add them, or set them aside). |
+| `agent_bridge.suggestion_dismiss(nodes: Any = None)` |  | yes | Dismiss the agent's suggestion on the selected items. |
+
+## agent_panel
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `agent_panel.ask_agent(prompt: str = '')` |  |  | Focus the floating canvas prompt bar (or send ``prompt`` directly to the running agent). |
+| `agent_panel.backends()` |  |  | List registered terminal agent backends and whether they are currently selected/installed. |
+| `agent_panel.choose_folder()` |  |  | Choose the project folder the next agent session runs in. |
+| `agent_panel.import_file(target: str)` |  |  | Import a clicked document or supported file into the current pixelRef session. |
+| `agent_panel.new_session()` |  |  | End the agent session and start a fresh one that keeps your "You added" items. |
+| `agent_panel.rebuild()` |  |  | Ask the agent for a recap, then start a fresh session with it. |
+| `agent_panel.resume_section(node: str = '')` |  |  | Resume the conversation of an agent section on the board (ends the running session first). |
+| `agent_panel.session_history(project: str = '', outside: bool = True)` |  |  | The project folder's agent sessions, newest first (default: the Agent panel's folder). |
+| `agent_panel.sessions(project: str = '')` |  |  | Show the project folder's earlier agent sessions, to read back and resume. |
+| `agent_panel.set_agent(backend_id: str, custom_command: str = '')` |  |  | Choose which terminal agent backend the next session uses (claude, antigravity, codex, gemini, custom). |
+| `agent_panel.start()` |  |  | Start the selected agent in the Agent panel (asks for the project folder the first time). |
+| `agent_panel.stop()` |  |  | End the Agent panel's running session. |
+| `agent_panel.toggle()` |  |  | Show or hide the Agent panel; once shown, typing goes to the terminal. |
+
 ## arrange
 
 | Command | Alias | Undo | Description |

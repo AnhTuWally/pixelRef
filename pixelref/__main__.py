@@ -2,7 +2,8 @@
 
 ``python -m pixelref render board.pxref --inputs a.json …`` fills a template board and renders
 it (``--help`` for the options). ``python -m pixelref docs …`` searches the documentation and ``python -m pixelref mcp`` serves it
-to AI agents (Model Context Protocol over stdio). ``python -m pixelref plugin …`` signs and
+to AI agents (Model Context Protocol over stdio); ``python -m pixelref agent-hook <event>`` is the
+Agent Board's Claude Code hook (``agent_hook``). ``python -m pixelref plugin …`` signs and
 checks plugins (for publishers). ``python -m pixelref shell register|unregister|status`` sets up
 Windows to open .pxref files with pixelRef and adds Start menu and desktop shortcuts (the installer uses it).
 
@@ -44,6 +45,10 @@ def main() -> None:
         from .mcp_server import main as mcp_main
 
         raise SystemExit(mcp_main(sys.argv[2:]))
+    if sys.argv[1:2] == ["agent-hook"]:  # Claude Code's hooks for the Agent Board (agent_hook)
+        from .agent_hook import main as hook_main
+
+        raise SystemExit(hook_main(sys.argv[2:]))
     if sys.argv[1:2] == ["shell"]:  # Windows integration: .pxref association and shortcuts (core/winshell)
         from .core.winshell import cli as shell_cli
 
