@@ -501,3 +501,111 @@ def test_antigravity_transcript_populates_usage_cache_and_read_log(monkeypatch):
                    for n in session.scene.iter_nodes()), "update_steps synced into Tasks card at 0 tokens"
     finally:
         session.shutdown()
+
+
+def test_keyed_markdown_updates_in_place_after_user_claims_or_moves_it():
+    folder = project("ledger-keyed-inplace")
+    transcript = Transcript(folder)
+    session, bridge, section = headless(folder, transcript)
+    try:
+        transcript.call("ExitPlanMode", {"plan": "# Plan v1\n\n1. First"})
+        transcript.call("TodoWrite", {"todos": [{"content": "Step 1", "status": "in_progress"}]})
+        hook(bridge, transcript)
+
+        tasks_card = next(n.name for n in session.scene.iter_nodes() if attr(session, n.name, "agent_read_key") == "todos")
+        plan_card = next(n.name for n in session.scene.iter_nodes() if attr(session, n.name, "agent_read_key") == "plan")
+
+        # User claims and moves Tasks outside the section, and duplicates it (copy strips agent_read_key).
+        session.run("set_attr", tasks_card, "agent_item", False)
+        session.run("move_nodes", [tasks_card], None)
+        session.run("set_attr", plan_card, "agent_item", False)
+        copies = session.run("duplicate", [tasks_card])
+        assert len(copies) == 1
+        user_copy = copies[0]
+        assert not attr(session, user_copy, "agent_read_key")
+
+        # Subsequent updates must update the original cards in place, never spawn Tasks_1 / Plan_1.
+        transcript.call("ExitPlanMode", {"plan": "# Plan v2\n\n1. Second"})
+        transcript.call("TodoWrite", {"todos": [{"content": "Step 1", "status": "completed"},
+                                                {"content": "Step 2", "status": "in_progress"}]})
+        hook(bridge, transcript)
+
+        todo_cards = [n.name for n in session.scene.iter_nodes() if attr(session, n.name, "agent_read_key") == "todos"]
+        plan_cards = [n.name for n in session.scene.iter_nodes() if attr(session, n.name, "agent_read_key") == "plan"]
+        assert todo_cards == [tasks_card]
+        assert plan_cards == [plan_card]
+        assert "Step 2" in attr(session, tasks_card, "markdown")
+        assert "Plan v2" in attr(session, plan_card, "markdown")
+        assert "Step 2" not in attr(session, user_copy, "markdown"), "user duplicate is left untouched"
+    finally:
+        session.shutdown()
+
+
+def test_antigravity_compact_transcript_parses_stringified_steps_plan_and_board_mcp(monkeypatch):
+    from pixelref.core.session import Session, MemorySettings
+
+    folder = project("ledger-agy-compact")
+    sid = "agy-compact-01"
+    agy_root = TMP / "agy-compact-root"
+    log_dir = agy_root / "brain" / sid / ".system_generated" / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log_path = log_dir / "transcript.jsonl"
+    entries = [
+        {"type": "USER_INPUT", "content": "<USER_REQUEST>\nFix duplicates\n</USER_REQUEST>",
+         "created_at": "2026-12-20T08:50:00Z"},
+        {
+            "type": "PLANNER_RESPONSE",
+            "step_index": 1,
+            "created_at": "2026-12-20T08:50:05Z",
+            "model": "gemini-4-neon-medium",
+            "input_tokens": 1000,
+            "cache_read_tokens": 900,
+            "output_tokens": 100,
+            "tool_calls": [
+                {"name": "exit_plan_mode", "args": {"plan": '"## My Plan\\n\\nDo X"'}},
+                {"name": "update_steps", "args": {
+                    "steps": '[{"status":"done","title":"Step A"},{"status":"in_progress","title":"Step B"}]',
+                }},
+                {"name": "call_mcp_tool", "args": {
+                    "ServerName": '"pixelref_board"',
+                    "ToolName": '"board_list"',
+                    "Arguments": {},
+                }},
+            ],
+        },
+        {
+            "type": "PLANNER_RESPONSE",
+            "step_index": 2,
+            "created_at": "2026-12-20T08:50:10Z",
+            "model": "gemini-4-neon-medium",
+            "input_tokens": 1100,
+            "cache_read_tokens": 1000,
+            "output_tokens": 50,
+            "tool_calls": [
+                {"name": "update_steps", "args": {
+                    "steps": '[{"status":"done","title":"Step A"},{"status":"done","title":"Step B"}]',
+                }},
+            ],
+        },
+    ]
+    log_path.write_text("\n".join(json.dumps(e) for e in entries) + "\n", encoding="utf-8")
+    monkeypatch.setenv("ANTIGRAVITY_CONFIG_DIR", str(agy_root))
+
+    session = Session(settings=MemorySettings(), make_current=False).start()
+    try:
+        session.run("load_plugin", "agent_bridge")
+        bridge = session.services.get("agent_bridge")
+        bridge.handle("session.begin", {"session_id": sid, "project_dir": str(folder)})
+
+        todo_cards = [n for n in session.scene.iter_nodes() if n.attrs.get("agent_read_key") == "todos"]
+        plan_cards = [n for n in session.scene.iter_nodes() if n.attrs.get("agent_read_key") == "plan"]
+        assert len(todo_cards) == 1
+        assert str(todo_cards[0].attrs.get("markdown") or "").count("- [x]") == 2
+        assert len(plan_cards) == 1
+        assert "## My Plan" in str(plan_cards[0].attrs.get("markdown") or "")
+
+        zones = bridge.context.zones(bridge.sessions[sid]["section"])
+        read_keys = [session.scene.get_node(c).attrs.get("agent_read_key") for c in session.scene.children_of(zones["read"])]
+        assert not any("pixelref-board" in str(k or "") for k in read_keys), "board MCP calls are not logged as external reads"
+    finally:
+        session.shutdown()

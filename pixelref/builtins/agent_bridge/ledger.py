@@ -680,12 +680,27 @@ def _patch_hunks(pairs: list[tuple[str, str]]) -> list[dict[str, Any]]:
     return hunks
 
 
+def _agy_str(value: Any, *, strip: bool = True) -> str:
+    """Decode a string argument that may be JSON-quoted in Antigravity's compact transcript."""
+    raw = str(value or "")
+    text = raw.strip() if strip else raw
+    if len(text) >= 2 and text.startswith('"') and text.endswith('"'):
+        try:
+            decoded = json.loads(text)
+            if isinstance(decoded, str):
+                return decoded.strip() if strip else decoded
+        except json.JSONDecodeError:
+            pass
+        return text.strip('"')
+    return text
+
+
 def _agy_normalize_tool(call: dict[str, Any]) -> tuple[str, dict[str, Any], dict[str, Any]]:
     """Map an Antigravity tool call to (standard_tool_name, tool_input, meta)."""
     name = str(call.get("name") or "").strip()
     args = call.get("args") if isinstance(call.get("args"), dict) else {}
     if name == "read_file":
-        path = str(args.get("Path") or "").strip().strip('"')
+        path = _agy_str(args.get("Path"))
         inp: dict[str, Any] = {"file_path": path}
         start, end = args.get("StartLine"), args.get("EndLine")
         if isinstance(start, int) and start > 0:
@@ -694,25 +709,33 @@ def _agy_normalize_tool(call: dict[str, Any]) -> tuple[str, dict[str, Any], dict
                 inp["limit"] = end - start + 1
         return "Read", inp, {}
     if name == "edit_file":
-        path = str(args.get("Path") or "").strip().strip('"')
+        path = _agy_str(args.get("Path"))
         edits = args.get("Edits") if isinstance(args.get("Edits"), list) else []
         if edits:
-            pairs = [(str(e.get("Target") or ""), str(e.get("Replacement") or ""))
+            pairs = [(_agy_str(e.get("Target"), strip=False), _agy_str(e.get("Replacement"), strip=False))
                      for e in edits if isinstance(e, dict)]
             patch = _patch_hunks(pairs)
             meta = {"filePath": path, "structuredPatch": patch} if patch else {}
             return "MultiEdit", {"file_path": path, "edits": [
                 {"old_string": o, "new_string": n} for o, n in pairs]}, meta
-        old, new = str(args.get("Target") or ""), str(args.get("Replacement") or "")
+        old = _agy_str(args.get("Target"), strip=False)
+        new = _agy_str(args.get("Replacement"), strip=False)
         patch = _patch_hunks([(old, new)]) if (old or new) else []
         meta = {"filePath": path, "structuredPatch": patch} if patch else {}
         return "Edit", {"file_path": path, "old_string": old, "new_string": new}, meta
     if name == "write_file":
-        path = str(args.get("Path") or "").strip().strip('"')
-        content = str(args.get("Content") or "")
+        path = _agy_str(args.get("Path"))
+        content = _agy_str(args.get("Content"), strip=False)
         return "Write", {"file_path": path, "content": content}, {"filePath": path, "type": "create"}
     if name == "update_steps":
-        raw_steps = args.get("steps") if isinstance(args.get("steps"), list) else []
+        raw_steps = args.get("steps")
+        if isinstance(raw_steps, str):
+            try:
+                raw_steps = json.loads(raw_steps)
+            except json.JSONDecodeError:
+                raw_steps = []
+        if not isinstance(raw_steps, list):
+            raw_steps = []
         todos = []
         for s in raw_steps:
             if not isinstance(s, dict):
@@ -721,13 +744,15 @@ def _agy_normalize_tool(call: dict[str, Any]) -> tuple[str, dict[str, Any], dict
             mapped = "completed" if status == "done" else status
             todos.append({"content": str(s.get("title") or ""), "status": mapped})
         return "TodoWrite", {"todos": todos}, {}
+    if name == "exit_plan_mode":
+        return "ExitPlanMode", {"plan": _agy_str(args.get("plan"), strip=False)}, {}
     if name == "run_command":
-        return "Bash", {"command": str(args.get("CommandLine") or "")}, {}
+        return "Bash", {"command": _agy_str(args.get("CommandLine"))}, {}
     if name == "search_web":
-        return "WebSearch", {"query": str(args.get("query") or "")}, {}
+        return "WebSearch", {"query": _agy_str(args.get("query"))}, {}
     if name == "call_mcp_tool":
-        server = str(args.get("ServerName") or "").replace("_", "-")
-        tool = str(args.get("ToolName") or "")
+        server = _agy_str(args.get("ServerName")).replace("_", "-")
+        tool = _agy_str(args.get("ToolName"))
         mcp_args = args.get("Arguments") if isinstance(args.get("Arguments"), dict) else {}
         return (f"mcp__{server}__{tool}" if server and tool else name), mcp_args, {}
     return name, dict(args), {}

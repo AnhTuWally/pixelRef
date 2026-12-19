@@ -382,17 +382,24 @@ class ActivityOps:
 
     def keyed_markdown(self, record: dict[str, Any], key: str, title: str, markdown: str, summary: str,
                        color: str) -> str | None:
-        """The section's one Markdown card for ``key`` (the plan, the tasks): updated in place while
-        it is the agent's; once the user has made it theirs, a new one is made."""
+        """The section's one Markdown card for ``key`` (the plan, the tasks): updated in place even
+        after the user moves or resizes it, while user copies (which strip ``agent_read_key``) stay
+        untouched."""
         section = record["section"]
-        existing = next((n.name for n in self.scene.iter_nodes()
-                         if n.attrs.get("agent_read_key") == key and n.attrs.get("agent_item")
-                         and self.context.section_of(n.name) == section), None)
-        if existing is not None:
+        session_id = str(record.get("session_id") or "")
+        matches = [n for n in self.scene.iter_nodes()
+                   if n.attrs.get("agent_read_key") == key
+                   and (self.context.section_of(n.name) == section
+                        or (session_id and n.attrs.get("agent_session") == session_id))]
+        if matches:
+            matches.sort(key=lambda n: (self.context.section_of(n.name) != section,
+                                        not bool(n.attrs.get("agent_item"))))
+            existing = matches[0].name
             attrs = self.scene.get_node(existing).attrs
-            if attrs.get("markdown") != markdown:
+            if attrs.get("markdown") != markdown or attrs.get("agent_summary") != summary:
                 self.scene.set_attrs(existing, {"markdown": markdown, "agent_summary": summary})
-                self.bridge.layout.after_change([existing, section])
+                changed = [existing, section] if self.context.section_of(existing) == section else [existing]
+                self.bridge.layout.after_change(changed)
             return existing
         created = self.board.add(record, [{"kind": "markdown", "markdown": markdown, "title": title,
                                            "summary": summary, "accent_color": color, "width": 520}])
