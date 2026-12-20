@@ -19,6 +19,7 @@ venv/
 
 # Scratch scenes saved at the repo root (examples/scenes/ stays tracked)
 /*.pxref
+.pixelref/
 
 # Editors / OS
 .vscode/
