@@ -32,6 +32,7 @@ from pixelref.ui.panels import PanelType
 from . import pty_proc
 from .backends import CLAUDE_MISSING, DEFAULT_BACKEND_ID, AgentBackend, get_backend, list_backends
 from .history import SessionHistory, normalize
+from .mascot import MascotAvatar, WelcomeCard
 from .sessions import USAGE_HINT, USAGE_STRONG, SessionFlow, usage_level
 from .terminal_view import TerminalWidget, key_matches, normalize_extensions, resolve_file_target
 
@@ -71,7 +72,6 @@ REBUILD_STYLES = (
 
 # The panel's look: the strip is a soft rounded card, its buttons are pills (Start in mint, Stop in a
 # soft red, Follow lit while on), and the terminal sits in a rounded frame of its own colour.
-STATUS_COLORS = {"running": "#4cc9a6", "idle": "#5c6370"}
 PANEL_STYLE = """
 #agentContextStrip {
     background: #1a1d24; border: 1px solid #262a33; border-radius: 12px;
@@ -98,7 +98,6 @@ PANEL_STYLE = """
 #agentContextStrip QToolButton#agentFollowButton:checked {
     background: rgba(61, 142, 240, 56); border-color: #3d8ef0; color: #e6f0ff;
 }
-#agentStatusDot { font-size: 10px; padding-bottom: 1px; }
 QFrame#agentTerminalFrame {
     background: #14161a; border: 1px solid #262a33; border-radius: 12px;
 }
@@ -1126,8 +1125,8 @@ class AgentPanel(QWidget):
         rows.setSpacing(6)
         top = QHBoxLayout()
         top.setSpacing(6)
-        self.status_dot = QLabel("●", strip)
-        self.status_dot.setObjectName("agentStatusDot")
+        self.mascot = MascotAvatar(28, strip)  # the assistant: the brown poodle from the logo
+        self.mascot.setObjectName("agentMascot")
         self.agent_button = _button("", "", strip, "console")
         self.agent_button.setObjectName("agentBackendButton")
         self.agent_button.setPopupMode(QToolButton.InstantPopup)
@@ -1181,9 +1180,9 @@ class AgentPanel(QWidget):
         self.counts_label.setStyleSheet("color: #8a8f99;")
         self.counts_label.setToolTip("The conversation's context on the board: items you added, files and pages "
                                      "the agent read, items set aside, decisions, and parked ideas")
+        top.addWidget(self.mascot)
         top.addWidget(self.agent_button)
         top.addWidget(self.folder_button)
-        top.addWidget(self.status_dot)
         top.addWidget(self.session_label, 1)
         top.addWidget(self.storage_button)
         self.cache_label = QLabel(strip)
@@ -1276,9 +1275,17 @@ class AgentPanel(QWidget):
             framed.setContentsMargins(6, 6, 4, 6)
             framed.addWidget(self.terminal)
             layout.addWidget(frame, 1)
+            # Before the first session the empty terminal says hello instead (laid over it, so the
+            # terminal keeps its size for the program that will start in it).
+            self.welcome: WelcomeCard | None = WelcomeCard(self.start_or_stop, frame)
+            self._terminal_frame = frame
+            frame.installEventFilter(self)
+            self._has_output = bool(controller.history())
+            controller.output.connect(self._on_agent_output)
             self.message: QLabel | None = None
         else:
             self.terminal = None
+            self.welcome = None
             self.message = QLabel(NOT_AVAILABLE, self)
             self.message.setWordWrap(True)
             self.message.setAlignment(Qt.AlignCenter)
@@ -1378,9 +1385,8 @@ class AgentPanel(QWidget):
         else:
             self.session_label.setText("no session")
             self.session_label.setToolTip("")
-        status = "running" if running else "idle"
-        self.status_dot.setStyleSheet(f"color: {STATUS_COLORS[status]};")
-        self.status_dot.setToolTip("The agent is running" if running else "No agent running")
+        self.mascot.set_running(running)
+        self._sync_welcome()
         self.start_button.setText("Stop" if running else "Start")
         if self.start_button.property("running") != running:
             self.start_button.setProperty("running", running)
@@ -1398,6 +1404,31 @@ class AgentPanel(QWidget):
         self.rebuild_button.setText("Rebuilding…" if rebuilding else "Rebuild")
         self.button_row.updateGeometry()  # labels changed: do they all still fit?
         self.button_row.fit()
+
+    # ---- The assistant -----------------------------------------------------------------------
+
+    def _on_agent_output(self, _data: Any = None) -> None:
+        self.mascot.poke()
+        if not self._has_output:
+            self._has_output = True
+            self._sync_welcome()
+
+    def _sync_welcome(self) -> None:
+        """The hello shows only while nothing has run in this terminal yet."""
+        if getattr(self, "welcome", None) is None:
+            return
+        show = not self.controller.running and not self._has_output
+        self.welcome.start_button.setEnabled(self.start_button.isEnabled())
+        if show:
+            self.welcome.setGeometry(self._terminal_frame.rect().adjusted(1, 1, -1, -1))
+            self.welcome.raise_()
+        self.welcome.setVisible(show)
+
+    def eventFilter(self, watched: Any, event: Any) -> bool:  # noqa: N802
+        if watched is getattr(self, "_terminal_frame", None) and event.type() == QEvent.Resize \
+                and self.welcome is not None:
+            self.welcome.setGeometry(self._terminal_frame.rect().adjusted(1, 1, -1, -1))
+        return super().eventFilter(watched, event)
 
     def _show_usage(self, usage: Any) -> None:
         if usage:

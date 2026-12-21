@@ -966,3 +966,48 @@ def test_follow_and_quota_refresh_and_disabled_buckets(monkeypatch) -> None:
     assert controller._last_quota_turns == 1
     assert controller._quota_turn_timer.isActive()
     controller.shutdown()
+
+
+def test_the_assistant_says_hello_until_the_first_output_and_hops_while_running(monkeypatch) -> None:
+    monkeypatch.setattr(pty_proc, "available", lambda: True)  # the fake view: any system
+    controller = AgentPanelController(MemorySettings())
+    panel = AgentPanel(controller, make_view=FakeView)
+    panel.resize(460, 520)
+    panel.show()
+    APP.processEvents()
+    assert panel.welcome is not None and panel.welcome.isVisible(), "an empty terminal says hello"
+    assert "pixelRef assistant" in panel.welcome.title.text()
+    assert not panel.mascot.running
+    panel.mascot.poke()
+    assert panel.mascot._bob.state() != panel.mascot._bob.State.Running, "resting: no hop"
+    controller.notify("hello from the agent")  # through the controller: kept for later panels
+    assert not panel.welcome.isVisible(), "the first output hides it"
+    panel.mascot.set_running(True)
+    panel.mascot.poke()
+    assert panel.mascot._bob.state() == panel.mascot._bob.State.Running, "it hops while the agent writes"
+    # A panel made later, with output already in the terminal, doesn't say hello again.
+    later = AgentPanel(controller, make_view=FakeView)
+    later.show()
+    APP.processEvents()
+    assert later.welcome is not None and not later.welcome.isVisible()
+    later.disconnect_controller()
+    panel.disconnect_controller()
+
+
+def test_the_buttons_drop_their_labels_together_when_the_panel_is_narrow(monkeypatch) -> None:
+    monkeypatch.setattr(pty_proc, "available", lambda: True)
+    panel = AgentPanel(AgentPanelController(MemorySettings()), make_view=FakeView, show_history=lambda: None)
+    pills = (panel.start_button, panel.new_button, panel.rebuild_button, panel.history_button, panel.follow_button)
+    panel.resize(900, 500)
+    panel.show()
+    APP.processEvents()
+    assert {b.toolButtonStyle() for b in pills} == {Qt.ToolButtonTextBesideIcon}
+    panel.resize(panel.minimumSizeHint().width(), 500)
+    APP.processEvents()
+    assert {b.toolButtonStyle() for b in pills} == {Qt.ToolButtonIconOnly}, "all at once, never some"
+    row = panel.button_row
+    assert row.minimumSizeHint().width() < row.sizeHint().width() - 150, "icons alone take much less room"
+    panel.resize(900, 500)
+    APP.processEvents()
+    assert {b.toolButtonStyle() for b in pills} == {Qt.ToolButtonTextBesideIcon}, "and back with room"
+    panel.disconnect_controller()
