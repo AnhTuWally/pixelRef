@@ -215,8 +215,25 @@ class TutorialRecorder:
         painter.end()
         return image
 
+    def _find_inspector(self) -> Any:
+        from pixelref.builtins.inspector import Inspector
+
+        for insp in self.h.window.findChildren(Inspector):
+            if insp.isVisible() and insp.width() > 4 and insp.height() > 4:
+                return insp
+        return None
+
     def _find_widget(self, target: str) -> Any:
         from PySide6.QtWidgets import QWidget
+
+        if target.startswith("inspector:"):
+            section_key = target.split(":", 1)[1]
+            insp = self._find_inspector()
+            if insp is not None:
+                sec = insp.sections.get(section_key)
+                if sec is not None and sec.isVisible():
+                    return sec
+            return None
 
         alias_map = {
             "start_panel": "startPanel",
@@ -247,7 +264,17 @@ class TutorialRecorder:
         if found is None:
             return None
         top_left = self.h.window.mapFromGlobal(found.mapToGlobal(QPoint(0, 0)))
-        return QRectF(top_left.x(), top_left.y(), found.width(), found.height())
+        rect = QRectF(top_left.x(), top_left.y(), found.width(), found.height())
+        if target.startswith("inspector:"):
+            insp = self._find_inspector()
+            if insp is not None:
+                vp = insp.scroll.viewport()
+                vp_tl = self.h.window.mapFromGlobal(vp.mapToGlobal(QPoint(0, 0)))
+                vp_rect = QRectF(vp_tl.x(), vp_tl.y(), vp.width(), vp.height())
+                clipped = rect.intersected(vp_rect)
+                if not clipped.isEmpty():
+                    return clipped
+        return rect
 
     def _widget_win_center(self, widget: Any) -> tuple[float, float]:
         from PySide6.QtCore import QPoint
@@ -537,6 +564,11 @@ class TutorialRecorder:
             ripple_frames: int = 0,
         ) -> None:
             nonlocal frames_written, spotlight_rect
+            capture_target = (
+                min(total_frames - 1, int(round(beat.screenshot_time * self.fps)))
+                if beat.screenshot_time >= 0.0
+                else int(total_frames * 0.86)
+            )
             for i in range(n_frames):
                 if frames_written >= total_frames:
                     break
@@ -572,7 +604,7 @@ class TutorialRecorder:
                     spotlight_rect=spotlight_rect,
                     spotlight_label=spotlight_label,
                     pulse_point=pulse_arg,
-                    save_screenshot_slot=last_captured_frame if frames_written <= int(total_frames * 0.86) else None,
+                    save_screenshot_slot=last_captured_frame if frames_written <= capture_target else None,
                 )
                 frames_written += 1
 
@@ -836,6 +868,31 @@ class TutorialRecorder:
                         sc = params.get("scene", [0.0, 0.0])
                         pulse_point_scene = (float(sc[0]), float(sc[1]))
                         pulse_point_label = str(params.get("label", ""))
+                elif atype == "inspector_scroll":
+                    from PySide6.QtCore import QPoint
+
+                    insp = self._find_inspector()
+                    if insp is not None:
+                        for key in params.get("collapse", []):
+                            sec = insp.sections.get(str(key))
+                            if sec is not None and hasattr(sec, "set_expanded"):
+                                sec.blockSignals(True)
+                                sec.set_expanded(False)
+                                sec.blockSignals(False)
+                        section_key = params.get("section")
+                        target_sec = insp.section(str(section_key)) if section_key else None
+                        if target_sec is not None and hasattr(target_sec, "set_expanded"):
+                            target_sec.blockSignals(True)
+                            target_sec.set_expanded(True)
+                            target_sec.blockSignals(False)
+                        self.APP.processEvents()
+                        if target_sec is not None and target_sec.isVisible():
+                            insp.scroll.ensureWidgetVisible(target_sec, 0, 12)
+                            y = target_sec.mapTo(insp.box, QPoint(0, 0)).y()
+                            insp.scroll.verticalScrollBar().setValue(max(0, y - 6))
+                        else:
+                            insp.scroll.verticalScrollBar().setValue(0)
+                        self.APP.processEvents()
                 elif atype == "move_cursor":
                     dest = self._resolve_point(params.get("to"), params.get("widget"), params.get("node"))
                     move_cursor_smooth(dest, float(params.get("duration", 0.7)))
@@ -1580,7 +1637,19 @@ class TutorialRecorder:
                 elif atype == "smooth_move":
                     nodes = list(params.get("nodes") or ([params["node"]] if "node" in params else []))
                     if nodes:
-                        dx, dy = [float(v) for v in params.get("delta", [0.0, 0.0])]
+                        onto_node = params.get("onto_node")
+                        if onto_node:
+                            r_src = self.h.session.world_bounds(nodes[0])
+                            r_dst = self.h.session.world_bounds(str(onto_node))
+                            if r_src is not None and r_dst is not None:
+                                src_cx, src_cy = r_src[0] + r_src[2] * 0.5, r_src[1] + r_src[3] * 0.5
+                                dst_cx, dst_cy = r_dst[0] + r_dst[2] * 0.5, r_dst[1] + r_dst[3] * 0.5
+                                ox, oy = [float(v) for v in params.get("offset", [0.0, 0.0])]
+                                dx, dy = (dst_cx + ox) - src_cx, (dst_cy + oy) - src_cy
+                            else:
+                                dx, dy = [float(v) for v in params.get("delta", [0.0, 0.0])]
+                        else:
+                            dx, dy = [float(v) for v in params.get("delta", [0.0, 0.0])]
                         dur_s = float(params.get("duration", 1.2))
                         self.run("select", nodes)
                         self.h.app.canvas.refresh(force=True)

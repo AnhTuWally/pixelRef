@@ -52,6 +52,7 @@ SUPPORTED_ACTIONS = frozenset({
     "hide_panels",
     "highlight_widget",
     "highlight_node",
+    "inspector_scroll",
     "wait",
     "wait_until",
     "ensure_inspector",
@@ -112,6 +113,7 @@ class BeatSpec:
     keycap: str = ""
     keycap_start: float = 0.0
     screenshot: str = ""
+    screenshot_time: float = -1.0
     hero_screenshot: bool = False
     gif: str = ""
     gif_start: float = 0.0
@@ -288,6 +290,7 @@ def load_episode(ep_id_or_slug: str) -> EpisodeSpec:
                 keycap=str(raw.get("keycap", "")).strip(),
                 keycap_start=float(raw.get("keycap_start", 0.0)),
                 screenshot=str(raw.get("screenshot", "")).strip(),
+                screenshot_time=float(raw.get("screenshot_time", -1.0)),
                 hero_screenshot=bool(raw.get("hero_screenshot", False)),
                 gif=str(raw.get("gif", "")).strip(),
                 gif_start=float(raw.get("gif_start", 0.0)),

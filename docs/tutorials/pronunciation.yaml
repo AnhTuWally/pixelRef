@@ -51,6 +51,8 @@ rules:
     replace: 'F 1'
   - pattern: "Ctrl\\+'"
     replace: 'Control Apostrophe'
+  - pattern: "Alt\\+'"
+    replace: 'Alt Apostrophe'
   - pattern: '\bShift\+F\b'
     replace: 'Shift F'
   - pattern: '\bShift\+G\b'
@@ -61,6 +63,8 @@ rules:
     replace: 'Shift L'
   - pattern: '\bCtrl\+Z\b'
     replace: 'Control Zed'
+  - pattern: '\bCtrl\+(Left|Right|Up|Down)\b'
+    replace: 'Control \1'
   - pattern: '\bCtrl\+([A-Z0-9])\b'
     replace: 'Control \1'
   - pattern: '\bAlt\+([A-Z0-9])\b'

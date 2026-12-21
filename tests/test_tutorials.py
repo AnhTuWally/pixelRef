@@ -60,8 +60,10 @@ def test_cosy_bgm_generates_clean_stereo_wav() -> None:
 
 def test_tts_pronunciation_and_dry_run_captions() -> None:
     rules = load_pronunciation()
-    spoken = normalize_for_tts("Press Ctrl+Z in pixelRef, or open a .pxref and .pur file!", rules)
+    spoken = normalize_for_tts("Press Ctrl+Z, Alt+', or Ctrl+Up in pixelRef, or open a .pxref and .pur file!", rules)
     assert "Control Zed" in spoken
+    assert "Alt Apostrophe" in spoken
+    assert "Control Up" in spoken
     assert "Pixel Ref" in spoken
     assert "dot P X ref" in spoken
     assert "dot purr" in spoken

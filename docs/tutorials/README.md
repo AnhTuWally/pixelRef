@@ -14,9 +14,9 @@ Welcome! This series is made for **artists, illustrators, and creatives** — ze
 | Ep | Title | Guide | Practice Board | Status |
 | --- | --- | --- | --- | --- |
 | 01 | **Welcome to pixelRef: Opening, Adding Pictures & Moving Around** | [Read Guide](episodes/ep01-first-board/tutorial.md) | [ep01_start.pxref](boards/ep01_start.pxref) | Ready |
-| 02 | Moving, Resizing, Rotating & Cropping Without Mistakes | — | — | Planned |
-| 03 | Never Get Lost: Right-Click Search, Clean Canvas & Multiple Boards | — | — | Planned |
-| 04 | Tidying a Messy Moodboard in Seconds | — | — | Planned |
+| 02 | **Moving, Resizing, Rotating & Cropping Without Mistakes** | [Read Guide](episodes/ep02-move-resize-crop/tutorial.md) | [ep02_start.pxref](boards/ep02_start.pxref) | Ready |
+| 03 | **Never Get Lost: Right-Click Search, Clean Canvas & Multiple Boards** | [Read Guide](episodes/ep03-never-get-lost/tutorial.md) | [ep03_start.pxref](boards/ep03_start.pxref) | Ready |
+| 04 | **Tidying a Messy Moodboard in Seconds** | [Read Guide](episodes/ep04-tidy-moodboard/tutorial.md) | [ep04_messy.pxref](boards/ep04_messy.pxref) | Ready |
 
 ### Track 2: Mark Up & Organise
 | Ep | Title | Status |
