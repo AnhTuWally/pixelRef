@@ -381,10 +381,25 @@ def activate_agent_bridge_ui(ui: Any) -> None:
     bridge.ui_ops["board.snapshot"] = snapshot
     bridge.sync_geometry = lambda: ui.canvas.flush_pending(handlers=False)
 
+    def report_error(message: str) -> None:
+        """A failed save or a board that couldn't be made: say so on the canvas, where the user is
+        looking, instead of leaving an empty board. A notice stays until dismissed; when another
+        notice is up (the recovery question, or this same one), a toast is shown instead."""
+        ui.log.warning("Agent Board: %s", message)
+        ui.status(f"Agent Board: {message}")
+        view = ui.app.active_view()
+        if view is not None and view.notice_text() is None:
+            ui.notice(f"Agent Board: {message}", [("OK", None)])
+        elif view is not None and view.notice_text() != f"Agent Board: {message}":
+            ui.app.report_error("Agent Board", message)
+
+    bridge.report_error = report_error
+
     def forget_ui() -> None:
         for key in ("board.focus", "board.snapshot"):
             bridge.ui_ops.pop(key, None)
         bridge.sync_geometry = None
+        bridge.report_error = None
 
     ui.track(forget_ui)
 

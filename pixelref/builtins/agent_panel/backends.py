@@ -233,11 +233,16 @@ def discover_antigravity_sessions(folder: str, *, max_scan: int = 200,
     if not folder or not root.is_dir():
         return []
     try:
-        norm = Path(folder).expanduser().resolve().as_posix()
+        resolved = Path(folder).expanduser().resolve()
     except OSError:
-        norm = Path(folder).as_posix()
-    folder_bytes = norm.encode("utf-8")
-    folder_name = Path(norm).name
+        resolved = Path(folder)
+    norm = resolved.as_posix()
+    folder_markers = {norm.encode("utf-8")}
+    if os.sep != "/":
+        native = str(resolved)
+        folder_markers.add(native.encode("utf-8"))
+        folder_markers.add(native.replace("\\", "\\\\").encode("utf-8"))
+    folder_name = resolved.name
     board_markers = (
         (
             f'showing the board \\"Agent \u2013 {folder_name}\\"'.encode("utf-8"),
@@ -270,7 +275,7 @@ def discover_antigravity_sessions(folder: str, *, max_scan: int = 200,
                 head = handle.read(scan_bytes)
         except OSError:
             continue
-        if folder_bytes in head or any(marker in head for marker in board_markers):
+        if any(m in head for m in folder_markers) or any(marker in head for marker in board_markers):
             found.append({
                 "session_id": conv_id,
                 "project_dir": folder,
@@ -372,7 +377,7 @@ def parse_antigravity_quota(raw: str) -> dict[str, Any] | None:
             continue
         buckets: list[dict[str, Any]] = []
         for b in grp.get("buckets") or ():
-            if not isinstance(b, dict) or b.get("remaining_fraction") is None:
+            if not isinstance(b, dict) or b.get("disabled") or b.get("remaining_fraction") is None:
                 continue
             try:
                 rem = max(0.0, min(1.0, float(b["remaining_fraction"])))

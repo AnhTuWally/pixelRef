@@ -4,7 +4,7 @@ version = "0.2.0"
 api = 1
 requires = ["agent_bridge"]
 enabled_by_default = false
-description = "A docked Agent panel running your terminal coding agent (Claude Code, Antigravity, Codex, Gemini CLI, or a custom command) in a terminal inside pixelRef, in the project folder you choose. Your login, settings, skills and permissions are the ones you use in your own terminal. Linux only for now. Off by default."
+description = "A docked Agent panel running your terminal coding agent (Claude Code, Antigravity, Codex, Gemini CLI, or a custom command) in a terminal inside pixelRef, in the project folder you choose. Your login, settings, skills and permissions are the ones you use in your own terminal. Linux and Windows 10+. Off by default."
 category = "AI"
 tags = ["agent", "claude", "antigravity", "codex", "gemini", "terminal", "ai", "assistant"]
 

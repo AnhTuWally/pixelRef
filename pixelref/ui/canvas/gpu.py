@@ -12,6 +12,10 @@ back unreliably (stray pixels on some drivers): use ``CanvasView.render_frame``
 
 ``PIXELREF_GL``: "1" always use OpenGL, "0" never, unset: when a hardware
 driver is found.
+
+With the OpenGL canvas, Qt Quick (and so Qt WebEngine) is told to draw with OpenGL too
+(``QSG_RHI_BACKEND``, see ``match_qt_quick``): otherwise adding a web view to a window blacks out
+its canvas.
 """
 
 from __future__ import annotations
@@ -66,7 +70,19 @@ def gl_available() -> bool:
     software = any(name in renderer.lower() for name in SOFTWARE_RENDERERS)
     _available = mode == "1" or not software
     logger.info("Canvas rendering: %s (%s)", "OpenGL" if _available else "software", renderer or "no renderer")
+    if _available:
+        match_qt_quick()
     return _available
+
+
+def match_qt_quick() -> None:
+    """Make Qt Quick (inside every QWebEngineView: the Agent panel's terminal, online videos) draw
+    with OpenGL too. A window holding the canvas's QOpenGLWidget composites with OpenGL; Qt Quick's
+    default elsewhere (Direct3D 11 on Windows, Metal on macOS) doesn't match, its QQuickWidget gets
+    no QRhi, and the canvas in that window turns black for good (resizing doesn't help). Read when
+    Qt Quick first renders, so setting it here, before any web view exists, is in time.
+    ``QSG_RHI_BACKEND`` set by the user wins."""
+    os.environ.setdefault("QSG_RHI_BACKEND", "opengl")
 
 
 def refresh_after_native_change(window: QWidget) -> None:

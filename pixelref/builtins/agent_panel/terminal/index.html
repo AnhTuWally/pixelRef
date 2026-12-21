@@ -7,7 +7,15 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg, #14161a); }
   #terminal { position: absolute; inset: 4px 2px 2px 6px; }
-  .xterm-viewport { scrollbar-width: thin; }
+  /* xterm 6 draws its own scrollbar, shown only while scrolling or hovering and then faded out:
+     keep it on screen whenever there is scrollback to reach (glue.js sets has-scrollback). */
+  body.has-scrollback .xterm .xterm-scrollable-element > .scrollbar.vertical {
+    opacity: 1; pointer-events: auto; transition: none;
+  }
+  /* A slim rounded slider, centred in the (wider, easier to hit) scrollbar. */
+  .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
+    left: 4px !important; width: 6px !important; border-radius: 3px;
+  }
 </style>
 </head>
 <body>

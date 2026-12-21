@@ -1491,14 +1491,17 @@ def activate_ui(ui: Any) -> None:
     ui.on("document.replaced", lambda e: watcher.sync() if e.payload.get("reason") == "new" else None)
     watcher.sync()
 
-    def save_to(path: str) -> bool:
-        """Save the scene to ``path``."""
+    def save_to(path: str, interactive: bool = True) -> bool:
+        """Save the scene to ``path``. With ``interactive`` off (a plugin saving on its own, such
+        as the Agent Board), a failed save raises instead of showing a modal box nobody may see."""
         ui.canvas.flush_pending()
         if not watcher.confirm_save(path):
             return False
         try:
             saved = session.run("save_scene", str(path))
         except Exception as exc:  # noqa: BLE001
+            if not interactive:
+                raise
             QMessageBox.critical(app.main_window(), "Save failed", str(exc))
             return False
         add_recent(Path(saved))

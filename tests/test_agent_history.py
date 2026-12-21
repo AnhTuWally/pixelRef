@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 from harness import APP, TMP  # noqa: F401  (APP: the Qt application the dialog needs)
 
@@ -105,7 +106,7 @@ def test_sessions_window_resumes_shows_and_forgets():
         page = dialog.view.toPlainText()
         assert "Recap <b>text</b>" in page and "Done: 13 cards." in page and "Read: /work/app.py" in page
         assert dialog.show_button.isEnabled() and dialog.show_section() and shown == ["aaa"]
-        assert dialog.resume() and resumed == [("aaa", str(folder))]
+        assert dialog.resume() and [(s, Path(p)) for s, p in resumed] == [("aaa", Path(folder))]
         assert dialog.forget() and dialog.list.count() == 1
     finally:
         dialog.deleteLater()

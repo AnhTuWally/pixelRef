@@ -120,20 +120,21 @@ def cards(session, bridge, section, state):  # noqa: ANN001, ANN201
 def test_bash_reads_files_ranges_and_searches():
     folder = project("ledger-bash")
     cwd = str(folder)
-    assert bash_reads("cat a.py notes.md", cwd) == [("Read", {"file_path": f"{cwd}/a.py"}),
-                                                     ("Read", {"file_path": f"{cwd}/notes.md"})]
+    pcwd = folder.as_posix()
+    assert bash_reads("cat a.py notes.md", cwd) == [("Read", {"file_path": f"{pcwd}/a.py"}),
+                                                     ("Read", {"file_path": f"{pcwd}/notes.md"})]
     assert bash_reads("sed -n '2,3p;10,12p' a.py", cwd) == [
-        ("Read", {"file_path": f"{cwd}/a.py", "offset": 2, "limit": 2}),
-        ("Read", {"file_path": f"{cwd}/a.py", "offset": 10, "limit": 3})]
-    assert bash_reads("head -n 20 a.py | grep def", cwd) == [("Read", {"file_path": f"{cwd}/a.py", "offset": 1,
+        ("Read", {"file_path": f"{pcwd}/a.py", "offset": 2, "limit": 2}),
+        ("Read", {"file_path": f"{pcwd}/a.py", "offset": 10, "limit": 3})]
+    assert bash_reads("head -n 20 a.py | grep def", cwd) == [("Read", {"file_path": f"{pcwd}/a.py", "offset": 1,
                                                                        "limit": 20})], "grep on a pipe isn't a search"
-    assert bash_reads("tail -5 notes.md", cwd) == [("Read", {"file_path": f"{cwd}/notes.md", "tail": 5})]
-    assert bash_reads("grep -n 'def f' a.py", cwd) == [("Grep", {"pattern": "def f", "path": f"{cwd}/a.py"})]
-    assert bash_reads("rg -e TODO", cwd) == [("Grep", {"pattern": "TODO", "path": cwd})]
-    assert bash_reads(f"cd {TMP} && cat {folder.name}/a.py", "/nowhere") == [("Read", {"file_path": f"{cwd}/a.py"})]
+    assert bash_reads("tail -5 notes.md", cwd) == [("Read", {"file_path": f"{pcwd}/notes.md", "tail": 5})]
+    assert bash_reads("grep -n 'def f' a.py", cwd) == [("Grep", {"pattern": "def f", "path": f"{pcwd}/a.py"})]
+    assert bash_reads("rg -e TODO", cwd) == [("Grep", {"pattern": "TODO", "path": pcwd})]
+    assert bash_reads(f"cd {TMP.as_posix()} && cat {folder.name}/a.py", "/nowhere") == [("Read", {"file_path": f"{pcwd}/a.py"})]
     assert bash_reads("cat missing.py; ls; git status", cwd) == [], "files that aren't there and non-reads"
     assert bash_reads("python - <<'EOF'\nprint(open('a.py').read()); cat notes.md\nEOF\ncat a.py", cwd) == [
-        ("Read", {"file_path": f"{cwd}/a.py"})], "a here-document's body isn't a command"
+        ("Read", {"file_path": f"{pcwd}/a.py"})], "a here-document's body isn't a command"
     assert agent_ledger.category("Bash", {"command": "cat x.py"}) == "read"
     assert agent_ledger.category("Bash", {"command": "make test"}) == "tools"
     assert agent_ledger.category("mcp__pixelref-board__context_get") == "added"

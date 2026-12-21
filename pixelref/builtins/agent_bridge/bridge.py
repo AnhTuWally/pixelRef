@@ -13,6 +13,7 @@ and its tidy hook, so drags, nudges and edits are all seen, and undo / redo are 
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections import OrderedDict
@@ -30,6 +31,8 @@ from .board import (STYLE_UPDATE_KEYS, BoardError, BoardOps, as_list, brief_text
 from .context import RECAP_LIMIT, STATES, ContextOps
 from .layout import LayoutOps
 from .ledger import CATEGORY_LABELS, Ledger, infer_context_window
+
+logger = logging.getLogger("pixelref.plugin.agent_bridge")
 
 STATUS_EVENT = "agent.status"     # payload: the session's latest status (context_window, model, cost)
 SESSION_EVENT = "agent.session"   # payload: {"event": "begin"|"end", "session": {...}}
@@ -77,6 +80,7 @@ class Bridge:
         self.ledgers: dict[str, Ledger] = {}  # session id -> its transcript, read so far
         self.last_ended: dict[str, str] = {}  # project folder -> the conversation that ended last there
         self.sync_geometry: Callable[[], None] | None = None  # the canvas builds pending items (ui.py)
+        self.report_error: Callable[[str], None] | None = None  # shows a problem on the board (ui.py)
         self.requests: OrderedDict[str, dict[str, Any]] = OrderedDict()  # request id -> outcome
         self.sessions: dict[str, dict[str, Any]] = {}  # session id -> record
         self.current: str | None = None                # the last session that began
@@ -189,6 +193,12 @@ class Bridge:
                     self.board.auto_save_if_session_board()
             if self.tracker is not None:
                 self.tracker.sync()
+
+    def report(self, message: str) -> None:
+        """Tell the user about a problem they'd otherwise not see (the agent only gets an error back).
+        No-op headless."""
+        if self.report_error is not None:
+            self.report_error(message)
 
     def user_selection(self) -> list[str]:
         """What the user has selected (while an op runs: what they had selected when it started)."""
@@ -833,7 +843,7 @@ class Bridge:
         session_id = str(args.get("session_id") or "")
         window = args.get("context_window") if isinstance(args.get("context_window"), dict) else {}
         status = {"session_id": session_id, "context_window": window, "model": args.get("model"),
-                  "cost": args.get("cost"), "time": time.time()}
+                  "cost": args.get("cost"), "time": time.time(), "from_statusline": True}
         self.status[session_id] = status
         if session_id in self.sessions:
             self.sync_ledger(session_id, args.get("transcript_path"), emit=False)
@@ -869,7 +879,10 @@ class Bridge:
             record["section"] = self.board.find_section(session_id) or record.get("section")
             if record.get("section") and self.session.scene.has(record["section"]):
                 batch, record["pending_events"] = list(pending), []
-                shown = self.logged_step(lambda: self.activity.apply(record, batch)) or {}
+                try:
+                    shown = self.logged_step(lambda: self.activity.apply(record, batch)) or {}
+                except Exception:  # noqa: BLE001  (never let a board-card error silence status updates)
+                    logger.exception("applying transcript events for %s failed", session_id)
         if emit and (events or (ledger.total(), ledger.total_output_tokens) != prev_sig):
             self.emit_status(session_id)
         return {"events": len(events), **shown}
@@ -919,14 +932,16 @@ class Bridge:
             status["ledger"] = info
             ledger = self.ledgers.get(session_id)
             window = dict(status.get("context_window") or {})
-            if ledger is not None and not window.get("context_window_size"):
+            from_statusline = bool(status.get("from_statusline")) or window.get("used_percentage") is not None
+            if ledger is not None and (not from_statusline or not window.get("context_window_size")):
                 window["context_window_size"] = infer_context_window(ledger.model)
                 window["total_input_tokens"] = ledger.total()
                 if ledger.total_output_tokens:
                     window["total_output_tokens"] = ledger.total_output_tokens
                 status["context_window"] = window
-            if ledger is not None and ledger.model and not status.get("model"):
+            if ledger is not None and ledger.model and (not from_statusline or not status.get("model")):
                 status["model"] = ledger.model
+        status["time"] = time.time()
         self.status[session_id] = status
         self.session.events.emit(STATUS_EVENT, dict(status))
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 
 from harness import APP, TMP, make
@@ -49,7 +50,8 @@ def test_protocol_round_trip_needs_the_token():
     listener = Listener(lambda op, args: seen.append((op, args)) or {"echo": args}, socket=socket)
     assert listener.start()
     try:
-        assert oct(os.stat(protocol.token_path(socket)).st_mode & 0o777) == "0o600"
+        if sys.platform != "win32":
+            assert oct(os.stat(protocol.token_path(socket)).st_mode & 0o777) == "0o600"
         reply = in_thread(lambda: protocol.request("ping", {"x": 1}, socket=socket))
         assert reply == {"ok": True, "result": {"echo": {"x": 1}}} and seen == [("ping", {"x": 1})]
         good = listener.token
@@ -59,7 +61,9 @@ def test_protocol_round_trip_needs_the_token():
         listener.token = good
     finally:
         listener.close()
-    assert not os.path.exists(socket) and not os.path.exists(protocol.token_path(socket))
+    assert not os.path.exists(protocol.token_path(socket))
+    if sys.platform != "win32":
+        assert not os.path.exists(socket)
     try:
         protocol.request("ping", socket=socket, timeout=0.3)
     except protocol.BridgeUnavailable:
@@ -74,7 +78,9 @@ def test_board_ops_place_badge_and_keep_the_selection():
     try:
         h.session.plugins.set_enabled("agent_bridge", True)
         bridge = h.service("agent_bridge")
-        assert bridge.listener is not None and os.path.exists(os.environ["PIXELREF_AGENT_SOCKET"])
+        assert bridge.listener is not None
+        if sys.platform != "win32":
+            assert os.path.exists(os.environ["PIXELREF_AGENT_SOCKET"])
         # Through the socket, like the hooks and the MCP server.
         begun = in_thread(lambda: protocol.call("session.begin", {"session_id": "s1", "project_dir": str(folder),
                                                                    "name": "First chat"}, timeout=10))
@@ -149,8 +155,41 @@ def test_board_ops_place_badge_and_keep_the_selection():
         assert bridge.handle("ping", {})["current"] == "s1"
 
         h.session.plugins.set_enabled("agent_bridge", False)
-        assert not os.path.exists(os.environ["PIXELREF_AGENT_SOCKET"]), "switched off: the socket is gone"
+        if sys.platform != "win32":
+            assert not os.path.exists(os.environ["PIXELREF_AGENT_SOCKET"]), "switched off: the socket is gone"
         assert not os.path.exists(protocol.token_path()), "and its token"
+    finally:
+        h.session.settings.remove("plugins/enabled")
+        h.session.settings.remove("plugins/disabled")
+        h.close()
+
+
+def test_a_full_disk_is_named_and_shown_on_the_board(monkeypatch):
+    """The session board can't be saved: the agent hears why (not just "couldn't be saved"), no
+    modal box blocks the app, and the canvas says so instead of showing an empty board."""
+    import errno
+
+    folder = project("diskfull")
+    h = make()
+    try:
+        h.session.plugins.set_enabled("agent_bridge", True)
+        bridge = h.service("agent_bridge")
+
+        def full(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+        monkeypatch.setattr(h.session, "save_file", full)
+        monkeypatch.setattr("pixelref.builtins.file.QMessageBox.critical",
+                            lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("modal box")))
+        try:
+            bridge.handle("session.begin", {"session_id": "full1", "project_dir": str(folder)})
+        except Exception as exc:  # noqa: BLE001
+            assert "the disk is full" in str(exc), str(exc)
+        else:
+            raise AssertionError("the save failed: session.begin must say so")
+        view = h.app.active_view()
+        assert view.notice_text() and "the disk is full" in view.notice_text()
+        view.clear_notice()
     finally:
         h.session.settings.remove("plugins/enabled")
         h.session.settings.remove("plugins/disabled")
@@ -224,6 +263,10 @@ def test_launch_command_attaches_the_board_for_one_session():
     start = settings["hooks"]["SessionStart"][0]["hooks"][0]["command"]
     assert "agent-hook session-start --socket" in start and protocol.socket_path() in start
     assert "agent-hook statusline" in settings["statusLine"]["command"]
+    if sys.platform == "win32":  # run by Git Bash: an unquoted backslash would be eaten
+        program = start.split(" ")[0].strip('"')
+        assert "\\" not in program and program.endswith(".exe"), start
+        assert not start.startswith("set "), "cmd-only env prefix: bash ignores it"
     server = json.loads(argv[argv.index("--mcp-config") + 1])["mcpServers"][launch.MCP_SERVER_NAME]
     args = server["args"]
     assert "mcp" in args and args[args.index("--agent-socket") + 1] == protocol.socket_path()
@@ -237,3 +280,145 @@ def test_launch_command_attaches_the_board_for_one_session():
                                    initial_prompt="--hello")
     assert "--fork-session" in forked and forked[forked.index("--session-id") + 1] == "2222"
     assert forked[-2:] == ["--", "--hello"]
+
+
+def test_listener_rapid_requests_no_disconnect_race():
+    """Rapid sequential and concurrent requests over the local bridge never drop with WinError 233."""
+    import concurrent.futures
+    import threading
+    import uuid
+    from PySide6.QtCore import QCoreApplication
+    from pixelref.builtins.agent_bridge.listener import Listener
+
+    sock = f"pixelRef-test-{uuid.uuid4().hex[:10]}-agent" if sys.platform == "win32" else str(
+        tmp_dir() / f"{uuid.uuid4().hex[:8]}.sock")
+    listener = Listener(lambda op, args: {"op": op, "n": args.get("n")}, socket=sock)
+    assert listener.start()
+    try:
+        done = threading.Event()
+        errors: list[BaseException] = []
+        results: list[dict] = []
+
+        def run_client() -> None:
+            try:
+                for i in range(50):
+                    results.append(protocol.request("ping", {"n": i}, socket=sock, timeout=3.0))
+                with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                    futs = [pool.submit(protocol.request, "ping", {"n": 100 + i}, sock, 3.0) for i in range(16)]
+                    for f in futs:
+                        results.append(f.result())
+            except BaseException as exc:  # noqa: BLE001
+                errors.append(exc)
+            finally:
+                done.set()
+
+        thread = threading.Thread(target=run_client, daemon=True)
+        thread.start()
+        while not done.is_set():
+            QCoreApplication.processEvents()
+            done.wait(0.005)
+        thread.join(timeout=5.0)
+        assert not errors, f"bridge requests failed: {errors[0]!r}"
+        assert len(results) == 66
+        assert all(r.get("ok") is True for r in results)
+    finally:
+        listener.close()
+        QCoreApplication.processEvents()
+
+
+def test_emit_status_updates_tokens_and_model_across_turns():
+    """Transcript-driven sessions refresh tokens, model, and window size on every turn & model switch."""
+    from pixelref.core.session import Session
+    from pixelref.core.settings import MemorySettings
+
+    folder = project("status_turns")
+    transcript = folder / "transcript.jsonl"
+    session = Session(settings=MemorySettings(), make_current=False).start()
+    try:
+        session.run("load_plugin", "agent_bridge")
+        bridge = session.services.get("agent_bridge")
+        emitted: list[dict] = []
+        session.events.on("agent.status", lambda e: emitted.append(e.payload))
+        bridge.handle("session.begin", {"session_id": "agy1", "project_dir": str(folder),
+                                        "transcript_path": str(transcript)})
+
+        # Turn 1: Gemini (1M context window)
+        transcript.write_text(json.dumps({
+            "type": "PLANNER_RESPONSE",
+            "model": "gemini-3.5-pro",
+            "input_tokens": 10_000,
+            "output_tokens": 500,
+            "response": "hello",
+        }) + "\n", encoding="utf-8")
+        bridge.sync_ledger("agy1", str(transcript))
+        assert emitted
+        s1 = emitted[-1]
+        assert s1["model"] == "gemini-3.5-pro"
+        assert s1["context_window"]["context_window_size"] == 1_000_000
+        assert s1["context_window"]["total_input_tokens"] == 10_000
+        assert s1["context_window"]["total_output_tokens"] == 500
+
+        # Turn 2: switch to Claude (200k context window) with higher tokens
+        with transcript.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "type": "PLANNER_RESPONSE",
+                "model": "claude-sonnet-4-6",
+                "input_tokens": 25_000,
+                "output_tokens": 1_200,
+                "response": "switched",
+            }) + "\n")
+        bridge.sync_ledger("agy1")
+        s2 = emitted[-1]
+        assert s2["model"] == "claude-sonnet-4-6"
+        assert s2["context_window"]["context_window_size"] == 200_000
+        assert s2["context_window"]["total_input_tokens"] == 25_000
+        assert s2["context_window"]["total_output_tokens"] == 1_700
+    finally:
+        session.shutdown()
+
+
+def test_sync_ledger_emits_status_and_cleans_up_on_make_card_error(monkeypatch):
+    """A failure inside make_card leaves no orphaned Note at root and still emits agent.status."""
+    from pixelref.core.session import Session
+    from pixelref.core.settings import MemorySettings
+
+    folder = project("make_card_err")
+    target_file = folder / "sample.py"
+    target_file.write_text("x = 1\n", encoding="utf-8")
+    transcript = folder / "transcript.jsonl"
+    session = Session(settings=MemorySettings(), make_current=False).start()
+    try:
+        session.run("load_plugin", "agent_bridge")
+        bridge = session.services.get("agent_bridge")
+        emitted: list[dict] = []
+        session.events.on("agent.status", lambda e: emitted.append(e.payload))
+        bridge.handle("session.begin", {"session_id": "err1", "project_dir": str(folder),
+                                        "transcript_path": str(transcript)})
+
+        orig_run = bridge.context.run
+
+        def flaky_run(command: str, *args, **kwargs):
+            if command == "rename":
+                raise RuntimeError("simulated rename failure")
+            return orig_run(command, *args, **kwargs)
+
+        monkeypatch.setattr(bridge.context, "run", flaky_run)
+        transcript.write_text(json.dumps({
+            "type": "assistant",
+            "message": {
+                "model": "gemini-3.5-pro",
+                "usage": {"input_tokens": 12_000, "output_tokens": 400},
+                "content": [{"type": "tool_use", "id": "t1", "name": "Read",
+                             "input": {"file_path": str(target_file)}}],
+            },
+        }) + "\n", encoding="utf-8")
+
+        bridge.sync_ledger("err1", str(transcript))
+        # Status was still emitted despite the card failure.
+        assert emitted and emitted[-1]["context_window"]["total_input_tokens"] == 12_000
+        # No orphaned Note left at scene root.
+        orphans = [n.name for n in session.scene.iter_nodes()
+                   if n.parent is None and n.node_type == "annotation_text"]
+        assert orphans == []
+    finally:
+        session.shutdown()

@@ -631,6 +631,10 @@ def make_web_view(parent: QWidget) -> Any:
     from PySide6.QtWebEngineCore import QWebEngineSettings
     from PySide6.QtWebEngineWidgets import QWebEngineView
 
+    from pixelref.ui.canvas import gpu
+
+    gpu.gl_available()  # decided before Qt Quick first draws: with the GL canvas, Quick uses OpenGL too
+
     class PlayerView(QWebEngineView):
         def __init__(self, parent_widget: QWidget) -> None:
             # The default profile keeps nothing on disk in Qt 6 (off the record): no cookies or

@@ -16,6 +16,7 @@ tested without the app; :class:`~.bridge.Bridge` wraps each change in one undo s
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import os
@@ -119,6 +120,16 @@ def is_session_board_path(path: str | Path | None) -> bool:
         return target == root or root in target.parents
     except OSError:
         return False
+
+
+def save_failure(path: str, exc: BaseException) -> str:
+    """Why a board couldn't be saved, in words the user and the agent can act on."""
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return (f"The session board couldn't be saved to {path}: the disk is full. "
+                "Free some space on that drive and try again.")
+    if isinstance(exc, PermissionError):
+        return f"The session board couldn't be saved to {path}: pixelRef isn't allowed to write there ({exc})"
+    return f"The session board couldn't be saved to {path}: {exc or type(exc).__name__}"
 
 
 def _free_board_file(folder: Path, title: str) -> Path:
@@ -226,16 +237,31 @@ class BoardOps:
         current = self.session.scene_path
         return current is not None and Path(current).resolve() == Path(board["path"]).resolve()
 
+    def save_board(self, path: str | Path) -> None:
+        """Save the open board to ``path`` without a modal box. A failure raises a BoardError naming
+        the real cause (a full disk, no permission…) and is shown on the board (Bridge.report_error)."""
+        target = Path(path).as_posix()
+        in_app = self.has_command("file.save_to")
+        try:
+            saved = self.run("file.save_to", target, interactive=False) if in_app else self.run("save_scene", target)
+        except Exception as exc:  # noqa: BLE001
+            message = save_failure(target, exc)
+            self.bridge.report(message)
+            raise BoardError(message) from exc
+        if not saved:  # the user chose not to overwrite a file changed on disk
+            raise BoardError(f"The session board wasn't saved to {target} (the user cancelled)")
+
     def auto_save_if_session_board(self) -> None:
         """Silently save the currently open board if it is a private session board with unsaved edits,
-        so switching sessions doesn't nag the user with a Save dialog."""
+        so switching sessions doesn't nag the user with a Save dialog. A failure is shown on the board,
+        not raised: the edit it follows was made."""
         current = self.session.scene_path
         if not (current and self.session.unsaved and is_session_board_path(current)):
             return
-        if self.has_command("file.save"):
-            self.run("file.save")
-        else:
-            self.run("save_scene", current)
+        try:
+            self.save_board(current)
+        except BoardError:
+            pass
 
     def _stamp_board_meta(self, project: str, session_id: str) -> None:
         if not session_id:
@@ -265,7 +291,9 @@ class BoardOps:
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                raise BoardError(f"The session board can't be made in {path.parent.as_posix()}: {exc}") from exc
+                message = f"The session board can't be made in {path.parent.as_posix()}: {exc}"
+                self.bridge.report(message)
+                raise BoardError(message) from exc
             self.new_file(path, plugin_data={"session_id": sid, "project_dir": project})
             board = {"kind": "file", "path": path.as_posix(), "promoted": False}
         self._stamp_board_meta(project, sid)
@@ -284,10 +312,7 @@ class BoardOps:
             raise BoardError(f"Can't create folder {target.parent.as_posix()}: {exc}") from exc
         if sid:
             self._stamp_board_meta(project, sid)
-        in_app = self.has_command("file.save_to")
-        saved = self.run("file.save_to" if in_app else "save_scene", target.as_posix())
-        if not saved:
-            raise BoardError(f"The session board couldn't be saved to {target.as_posix()}")
+        self.save_board(target)
         board = {"kind": "file", "path": target.resolve().as_posix(), "promoted": not is_session_board_path(target)}
         if sid:
             self.remember_session_board(sid, board)
@@ -311,10 +336,7 @@ class BoardOps:
         dest = _free_board_file(folder, label)
         if sid:
             self._stamp_board_meta(project, sid)
-        in_app = self.has_command("file.save_to")
-        saved = self.run("file.save_to" if in_app else "save_scene", dest.as_posix())
-        if not saved:
-            raise BoardError(f"The session board couldn't be saved to {dest.as_posix()}")
+        self.save_board(dest)
         entry = self.run("library.add", dest.as_posix())
         if not entry or not entry.get("id"):
             raise BoardError("The session board couldn't be added to the Board Library")
@@ -339,9 +361,7 @@ class BoardOps:
             raise BoardError("The session board wasn't made (the user kept the current board open)")
         if plugin_data:
             self.scene.set_plugin_data(PLUGIN_DATA_KEY, plugin_data)
-        saved = self.run("file.save_to" if in_app else "save_scene", path.as_posix())
-        if not saved:
-            raise BoardError(f"The session board couldn't be saved to {path.as_posix()}")
+        self.save_board(path)
 
     # ---- Sections ------------------------------------------------------------------------------
 

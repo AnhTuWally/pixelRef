@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import socket
+import sys
 import tempfile
 import threading
 from pathlib import Path
@@ -24,12 +25,93 @@ class FakeBridge:
         self.path = str(folder / "fake.sock")
         self.replies = replies
         self.requests: list[tuple[str, dict]] = []
+        self._closed = False
         Path(protocol.token_path(self.path)).write_text("secret", encoding="utf-8")
-        self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.server.bind(self.path)
-        self.server.listen(8)
-        self.thread = threading.Thread(target=self.serve, daemon=True)
+        if sys.platform == "win32":
+            self.server = None
+            self.thread = threading.Thread(target=self._serve_pipe, daemon=True)
+        else:
+            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.server.bind(self.path)
+            self.server.listen(8)
+            self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
+
+    def _reply_bytes(self, data: bytes) -> bytes:
+        message = json.loads(data)
+        assert message["token"] == "secret"
+        self.requests.append((message["op"], message["args"]))
+        answer = self.replies.get(message["op"], {})
+        if isinstance(answer, Exception):
+            reply = {"ok": False, "error": str(answer)}
+        else:
+            reply = {"ok": True, "result": answer(message["args"]) if callable(answer) else answer}
+        return (json.dumps(reply) + "\n").encode()
+
+    def _serve_pipe(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        PIPE_ACCESS_DUPLEX = 3
+        PIPE_TYPE_BYTE = 0
+        PIPE_WAIT = 0
+        INVALID_HANDLE_VALUE = wintypes.HANDLE(-1).value
+        ERROR_PIPE_CONNECTED = 535
+
+        k32.CreateNamedPipeW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+            wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+        ]
+        k32.CreateNamedPipeW.restype = wintypes.HANDLE
+        k32.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
+        k32.ConnectNamedPipe.restype = wintypes.BOOL
+        k32.ReadFile.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+        ]
+        k32.ReadFile.restype = wintypes.BOOL
+        k32.WriteFile.argtypes = [
+            wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD), ctypes.c_void_p,
+        ]
+        k32.WriteFile.restype = wintypes.BOOL
+        k32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+        k32.DisconnectNamedPipe.argtypes = [wintypes.HANDLE]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        pipe_name = protocol.pipe_path(self.path)
+        buf = ctypes.create_string_buffer(65536)
+        n = wintypes.DWORD(0)
+        while not self._closed:
+            h = k32.CreateNamedPipeW(
+                pipe_name, PIPE_ACCESS_DUPLEX, PIPE_TYPE_BYTE | PIPE_WAIT,
+                8, 65536, 65536, 0, None,
+            )
+            if h == INVALID_HANDLE_VALUE:
+                return
+            connected = k32.ConnectNamedPipe(h, None) or ctypes.get_last_error() == ERROR_PIPE_CONNECTED
+            if self._closed or not connected:
+                k32.CloseHandle(h)
+                if self._closed:
+                    return
+                continue
+            try:
+                data = bytearray()
+                while not data.endswith(b"\n"):
+                    if not k32.ReadFile(h, buf, 65536, ctypes.byref(n), None) or n.value == 0:
+                        break
+                    data.extend(buf.raw[:n.value])
+                if not data:
+                    continue
+                payload = self._reply_bytes(bytes(data))
+                if not self._closed:
+                    written = wintypes.DWORD(0)
+                    k32.WriteFile(h, payload, len(payload), ctypes.byref(written), None)
+                    k32.FlushFileBuffers(h)
+            finally:
+                k32.DisconnectNamedPipe(h)
+                k32.CloseHandle(h)
 
     def serve(self) -> None:
         while True:
@@ -44,21 +126,23 @@ class FakeBridge:
                     if not chunk:
                         break
                     data += chunk
-                message = json.loads(data)
-                assert message["token"] == "secret"
-                self.requests.append((message["op"], message["args"]))
-                answer = self.replies.get(message["op"], {})
-                if isinstance(answer, Exception):
-                    reply = {"ok": False, "error": str(answer)}
-                else:
-                    reply = {"ok": True, "result": answer(message["args"]) if callable(answer) else answer}
+                payload = self._reply_bytes(data)
                 try:
-                    conn.sendall((json.dumps(reply) + "\n").encode())
+                    conn.sendall(payload)
                 except OSError:  # the client gave up waiting (a timeout test)
                     pass
 
     def close(self) -> None:
-        self.server.close()
+        self._closed = True
+        if self.server is not None:
+            self.server.close()
+        elif sys.platform == "win32":
+            # Wake up ConnectNamedPipe if it is blocked waiting for a client.
+            try:
+                with open(protocol.pipe_path(self.path), "wb", buffering=0):
+                    pass
+            except OSError:
+                pass
 
 
 def short_dir() -> Path:

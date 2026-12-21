@@ -13,8 +13,7 @@ docked beside the board, running your chosen agent in a project folder you pick:
   `agy --model pro`), with optional `{project_dir}`, `{session_id}`, and `{socket}` placeholders.
 
 Everything works as it does in your own terminal: the same prompt, keys, slash commands, login,
-settings, skills and permissions. Linux only for now; on other systems the panel says it isn't
-available yet.
+settings, skills and permissions. Supported on Linux and Windows 10+.
 
 ## Before you start
 

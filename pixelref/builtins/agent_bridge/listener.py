@@ -34,6 +34,7 @@ class Listener:
         self.server = QLocalServer(QCoreApplication.instance())
         self.server.setSocketOptions(QLocalServer.UserAccessOption)
         self.buffers: dict[Any, bytearray] = {}
+        self.closing: set[Any] = set()
         self.server.newConnection.connect(self._accept)
 
     def start(self) -> bool:
@@ -54,7 +55,8 @@ class Listener:
             fd = os.open(self.token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(self.token)
-            os.chmod(self.token_file, 0o600)
+            if sys.platform != "win32":
+                os.chmod(self.token_file, 0o600)
         except OSError as exc:
             logger.warning("Agent bridge can't write its token file %s: %s", self.token_file, exc)
             self.server.close()
@@ -62,12 +64,20 @@ class Listener:
         return True
 
     def close(self) -> None:
+        for conn in list(self.closing):
+            self.closing.discard(conn)
+            try:
+                conn.disconnectFromServer()
+                conn.deleteLater()
+            except RuntimeError:
+                pass
         try:
             self.server.close()
             self.server.deleteLater()
         except RuntimeError:  # the application already deleted it
             pass
-        for path in (self.token_file, Path(self.address)):
+        paths = (self.token_file,) if sys.platform == "win32" else (self.token_file, Path(self.address))
+        for path in paths:
             try:
                 path.unlink()
             except OSError:
@@ -86,8 +96,36 @@ class Listener:
             self._read(conn)
 
     def _drop(self, conn: Any) -> None:
-        if self.buffers.pop(conn, None) is not None:
+        had = self.buffers.pop(conn, None) is not None
+        if conn in self.closing:
+            self.closing.discard(conn)
+            had = True
+        if had:
             conn.deleteLater()
+
+    def _finish_later(self, conn: Any) -> None:
+        """On Windows, DisconnectNamedPipe() discards unread bytes in the pipe buffer and breaks
+        the client with ERROR_PIPE_NOT_CONNECTED (233). Wait for the client to close after reading
+        the reply, with a fallback timer in case a client never disconnects."""
+        from PySide6.QtCore import QTimer
+        from PySide6.QtNetwork import QLocalSocket
+
+        if conn.state() == QLocalSocket.UnconnectedState:
+            conn.deleteLater()
+            return
+        self.closing.add(conn)
+
+        def force_close(c: Any = conn) -> None:
+            if c not in self.closing:
+                return
+            self.closing.discard(c)
+            try:
+                c.disconnectFromServer()
+                c.deleteLater()
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(5000, force_close)
 
     def _read(self, conn: Any) -> None:
         buffer = self.buffers.get(conn)
@@ -103,8 +141,11 @@ class Listener:
             reply = self.answer(protocol.decode(bytes(buffer)))
             conn.write(protocol.encode(reply))
             conn.flush()
-            conn.disconnectFromServer()
-            conn.deleteLater()
+            if sys.platform == "win32":
+                self._finish_later(conn)
+            else:
+                conn.disconnectFromServer()
+                conn.deleteLater()
 
     def answer(self, message: dict[str, Any]) -> dict[str, Any]:
         token = str(message.get("token") or "")

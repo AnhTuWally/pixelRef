@@ -190,6 +190,16 @@
       }
       return true;
     });
+    // The scrollbar stays visible while there are lines above the screen (none in an empty
+    // terminal or a full-screen program's alternate buffer).
+    function updateScrollback() {
+      document.body.classList.toggle("has-scrollback", term.buffer.active.baseY > 0);
+    }
+    term.onWriteParsed(updateScrollback);
+    term.onScroll(updateScrollback);
+    term.buffer.onBufferChange(updateScrollback);
+    term.onResize(updateScrollback);
+
     term.onData(function (data) { bridge.input(data); });
     term.onBinary(function (data) { bridge.inputBinary(data); });
     term.onResize(function (size) { bridge.resize(size.cols, size.rows); });

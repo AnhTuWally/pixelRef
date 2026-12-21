@@ -66,9 +66,27 @@ def cli_env() -> dict[str, str]:
 
 
 def shell_command(args: list[str]) -> str:
-    """A command line for a shell (hooks and the status line are run by one), safely quoted."""
+    """A command line for a shell (hooks and the status line are run by one), safely quoted.
+
+    On Windows Claude Code runs hooks through Git Bash, which eats unquoted backslashes
+    (``D:\\a\\python.exe`` -> ``D:apython.exe``), while other agents may use cmd.exe. The program
+    gets forward slashes (both shells, and Windows, accept them) and each part with anything unusual
+    is double-quoted: inside double quotes bash keeps a backslash before an ordinary character, so
+    the other arguments (a socket name must stay exactly as it is) are passed unchanged. There is no
+    environment prefix: ``set X=… &&`` is cmd-only and ``X=… cmd`` bash-only. The agent is started
+    with :func:`agent_env`, which carries ``PYTHONPATH``, and its hooks inherit it."""
+    if sys.platform == "win32":
+        return " ".join(_win_quote(part.replace("\\", "/") if i == 0 else part) for i, part in enumerate(args))
     env = "".join(f"{key}={shlex.quote(value)} " for key, value in cli_env().items())
     return env + " ".join(shlex.quote(part) for part in args)
+
+
+def _win_quote(part: str) -> str:
+    """One argument for bash or cmd on Windows, in double quotes when it isn't plain."""
+    text = str(part)
+    if text and all(c.isalnum() or c in "-_./:=" for c in text):
+        return text
+    return '"' + text.replace('"', '\\"') + '"'
 
 
 def hook_command(event: str, socket: str) -> str:
@@ -251,9 +269,11 @@ def custom_command(command: str, project_dir: str, *, session_id: str = "", name
                    resume: str | None = None, fork: bool = False, initial_prompt: str | None = None) -> list[str]:
     """Parse a user-configured terminal command, expanding optional ``{...}`` placeholders."""
     _ = fork
-    tokens = shlex.split(command.strip())
+    tokens = shlex.split(command.strip(), posix=(sys.platform != "win32"))
     if not tokens:
         return []
+    if sys.platform == "win32":
+        tokens = [t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in ('"', "'") else t for t in tokens]
     values = {
         "project_dir": str(project_dir),
         "session_id": session_id,

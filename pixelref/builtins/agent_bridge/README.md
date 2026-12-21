@@ -8,8 +8,7 @@ Point at things by selecting them; your selection goes along with your next mess
 
 Open *Window → Plugins…* and switch on **Agent panel (Claude Code)**: it brings this bridge along.
 Nothing changes in your own Claude Code setup: pixelRef passes its board tools and hooks to the
-`claude` it starts, for that session only. The Agent panel's terminal runs on Linux for now; on
-other systems it says it isn't available yet.
+`claude` it starts, for that session only. The Agent panel's terminal runs on Linux and Windows 10+.
 
 ## One board per session
 

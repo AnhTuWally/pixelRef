@@ -1348,32 +1348,37 @@ class ContextOps:
     def make_card(self, record: dict[str, Any], target: dict[str, Any], zone: str, when: float,
                   live: int | None = None) -> str:
         name = self.run("create_note", target.get("label") or target["title"], [0.0, 0.0])
-        title = self.scene.unique_name(target["name"])
-        if title != name:
-            self.run("rename", name, title)
-            name = title
-        outside = bool(target.get("outside")) and target.get("path") is not None
-        color = OUTSIDE_BORDER if outside else ZONES["read"][1]
-        source = target.get("source") or (f"{target['shown']}:{target['start']}-{target['end']}"
-                                          if target.get("start") and target.get("end") else target.get("shown", ""))
-        attrs: dict[str, Any] = {
-            "font_size": 11.0, "color": [175, 178, 186] if outside else [215, 218, 224],
-            "background_color": [36, 40, 49, 235], "border_color": [*color, 200], "border_width": 1.0,
-            "corner_radius": 4.0, "padding": 4.0, "text_width": CARD_WIDTH, "agent_item": True,
-            "agent_session": record.get("session_id", ""), "agent_source": source,
-            "agent_summary": target["summary"] + (" (outside the project folder)" if outside else ""),
-            "agent_context": "read", "agent_size": int(target["tokens"]), "agent_reads": 1,
-            "agent_last_used": int(when), "agent_read_key": target["key"],
-            "agent_label": target.get("label") or target["title"], "agent_where": target.get("where", ""),
-            "agent_kind": "read"}
-        if outside:
-            attrs["border_style"] = "dash"
-        if live is not None:
-            attrs["agent_live"] = int(live)
-        self.scene.set_attrs(name, attrs)
-        self.run("move_nodes", [name], zone, None, "into")
-        self.render_row(name)
-        return name
+        try:
+            title = self.scene.unique_name(target["name"])
+            if title != name:
+                self.run("rename", name, title)
+                name = title
+            outside = bool(target.get("outside")) and target.get("path") is not None
+            color = OUTSIDE_BORDER if outside else ZONES["read"][1]
+            source = target.get("source") or (f"{target['shown']}:{target['start']}-{target['end']}"
+                                              if target.get("start") and target.get("end") else target.get("shown", ""))
+            attrs: dict[str, Any] = {
+                "font_size": 11.0, "color": [175, 178, 186] if outside else [215, 218, 224],
+                "background_color": [36, 40, 49, 235], "border_color": [*color, 200], "border_width": 1.0,
+                "corner_radius": 4.0, "padding": 4.0, "text_width": CARD_WIDTH, "agent_item": True,
+                "agent_session": record.get("session_id", ""), "agent_source": source,
+                "agent_summary": target["summary"] + (" (outside the project folder)" if outside else ""),
+                "agent_context": "read", "agent_size": int(target["tokens"]), "agent_reads": 1,
+                "agent_last_used": int(when), "agent_read_key": target["key"],
+                "agent_label": target.get("label") or target["title"], "agent_where": target.get("where", ""),
+                "agent_kind": "read"}
+            if outside:
+                attrs["border_style"] = "dash"
+            if live is not None:
+                attrs["agent_live"] = int(live)
+            self.scene.set_attrs(name, attrs)
+            self.run("move_nodes", [name], zone, None, "into")
+            self.render_row(name)
+            return name
+        except BaseException:
+            if self.scene.has(name):
+                self.scene.delete_node(name)
+            raise
 
     def trim(self, zone: str) -> None:
         cards = [n for n in self.scene.children_of(zone) if self.scene.get_node(n).attrs.get("agent_item")

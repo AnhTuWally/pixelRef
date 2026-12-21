@@ -886,3 +886,83 @@ def test_history_view_linkifies_and_imports_clicked_files() -> None:
     dialog._on_anchor_clicked(QUrl("pxref-file:docs/guide.md%3A12"))
     assert clicked == ["file:///tmp/spec.md", "docs/guide.md:12"]
     dialog.deleteLater()
+
+
+def test_follow_and_quota_refresh_and_disabled_buckets(monkeypatch) -> None:
+    from pixelref.builtins.agent_panel.backends import parse_antigravity_quota
+    from pixelref.builtins.agent_panel.ui import quota_display
+
+    # 1. parse_antigravity_quota skips disabled buckets (e.g. 3p-5h disabled: true).
+    raw = json.dumps({"command": {"name": "usage", "data": {"groups": [
+        {"name": "Gemini Models", "buckets": [
+            {"id": "gemini-weekly", "name": "Weekly", "window": "weekly", "remaining_fraction": 0.85},
+            {"id": "gemini-5h", "name": "5h", "window": "5h", "remaining_fraction": 0.90},
+        ]},
+        {"name": "Claude and GPT models", "buckets": [
+            {"id": "3p-weekly", "name": "Weekly", "window": "weekly", "remaining_fraction": 0.0},
+            {"id": "3p-5h", "name": "5h", "window": "5h", "remaining_fraction": 1.0, "disabled": True},
+        ]},
+    ]}}})
+    parsed = parse_antigravity_quota(raw)
+    assert parsed is not None
+    third_party = next(g for g in parsed["groups"] if "Claude" in g["name"])
+    assert [b["id"] for b in third_party["buckets"]] == ["3p-weekly"]
+
+    # 2. Before model is populated, quota_display picks the primary group (Gemini), not depleted 3p.
+    shown = quota_display(parsed, model="")
+    assert shown is not None
+    assert shown[0] == "Quota Wk: 85% · 5h: 90%"
+    assert "3p-5h" not in shown[1]
+
+    # 3. follow() resolves backend without NameError, refresh_quota uses session_backend, and
+    #    new turns in set_status() arm the debounced quota refresh timer.
+    from PySide6.QtCore import QObject, Signal
+
+    class _StubProcess(QObject):
+        output = Signal(bytes)
+        finished = Signal(int)
+
+        def __init__(self, parent=None):
+            super().__init__(parent)
+            self.running = False
+
+        def start(self, *_a, **_kw):
+            self.running = True
+
+        def terminate(self):
+            self.running = False
+
+        def kill_now(self):
+            self.running = False
+
+        def write(self, _data: bytes):
+            pass
+
+        def resize(self, _c: int, _r: int):
+            pass
+
+    folder = tmp_dir()
+    controller = AgentPanelController(
+        settings=MemorySettings(),
+        process_factory=lambda owner: _StubProcess(owner),
+        which=lambda name: f"/usr/bin/{name}",
+    )
+    controller.set_backend("antigravity")
+    assert controller.start(project_dir=str(folder), session_id="s-old")
+    # Switching the dropdown backend while running should not break follow() or _active_backend().
+    controller.set_backend("claude")
+    assert controller._active_backend().id == "antigravity"
+    assert controller.follow("s-new")
+    assert controller.session_id == "s-new"
+    assert controller._last_quota_turns == 0
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    assert controller.set_status({
+        "session_id": "s-new",
+        "model": "gemini-3.5-pro",
+        "context_window": {"context_window_size": 1_000_000, "total_input_tokens": 50_000},
+        "ledger": {"total": 50_000, "turns": 1},
+    })
+    assert controller._last_quota_turns == 1
+    assert controller._quota_turn_timer.isActive()
+    controller.shutdown()

@@ -48,6 +48,10 @@ def terminal_theme() -> dict[str, Any]:
     theme = {
         "background": "#14161a", "foreground": "#d5d8df", "cursor": ACCENT.name(), "cursorAccent": "#14161a",
         "selectionBackground": f"rgba({ACCENT.red()}, {ACCENT.green()}, {ACCENT.blue()}, 0.45)",
+        # xterm's default slider (the text colour at 20%) is hard to see on this background.
+        "scrollbarSliderBackground": "rgba(213, 216, 223, 0.35)",
+        "scrollbarSliderHoverBackground": "rgba(213, 216, 223, 0.55)",
+        "scrollbarSliderActiveBackground": f"rgba({ACCENT.red()}, {ACCENT.green()}, {ACCENT.blue()}, 0.8)",
         **DARK_ANSI,
     }
     return {"theme": theme, "fontFamily": FONT_FAMILY, "fontSize": FONT_SIZE, "scrollback": SCROLLBACK}
@@ -89,6 +93,15 @@ def resolve_file_target(target: str, base_dirs: Sequence[str | Path] = ()) -> Pa
     if not raw:
         return None
     if raw.lower().startswith("file:"):
+        # Handle Windows URLs written without a slash before the drive letter (e.g. file://localhostC:/...)
+        win_match = re.match(r"^file://(?:localhost)?([A-Za-z]:[\\/].*)$", raw, re.IGNORECASE)
+        if win_match:
+            local = unquote(win_match.group(1))
+            for candidate_str in _strip_location_suffixes(local):
+                candidate = Path(candidate_str)
+                if candidate.is_file():
+                    return candidate.resolve()
+            return None
         parsed = urlparse(raw)
         if parsed.scheme.lower() != "file":
             return None
@@ -287,6 +300,9 @@ def make_web_view(parent: QWidget, bridge: TerminalBridge) -> QWidget:
     from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
     from PySide6.QtWebEngineWidgets import QWebEngineView
 
+    from pixelref.ui.canvas import gpu
+
+    gpu.gl_available()  # decided before Qt Quick first draws: with the GL canvas, Quick uses OpenGL too
     page_url = QUrl.fromLocalFile(str(PAGE))
 
     class TerminalPage(QWebEnginePage):

@@ -63,10 +63,46 @@ REBUILD_TIPS = (
 )
 REBUILD_STYLES = (
     "",
-    "QToolButton { color: #e5c07b; border: 1px solid #e5c07b; border-radius: 3px; padding: 1px 4px; }",
-    "QToolButton { color: #ffe3e5; background: #6b2a30; border: 1px solid #e06c75; border-radius: 3px;"
-    " padding: 1px 4px; font-weight: bold; }",
+    "QToolButton { color: #e5c07b; background: rgba(229, 192, 123, 22); border: 1px solid #e5c07b;"
+    " border-radius: 11px; padding: 2px 9px; }",
+    "QToolButton { color: #ffe3e5; background: #6b2a30; border: 1px solid #e06c75; border-radius: 11px;"
+    " padding: 2px 9px; font-weight: bold; }",
 )
+
+# The panel's look: the strip is a soft rounded card, its buttons are pills (Start in mint, Stop in a
+# soft red, Follow lit while on), and the terminal sits in a rounded frame of its own colour.
+STATUS_COLORS = {"running": "#4cc9a6", "idle": "#5c6370"}
+PANEL_STYLE = """
+#agentContextStrip {
+    background: #1a1d24; border: 1px solid #262a33; border-radius: 12px;
+}
+#agentContextStrip QToolButton {
+    background: rgba(255, 255, 255, 10); border: 1px solid rgba(255, 255, 255, 16);
+    border-radius: 11px; padding: 2px 7px; color: #c7cbd4;
+}
+#agentContextStrip QToolButton:hover {
+    background: rgba(255, 255, 255, 24); border-color: rgba(255, 255, 255, 36); color: #ffffff;
+}
+#agentContextStrip QToolButton:pressed { background: rgba(255, 255, 255, 6); }
+#agentContextStrip QToolButton:disabled {
+    color: #5c6370; background: rgba(255, 255, 255, 5); border-color: rgba(255, 255, 255, 8);
+}
+#agentContextStrip QToolButton#agentStartButton[running="false"] {
+    background: #2a6e58; border-color: #4cc9a6; color: #eafff7; font-weight: bold;
+}
+#agentContextStrip QToolButton#agentStartButton[running="false"]:hover { background: #33876b; }
+#agentContextStrip QToolButton#agentStartButton[running="true"] {
+    background: rgba(224, 108, 117, 36); border-color: #e06c75; color: #ffd9dc;
+}
+#agentContextStrip QToolButton#agentStartButton[running="true"]:hover { background: rgba(224, 108, 117, 64); }
+#agentContextStrip QToolButton#agentFollowButton:checked {
+    background: rgba(61, 142, 240, 56); border-color: #3d8ef0; color: #e6f0ff;
+}
+#agentStatusDot { font-size: 10px; padding-bottom: 1px; }
+QFrame#agentTerminalFrame {
+    background: #14161a; border: 1px solid #262a33; border-radius: 12px;
+}
+"""
 
 # What fills the context window (the bridge's transcript ledger), drawn in this order and colour.
 SEGMENTS = (("system", "#5c6370"), ("chat", "#8a93a3"), ("added", "#5a9bf0"), ("read", "#4cc9a6"),
@@ -74,7 +110,7 @@ SEGMENTS = (("system", "#5c6370"), ("chat", "#8a93a3"), ("added", "#5a9bf0"), ("
 
 DIM, RESET = "\x1b[2m", "\x1b[0m"
 ENDED_TEXT = "[session ended — press Start for a new one]"
-NOT_AVAILABLE = "The Agent panel's terminal is not available on this system yet (Linux only for now)."
+NOT_AVAILABLE = "The Agent panel's terminal is not available on this system (requires Linux or Windows 10+)."
 
 CommandBuilder = Callable[..., Sequence[str]]
 
@@ -142,6 +178,11 @@ class AgentPanelController(QObject):
         self._quota_timer = QTimer(self)
         self._quota_timer.setInterval(QUOTA_INTERVAL_MS)
         self._quota_timer.timeout.connect(self._auto_refresh_quota)
+        self._quota_turn_timer = QTimer(self)
+        self._quota_turn_timer.setSingleShot(True)
+        self._quota_turn_timer.setInterval(2000)
+        self._quota_turn_timer.timeout.connect(self._auto_refresh_quota)
+        self._last_quota_turns = 0
         self.last_error: str = ""
         self.size = (100, 30)
         self._history = bytearray()
@@ -279,10 +320,11 @@ class AgentPanelController(QObject):
                 return self._fail(backend.missing_message())
             return self._fail("Couldn't prepare the session: no command.")
         if self.which(argv[0]) is None:
-            program = Path(argv[0]).name
-            if program in ("claude", "claude.exe"):
+            program = Path(argv[0]).name.lower()
+            if program in ("claude", "claude.exe", "claude.cmd", "claude.bat"):
                 return self._fail(CLAUDE_MISSING)
-            if backend.executable and program in (backend.executable, f"{backend.executable}.exe"):
+            exe = backend.executable.lower()
+            if exe and program in (exe, f"{exe}.exe", f"{exe}.cmd", f"{exe}.bat"):
                 return self._fail(backend.missing_message(argv[0]))
             return self._fail(f"Couldn't find the program '{argv[0]}'.")
         process = self.process_factory(self)
@@ -315,6 +357,8 @@ class AgentPanelController(QObject):
         self.session_backend = backend.id
         self._stopping = False
         self._provisional_session_id = provisional
+        self._last_quota_turns = 0
+        self._quota_turn_timer.stop()
         self._info = {"session_id": session_id, "name": name, "project_dir": folder, "resume": resume,
                       "fork": bool(fork), "agent": backend.id}
         self.set_usage(None)
@@ -348,6 +392,7 @@ class AgentPanelController(QObject):
         """The app is closing (or the plugin turned off): end the session before returning."""
         self._pending_restart = None
         self._quota_timer.stop()
+        self._quota_turn_timer.stop()
         if self._quota_proc is not None:
             self._quota_proc.kill()
             self._quota_proc.waitForFinished(500)
@@ -452,6 +497,12 @@ class AgentPanelController(QObject):
             return False
         self.set_usage(percent, tokens, size or None, ledger,
                        output_tokens=output_tokens, cost_usd=cost_usd, model=model)
+        turns = int((ledger or {}).get("turns") or 0)
+        if turns > self._last_quota_turns:
+            self._last_quota_turns = turns
+            if self.running and not os.environ.get("PYTEST_CURRENT_TEST"):
+                if self._active_backend().quota_command:
+                    self._quota_turn_timer.start()
         auto_title = str((ledger or {}).get("title") or "").strip()
         if auto_title and _is_default_session_name(self.session_name):
             self.rename_session(auto_title)
@@ -493,14 +544,23 @@ class AgentPanelController(QObject):
             return False
         self.session_id = session_id
         self._provisional_session_id = False
+        self._last_quota_turns = 0
+        self._quota_turn_timer.stop()
         self._info = dict(self._info, session_id=session_id, resume=None, fork=False)
         self.set_usage(None)
         self.state_changed.emit()
         self.session_started.emit(dict(self._info))
+        backend = self._active_backend()
         if backend.quota_command and not os.environ.get("PYTEST_CURRENT_TEST"):
             self._quota_timer.start()
             self.refresh_quota()
         return True
+
+    def _active_backend(self) -> AgentBackend:
+        """The running session's backend, or the selected dropdown backend when idle."""
+        if self.running and self.session_backend:
+            return get_backend(self.session_backend)
+        return self.backend
 
     def set_quota(self, quota: dict[str, Any] | None) -> None:
         """Account/plan quota usage (e.g. from ``agy usage --json``)."""
@@ -514,7 +574,7 @@ class AgentPanelController(QObject):
 
     def refresh_quota(self) -> bool:
         """Run the active backend's quota command asynchronously (non-blocking) and update ``quota``."""
-        backend = self.backend
+        backend = self._active_backend()
         if not backend.quota_command or backend.parse_quota is None:
             return False
         if self._quota_proc is not None and self._quota_proc.state() != QProcess.NotRunning:
@@ -526,16 +586,24 @@ class AgentPanelController(QObject):
         self._quota_proc = proc
         parser = backend.parse_quota
 
-        def done(_code: int, _status: Any) -> None:
-            raw = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+        def cleanup() -> None:
             if self._quota_proc is proc:
                 self._quota_proc = None
             proc.deleteLater()
+
+        def done(_code: int, _status: Any) -> None:
+            raw = bytes(proc.readAllStandardOutput()).decode("utf-8", errors="replace")
+            cleanup()
             parsed = parser(raw)
             if parsed is not None:
                 self.set_quota(parsed)
 
+        def failed(err: Any) -> None:
+            log.debug("quota command %s failed (%s)", program, err)
+            cleanup()
+
         proc.finished.connect(done)
+        proc.errorOccurred.connect(failed)
         proc.start(program, list(backend.quota_command[1:]))
         return True
 
@@ -580,6 +648,7 @@ class AgentPanelController(QObject):
         self._stopping = False
         self._provisional_session_id = False
         self._quota_timer.stop()
+        self._quota_turn_timer.stop()
         if self.process is not None:
             self.process.deleteLater()
         self.process = None
@@ -659,18 +728,19 @@ class UsageBar(QWidget):
     def paintEvent(self, _event: Any) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(0.5, 3.5, -0.5, -3.5)
+        rect = QRectF(self.rect()).adjusted(0.5, 2.5, -0.5, -2.5)
+        radius = rect.height() / 2  # a pill
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor("#262a33"))
-        painter.drawRoundedRect(rect, 4, 4)
+        painter.drawRoundedRect(rect, radius, radius)
         if self.percent:
             fill = QRectF(rect)
-            fill.setWidth(rect.width() * self.percent / 100.0)
+            fill.setWidth(max(rect.height(), rect.width() * self.percent / 100.0))
             parts = self.segments()
             if parts:
                 painter.save()
                 clip = QPainterPath()
-                clip.addRoundedRect(fill, 4, 4)
+                clip.addRoundedRect(fill, radius, radius)
                 painter.setClipPath(clip)
                 x = fill.left()
                 for share, colour in parts:
@@ -684,7 +754,7 @@ class UsageBar(QWidget):
                     painter.drawRect(QRectF(rect.left(), rect.bottom() - 1.5, fill.width(), 1.5))
             else:
                 painter.setBrush(self.color())
-                painter.drawRoundedRect(fill, 4, 4)
+                painter.drawRoundedRect(fill, radius, radius)
         painter.setPen(QColor("#d5d8df"))
         font = painter.font()
         font.setPixelSize(10)
@@ -814,8 +884,8 @@ def quota_display(quota: dict[str, Any] | None, model: str = "") -> tuple[str, s
                 active = grp
                 break
     if active is None:
-        active = min(groups, key=lambda g: min((b.get("remaining", 1.0) for b in g.get("buckets") or ()), default=1.0))
-    buckets = active.get("buckets") or []
+        active = groups[0]
+    buckets = [b for b in (active.get("buckets") or ()) if not b.get("disabled")]
     parts: list[str] = []
     lowest = 1.0
     for b in buckets:
@@ -830,8 +900,11 @@ def quota_display(quota: dict[str, Any] | None, model: str = "") -> tuple[str, s
     level = 2 if lowest < 0.15 else 1 if lowest < 0.30 else 0
     lines = ["Account quota usage (click to refresh):"]
     for grp in groups:
+        grp_buckets = [b for b in (grp.get("buckets") or ()) if not b.get("disabled")]
+        if not grp_buckets:
+            continue
         lines.append(f"\n{grp.get('name', 'Quota')}:")
-        for b in grp.get("buckets") or ():
+        for b in grp_buckets:
             pct = round(float(b.get("remaining", 0.0)) * 100)
             desc = str(b.get("description") or "").strip()
             name = str(b.get("name") or b.get("window") or "Limit")
@@ -917,8 +990,88 @@ def _is_default_session_name(name: str) -> bool:
     return not text or bool(_DEFAULT_NAME_RE.search(text))
 
 
+class PillButton(QToolButton):
+    """A pill with an icon and a label. In a narrow panel its :class:`ButtonRow` shows the icons
+    alone (the tooltip still names each), so the pills never make the panel wider."""
+
+    TEXT_GAP = 4  # between the icon and the label, as the style draws them
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._labelled: dict[str, int] = {}  # text -> width measured with the label showing
+
+    def compact(self) -> bool:
+        return self.toolButtonStyle() == Qt.ToolButtonIconOnly
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        hint = super().sizeHint()
+        if not self.compact():
+            self._labelled[self.text()] = hint.width()
+        return hint
+
+    def widths(self) -> tuple[int, int]:
+        """(with the label, icon alone): exact once measured, estimated before."""
+        now = super().sizeHint().width()
+        label = self.fontMetrics().horizontalAdvance(self.text()) + self.TEXT_GAP if self.text() else 0
+        if self.compact():
+            return self._labelled.get(self.text(), now + label), now
+        self._labelled[self.text()] = now
+        return now, (now - label if not self.icon().isNull() else now)
+
+
+class ButtonRow(QWidget):
+    """A row of buttons that turns its :class:`PillButton` s into icon-only pills, all together,
+    when the labels don't all fit."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(0, 0, 0, 0)
+        self.row.setSpacing(5)
+
+    def _needed(self) -> tuple[int, int, int]:
+        """(width with every label, width with icons alone, height)."""
+        full = compact = height = 0
+        shown = 0
+        for i in range(self.row.count()):
+            widget = self.row.itemAt(i).widget()
+            if widget is None or widget.isHidden():
+                continue
+            shown += 1
+            height = max(height, widget.sizeHint().height())
+            if isinstance(widget, PillButton):
+                labelled, alone = widget.widths()
+                full, compact = full + labelled, compact + alone
+            else:
+                hint = widget.sizeHint().width()
+                full, compact = full + hint, compact + hint
+        gaps = self.row.spacing() * max(0, shown - 1)
+        return full + gaps, compact + gaps, height
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        full, _compact, height = self._needed()
+        return QSize(full, height)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        _full, compact, height = self._needed()
+        return QSize(compact, height)
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.fit(event.size().width())
+
+    def fit(self, width: int | None = None) -> None:
+        full, _compact, _height = self._needed()
+        style = Qt.ToolButtonIconOnly if (self.width() if width is None else width) < full else \
+            Qt.ToolButtonTextBesideIcon
+        for i in range(self.row.count()):
+            widget = self.row.itemAt(i).widget()
+            if isinstance(widget, PillButton) and not widget.icon().isNull() and widget.toolButtonStyle() != style:
+                widget.setToolButtonStyle(style)
+
+
 def _button(text: str, tip: str, parent: QWidget, icon_name: str = "") -> QToolButton:
-    button = QToolButton(parent)
+    button = PillButton(parent)
     button.setText(text)
     button.setToolTip(tip)
     button.setFocusPolicy(Qt.NoFocus)
@@ -961,16 +1114,20 @@ class AgentPanel(QWidget):
         self._ask_custom_command = ask_custom_command
         self.flow = flow if flow is not None else SessionFlow(controller, parent=self)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
-        layout.setSpacing(4)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(6)
+        self.setStyleSheet(PANEL_STYLE)
 
         strip = QWidget(self)
         strip.setObjectName("agentContextStrip")
+        strip.setAttribute(Qt.WA_StyledBackground, True)  # a plain QWidget paints its card only with this
         rows = QVBoxLayout(strip)
-        rows.setContentsMargins(0, 0, 0, 0)
-        rows.setSpacing(3)
+        rows.setContentsMargins(10, 8, 10, 8)
+        rows.setSpacing(6)
         top = QHBoxLayout()
         top.setSpacing(6)
+        self.status_dot = QLabel("●", strip)
+        self.status_dot.setObjectName("agentStatusDot")
         self.agent_button = _button("", "", strip, "console")
         self.agent_button.setObjectName("agentBackendButton")
         self.agent_button.setPopupMode(QToolButton.InstantPopup)
@@ -1026,6 +1183,7 @@ class AgentPanel(QWidget):
                                      "the agent read, items set aside, decisions, and parked ideas")
         top.addWidget(self.agent_button)
         top.addWidget(self.folder_button)
+        top.addWidget(self.status_dot)
         top.addWidget(self.session_label, 1)
         top.addWidget(self.storage_button)
         self.cache_label = QLabel(strip)
@@ -1051,21 +1209,24 @@ class AgentPanel(QWidget):
         self._cache_timer = QTimer(self)
         self._cache_timer.setInterval(CACHE_TICK_MS)
         self._cache_timer.timeout.connect(lambda: self._show_cache(self.controller.usage))
-        buttons = QHBoxLayout()
-        buttons.setSpacing(4)
-        self.start_button = _button("Start", "", strip)
+        self.button_row = ButtonRow(strip)  # icons alone when the labels don't fit
+        buttons = self.button_row.row
+        self.start_button = _button("Start", "", strip, "play")
+        self.start_button.setObjectName("agentStartButton")
+        self.start_button.setProperty("running", False)
         self.start_button.clicked.connect(self.start_or_stop)
         self.new_button = _button("New session", "End this session and start a fresh one: your \"You added\" "
-                                  "items come along, set-aside and read items don't", strip)
+                                  "items come along, set-aside and read items don't", strip, "plus")
         self.new_button.clicked.connect(self.new_session)
-        self.rebuild_button = _button("Rebuild", REBUILD_TIPS[0], strip)
+        self.rebuild_button = _button("Rebuild", REBUILD_TIPS[0], strip, "refresh")
         self.rebuild_button.clicked.connect(self.rebuild)
         self.rebuild_button.setProperty("usageLevel", 0)
         self.history_button = _button("Sessions", "Earlier sessions in this project folder: read them back and "
-                                      "resume one", strip)
+                                      "resume one", strip, "history")
         self.history_button.clicked.connect(self.open_history)
         self.history_button.setVisible(show_history is not None)
-        self.follow_button = _button("Follow", "Automatically pan to items the agent adds to the board", strip)
+        self.follow_button = _button("Follow", "Automatically pan to items the agent adds to the board", strip,
+                                     "eye")
         self.follow_button.setObjectName("agentFollowButton")
         self.follow_button.setCheckable(True)
         self.follow_button.setChecked(controller.follow_agent)
@@ -1096,7 +1257,7 @@ class AgentPanel(QWidget):
         rows.addLayout(top)
         rows.addLayout(context_row)
         rows.addWidget(self._usage_strip)
-        rows.addLayout(buttons)
+        rows.addWidget(self.button_row)
         rows.addWidget(self.notice_label)
         layout.addWidget(strip)
 
@@ -1109,7 +1270,12 @@ class AgentPanel(QWidget):
             self.terminal.resized.connect(controller.resize)
             self.terminal.feed(controller.history())
             controller.output.connect(self.terminal.feed)
-            layout.addWidget(self.terminal, 1)
+            frame = QFrame(self)  # rounded corners: the frame's padding matches the terminal's background
+            frame.setObjectName("agentTerminalFrame")
+            framed = QVBoxLayout(frame)
+            framed.setContentsMargins(6, 6, 4, 6)
+            framed.addWidget(self.terminal)
+            layout.addWidget(frame, 1)
             self.message: QLabel | None = None
         else:
             self.terminal = None
@@ -1212,7 +1378,15 @@ class AgentPanel(QWidget):
         else:
             self.session_label.setText("no session")
             self.session_label.setToolTip("")
+        status = "running" if running else "idle"
+        self.status_dot.setStyleSheet(f"color: {STATUS_COLORS[status]};")
+        self.status_dot.setToolTip("The agent is running" if running else "No agent running")
         self.start_button.setText("Stop" if running else "Start")
+        if self.start_button.property("running") != running:
+            self.start_button.setProperty("running", running)
+            self.start_button.style().unpolish(self.start_button)  # the [running=…] rule: re-read
+            self.start_button.style().polish(self.start_button)
+        self.start_button.setIcon(icon("stop" if running else "play", "#ffd9dc" if running else "#eafff7"))
         self.start_button.setEnabled(controller.available and not controller.stopping)
         rebuilding = self.flow.rebuilding is not None
         stop_hint = "End the session (types /exit)" if active_backend.exit_text else "End the session"
@@ -1222,6 +1396,8 @@ class AgentPanel(QWidget):
         self.new_button.setEnabled(idle)
         self.rebuild_button.setEnabled(idle)
         self.rebuild_button.setText("Rebuilding…" if rebuilding else "Rebuild")
+        self.button_row.updateGeometry()  # labels changed: do they all still fit?
+        self.button_row.fit()
 
     def _show_usage(self, usage: Any) -> None:
         if usage:
