@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-22
+
 ### Added
 
 - **Board switcher.** Hold `Ctrl` and press `Tab` to see a picture of every open board, last used first; let go to switch. One quick `Ctrl+Tab` goes back to the board you came from.
