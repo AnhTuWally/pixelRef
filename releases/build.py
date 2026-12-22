@@ -18,6 +18,15 @@ from pathlib import Path
 REPO = "https://github.com/AnhTuWally/pixelRef"
 
 FLAIR = {
+    "1.8.2": ("🖼️", "Room With a View(port)",
+              "Boards in several windows, pictures that share a source, and an agent that works on the board you have open."),
+    "1.8.1": ("🐩", "Good Bot, Good Dog",
+              "Claude Code moves in next to your board, and EXR backdrops vanish with a click."),
+    "1.8.0": ("🐧", "Penguin Approved", "Linux downloads: one AppImage, nothing to install. Waddle on in."),
+    "1.7.7": ("🚪", "Open With… Us", "Images, movies, sequences, 3D models: point pixelRef at a file and it's on a board."),
+    "1.7.6": ("🧳", "Packing Light", "A compact sidebar, stacks that show what a drag will do, and a smaller download."),
+    "1.7.5": ("🔎", "Read the Fine Print", "Markdown notes, document stacks and a magnifier for pixel peepers."),
+    "1.7.4": ("👣", "Step by Step (by Step)", "Several step sequences on one board, and a Vary Style button for the indecisive."),
     "1.7.3": ("🗂️", "Bin There, Filed That",
               "A Board Library with bins, tags and a radial map. Move your boards; they'll still be found."),
     "1.7.2": ("💅", "Style Points", "Save your favourite note looks, and only one ruler gets to be the boss."),
@@ -64,7 +73,7 @@ def inline(text: str) -> str:
             return f'<a href="{html.escape(url)}" target="_blank" rel="noopener">{m.group(1)}</a>'
 
         part = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, part)
-        part = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", part)
+        part = re.sub(r"\*\*(.+?)\*\*(?!\*)", r"<strong>\1</strong>", part)
         part = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", part)
         out.append(part)
     return "".join(out)
