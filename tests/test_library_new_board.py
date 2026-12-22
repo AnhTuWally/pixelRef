@@ -192,15 +192,12 @@ def test_the_panel_makes_a_board_in_the_selected_bin_and_shows_it():
         assert path.is_file() and not api.store.get_board(board["id"])["missing"]
 
 
-def test_unsaved_changes_are_asked_about_once_and_cancel_makes_nothing():
+def test_a_new_library_board_leaves_the_unsaved_one_in_the_files_list():
     with app_with_library() as (h, api, lib):
         h.run("create_node", "annotation_rect", "Mine")
         assert h.session.unsaved
         with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel) as ask:
-            assert lib.new_board() is None
-        assert ask.call_count == 1 and h.session.scene.has("Mine") and api.store.boards() == []
-        assert not list(api.boards_folder().glob("*.pxref"))
-        with mock.patch.object(QMessageBox, "question", return_value=QMessageBox.Discard) as ask:
             assert lib.new_board() is not None
-        assert ask.call_count == 1 and not h.session.scene.has("Mine") and len(api.store.boards()) == 1
-
+        assert ask.call_count == 0 and not h.session.scene.has("Mine") and len(api.store.boards()) == 1
+        draft = next(b for b in h.service("files").open_boards() if b["draft"])
+        assert draft["unsaved"] and h.run("file.switch_to", draft["path"]) and h.session.scene.has("Mine")

@@ -66,6 +66,26 @@ def path_key(path: str) -> str:
 _key = path_key
 
 
+# ---- Untitled boards ------------------------------------------------------------------------------
+# A board that was never saved has no path, so it gets a made-up one. Everything that lists, parks or
+# closes boards goes by this identity: a file's resolved path, or "untitled:<id>".
+
+DRAFT_PREFIX = "untitled:"
+
+
+def is_draft(ident: Any) -> bool:
+    return isinstance(ident, str) and ident.startswith(DRAFT_PREFIX)
+
+
+def new_draft() -> str:
+    return DRAFT_PREFIX + secrets.token_hex(6)
+
+
+def board_ident(path: Any) -> str:
+    """What a board is known by in the lists: its resolved path (an Untitled board's id as it is)."""
+    return path if is_draft(path) else str(Path(path).resolve())
+
+
 # ---- colour labels --------------------------------------------------------------------------------
 # A label belongs to a file's path, not to the workspace or the document: it is kept in one global
 # map, so it is still there when the file is closed and opened again, and never enters a .pxref.
@@ -108,7 +128,9 @@ def parse_manifest(value: Any, scene_exts: Iterable[str]) -> dict[str, Any]:
     raw = value.get("files")
     for item in raw if isinstance(raw, list) else []:
         path = item.get("path") if isinstance(item, dict) else None
-        if not isinstance(path, str) or not path or Path(path).suffix.lower() not in exts:
+        if not isinstance(path, str) or not path:
+            continue
+        if not is_draft(path) and Path(path).suffix.lower() not in exts:
             continue
         if _key(path) in seen:
             continue

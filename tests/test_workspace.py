@@ -144,7 +144,8 @@ def test_workspace_round_trip_restores_order_and_active_without_loading_boards()
         recovery.resume_enabled = True
         saved = _manifest()
         assert [f["path"] for f in saved["files"]] == [c, a, b] and saved["active"] == b
-        assert set(saved) == {"version", "active", "untitled", "files"}, "paths only: no scene data"
+        assert set(saved) <= {"version", "active", "untitled", "files", "window", "geometry",
+                              "maximized"}, "paths only: no scene data"
         assert h.app.request_close(), "nothing is unsaved: closing needs no prompt"
         assert h.app.closed
 
@@ -478,7 +479,12 @@ def test_closing_a_dormant_file_needs_no_load_and_no_prompt():
         h.close()
 
 
-def test_closing_a_dirty_inactive_file_asks_and_cancel_keeps_everything():
+def _closed(h):
+    """What the Closed list shows: {path: has unsaved changes}."""
+    return {b["path"]: b["unsaved"] for b in h.service("files").closed_boards()}
+
+
+def test_closing_a_dirty_inactive_file_asks_nothing_and_reopening_brings_its_changes_back():
     h = make()
     original = file_plugin.QMessageBox
     try:
@@ -488,26 +494,26 @@ def test_closing_a_dirty_inactive_file_asks_and_cancel_keeps_everything():
         h.run("file.switch_to", c)
         _answering(_Box.Cancel)
         h.run("file.close", a)
-        assert files.open_files_list() == [a, b, c] and _Box.asked, "cancelled: nothing closed"
-        assert dict(files.open_files_state())[a], "and the parked edit is still there"
-        _answering(_Box.Discard)
-        h.run("file.close", a)
-        assert files.open_files_list() == [b, c]
+        assert not _Box.asked and files.open_files_list() == [b, c] and _current(h) == c
+        assert _closed(h)[a], "in the Closed list, marked"
+        assert h.run("file.reopen") and _current(h) == a
+        assert h.session.unsaved and len(h.nodes_of("image")) == 2, "with its edit"
+        assert a not in _closed(h) and not _Box.asked
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
         h.close()
 
 
-def test_closing_with_save_writes_the_file_and_a_failed_save_keeps_it_open():
+def test_saving_a_closed_board_writes_the_file_and_a_failed_save_keeps_its_changes():
     h = make()
     original = file_plugin.QMessageBox
     real_write = h.session.format.write_text
     try:
         a, b = _setup(h, ("a", "b"))
-        files = h.service("files")
         _dirty(h, a)
         h.run("file.switch_to", b)
+        h.run("file.close", a)
 
         def boom(*_a, **_k):
             raise OSError("disk full")
@@ -515,14 +521,13 @@ def test_closing_with_save_writes_the_file_and_a_failed_save_keeps_it_open():
         h.session.format.write_text = boom
         _answering(_Box.Save)
         before = Path(a).stat().st_size
-        h.run("file.close", a)
-        assert files.open_files_list() == [a, b], "a failed save never closes the file"
-        assert _Box.errors and Path(a).stat().st_size == before and dict(files.open_files_state())[a]
+        assert h.run("file.save_closed", [a]) == 0
+        assert _Box.errors and Path(a).stat().st_size == before and _closed(h)[a], "still there, still marked"
 
         h.session.format.write_text = real_write
-        h.run("file.close", a)
-        assert files.open_files_list() == [b]
+        assert h.run("file.save_closed", [a]) == 1
         assert Path(a).stat().st_size > before, "the unsaved edit was written to disk"
+        assert _closed(h) == {a: False} and _current(h) == b, "it stays closed, with nothing unsaved"
     finally:
         h.session.format.write_text = real_write
         file_plugin.QMessageBox = original
@@ -530,7 +535,7 @@ def test_closing_with_save_writes_the_file_and_a_failed_save_keeps_it_open():
         h.close()
 
 
-def test_closing_a_dirty_current_file_asks_first_and_cancel_keeps_it():
+def test_closing_a_dirty_current_file_keeps_its_changes_and_shows_the_neighbour():
     h = make()
     original = file_plugin.QMessageBox
     try:
@@ -539,18 +544,20 @@ def test_closing_a_dirty_current_file_asks_first_and_cancel_keeps_it():
         h.session.mark_unsaved()
         _answering(_Box.Cancel)
         h.run("file.close")
-        assert _current(h) == b and h.session.unsaved and h.service("files").open_files_list() == [a, b]
+        assert _current(h) == a and not h.session.unsaved and not _Box.asked
+        assert h.service("files").open_files_list() == [a] and _closed(h)[b]
+        h.run("file.open_path", b)  # opened by any other way than Reopen: the changes are there too
+        assert _current(h) == b and h.session.unsaved and len(h.nodes_of("image")) == 2
         _answering(_Box.Discard)
-        h.run("file.close")
-        assert _current(h) == a and not h.session.unsaved, "discarded: the neighbour is current and clean"
-        assert h.service("files").open_files_list() == [a]
+        assert h.run("file.discard_changes") and _Box.asked
+        assert _current(h) == b and not h.session.unsaved and len(h.nodes_of("image")) == 1, "the saved version"
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
         h.close()
 
 
-def test_close_others_keeps_the_target_and_cancel_closes_nothing():
+def test_close_others_keeps_the_target_and_every_unsaved_change():
     h = make()
     original = file_plugin.QMessageBox
     try:
@@ -559,52 +566,40 @@ def test_close_others_keeps_the_target_and_cancel_closes_nothing():
         _dirty(h, a)
         h.run("file.switch_to", b)
         _answering(_Box.Cancel)
-        h.run("file.close_others", b)
-        assert files.open_files_list() == [a, b, c], "cancelled: every file is preserved"
-        _answering(_Box.Discard)
         h.run("file.close_others", c)  # c is not current: it becomes current
-        assert files.open_files_list() == [c] and _current(h) == c
-        assert not h.session.unsaved
+        assert files.open_files_list() == [c] and _current(h) == c and not _Box.asked
+        assert not h.session.unsaved and _closed(h) == {a: True, b: False}
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
         h.close()
 
 
-class _Dialog(file_plugin.QDialog):
-    outcome = file_plugin.QDialog.Rejected
-
-    def exec(self):
-        return type(self).outcome
-
-
-def test_close_all_uses_one_dialog_for_many_dirty_files():
+def test_close_all_asks_nothing_and_reopen_brings_everything_back():
     h = make()
-    original, original_dialog = file_plugin.QMessageBox, file_plugin.QDialog
+    original = file_plugin.QMessageBox
     try:
         a, b, c = _setup(h)
         files = h.service("files")
         _dirty(h, a)
         _dirty(h, b)
-        h.run("file.switch_to", c)
-        file_plugin.QDialog = _Dialog
-        _Dialog.outcome = original_dialog.Rejected
         _answering(_Box.Cancel)
         h.run("file.close_all")
-        assert files.open_files_list() == [a, b, c] and not _Box.asked, "one dialog, cancelled: nothing closed"
-        _Dialog.outcome = original_dialog.Accepted  # Save the ticked files
-        sizes = [Path(a).stat().st_size, Path(b).stat().st_size]
-        h.run("file.close_all")
-        assert files.open_files_list() == [] and h.session.scene_path is None
-        assert Path(a).stat().st_size > sizes[0] and Path(b).stat().st_size > sizes[1]
-        assert not _Box.asked, "no per-file dialogs"
+        assert files.open_files_list() == [] and h.session.scene_path is None and not _Box.asked
+        assert _closed(h) == {a: True, b: True, c: False}
+        assert list(_closed(h))[-1] == c, "the ones with unsaved changes come first"
+        toast = h.app.active_view()._toast
+        assert "3 boards" in toast["text"] and [label for label, _cb in toast["actions"]] == ["Save 2", "Reopen"]
+        h.run("file.reopen")
+        assert set(files.open_files_list()) == {a, b, c} and _current(h) == b, "all, on the one that was current"
+        assert dict(files.open_files_state()) == {a: True, b: True, c: False}
     finally:
-        file_plugin.QDialog, file_plugin.QMessageBox = original_dialog, original
+        file_plugin.QMessageBox = original
         _clear(h)
         h.close()
 
 
-def test_closing_an_untitled_board_asks_then_starts_a_new_one():
+def test_closing_an_untitled_board_keeps_it_in_the_closed_list():
     h = make()
     original = file_plugin.QMessageBox
     try:
@@ -614,10 +609,16 @@ def test_closing_an_untitled_board_asks_then_starts_a_new_one():
         h.session.mark_unsaved()
         _answering(_Box.Cancel)
         h.run("file.close")
-        assert h.session.unsaved, "cancelled"
-        _answering(_Box.Discard)
+        assert not h.session.unsaved and not h.session.scene.nodes and not _Box.asked
+        [closed] = h.service("files").closed_boards()
+        assert closed["draft"] and closed["unsaved"] and closed["name"] == "Untitled"
+        h.run("file.reopen")
+        assert len(h.nodes_of("image")) == 1 and h.session.scene_path is None and h.session.unsaved
         h.run("file.close")
-        assert not h.session.unsaved and not h.session.scene.nodes
+        [closed] = h.service("files").closed_boards()
+        _answering(_Box.Discard)
+        assert h.run("file.forget_closed", closed["path"]) and _Box.asked, "deleting it is asked about"
+        assert not h.service("files").closed_boards()
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
@@ -635,7 +636,7 @@ def test_files_panel_row_has_a_keyboard_reachable_close_button_that_only_closes(
         panel = h.service("files_panel").panels[0]
         row = next(r for r in panel.rows if r.path == a)
         button = row.close_button
-        assert button.toolTip() == "Close file" and button.focusPolicy() & Qt.TabFocus
+        assert button.toolTip() == "Close board" and button.focusPolicy() & Qt.TabFocus
         selected = []
         row.clicked.connect(lambda *_: selected.append(1))
         QTest.mouseClick(button, Qt.LeftButton)
@@ -756,7 +757,7 @@ def test_colour_is_independent_of_the_active_and_unsaved_indicators():
         panel.sync_unsaved()
         row = next(r for r in panel.rows if r.path == b)
         assert row.active and row.unsaved and row.color_name == "yellow", "three separate states"
-        assert "#e8863c" in row.styleSheet().lower() or "232, 134, 60" in row.styleSheet(), "unsaved border intact"
+        assert not row.badge.isHidden() and "#e8863c" in row.badge.styleSheet().lower(), "marked as unsaved"
         assert ws.PALETTE["yellow"] in row.color_strip.styleSheet()
         other = next(r for r in panel.rows if r.path == a)
         assert other.color_name == "" and not other.unsaved
@@ -1098,50 +1099,64 @@ def _untitled_with_work(h):
     h.session.mark_unsaved()
 
 
-def test_switching_away_from_a_dirty_untitled_board_asks_first_and_cancel_keeps_it():
+def _boards(h):
+    return h.service("files").open_boards()
+
+
+def test_an_untitled_board_stays_in_the_list_when_you_switch_away():
     h = make()
     original = file_plugin.QMessageBox
     try:
         a, b = _setup(h, ("a", "b"))
         _untitled_with_work(h)
         _answering(_Box.Cancel)
-        assert h.run("file.switch_to", a) is False
-        assert _Box.asked, "asked, not silently discarded"
+        assert h.run("file.switch_to", a) and not _Box.asked
+        assert [x["name"] for x in _boards(h)] == ["a", "b", "Untitled"]
+        draft = _boards(h)[-1]
+        assert draft["draft"] and draft["unsaved"] and h.service("files").open_files_list() == [a, b]
+        _untitled_with_work(h)
+        h.run("file.switch_to", draft["path"])
         assert h.session.scene_path is None and h.session.unsaved and len(h.nodes_of("image")) == 1
-        assert h.service("files").open_files_list() == [a, b], "and the list is untouched"
+        assert [x["name"] for x in _boards(h)][2:] == ["Untitled", "Untitled 2"]
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
         h.close()
 
 
-def test_discarding_an_untitled_board_to_switch_also_drops_its_recovery_copy():
+def test_an_untitled_board_put_aside_has_one_recovery_copy_and_discarding_drops_it():
     h = make()
     original = file_plugin.QMessageBox
     try:
         a, b = _setup(h, ("a", "b"))
-        _dirty(h, a)
-        h.run("file.switch_to", b)  # a is parked with unsaved edits: switching back restores it from memory
         _untitled_with_work(h)
         recovery = h.service("recovery")
         assert recovery.autosave() and recovery.pending() is not None
-        _answering(_Box.Discard)
         h.run("file.switch_to", a)
-        assert _current(h) == a and h.session.unsaved and len(h.nodes_of("image")) == 2
-        assert recovery.pending() is None, "the discarded draft is not offered after a crash"
+        recovery.wait()
+        draft = _boards(h)[-1]["path"]
+        assert recovery.pending() is None and recovery.snapshot_of(draft), "its own copy, not the single slot's too"
+        _answering(_Box.Discard)
+        assert h.run("file.discard_changes", draft) and _Box.asked
+        assert recovery.snapshot_of(draft) is None and len(_boards(h)) == 2
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
         h.close()
 
 
-def test_saving_an_untitled_board_to_switch_keeps_the_work_as_a_listed_file():
+def test_save_all_saves_files_and_asks_for_a_name_for_untitled_boards():
     h = make()
     original, original_dialog = file_plugin.QMessageBox, file_plugin.QFileDialog
     try:
         a, b = _setup(h, ("a", "b"))
+        _dirty(h, a)
         _untitled_with_work(h)
+        h.run("file.switch_to", b)
+        h.add_image("edit", 5, 5)
+        h.session.mark_unsaved()
         saved = tmp_dir() / "draft_saved.pxref"
+        sizes = [Path(p).stat().st_size for p in (a, b)]
 
         class _Save:
             @staticmethod
@@ -1149,11 +1164,13 @@ def test_saving_an_untitled_board_to_switch_keeps_the_work_as_a_listed_file():
                 return str(saved), ""
 
         file_plugin.QFileDialog = _Save
-        _answering(_Box.Save)
-        h.run("file.switch_to", a)
-        assert saved.exists() and _current(h) == a
+        _answering(_Box.Cancel)
+        assert h.run("file.save_all") == 3 and not _Box.asked
+        assert saved.exists() and _current(h) == b, "back on the board you were on"
+        assert all(Path(p).stat().st_size > size for p, size in zip((a, b), sizes))
         key = str(saved.resolve())
-        assert key in h.service("files").open_files_list(), "the draft is a board in the list now"
+        assert h.service("files").open_files_list() == [a, b, key], "the file has the draft's place"
+        assert not any(x["unsaved"] for x in _boards(h))
         h.run("file.switch_to", key)
         assert len(h.nodes_of("image")) == 1 and not h.session.unsaved, "with its content"
     finally:
@@ -1162,20 +1179,16 @@ def test_saving_an_untitled_board_to_switch_keeps_the_work_as_a_listed_file():
         h.close()
 
 
-def test_leaving_an_empty_untitled_board_needs_no_question_and_cycling_asks_like_switching():
+def test_an_empty_untitled_board_is_never_listed():
     h = make()
-    original = file_plugin.QMessageBox
     try:
         a, b = _setup(h, ("a", "b"))
         h.run("file.new")  # empty and untouched
-        _answering(_Box.Cancel)
         h.run("file.switch_to", a)
-        assert not _Box.asked and _current(h) == a
+        assert _current(h) == a and len(_boards(h)) == 2
         _untitled_with_work(h)
-        _answering(_Box.Cancel)
-        h.run("file.cycle")  # the next-file command goes through the same switch
-        assert _Box.asked and h.session.scene_path is None
+        h.run("file.cycle")  # goes through the same switch: from the last board round to the first
+        assert _current(h) == a and len(_boards(h)) == 3
     finally:
-        file_plugin.QMessageBox = original
         _clear(h)
         h.close()

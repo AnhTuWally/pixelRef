@@ -78,6 +78,14 @@ def _quit_with_parked(h, names=("a", "b", "c"), dirty=("a",)):
     return paths
 
 
+def _orphan():
+    """The kept changes belong to no board in the saved list (an older pixelRef's, say): these are offered."""
+    from PySide6.QtCore import QSettings
+
+    for key in ("workspace_manifest", "session_resume_state"):
+        QSettings().remove(f"plugins/file/{key}")
+
+
 def _launch(restore=True):
     h2 = make()
     h2.service("recovery").resume_enabled = True
@@ -114,12 +122,14 @@ def test_saving_or_discarding_a_parked_board_removes_its_snapshot():
         assert _snap(h, a) and _snap(h, b)
         file_plugin.QMessageBox = _Ask
         _Ask.answer, _Ask.asked = _Ask.Save, []
-        h.run("file.close", a)  # Save: written to disk, snapshot gone
+        h.run("file.close", a)
+        assert _snap(h, a).closed, "closing keeps the changes"
+        h.run("file.save_closed", a)  # Save: written to disk, snapshot gone
         assert _snap(h, a) is None
         _Ask.answer = _Ask.Discard
-        h.run("file.close", b)  # Discard: edits gone, snapshot gone
+        h.run("file.discard_changes", b)  # Discard: edits gone, snapshot gone
         assert _snap(h, b) is None
-        assert (Path(a).stat().st_size > 0) and h.service("files").open_files_list() == [c]
+        assert (Path(a).stat().st_size > 0) and h.service("files").open_files_list() == [b, c]
     finally:
         file_plugin.QMessageBox = original
         _clear(h)
@@ -165,7 +175,7 @@ def _notice(h):
     return h.app.active_view().notice_text()
 
 
-def test_quitting_in_workspace_mode_keeps_parked_boards_without_asking_and_offers_them_back():
+def test_quitting_in_workspace_mode_brings_unsaved_boards_back_without_asking():
     h = make()
     box, dialog = file_plugin.QMessageBox, file_plugin.QDialog
     try:
@@ -177,17 +187,11 @@ def test_quitting_in_workspace_mode_keeps_parked_boards_without_asking_and_offer
 
         h2 = _launch()
         try:
-            recovery = h2.service("recovery")
-            assert recovery.resume()
-            assert not _Ask.asked and not _Dialog.shown, "a toast, not a dialog"
-            assert "Unsaved changes to a.pxref" in _notice(h2)
+            assert h2.service("recovery").resume()
+            assert not _Ask.asked and not _Dialog.shown and _notice(h2) is None, "nothing to answer"
             files = h2.service("files")
-            assert not dict(files.open_files_state())[a], "nothing restored until you answer"
-            recovery.answer_offer("recover")
-            assert _notice(h2) is None
-            assert files.open_files_list() == [a, b, c]
-            assert dict(files.open_files_state())[a], "a is back as a board with unsaved changes"
-            assert _current(h2) == c, "and the board you were on is still the one shown"
+            assert files.open_files_list() == [a, b, c] and _current(h2) == c
+            assert dict(files.open_files_state()) == {a: True, b: False, c: False}, "a is marked as unsaved"
             h2.run("file.switch_to", a)
             assert _images(h2) == 2 and h2.session.unsaved, "with its edit"
         finally:
@@ -204,12 +208,13 @@ def test_declining_the_recovery_offer_discards_the_unsaved_work():
     try:
         _patch()
         a, b, c = _quit_with_parked(h)
+        _orphan()
         h2 = _launch()
         try:
             h2.service("recovery").resume()
             h2.service("recovery").answer_offer("discard")
             assert _snap(h2, a) is None, "declined: gone"
-            assert not dict(h2.service("files").open_files_state())[a]
+            assert not dict(h2.service("files").open_files_state()).get(a)
             h2.run("file.switch_to", a)
             assert _images(h2) == 1, "the saved version"
         finally:
@@ -226,13 +231,14 @@ def test_several_parked_boards_come_back_through_one_toast():
     try:
         _patch()
         a, b, c = _quit_with_parked(h, dirty=("a", "b"))
+        _orphan()
         h2 = _launch()
         try:
             h2.service("recovery").resume()
             assert "2 boards" in _notice(h2) and not _Dialog.shown and not _Ask.asked
             h2.service("recovery").answer_offer("recover")
             state = dict(h2.service("files").open_files_state())
-            assert state[a] and state[b] and not state[c]
+            assert state[a] and state[b]
         finally:
             h2.close()
     finally:
@@ -247,13 +253,14 @@ def test_discard_all_and_decide_later():
     try:
         _patch()
         a, b, c = _quit_with_parked(h, dirty=("a", "b"))
+        _orphan()
         h2 = _launch()
         try:
             h2.service("recovery").resume()
             h2.service("recovery").answer_offer("later")  # the toast's dismiss cross
             assert _notice(h2) is None
             assert _snap(h2, a) and _snap(h2, b), "nothing was decided: both stay for the next launch"
-            assert not dict(h2.service("files").open_files_state())[a]
+            assert not dict(h2.service("files").open_files_state()).get(a)
         finally:
             h2.close()
         h3 = _launch()
@@ -285,13 +292,14 @@ def test_an_unticked_board_is_discarded_and_the_ticked_one_restored():
 
         file_plugin.QDialog = _Picky
         a, b, c = _quit_with_parked(h, dirty=("a", "b"))
+        _orphan()
         h2 = _launch()
         try:
             h2.service("recovery").resume()
             h2.service("recovery").answer_offer("choose")  # the toast's Choose… opens the tick list
             assert _snap(h2, a) is None, "unticked: discarded"
             state = dict(h2.service("files").open_files_state())
-            assert state[b] and not state[a]
+            assert state[b] and not state.get(a)
         finally:
             h2.close()
     finally:
@@ -310,12 +318,13 @@ def test_editing_the_board_before_answering_the_toast_keeps_the_offered_copy():
         h.service("recovery").resume_enabled = True
         _dirty(h, a)  # a is current, with one unsaved image added
         assert h.app.request_close()
+        _orphan()
         h2 = _launch()
         try:
             recovery = h2.service("recovery")
             recovery.resume()
-            assert _current(h2) == a and _images(h2) == 1, "the saved version, the toast waiting"
-            assert "a.pxref" in _notice(h2)
+            h2.run("file.open_path", a)
+            assert _current(h2) == a and _images(h2) == 1, "the saved version, the offer waiting"
             h2.add_image("new", 200, 200)  # carry on working before answering
             h2.session.mark_unsaved()
             assert recovery.autosave()
@@ -354,21 +363,25 @@ def test_a_kept_board_that_cannot_be_written_is_asked_about_instead_of_dropped()
         h.close()
 
 
-def test_quitting_with_resume_off_still_asks_and_leaves_no_snapshots():
+def test_quitting_with_resume_off_puts_unsaved_boards_in_the_closed_list():
     h = make()
     box = file_plugin.QMessageBox
     try:
         a, b = _setup(h, ("a", "b"))
-        recovery = h.service("recovery")
         _dirty(h, a)
         h.run("file.switch_to", b)
-        recovery.wait()
-        assert _snap(h, a)
-        store = recovery.store
         file_plugin.QMessageBox = _Ask
-        _Ask.answer, _Ask.asked = _Ask.Discard, []
-        assert h.app.request_close() and _Ask.asked
-        assert store.read(rs.doc_id(a)) is None
+        _Ask.answer, _Ask.asked = _Ask.Cancel, []
+        assert h.app.request_close() and not _Ask.asked
+        h2 = make()
+        try:
+            assert not h2.service("recovery").resume() and not h2.service("recovery").offer() and not _Ask.asked
+            assert h2.service("files").open_files_list() == [], "it starts empty, as asked for"
+            assert {x["path"]: x["unsaved"] for x in h2.service("files").closed_boards()} == {a: True, b: False}
+            h2.run("file.reopen", a)
+            assert _images(h2) == 2 and h2.session.unsaved
+        finally:
+            h2.close()
     finally:
         file_plugin.QMessageBox = box
         _clear(h)

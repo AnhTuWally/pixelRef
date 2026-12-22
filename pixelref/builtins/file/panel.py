@@ -1,12 +1,10 @@
-"""The Files panel: files deliberately opened in this window, as a right-edge panel tab.
+"""The Files panel: the boards that are open, here and in other pixelRef windows, and those closed lately.
 
-A vertical list of the window's open files (Notepad++-style tabs, in a fixed
-user-reorderable order) with the thumbnails the start panel already uses. The
-active file is highlighted with the accent colour; a file with unsaved changes
-gets an orange border. Click to switch (no prompt: unsaved work is a temporary
-state that resumes when you switch back), double-click per the *Open files on
-double-click* preference, drag rows to reorder, right-click for Open in New
-Window and friends.
+*Open* lists this window's boards (in a fixed order you can change by dragging), Untitled ones
+included. The board you are on is highlighted with the accent colour; an orange dot and the word
+"Unsaved" mark every board with unsaved changes. Below it, each other pixelRef window has a list of
+its own, and *Closed* keeps what was closed: boards with unsaved changes first, until they are
+reopened, saved or discarded. Click a board to go to it, wherever it is.
 """
 
 from __future__ import annotations
@@ -29,12 +27,14 @@ from pixelref.plugin_api.contracts import IngestHandler
 from pixelref.ui.panels import PanelType
 
 from .start import ThumbnailCache
-from .workspace import CHILD_ENV, PALETTE
+from .windows import ID_ENV
+from .workspace import CHILD_ENV, PALETTE, board_ident, is_draft
 
 OPEN_PREF_SETTING = "open_double_click"  # "current" (default) or "new"
 ROW_MIME = "application/x-pixelref-file-row"
 ROW_MENU_POINT = "files.row_menu"  # callables (menu, path): more entries in a row's menu
 THUMB = QSize(48, 34)
+CLOSED_SHOWN_SETTING = "files_closed_shown"  # whether the Closed list is unfolded
 ORANGE = "#e8863c"
 ACCENT = "#6ea8fe"
 
@@ -50,14 +50,23 @@ def set_open_preference(settings: Any, value: str) -> str:
     return value
 
 
+def spawn_board_window(window_id: str) -> bool:
+    """Start the window whose record (``windows.WindowRegistry``) says which boards it shows."""
+    return _start_process([], {ID_ENV: window_id})
+
+
 def spawn_window(*paths: str) -> bool:
     """Open ``paths`` in one new pixelRef process (a separate top-level window)."""
+    return _start_process(list(paths), {})
+
+
+def _start_process(paths: list[str], extra_env: dict[str, str]) -> bool:
     kwargs: dict[str, Any] = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
         # The new window never owns the saved workspace: only the first window does.
-        env = {**os.environ, CHILD_ENV: "1"}
+        env = {**os.environ, CHILD_ENV: "1", **extra_env}
         # The standalone executable is pixelRef itself: to it these would be two more files to open.
         module = [] if getattr(sys, "frozen", False) else ["-m", "pixelref"]
         subprocess.Popen([str(launch_executable()), *module, *map(str, paths)], env=env, **kwargs)
@@ -66,8 +75,11 @@ def spawn_window(*paths: str) -> bool:
     return True
 
 
+HERE, OTHER, CLOSED = "here", "other", "closed"  # where a row's board is
+
+
 class FileRow(QFrame):
-    """One file in the list: thumbnail, name, folder; orange border when unsaved."""
+    """One board in a list: picture, name, folder, and whether it has unsaved changes."""
 
     clicked = Signal(str, object)  # path, modifiers
     double_clicked = Signal(str, object)  # path, modifiers
@@ -78,18 +90,23 @@ class FileRow(QFrame):
     color_requested = Signal(str, str)  # path, colour name ("" removes the label)
     close_others_requested = Signal(str)
     close_all_requested = Signal()
+    command_requested = Signal(str, str)  # a command to run on the row's board, its path
 
-    def __init__(self, path: str, image: QImage | None, parent: QWidget | None = None) -> None:
+    def __init__(self, path: str, image: QImage | None, parent: QWidget | None = None, name: str = "",
+                 where: str = HERE) -> None:
         super().__init__(parent)
         self.path = path
+        self.where = where
+        self.draft = is_draft(path)
+        self.other_windows: Any = None  # () -> [(title, id)]: where the row's board can be moved
         self.active = False
         self.unsaved = False
         self._drag_start: QPoint | None = None
         self.menu_extras: Any = None  # (menu, path) -> None: the files.row_menu contributions
         self.setObjectName("fileRow")
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(path)
-        self.setAcceptDrops(True)
+        self.setToolTip("Not saved to a file yet" if self.draft else path)
+        self.setAcceptDrops(where == HERE)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 3, 4, 3)
         layout.setSpacing(8)
@@ -110,11 +127,22 @@ class FileRow(QFrame):
         titles.setContentsMargins(0, 0, 0, 0)
         titles.setSpacing(1)
         file = Path(path)
-        self.name = ElidedLabel(file.stem, Qt.ElideRight, self)
+        self.name = ElidedLabel(name or file.stem, Qt.ElideRight, self)
         self.name.setObjectName("fileRowName")
-        self.folder = ElidedLabel(str(file.parent), Qt.ElideMiddle, self)
+        self.folder = ElidedLabel("Not saved to a file yet" if self.draft else str(file.parent),
+                                  Qt.ElideMiddle, self)
         self.folder.setObjectName("fileRowFolder")
-        titles.addWidget(self.name)
+        name_line = QHBoxLayout()
+        name_line.setContentsMargins(0, 0, 0, 0)
+        name_line.setSpacing(6)
+        name_line.addWidget(self.name, 1)
+        self.badge = QLabel("\u25cf Unsaved", self)
+        self.badge.setObjectName("fileRowUnsaved")
+        self.badge.setToolTip("This board has changes that aren't in its file")
+        self.badge.setStyleSheet(f"#fileRowUnsaved {{ color: {ORANGE}; font-size: 11px; }}")
+        self.badge.setVisible(False)
+        name_line.addWidget(self.badge)
+        titles.addLayout(name_line)
         titles.addWidget(self.folder)
         layout.addWidget(self.thumb)
         layout.addLayout(titles, 1)
@@ -130,8 +158,10 @@ class FileRow(QFrame):
         self.close_button = QToolButton(self)
         self.close_button.setObjectName("fileRowClose")
         self.close_button.setText("\u00d7")
-        self.close_button.setToolTip("Close file")
-        self.close_button.setAccessibleName("Close file")
+        close_text = "Remove from this list" if where == CLOSED else "Close board"
+        self.close_button.setToolTip(close_text)
+        self.close_button.setAccessibleName(close_text)
+        self.close_button.setVisible(where != OTHER)
         self.close_button.setFocusPolicy(Qt.TabFocus)
         self.close_button.setCursor(Qt.ArrowCursor)
         self.close_button.setFixedSize(18, 18)
@@ -163,16 +193,16 @@ class FileRow(QFrame):
         if active == self.active and unsaved == self.unsaved:
             return
         self.active, self.unsaved = active, unsaved
+        self.badge.setVisible(unsaved)
         self._style()
 
     def _style(self) -> None:
-        if self.unsaved:
-            border, bg = f"1px solid {ORANGE}", "rgba(232, 134, 60, 0.10)"
-        elif self.active:
+        if self.active:
             border, bg = f"1px solid {ACCENT}", "rgba(110, 168, 254, 0.10)"
         else:
             border, bg = "1px solid transparent", "transparent"
-        self.setStyleSheet(f"#fileRow {{ border: {border}; border-radius: 4px; background: {bg}; }}")
+        self.setStyleSheet(f"#fileRow {{ border: {border}; border-radius: 4px; background: {bg}; }}"
+                           " #fileRow QLabel { background: transparent; }")
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
         if event.button() == Qt.LeftButton:
@@ -191,7 +221,8 @@ class FileRow(QFrame):
         mime.setData(ROW_MIME, self.path.encode("utf-8"))
         # The file's URL too, so the row can be dropped where files go (a Board Library bin). Copy
         # only: a file manager never moves the board away. The canvas ignores row drops.
-        mime.setUrls([QUrl.fromLocalFile(self.path)])
+        if not self.draft:
+            mime.setUrls([QUrl.fromLocalFile(self.path)])
         drag.setMimeData(mime)
         drag.exec(Qt.CopyAction, Qt.CopyAction)
 
@@ -224,15 +255,42 @@ class FileRow(QFrame):
 
     def build_menu(self) -> QMenu:
         menu = QMenu(self)
-        menu.addAction("Open in New Window", lambda: self.open_in_new_window.emit(self.path))
-        menu.addAction("Reveal in Explorer", lambda: _reveal(self.path))
-        menu.addAction("Copy Path", lambda: _copy_path(self.path))
+
+        def command(text: str, name: str) -> None:
+            menu.addAction(text, lambda: self.command_requested.emit(name, self.path))
+
+        if self.where == HERE:
+            menu.addAction("Open in New Window", lambda: self.open_in_new_window.emit(self.path))
+            others = self.other_windows() if self.other_windows is not None else []
+            if others:
+                targets = menu.addMenu("Move to Window")
+                for title, window_id in others:
+                    targets.addAction(title, lambda w=window_id: self.command_requested.emit("move:" + w, self.path))
+        elif self.where == OTHER:
+            command("Show in Its Window", "file.switch_to")
+            command("Move to This Window", "bring")
+        else:
+            command("Reopen", "file.reopen")
+            if self.unsaved:
+                command("Save As\u2026" if self.draft else "Save", "file.save_closed")
+        if self.unsaved and self.where != OTHER:
+            command("Discard Unsaved Changes\u2026", "file.discard_changes")
+        if not self.draft:
+            menu.addSeparator()
+            menu.addAction("Reveal in Explorer", lambda: _reveal(self.path))
+            menu.addAction("Copy Path", lambda: _copy_path(self.path))
+        if self.where != HERE:
+            if self.where == CLOSED:
+                menu.addSeparator()
+                menu.addAction("Remove from List", lambda: self.close_requested.emit(self.path))
+            return menu
         if self.missing:
             menu.addAction("Locate File\u2026", lambda: self.locate_requested.emit(self.path))
         if self.menu_extras is not None:
             self.menu_extras(menu, self.path)
         menu.addSeparator()
         colours = menu.addMenu("Set Colour")
+        colours.setEnabled(not self.draft)
         for name, swatch in PALETTE.items():
             action = colours.addAction(_swatch_icon(swatch), name.title(),
                                        lambda n=name: self.color_requested.emit(self.path, n))
@@ -254,7 +312,7 @@ def _swatch_icon(color: str) -> QIcon:
 
 
 def _reveal(path: str) -> None:
-    from PySide6.QtGui import QDesktopServices, QUrl
+    from PySide6.QtGui import QDesktopServices
 
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
 
@@ -300,16 +358,31 @@ class ElidedLabel(QLabel):
 
 
 class FilesPanel(QWidget):
-    """The list of recent files; one instance per host window."""
+    """The lists of open and closed boards; one instance per host window."""
 
     def __init__(self, ui: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ui = ui
         self.cache = ThumbnailCache()
-        self.rows: list[FileRow] = []
+        self.rows: list[FileRow] = []         # this window's boards
+        self.other_rows: list[FileRow] = []   # boards of the other windows
+        self.closed_rows: list[FileRow] = []
+        self.headers: list[QWidget] = []
+        self.setAcceptDrops(True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 4, 6, 6)
         layout.setSpacing(4)
+        self.toolbar = QWidget(self)
+        tools = QHBoxLayout(self.toolbar)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(4)
+        self.save_all = self._tool("Save All", "file.save_all", "Save every board with unsaved changes")
+        self.close_all = self._tool("Close All", "file.close_all", "Close every board in this window. Unsaved "
+                                    "changes are kept in the Closed list")
+        tools.addWidget(self.save_all)
+        tools.addWidget(self.close_all)
+        tools.addStretch(1)
+        layout.addWidget(self.toolbar)
         self.scroll = QScrollArea(self)
         self.scroll.setObjectName("filesScroll")
         self.scroll.setWidgetResizable(True)
@@ -323,69 +396,159 @@ class FilesPanel(QWidget):
         self.list_layout.addStretch(1)
         self.scroll.setWidget(host)
         layout.addWidget(self.scroll)
-        self.empty = QLabel("No files open in this window yet.\n"
-                            "Open a scene (File > Open) and it appears here.", self)
+        self.empty = QLabel("No boards open in this window.\n"
+                            "Open one (File > Open) and it appears here.", self)
         self.empty.setObjectName("filesEmpty")
         self.empty.setAlignment(Qt.AlignCenter)
         self.empty.setWordWrap(True)
         layout.addWidget(self.empty)
         self.refresh()
 
+    def _tool(self, text: str, command: str, tip: str) -> QToolButton:
+        button = QToolButton(self.toolbar)
+        button.setText(text)
+        button.setToolTip(tip)
+        button.setFocusPolicy(Qt.NoFocus)
+        # Both rebuild the list the button is in: let the click finish first.
+        button.clicked.connect(lambda: QTimer.singleShot(0, lambda: self.ui.app.run_command(command)))
+        return button
+
     def sizeHint(self) -> QSize:  # noqa: N802
         """As tall as its rows (the sidebar gives it that height, up to a share)."""
         margins = self.layout().contentsMargins()
-        inner = self.list_layout.sizeHint().height() if self.rows else self.empty.heightForWidth(260)
+        inner = self.list_layout.sizeHint().height() if self._any() else self.empty.heightForWidth(260)
+        if not self.toolbar.isHidden():
+            inner += self.toolbar.sizeHint().height() + self.layout().spacing()
         return QSize(300, inner + margins.top() + margins.bottom())
 
-    def refresh(self) -> None:
-        """Re-read the window's open files (in their fixed order); keep scroll position."""
-        bar = self.scroll.verticalScrollBar()
-        at_end = bar.value() >= bar.maximum() - 4
-        for row in self.rows:
-            self.list_layout.removeWidget(row)
-            row.hide()
-            row.deleteLater()
-        self.rows = []
-        files_service = self.ui.service("files")
-        files_service.check_availability()  # background, throttled: never blocks the panel
-        files = files_service.open_files_list()
-        current = self.ui.session.scene_path
-        current = str(Path(current).resolve()) if current else None
-        for path in files:
-            row = FileRow(path, self.cache.get(path), self.scroll.widget())
-            row.set_state(path == current, False)
+    def _any(self) -> bool:
+        return bool(self.rows or self.other_rows or self.closed_rows)
+
+    def _add(self, widget: QWidget) -> None:
+        self.list_layout.insertWidget(self.list_layout.count() - 1, widget)
+        widget.show()
+
+    def _header(self, text: str, toggles: bool = False) -> None:
+        """The title of a section; the Closed one folds its rows away."""
+        header: Any
+        if toggles:
+            header = QToolButton(self.scroll.widget())
+            header.setArrowType(Qt.DownArrow if self._closed_shown() else Qt.RightArrow)
+            header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            header.setAutoRaise(True)
+            header.setFocusPolicy(Qt.NoFocus)
+            header.clicked.connect(lambda: QTimer.singleShot(0, self.toggle_closed))
+        else:
+            header = QLabel(self.scroll.widget())
+        header.setText(text)
+        header.setObjectName("filesSection")
+        header.setStyleSheet("#filesSection { color: #8b93a1; font-size: 11px; font-weight: bold;"
+                             " border: none; background: transparent; padding: 4px 2px 1px 2px; }")
+        self.headers.append(header)
+        self._add(header)
+
+    def _closed_shown(self) -> bool:
+        return bool(self.ui.settings.value(CLOSED_SHOWN_SETTING, True, type=bool))
+
+    def toggle_closed(self) -> None:
+        self.ui.settings.setValue(CLOSED_SHOWN_SETTING, not self._closed_shown())
+        self.refresh()
+
+    def _row(self, board: dict[str, Any], where: str) -> FileRow:
+        files = self.ui.service("files")
+        path = board["path"]
+        row = FileRow(path, files.board_image(path), self.scroll.widget(), board["name"], where)
+        row.set_state(bool(board.get("active")) and where == HERE, board["unsaved"])
+        row.command_requested.connect(self._run)
+        if not row.draft:
+            row.set_color(files.file_color(path))
+        if where == HERE:
             row.clicked.connect(self._on_click)
             row.double_clicked.connect(self._on_double_click)
             row.open_in_new_window.connect(self._open_new_window)
             row.dropped_on.connect(self._on_drop)
-            row.set_color(files_service.file_color(path))
-            row.set_missing(files_service.file_missing(path))
+            row.set_missing(files.file_missing(path))
             row.locate_requested.connect(lambda p: self.ui.app.run_command("file.relocate", p))
             row.color_requested.connect(lambda p, n: self.ui.app.run_command("file.set_color", p, n))
             row.close_requested.connect(lambda p: self.ui.app.run_command("file.close", p))
             row.close_others_requested.connect(lambda p: self.ui.app.run_command("file.close_others", p))
             row.close_all_requested.connect(lambda: self.ui.app.run_command("file.close_all"))
+            row.other_windows = lambda: [(title, record["id"]) for title, record in files.windows.titled()]
             row.menu_extras = self._menu_extras
-            self.list_layout.insertWidget(self.list_layout.count() - 1, row)
-            row.show()
-            self.rows.append(row)
-        self.empty.setVisible(not self.rows)
-        self.scroll.setVisible(bool(self.rows))
+        elif where == OTHER:
+            row.clicked.connect(lambda p, _m: self._run("file.switch_to", p))
+        else:
+            row.clicked.connect(lambda p, _m: self._run("file.reopen", p))
+            row.close_requested.connect(lambda p: self._run("file.forget_closed", p))
+        self._add(row)
+        return row
+
+    def _run(self, command: str, path: str) -> None:
+        """What a row's menu asks for, once the menu and the click are over (the list is rebuilt)."""
+        if command == "bring":
+            run = lambda: self.ui.service("files").windows.bring_here(path)  # noqa: E731
+        elif command.startswith("move:"):
+            run = lambda: self.ui.app.run_command("file.move_to_window", path, command[5:])  # noqa: E731
+        else:
+            run = lambda: self.ui.app.run_command(command, path)  # noqa: E731
+        QTimer.singleShot(0, run)
+
+    def refresh(self) -> None:
+        """Re-read the boards (this window's in their fixed order); keep the scroll position."""
+        bar = self.scroll.verticalScrollBar()
+        position = bar.value()
+        for widget in [*self.rows, *self.other_rows, *self.closed_rows, *self.headers]:
+            self.list_layout.removeWidget(widget)
+            widget.hide()
+            widget.deleteLater()
+        self.rows, self.other_rows, self.closed_rows, self.headers = [], [], [], []
+        files = self.ui.service("files")
+        files.check_availability()  # background, throttled: never blocks the panel
+        boards, others, closed = files.open_boards(), files.windows.titled(), files.closed_boards()
+        if boards:
+            self._header(f"OPEN \u00b7 {len(boards)}" if not others else f"THIS WINDOW \u00b7 {len(boards)}")
+            self.rows = [self._row(board, HERE) for board in boards]
+        for title, record in others:
+            if record["boards"]:
+                self._header(f"{title.upper()} \u00b7 {len(record['boards'])}")
+                self.other_rows += [self._row(board, OTHER) for board in record["boards"]]
+        if closed:
+            unsaved = sum(b["unsaved"] for b in closed)
+            self._header(f"CLOSED \u00b7 {len(closed)}" + (f" ({unsaved} unsaved)" if unsaved else ""), toggles=True)
+            if self._closed_shown():
+                self.closed_rows = [self._row(board, CLOSED) for board in closed]
+        self.empty.setVisible(not self._any() and not closed)
+        self.scroll.setVisible(self._any() or bool(closed))
+        self.toolbar.setVisible(bool(boards))
+        self._sync_tools(boards)
         self.updateGeometry()
-        if at_end:
-            bar.setValue(bar.maximum())
+        self.list_layout.activate()
+        bar.setValue(min(position, bar.maximum()))
+
+    def _sync_tools(self, boards: list[dict[str, Any]]) -> None:
+        count = sum(b["unsaved"] for b in boards)
+        self.save_all.setText(f"Save All ({count})" if count else "Save All")
+        self.save_all.setEnabled(bool(count))
 
     def sync_unsaved(self) -> None:
-        """Update the orange border of rows with unsaved changes (current or captured)."""
-        current = self.ui.session.scene_path
-        current = str(Path(current).resolve()) if current else None
-        current_unsaved = self.ui.session.unsaved
-        captured = {path: unsaved for path, unsaved in self.ui.service("files").open_files_state()}
+        """Update the marks without rebuilding: which board is the current one, and which have
+        unsaved changes."""
+        boards = self.ui.service("files").open_boards()
+        state = {b["path"]: b for b in boards}
         for row in self.rows:
-            if row.path == current:
-                row.set_state(row.active, current_unsaved)
-            else:
-                row.set_state(row.active, captured.get(row.path, False))
+            board = state.get(row.path)
+            if board is not None:
+                row.set_state(board["active"], board["unsaved"])
+        self._sync_tools(boards)
+
+    def dragEnterEvent(self, event: Any) -> None:  # noqa: N802
+        if event.mimeData().hasFormat(ROW_MIME):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: Any) -> None:  # noqa: N802
+        """A board dragged here from another window's list, dropped beside the rows."""
+        self._on_drop(bytes(event.mimeData().data(ROW_MIME)).decode("utf-8"), "")
+        event.acceptProposedAction()
 
     def _menu_extras(self, menu: QMenu, path: str) -> None:
         """Entries other plugins add to a row's menu (the Board Library's Show in Library)."""
@@ -401,7 +564,11 @@ class FilesPanel(QWidget):
         self.ui.app.run_command("file.switch_to", path)
 
     def _on_drop(self, dragged: str, target: str) -> None:
-        self.ui.app.run_command("file.reorder_open_files", dragged, target)
+        if any(row.path == dragged for row in self.rows):
+            if target:
+                self.ui.app.run_command("file.reorder_open_files", dragged, target)
+        elif not self.ui.service("files").windows.bring_here(dragged):  # from another window's list
+            self._run("file.reopen", dragged)  # or from this one's Closed list
 
     def _on_double_click(self, path: str, mods: Any) -> None:
         pref = open_preference(self.ui.settings)
@@ -410,14 +577,10 @@ class FilesPanel(QWidget):
         if new_window:
             self._open_new_window(path)
         else:
-            self.ui.app.run_command("file.open_path", path)
+            self.ui.app.run_command("file.switch_to", path)
 
     def _open_new_window(self, path: str) -> None:
-        try:
-            spawn_window(path)
-            self.ui.status(f"Opening in a new window: {Path(path).name}")
-        except OSError as exc:
-            self.ui.toast(str(exc), QColor("#d27b7b"))
+        self.ui.app.run_command("file.open_in_new_window", path)
 
 
 def activate_files_panel_ui(ui: Any) -> None:
@@ -437,8 +600,8 @@ def activate_files_panel_ui(ui: Any) -> None:
 
     ui.panel(PanelType(id="files", title="Files", icon="files", color="#e8863c", factory=make_panel,
                        dispose=dispose_panel, order=30, popup_keys=("Alt+F",), popup_size=(300, 420),
-                       float_size=(300, 380), stretch=0, max_share=0.25,
-                       keywords="recent files scenes open switch windows unsaved"))
+                       float_size=(300, 380), stretch=0, max_share=0.4,
+                       keywords="recent files boards scenes open closed switch windows unsaved save all"))
 
     def refresh_all(_event: Any = None) -> None:
         for panel in list(service.panels):
@@ -455,6 +618,7 @@ def activate_files_panel_ui(ui: Any) -> None:
     ui.on("scene.saved", refresh_all)
     ui.on("scene.opened", refresh_all)
     ui.on_ui("files.changed", refresh_all)
+    ui.on_ui("files.windows_changed", refresh_all)
 
     def availability_changed(_event: Any = None) -> None:
         files = ui.service("files")
@@ -483,35 +647,32 @@ def activate_files_panel_ui(ui: Any) -> None:
     # ---- Commands -----------------------------------------------------------------------------
 
     def open_in_new_window(path: str | None = None) -> bool:
-        """Open a scene file in its own window (a new pixelRef process)."""
-        if path is None:
-            path = ui.session.scene_path
-            if path is None:
-                ui.status("The scene hasn't been saved to a file yet")
-                return False
-        try:
-            spawn_window(str(path))
-        except OSError as exc:
-            ui.toast(str(exc), QColor("#d27b7b"))
+        """Give a board a window of its own (default: the current one). It moves there with its
+        unsaved changes; a board is only ever open in one window."""
+        files = ui.service("files")
+        ident = board_ident(path) if path else files.current_board()
+        if ident is None:
+            ui.status("There is nothing on this board yet")
             return False
-        ui.status(f"Opening in a new window: {Path(path).name}")
-        return True
+        if files.unlisted(ident):
+            ui.status("The agent's board stays in the window of its agent")
+            return False
+        return files.windows.open_new(ident)
 
     def set_open_pref(value: str) -> str:
         """Set the *Open files on double-click* preference ("current" or "new")."""
         return set_open_preference(ui.settings, value)
 
     def _open() -> list[str]:
-        return ui.service("files").open_files_list()
+        return [b["path"] for b in ui.service("files").open_boards()]
 
     def cycle(direction: int = 1) -> bool:
-        """Cycle to the next/previous open file (current window)."""
+        """Go to the next/previous board in the Files panel's order (this window's)."""
         files = _open()
         if not files:
-            ui.status("No files open in this window")
+            ui.status("No boards open in this window")
             return False
-        current = ui.session.scene_path
-        current = str(Path(current).resolve()) if current else None
+        current = ui.service("files").current_board()
         if current in files:
             index = (files.index(current) + direction) % len(files)
         else:
@@ -535,18 +696,18 @@ def activate_files_panel_ui(ui: Any) -> None:
 
     a = ui.action
     a("file.open_in_new_window", "file.open_in_new_window", "Open in New Window",
-      keywords="detach pop out separate window scene", category="File", icon="float",
-      enabled=lambda: ui.session.scene_path is not None)
+      keywords="detach pop out separate window scene move", category="File", icon="float",
+      enabled=lambda: len(_open()) > 1)
     a("file.pref_current", "file.set_open_pref", "Open on Double-Click: Current Window",
       args=("current",), keywords="preference double click opening", category="File", group="file.open_pref",
       checked=lambda: open_preference(ui.settings) == "current")
     a("file.pref_new", "file.set_open_pref", "Open on Double-Click: New Window",
       args=("new",), keywords="preference double click opening", category="File", group="file.open_pref",
       checked=lambda: open_preference(ui.settings) == "new")
-    a("file.cycle", "file.cycle", "Next Open File", args=(1,),
+    a("file.cycle", "file.cycle", "Next Open Board", args=(1,),
       keywords="cycle next previous open switch", category="File", icon="next_file")
     for n in range(1, 10):
-        a(f"file.jump_{n}", "file.jump", f"Open File {n}", args=(n,),
+        a(f"file.jump_{n}", "file.jump", f"Open Board {n}", args=(n,),
           keywords=f"jump open file {n} switch", category="File")
 
     ui.menu("canvas", "file.open_in_new_window", path="File/Files && Paths", group="file.close", order=3)
@@ -556,7 +717,6 @@ def activate_files_panel_ui(ui: Any) -> None:
     ui.place_submenu("canvas", "File/Preferences/File Opening", "file.watch", 0, icon="folder")
 
     # Keybindings (all free per the design doc's keymap audit).
-    ui.bind("Ctrl+Shift+Tab", "file.cycle")
     ui.bind("Ctrl+Shift+O", "file.open_in_new_window")
     for n in range(1, 10):
         ui.bind(f"Ctrl+Shift+{n}", f"file.jump_{n}")

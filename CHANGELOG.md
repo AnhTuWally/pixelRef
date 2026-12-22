@@ -6,6 +6,11 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
+- **Board switcher.** Hold `Ctrl` and press `Tab` to see a picture of every open board, last used first; let go to switch. One quick `Ctrl+Tab` goes back to the board you came from.
+- **Files panel: see what needs saving, and get closed boards back.** Boards with unsaved changes carry an orange dot and the word *Unsaved*, and *Save All* saves them in one go. Untitled boards are listed too. Closed boards go to a *Closed* list; the ones with unsaved changes stay there, marked, until you reopen, save or discard them.
+- **Reopen Closed Board** (`Ctrl+Alt+O`), **Close All Boards** (`Ctrl+Alt+W`) and **Discard Unsaved Changes…** in the File menu.
+- **Several windows with different boards.** *Open in New Window* moves the board to a window of its own, unsaved changes included. The Files panel and the switcher list the boards of every window, and boards can be moved between windows. A board is only ever open in one window.
+- **Quit All Windows** (`Ctrl+Alt+Q`) closes every window; the next start brings them all back in their places, with their boards.
 - **Linked images: one picture, many looks.** Several images can share a picture: replace it on any of them, or fill the template field among them, and all of them show the new one in one undo step. Each keeps its own EXR layer, exposure, colour, crop, effects, place and size. *Duplicate Linked* (`Alt+D`) makes a linked copy; right-click *Image ▸ Link to Source* links images already on the board, with *Select Linked* and *Unlink* beside it.
 - **Agent panel: Clear message** (the eraser button above the terminal, or `Ctrl+Shift+Backspace`) empties the message you are typing, for example after pasting something by accident. It isn't sent, and a working agent isn't interrupted.
 - **Talk with the agent about the board you have open.** It can read your board, add to it, and move, change or remove anything that isn't locked, without you selecting it first. Each change is one undo step.
@@ -14,6 +19,7 @@ All notable changes to pixelRef are documented here.
 
 ### Fixed
 
+- **Files panel: the unsaved mark no longer disappears** when a file is opened or closed, or the list changes in another way.
 - **Link to File… offers EXR files** (and every other image format pixelRef reads).
 - **Agent panel on Windows: pasting several lines no longer sends each line as its own message.** The text stays in the message box until you press Enter.
 - **Closing a canvas view no longer breaks the board while the Agent panel is on.** Afterwards, dropping an image sequence failed with an error and was undone, and the agent's *Agent read* entries piled up as plain notes in one spot. The prompt bar now moves to another view and keeps what you typed.
@@ -31,6 +37,8 @@ All notable changes to pixelRef are documented here.
 
 ### Changed
 
+- **Closing, switching and opening boards no longer ask about unsaved changes.** The changes are kept with the board, and are still marked as unsaved when you come back to it, also after a restart.
+- **`Ctrl+Shift+Tab` goes backwards in the board switcher.** It used to go to the next file in the Files panel's order; that is still there as *Next Open Board*, without a key.
 - **Starting an agent session leaves your board open** instead of switching to a new one. The agent board is made only when it is first needed.
 - **Agent panel: Ctrl+C and Ctrl+V copy and paste.** Ctrl+C copies the selected text, and still interrupts the agent when nothing is selected. Ctrl+V pastes text, the paths of copied files, or a copied picture in agents that accept one. Ctrl+Shift+C, Ctrl+Shift+V and right-click work as before.
 

@@ -86,7 +86,13 @@ class Snapshot:
 
     @property
     def path(self) -> str | None:
-        return self.meta.get("scene_file") or None
+        """The board's identity: its file, or an Untitled board's id."""
+        return self.meta.get("scene_file") or self.meta.get("draft") or None
+
+    @property
+    def closed(self) -> bool:
+        """In the Closed list: kept until it is reopened, saved or discarded, and never offered."""
+        return bool(self.meta.get("closed"))
 
     @property
     def clean(self) -> bool:
@@ -118,7 +124,9 @@ class SnapshotStore:
         scene_file, meta_file = self.files_for(key)
         try:
             meta = json.loads(meta_file.read_text(encoding="utf-8"))
-            if not isinstance(meta, dict) or not meta.get("scene_file") or not scene_file.is_file():
+            if not isinstance(meta, dict) or not (meta.get("scene_file") or meta.get("draft")):
+                return None
+            if not scene_file.is_file():
                 return None
         except (OSError, ValueError):
             return None

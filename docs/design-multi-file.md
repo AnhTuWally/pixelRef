@@ -1,5 +1,9 @@
 ﻿# Design notes: multi-file management (open scenes across windows)
 
+> Early design, kept for its reasoning. What was built is described in the
+> [user guide](user-guide.md#files-autosave-and-recovery) and at the top of
+> [design-persistent-workspace.md](design-persistent-workspace.md).
+
 Status: **decisions made 2026-10-23; not yet implemented.** The chosen design is a
 **right-side "Files" panel tab** — a new tab on the right edge alongside Tools /
 Outliner / Attribute Editor — listing recent files, with an **orange border**

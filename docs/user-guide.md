@@ -1647,44 +1647,54 @@ data, and every other image, import as before.
   reloading asks first, and saving over a file that changed on disk asks too.
   If the file is deleted or moved, your open copy is kept and the toast offers
   **Save** to write it back.
+- **The Files panel.** It lists every board open in this window, Untitled ones
+  included. The board you are on is highlighted; an orange dot and the word
+  **Unsaved** mark each board with changes that aren't in its file. *Save All*
+  saves them in one go (Untitled boards ask for a name). Right-click a board to
+  close it, give it a colour label or move it to another window; drag to change
+  the order. A file that has gone missing shows a warning sign and can be
+  pointed at its new place with *Locate File…*.
+- **Switching boards.** Hold `Ctrl` and press `Tab` for a pop-up with a picture
+  of each board, last used first; keep pressing `Tab` to step on (`Shift+Tab`
+  back) and let go of `Ctrl` to switch. One quick `Ctrl+Tab` goes back to the
+  board you came from. The arrow keys, `Enter` and a click work too; `Esc`
+  cancels. Boards you leave keep their unsaved changes: nothing asks.
+- **Closing and reopening.** `Ctrl+Shift+W` closes the current board and
+  *File → Close All Boards* (`Ctrl+Alt+W`) closes them all, without a question.
+  Closed boards move to the **Closed** list at the bottom of the Files panel.
+  Ones with unsaved changes stay at its top, marked, until you reopen, save or
+  discard them; a notice offers **Save** as you close them. *File → Reopen
+  Closed Board* (`Ctrl+Alt+O`) brings back what you closed last; a click brings
+  back any of them, with its changes, still marked as unsaved. *Discard Unsaved
+  Changes…* goes back to the saved file. It asks first.
+- **Several windows.** *File → Open in New Window* moves the current board,
+  unsaved changes included, to a window of its own. Each window has its own
+  boards, and a board is open in only one of them: opening it anywhere else
+  shows the window that has it. The Files panel and the `Ctrl+Tab` pop-up list
+  the other windows' boards too. Click one to go to it; right-click to *Move to
+  This Window*, or use *Move to Window* on one of your own.
+- **Closing windows.** Closing one of several windows means you are done with
+  it: its boards go to the Closed list and the window doesn't come back.
+  Closing the last one, or *File → Quit All Windows* (`Ctrl+Alt+Q`), keeps the session: the
+  next start brings every window back in its place, with its boards and their
+  unsaved changes.
+- **Session Resume.** That is *File → Preferences → Resume Last Session on
+  Launch*, also a checkbox on the start panel, on by default. With it off,
+  pixelRef starts empty and the boards of the last session are in the Closed
+  list. Only the board you were on is loaded at the start; the others load when
+  you go to them.
 - **Autosave and recovery.** Unsaved work (images included) is written to a
-  recovery copy every minute, one per board. A board you switch away from with
-  unsaved edits is copied at that moment, so a crash cannot lose it. After a
-  crash, the next start offers every board with recoverable work in **one
-  dialog** (tick the ones to restore; *Discard All*; or *Decide Later*, which
-  keeps everything for next time). Restored boards come back as unsaved work,
-  never written over the file: if the file changed on disk since, the dialog
-  says so. A copy that cannot be read is set aside in the `corrupt` folder next
-  to the recovery files instead of being deleted.
-- **The Files list.** The Files panel lists the files open in this window. Close
-  one with its **×** (or right-click: *Close*, *Close Others*, *Close All*;
-  `Ctrl+Shift+W` closes the current file); it stays in Recent Files. Right-click
-  also sets a colour label, and a file that has gone missing shows a warning
-  sign and can be pointed at its new place with *Locate File…*. With Session
-  Resume on, the list, its order, colours and active file come back at launch;
-  only the active board is loaded, the rest load when you select them.
-- **Session Resume.** *File → Preferences → Resume Last Session on Launch*, or the checkbox
-  on the start panel (on by default; the start panel shows the checkbox from the
-  very first launch), reopens your workspace
-  exactly as you left it. With a saved file open, closing pixelRef skips the
-  save prompt; next launch reopens that file's last saved version, and if you
-  had unsaved edits a toast in the top-left corner offers them back
-  (**Recover** or **Discard**; its ✕ leaves them for the next launch). It doesn't
-  block anything: you can keep working, and the offered copy stays safe until you
-  answer. Boards parked in the Files list with unsaved edits are kept the same
-  way (no prompt on quit) and offered back in the same toast. With an Untitled board, your
-  unsaved draft reopens automatically, no prompt needed.
-- **Resuming an Untitled draft without turning Session Resume on.** Closing an
-  Untitled board with unsaved work (even if you choose Discard) still keeps a
-  thumbnailed copy of it. Next time you see the start panel, a *Resume Last
-  Session* card with that thumbnail lets you jump straight back to it.
+  recovery copy every minute, one per board, and whenever you switch away from
+  or close a board, so a crash cannot lose it. After a crash, the next start
+  offers every board with recoverable work in **one dialog** (tick the ones to
+  restore; *Discard All*; or *Decide Later*, which keeps everything for next
+  time). Restored boards come back as unsaved work, never written over the file:
+  if the file changed on disk since, the dialog says so. If one of several
+  windows crashes, its boards appear in the Closed list of the others. A copy
+  that cannot be read is set aside in the `corrupt` folder next to the recovery
+  files instead of being deleted.
 - **About pixelRef…** in the canvas context menu shows the app, Python and Qt
   versions.
-- **Several open scenes.** The design for switching between open scenes,
-  detaching them into their own windows and the double-click preference is in
-  [design-multi-file.md](design-multi-file.md) (Files panel tab on the right
-  edge; breadcrumb drawer as the alternative).
-
 ### Opening files with pixelRef
 
 Give pixelRef any file a board can hold, on the command line

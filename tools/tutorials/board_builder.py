@@ -335,7 +335,7 @@ def _build_ep03(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     _add_note(
         h,
         "Welcome_Hint",
-        "Switch boards in the Files panel  ·  Ctrl+Shift+Tab  ·  Ctrl+Shift+1 / 2 / 3",
+        "Switch boards in the Files panel  ·  Ctrl+Tab  ·  Ctrl+Shift+1 / 2 / 3",
         74,
         92,
         width=1180,

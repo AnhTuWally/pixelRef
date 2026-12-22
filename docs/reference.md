@@ -428,15 +428,19 @@ adjusted by its handles without leaving the tool.
 - `Ctrl+N`, `Ctrl+O`, `Ctrl+S` (new, open, save). An empty board shows a
   start panel with your recent files as thumbnails. Autosave writes a
   recovery copy every minute and offers it back after a crash.
-- Session Resume (`file.toggle_resume` / `file.set_resume_enabled`, off by
-  default; also a checkbox on the start panel, hidden until a previous
-  session actually left something on the board): reopens the board that was
-  open on exit. A saved file closes without a save prompt and reopens at its
-  last saved version, offering to recover any unsaved edits; an Untitled
-  board's unsaved draft reopens automatically.
-- With Session Resume off, closing an unsaved Untitled board still keeps a
-  thumbnailed copy (`file.resume_last_session`); the start panel offers it
-  back as a "Resume Last Session" card until it's picked up or replaced.
+- `Ctrl+Tab` / `Ctrl+Shift+Tab` (`file.switcher`) shows the open boards of every
+  window, last used first; let go of `Ctrl` to switch. `file.save_all`,
+  `file.close_all` (`Ctrl+Alt+W`) and `file.reopen` (`Ctrl+Alt+O`) work on
+  several boards at once. Closing never asks: unsaved changes are kept in the
+  Closed list until the board is reopened, saved or discarded
+  (`file.discard_changes`).
+- `file.open_in_new_window` and `file.move_to_window` move a board, unsaved
+  changes included, to another window. `file.quit_all` (`Ctrl+Alt+Q`) closes
+  every window; the next start brings them all back.
+- Session Resume (`file.toggle_resume` / `file.set_resume_enabled`, on by
+  default; also a checkbox on the start panel): brings back the windows and
+  boards that were open, with their unsaved changes. Off: pixelRef starts empty
+  and those boards are in the Closed list.
 - `Ctrl+E` renders the selection (or the whole board) to PNG or JPEG at 1:1.
   `Ctrl+Alt+C` flattens the selection (or the whole board) and copies it to
   the clipboard as an image instead. `Ctrl+Shift+E` copies the original image

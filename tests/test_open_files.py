@@ -7,6 +7,7 @@ import os
 import sys
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from harness import APP, approx, make, make_png, raises, skip, tmp_dir
 from PySide6.QtCore import QMimeData, QPointF, QUrl
@@ -573,6 +574,9 @@ def test_handed_over_files_follow_the_file_opening_preference():
             board = folder / "board.pxref"
             h.save_to(board)
             pixelref_ui.open_forwarded(h.app, [str(board)])
+            assert len(spawned.calls) == 1, "open here already: a board is never open twice"
+            h.run("file.close")
+            pixelref_ui.open_forwarded(h.app, [str(board)])
             assert spawned.calls[1:] == [(str(board),)], "boards too"
     finally:
         h.run("file.set_open_pref", "current")
@@ -634,7 +638,7 @@ def test_importers_cover_the_types_the_plugins_read():
 # ---- Dialogs, cancelled boards and the order of hand-overs ----------------------------------------------
 
 
-def test_files_arriving_during_the_save_question_go_to_the_board_that_opens():
+def test_a_board_from_outside_opens_without_asking_and_the_edited_one_stays_open():
     folder = tmp_dir()
     photo = _png(folder, "photo.png")
     h = make()
@@ -642,11 +646,13 @@ def test_files_arriving_during_the_save_question_go_to_the_board_that_opens():
         new, old = _board(h, folder / "new.pxref", "New"), _board(h, folder / "old.pxref", "Old")
         h.open(old)
         h.run("rect.create", 100, 0, 60, 40, "Edit")
-        with Answer(QMessageBox.Save, lambda: pixelref_ui.open_forwarded(h.app, [str(photo)])):
+        with Answer(QMessageBox.Cancel):
             pixelref_ui.open_forwarded(h.app, [str(new)])
+            pixelref_ui.open_forwarded(h.app, [str(photo)])
             _drain(h)
-        assert h.session.scene_path == new and h.has("New") and len(h.nodes_of("image")) == 1
-        assert "photo" not in old.read_text(encoding="utf-8") and "Edit" in old.read_text(encoding="utf-8")
+        assert h.session.scene_path == new.resolve() and h.has("New") and len(h.nodes_of("image")) == 1
+        h.run("file.switch_to", str(old))
+        assert h.has("Edit") and h.session.unsaved and not h.nodes_of("image")
     finally:
         h.close()
 
@@ -702,28 +708,23 @@ def test_a_hand_over_right_after_the_start_waits_for_the_files_of_the_start():
             assert pixelref_ui._open_at_start(h.app, [str(first), str(photo)], False)
             pixelref_ui.open_forwarded(h.app, [str(second)])
             _drain(h)
-        assert h.session.scene_path == second and not h.nodes_of("image")
-        assert "photo" in first.read_text(encoding="utf-8")
+        assert h.session.scene_path == second.resolve() and not h.nodes_of("image")
+        h.run("file.switch_to", str(first))
+        assert len(h.nodes_of("image")) == 1, "the photo is on the board it was started with"
     finally:
         h.close()
 
 
-def test_files_stay_out_when_their_board_was_cancelled_or_failed():
+def test_files_stay_out_when_their_board_failed():
     folder = tmp_dir()
     photo = str(_png(folder, "photo.png"))
     h = make()
     try:
-        board = str(_board(h, folder / "board.pxref", "Box"))
         bad = str(_file(folder, "bad.pxref", "not a board"))
         h.run("rect.create", 0, 0, 60, 40, "Mine")
-        with Answer(QMessageBox.Cancel):
-            pixelref_ui.open_forwarded(h.app, [board, photo])
-            APP.processEvents()
-            assert _roots(h) == ["Mine"] and "board.pxref wasn't opened" in h.app.status_text()
-            assert pixelref_ui._open_at_start(h.app, [board, photo], True)
-            APP.processEvents()
-            assert _roots(h) == ["Mine"]
-        assert pixelref_ui._open_at_start(h.app, [bad, photo], False)  # through open_scene
+        with mock.patch.object(QMessageBox, "critical") as told:
+            assert pixelref_ui._open_at_start(h.app, [bad, photo], False)
+        assert told.call_count == 1
         APP.processEvents()
         assert _roots(h) == ["Mine"] and "bad.pxref wasn't opened" in h.app.status_text()
     finally:
@@ -786,7 +787,6 @@ def test_a_quick_look_in_a_new_window_leaves_the_main_windows_session_alone():
         h.service("recovery").resume()
         h.run("rect.create", 0, 0, 60, 40, "Box")
         h.save_to(folder / "board.pxref")
-        assert h.app.request_close()
         os.environ[CHILD_ENV] = "1"
         child = make()
         try:
@@ -794,7 +794,9 @@ def test_a_quick_look_in_a_new_window_leaves_the_main_windows_session_alone():
             assert child.app.request_close()
         finally:
             child.close()
-            del os.environ[CHILD_ENV]
+            os.environ.pop(CHILD_ENV, None)
+        assert not h.service("files").closed_boards(), "it was only looked at: nothing is kept"
+        assert h.app.request_close()
         h2 = make()
         assert h2.service("recovery").resume(), "the main window's board comes back"
         assert h2.session.scene_path.resolve() == (folder / "board.pxref").resolve()

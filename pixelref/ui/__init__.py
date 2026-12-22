@@ -179,11 +179,8 @@ def _open_at_start(app: Any, args: list[str], restored: bool) -> bool:
     opened: Any = True
     if board is not None:
         if restored:
-            # The file that was double-clicked still opens, after the restored workspace (asking
-            # about unsaved changes there first).
+            # The file that was double-clicked still opens, beside the restored workspace.
             opened = app.run_command("file.open_path", str(board))
-        elif board.suffix.lower() in SCENE_EXTS:
-            opened = app.run_command("open_scene", str(board))
         else:  # through File's open path so it lands in Recent and gets framed
             opened = app.run_command("file.open_path", str(board), False)
     if files and not opened:
@@ -353,6 +350,8 @@ def _open_forwarded(app: Any, paths: list[str]) -> None:
         if index == 0 and not new_window:
             opened = app.run_command("file.open_path", str(path))
             continue
+        if app.session.services.require("files").windows.show_if_open(str(path)):
+            continue  # it has a window already
         try:
             spawn_window(str(path))
         except OSError as exc:

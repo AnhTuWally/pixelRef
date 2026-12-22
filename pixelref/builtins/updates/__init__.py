@@ -57,6 +57,19 @@ def fake_fetch(version: str) -> Callable:
     return lambda url, timeout=0.0: FetchResponse(200, body, {})
 
 
+def _close_to_restart(app: Any) -> bool:
+    """Close this window to start it again after an update: it comes back as it is, even while other
+    pixelRef windows stay open."""
+    files = app.session.services.get("files")
+    if files is not None:
+        files.keep_session()
+    if app.request_close():
+        return True
+    if files is not None:
+        files.keep_session(False)
+    return False
+
+
 def activate_ui(ui: Any) -> None:
     from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal
     from PySide6.QtGui import QDesktopServices
@@ -118,7 +131,7 @@ def activate_ui(ui: Any) -> None:
             self.platform = current_platform()
             self.bundle = None
             self.launch: Callable = flow.launch_helper
-            self.request_close: Callable[[], bool] = app.request_close
+            self.request_close: Callable[[], bool] = lambda: _close_to_restart(app)
             self.quit: Callable[[], None] = lambda: QApplication.quit()
             self.confirm: Callable[[str, str], bool] = lambda title, text: QMessageBox.question(
                 app.main_window(), title, text) == QMessageBox.Yes

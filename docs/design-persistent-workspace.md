@@ -4,6 +4,18 @@ Status: **implemented, phases 1-5** (revised after auditing the code, 2026-11-01
 (cross-platform and portable verification) is still open. See the end of this file for limits. Supersedes the
 "Session restore" rows of [design-multi-file.md](design-multi-file.md).
 
+> **Later change, the Files workflow** (`builtins/file/windows.py`, `board_windows.py`, `switcher.py`). Where
+> this file differs, this is what holds now:
+>
+> - **No quit, close or switch prompts.** A board that is closed with unsaved changes keeps its recovery
+>   snapshot, marked `closed`, and is listed under *Closed* until it is reopened, saved or discarded.
+> - **Untitled boards can be inactive.** Each has an identity of its own (`untitled:<hex>`) and a snapshot.
+> - **Every window has a record** in `recovery/windows/<id>.json` (boards, active board, place). A board is
+>   open in one window only. Moving one is: close it to its snapshot here, reopen it there; if the other
+>   window can't take it, it is reopened here.
+> - **The first window still owns the manifest.** When it closes and others go on, the oldest one takes over.
+>   Quit All marks the records so that the next launch starts those windows again.
+
 ## Goal
 
 The Files panel survives a restart: the open files, their order, colour labels and the

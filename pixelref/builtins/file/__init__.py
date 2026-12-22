@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QStandardPaths, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
                                QLabel, QMessageBox, QVBoxLayout)
 
@@ -28,7 +28,8 @@ from pixelref.plugin_api.contracts import EmptyPanel, FileOpener, IngestHandler
 from . import recovery_store as rs
 from . import workspace as ws
 from .watch import MODES as WATCH_MODES
-from .watch import FileWatcher
+from .watch import FileWatcher, stamp_of
+from .windows import ClosedList, default_name, write_json
 
 SCENE_FILTER = "pixelRef Scene (" + " ".join(f"*{ext}" for ext in SCENE_EXTS) + ")"
 MAX_RECENT = 10
@@ -42,6 +43,7 @@ FUN_NAMES_SETTING = "fun_names"
 # file on disk is the copy, and selecting the entry loads it from there. Dirty boards always keep
 # their text (nothing else holds their edits). False restores the old keep-everything behaviour.
 EVICT_CLEAN = True
+CLOSED_NOTICE_MS = 8000  # how long the notice about closed boards (Save, Reopen) stays
 AVAILABILITY_TTL = 30.0  # seconds before a listed file's existence is looked at again
 
 # Fun names: "Adjective-Noun" (e.g. Brave-Tiger). Curated, filesystem-safe.
@@ -136,6 +138,8 @@ class RecoveryService:
         self.owned: set[str] = set()  # snapshot ids this window wrote, or took over by restoring
         self.committed: set[str] = set()  # ...of which the text is known to be on disk
         self.current_snapshot: str | None = None  # id of the snapshot that belongs to the current board
+        self.current_draft: str | None = None  # the open Untitled board, when its copy isn't in the single slot
+        self.reserved: set[str] = set()  # snapshot ids of boards other windows bring back themselves
         self.offered: dict[str, dict[str, Any]] = {}  # snapshots the recovery toast offers, by id, until answered
         self._park_gen: dict[str, int] = {}
         self._park_queue: queue.Queue = queue.Queue()
@@ -165,6 +169,8 @@ class RecoveryService:
     def _target(self) -> tuple[Path, Path, str | None]:
         """Where the current board's unsaved work goes: its own snapshot, or the single slot."""
         path = self.session.scene_path
+        if path is None and self.current_draft is not None:
+            return *self.store.files(self.current_draft), rs.doc_id(self.current_draft)
         if path is None:
             scene_file, meta_file = self.recovery_files()
             return scene_file, meta_file, None
@@ -203,6 +209,7 @@ class RecoveryService:
             "items": len(session.scene.nodes),
             "pid": os.getpid(),
             "token": self.token,
+            **({"draft": self.current_draft} if key is not None and original is None else {}),
             **rs.disk_stamp(original),
             **(extra_meta or {}),
         }
@@ -279,6 +286,7 @@ class RecoveryService:
         self.owned.clear()
         self.committed.clear()
         self.current_snapshot = None
+        (self.store.root / "windows" / "closed.json").unlink(missing_ok=True)
         for folder in (self.store.folder, self.store.root / rs.CORRUPT):
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -341,7 +349,14 @@ class RecoveryService:
         self.owned.add(key)
         self.current_snapshot = key
 
-    def park(self, path: str, text: str, items: int | None = None) -> None:
+    @staticmethod
+    def _identity(path: str) -> dict[str, Any]:
+        """What a snapshot's metadata says about whose it is: a file, or an Untitled board."""
+        if ws.is_draft(path):
+            return {"scene_file": None, "draft": path}
+        return {"scene_file": path, **rs.disk_stamp(path)}
+
+    def park(self, path: str, text: str, items: int | None = None, extra: dict[str, Any] | None = None) -> None:
         """Write a parked board's unsaved text to its snapshot (on a worker thread)."""
         key = rs.doc_id(path)
         self._set_aside(key)
@@ -349,9 +364,10 @@ class RecoveryService:
         gen = self._park_gen[key] = self._park_gen.get(key, 0) + 1
         if self.current_snapshot == key:
             self.current_snapshot = None
+        self.committed.discard(key)  # an autosave's older text may be there: not this one, until it is written
         scene_file, meta_file = self.store.files(path)
-        meta = {"scene_file": path, "saved_at": _now(), "saved_ns": time.time_ns(), "items": items,
-                "pid": os.getpid(), "token": self.token, **rs.disk_stamp(path)}
+        meta = {**self._identity(path), "saved_at": _now(), "saved_ns": time.time_ns(), "items": items,
+                "pid": os.getpid(), "token": self.token, **(extra or {})}
         task = {"key": key, "gen": gen, "scene_file": scene_file, "meta_file": meta_file,
                 "temp": scene_file.with_suffix(".tmp"), "text": text, "meta": meta}
         if self._park_thread is None or not self._park_thread.is_alive():
@@ -391,9 +407,11 @@ class RecoveryService:
         self.owned.add(key)
         self.committed.add(key)
 
-    def keep(self, path: str, text: str, items: int | None = None) -> bool:
+    def keep(self, path: str, text: str | None, items: int | None = None,
+             extra: dict[str, Any] | None = None) -> bool:
         """On a deliberate close: make sure a parked board's unsaved text is on disk, marked
-        clean (left on purpose) so the next launch offers it back. False if that failed."""
+        clean (left on purpose) so the next launch brings it back. ``text`` may be None when the
+        snapshot already holds it. False if that failed."""
         self.wait()
         key = rs.doc_id(path)
         self._set_aside(key)
@@ -401,12 +419,15 @@ class RecoveryService:
         try:
             snapshot = self.store.read(key) if key in self.committed else None
             if snapshot is None:
+                if text is None:
+                    return False
                 scene_file.parent.mkdir(parents=True, exist_ok=True)
                 self.session.format.write_text(scene_file, text)
-                meta = {"scene_file": path, "items": items, **rs.disk_stamp(path)}
+                meta = {**self._identity(path), "items": items}
             else:
                 meta = dict(snapshot.meta)
-            meta.update(clean=True, saved_at=_now(), saved_ns=time.time_ns(), pid=os.getpid(), token=self.token)
+            meta.update(clean=True, saved_at=_now(), saved_ns=time.time_ns(), pid=os.getpid(), token=self.token,
+                        **(extra or {}))
             meta_file.write_text(json.dumps(meta), encoding="utf-8")
         except Exception:  # noqa: BLE001
             logging.getLogger(__name__).exception("Keeping a parked board's unsaved work failed")
@@ -414,6 +435,54 @@ class RecoveryService:
         self.owned.add(key)
         self.committed.add(key)
         return True
+
+    # ---- Closed boards, and boards that change windows ----------------------------------------
+
+    def close_board(self, path: str, text: str | None, extra: dict[str, Any]) -> bool:
+        """A board with unsaved changes was closed: keep them in its snapshot, which from now on
+        belongs to nobody. It stays until the board is reopened, saved or discarded."""
+        if not self.keep(path, text, extra={**extra, "closed": True, "closed_ns": time.time_ns()}):
+            return False
+        key = rs.doc_id(path)
+        self.owned.discard(key)
+        self.committed.discard(key)
+        if self.current_snapshot == key:
+            self.current_snapshot = None
+        return True
+
+    def snapshot_of(self, path: str) -> rs.Snapshot | None:
+        """The unsaved changes kept for a board, whoever has it."""
+        return self.store.read(rs.doc_id(path))
+
+    def closed_boards(self) -> list[rs.Snapshot]:
+        """Closed boards with unsaved changes, the last one closed first."""
+        return sorted((s for s in self.store.list() if s.closed), key=lambda s: s.meta.get("closed_ns") or 0,
+                      reverse=True)
+
+    def claim(self, path: str) -> rs.Snapshot | None:
+        """This window takes a board's kept changes over (reopened, or moved here): a crash from now
+        on is this window's. Returns the snapshot, or None when there is none."""
+        snapshot = self.snapshot_of(path)
+        if snapshot is None:
+            return None
+        meta = {k: v for k, v in snapshot.meta.items() if k not in ("closed", "closed_ns", "clean")}
+        meta.update(pid=os.getpid(), token=self.token)
+        write_json(snapshot.meta_file, meta)  # if it can't be: still marked as closed, and loaded all the same
+        self.owned.add(snapshot.id)
+        self.committed.add(snapshot.id)
+        return rs.Snapshot(snapshot.id, snapshot.scene_file, snapshot.meta_file, meta)
+
+    def mark_closed(self, path: str) -> bool:
+        """Put the kept changes of a window that is gone in the Closed list."""
+        snapshot = self.snapshot_of(path)
+        if snapshot is None:
+            return False
+        return write_json(snapshot.meta_file, {**snapshot.meta, "clean": True, "closed": True,
+                                               "closed_ns": time.time_ns()})
+
+    def forget_closed(self, path: str) -> None:
+        """A closed board's unsaved changes were saved or discarded."""
+        self.store.remove(rs.doc_id(path))
 
     # ---- What is on disk ----------------------------------------------------------------------
 
@@ -439,8 +508,10 @@ class RecoveryService:
         ``clean``: anything another running window is still writing, or this one wrote, is skipped)."""
         found: list[dict[str, Any]] = []
         for snapshot in self.store.list():
-            if snapshot.clean != clean or snapshot.id in self.owned:
+            if snapshot.clean != clean or snapshot.id in self.owned or snapshot.id in self.reserved:
                 continue
+            if snapshot.closed:
+                continue  # in the Closed list: nothing is lost, so there is nothing to ask
             if not clean and self.store.written_by_live_window(snapshot, self.token):
                 continue
             found.append(snapshot.info())
@@ -461,7 +532,9 @@ class RecoveryService:
 
     @staticmethod
     def _name(info: dict[str, Any]) -> str:
-        return Path(info["scene_file"]).name if info.get("scene_file") else "an unsaved board"
+        if info.get("scene_file"):
+            return Path(info["scene_file"]).name
+        return info.get("name") or "an unsaved board"
 
     def _choose(self, items: list[dict[str, Any]], crash: bool) -> list[dict[str, Any]] | None:
         """One question for every board with recoverable work. Returns the boards to restore, an empty
@@ -526,6 +599,7 @@ class RecoveryService:
             return False
         original = info.get("scene_file")
         self.session.scene_path = Path(original) if original else None
+        self.current_draft = info.get("draft") if not original else None
         cache = self.session.services.get("image_cache")
         if cache is not None:
             cache.clear()
@@ -541,8 +615,8 @@ class RecoveryService:
         else:
             self.session.mark_unsaved()
         files = self.session.services.get("files")
-        if files is not None and original:
-            files.register_open(original)
+        if files is not None and (original or info.get("draft")):
+            files.register_open(original or info["draft"])
         QTimer.singleShot(0, lambda: self.ui.app.run_command("navigation.frame_all"))
         what = "the board" if untouched else "unsaved work"
         self.ui.toast(f"Restored {what} from {info.get('saved_at', 'the last session')}")
@@ -564,7 +638,8 @@ class RecoveryService:
         restored = self.restore(active) if active is not None else False
         files = self.session.services.get("files")
         for info in infos:
-            if info is active or files is None or not info.get("scene_file"):
+            board = info.get("scene_file") or info.get("draft")
+            if info is active or files is None or not board:
                 continue
             try:
                 text = Path(info["path"]).read_text(encoding="utf-8")
@@ -573,13 +648,13 @@ class RecoveryService:
                 if info.get("key"):
                     self.store.quarantine(info["key"])
                 continue
-            files.park_recovered(info["scene_file"], text)
+            files.park_recovered(board, text)
             if info.get("key"):
                 self.owned.add(info["key"])
                 self.committed.add(info["key"])
             else:
                 self._forget(info)  # an old single-slot copy: now held as a parked board
-                self.park(info["scene_file"], text)
+                self.park(board, text)
         return restored
 
     def offer(self) -> bool:
@@ -635,7 +710,10 @@ class RecoveryService:
             self._suspend_untouched()
             return
         if session.scene_path is None:
-            self._embed_thumbnail()
+            self.embed_thumbnail()
+            if self.current_draft is not None:  # the next launch looks for the Untitled board in the slot
+                self.discard(self.current_draft)
+                self.current_draft = None
         self.autosaved_revision = -1  # force a fresh write now even if the revision hasn't moved
         self.autosave(background=False, extra_meta={"clean": True})
         path = str(session.scene_path) if session.scene_path else None
@@ -648,14 +726,14 @@ class RecoveryService:
         files = self.session.services.get("files")
         if files is None or not files.workspace_owner():
             return
-        self._embed_thumbnail()
+        self.embed_thumbnail()
         if self.autosave(extra_meta={"clean": True, "untouched": True}, force=True):
             self.ui.settings.set_json(RESUME_STATE_SETTING, {"path": None})
         else:  # nothing to come back to: don't point the next launch at it
             self.ui.settings.remove(RESUME_STATE_SETTING)
 
-    def _embed_thumbnail(self) -> None:
-        """A picture of the board for the start panel's Untitled resume card."""
+    def embed_thumbnail(self) -> dict[str, Any] | None:
+        """Put a picture of the board in it, for the lists that show it before it is saved."""
         try:
             from .start import render_thumbnail
 
@@ -666,6 +744,7 @@ class RecoveryService:
             self.session.scene.sections.pop("thumbnail", None)
         else:
             self.session.scene.sections["thumbnail"] = section
+        return section
 
     def resumable_untitled(self) -> dict[str, Any] | None:
         """An Untitled draft kept from the last close, for the start panel to offer back.
@@ -690,12 +769,16 @@ class RecoveryService:
         return not self.ui.settings.value(LAST_SESSION_HAD_CONTENT_SETTING, False, type=bool)
 
     def resume(self) -> bool:
-        """At startup: bring back the workspace as the restore mode says, and offer the unsaved work
-        that was left on purpose. True if a board was opened."""
+        """At startup: bring back the workspace as the restore mode says, unsaved changes included.
+        Kept changes that belong to no board in it are offered. True if a board was opened."""
         files = self.session.services.get("files")
         # Registers the saved Files list as dormant entries (nothing is loaded) and lets the
         # workspace start saving itself; a window that doesn't own the workspace gets nothing.
         restored = files.restore_workspace() if files is not None else 0
+        if files is not None and not files.workspace_owner():
+            files.windows.settled = True
+        if files is not None and files.restored_window():
+            return files.open_restored()  # a window that shows what another one, or the last session, gave it
         if files is None or not files.workspace_owner() or ws.is_child_window():
             return False
         opened = False
@@ -704,18 +787,16 @@ class RecoveryService:
             if not state:
                 # Nothing unsaved in the current board: just reopen the one that was active.
                 active = files.workspace_active() if restored else None
-                if active and Path(active).exists() and files.open_path(active, confirm=False):
-                    files.apply_saved_camera(active)
-                    opened = True
+                opened = bool(active and files.can_open(active) and files.switch_to(active))
             else:
                 path = state.get("path")
                 if path is None:
                     # Was an Untitled/unsaved board: bring its exact draft back automatically.
                     opened = self.restore() if self.pending() is not None else False
-                elif Path(path).exists() and files.open_path(path, confirm=False):
-                    files.apply_saved_camera(path)
-                    opened = True
-        # Work left on purpose in any board (the open one, or parked in the Files list): one question.
+                elif files.can_open(path):
+                    opened = files.switch_to(path)
+        opened = files.restore_windows() or opened  # the other windows of the last session
+        # Kept changes no open board has taken back (its entry is gone from the list, say): one question.
         return self.offer_unsaved() or opened
 
     def offer_unsaved(self) -> bool:
@@ -770,6 +851,9 @@ class RecoveryService:
 
 
 def activate_ui(ui: Any) -> None:
+    from .board_windows import BoardWindows
+    from .start import ThumbnailCache, thumbnail_image
+
     session = ui.session
     app = ui.app
     ui.declare_extension_point("file.openers", "FileOpener: open a foreign file type from File > Open, recents, argv and drops")
@@ -784,6 +868,9 @@ def activate_ui(ui: Any) -> None:
         if event.payload.get("event") == "saved":
             recovery.autosaved_revision = session.revision
             recovery.clear()
+            if (ident := _current_ident()) is not None:
+                recovery.discard(ident)  # a copy made when it was parked goes too: it is saved now
+        _note_draft_soon()
 
     ui.on("revision.changed", on_revision)
 
@@ -804,15 +891,16 @@ def activate_ui(ui: Any) -> None:
         return False
 
     def note_listed() -> None:
-        path = session.scene_path
-        if not unlisted(path):
-            listed["last"] = str(Path(path).resolve()) if path else None
+        if not unlisted(session.scene_path):
+            listed["last"] = _current_ident()
 
     def last_listed() -> str | None:
         """The user's own board that was open last (the open one, unless that is an unlisted board);
-        None when it was Untitled or its file is gone."""
+        None when it was an empty one or its file is gone."""
         path = listed["last"]
-        return path if path and (_find_entry(Path(path)) is not None or Path(path).is_file()) else None
+        if not path or _entry(path) is not None:
+            return path
+        return path if not ws.is_draft(path) and Path(path).is_file() else None
 
     def save_unlisted() -> bool:
         """Save the open board without asking when a plugin keeps it: no list would lead back to its
@@ -834,9 +922,12 @@ def activate_ui(ui: Any) -> None:
     # scene.opened refresh sees the updated registry.
     def on_opened(event: Any) -> None:
         path = event.payload.get("path")
+        if path:
+            _draft_got_file(Path(path))
+            _register_open(Path(path))
         note_listed()
         if path:
-            _register_open(Path(path))
+            _mark_used()
             save_workspace()
 
     ui.on("scene.opened", on_opened)
@@ -848,8 +939,11 @@ def activate_ui(ui: Any) -> None:
         # New / Open restart the revision count at 0: a stale autosaved revision would
         # otherwise skip autosaving the new document once its edits reach that number.
         recovery.autosaved_revision = 0
+        _forget_replaced_draft()
         note_listed()
+        _mark_used()
         save_workspace()
+        _note_draft_soon()
 
     ui.on("document.replaced", on_replaced)
 
@@ -876,62 +970,200 @@ def activate_ui(ui: Any) -> None:
     # ---- Open files (per-window registry, Notepad++-style) ------------------------------------
 
     class OpenFile:
-        """One deliberately-open file in this window, with captured state for resuming."""
+        """One deliberately-open board in this window, with captured state for resuming."""
 
-        __slots__ = ("path", "text", "camera", "unsaved")
+        __slots__ = ("path", "text", "camera", "unsaved", "name", "used", "image", "stamp")
 
-        def __init__(self, path: str) -> None:
-            self.path = path  # resolved absolute path
+        def __init__(self, path: str, name: str = "") -> None:
+            self.path = path  # its identity: a resolved absolute path, or an Untitled board's id
             self.text: str | None = None  # captured scene text (for resuming)
             self.camera: dict[str, Any] | None = None  # captured camera state
-            self.unsaved = False  # whether it had unsaved changes when captured
+            self.unsaved = False  # whether it had unsaved changes when captured (their text may be on disk only)
+            self.name = name or default_name(path)
+            self.used = 0  # when it was last the current board (time_ns): the switcher's order
+            self.image: Any = None  # its picture when it was captured with changes the file doesn't have
+            self.stamp: tuple[int, int] | None = None  # the state of the file those changes were made to
+
+        @property
+        def draft(self) -> bool:
+            return ws.is_draft(self.path)
+
+        @property
+        def kept(self) -> bool:
+            """Whether it holds something no file has."""
+            return self.unsaved or self.draft
 
     open_files: list[OpenFile] = []  # insertion order is fixed; user can reorder
+    # draft: the current board's id while it is Untitled and has something on it. disposable: an Untitled
+    # board that isn't the user's work (the guide): it is dropped when left untouched.
+    now: dict[str, Any] = {"draft": None, "disposable": False, "last_closed": [], "keep_session": False}
+
+    def _entry(ident: str | None) -> OpenFile | None:
+        return next((e for e in open_files if e.path == ident), None)
 
     def _find_entry(path: Path) -> OpenFile | None:
-        resolved = str(path.resolve())
-        for entry in open_files:
-            if entry.path == resolved:
-                return entry
-        return None
+        return _entry(ws.board_ident(path))
 
-    def _register_open(path: Path) -> None:
-        """Add a file to the open-files registry if not already present."""
-        resolved = str(path.resolve())
-        if not unlisted(resolved) and not any(e.path == resolved for e in open_files):
-            open_files.append(OpenFile(resolved))
+    def _register_open(path: Any) -> None:
+        """Add a board to the open-files registry if not already present."""
+        ident = ws.board_ident(path)
+        if not unlisted(ident) and _entry(ident) is None:
+            open_files.append(OpenFile(ident))
+
+    def _current_ident() -> str | None:
+        """What the current board is known by; None for an Untitled one with nothing on it."""
+        current = session.scene_path
+        return str(Path(current).resolve()) if current else now["draft"]
+
+    def _mark_used() -> None:
+        entry = _entry(_current_ident())
+        if entry is not None:
+            entry.used = time.time_ns()
+
+    # ---- Untitled boards in the list ----------------------------------------------------------
+
+    def _free_name(name: str) -> str:
+        """"Untitled", then "Untitled 2" and so on: what no other board in this window is called."""
+        taken = {e.name for e in open_files if e.draft}
+        if name not in taken:
+            return name
+        return next(f"Untitled {n}" for n in range(2, len(taken) + 3) if f"Untitled {n}" not in taken)
+
+    def _note_draft() -> bool:
+        """List the current Untitled board once there is something on it. True if that is new."""
+        if session.scene_path is not None or now["draft"] is not None:
+            return False
+        if not (session.unsaved or (session.scene.nodes and not now["disposable"])):
+            return False
+        entry = OpenFile(ws.new_draft())
+        entry.name = _free_name(entry.name)
+        entry.used = time.time_ns()
+        open_files.append(entry)
+        now["draft"] = entry.path
+        if not workspace_owner():
+            recovery.current_draft = entry.path  # the single slot is the first window's
+        note_listed()
+        save_workspace()
+        app.events.emit("files.changed", {})
+        return True
+
+    draft_timer = QTimer()
+    draft_timer.setSingleShot(True)
+    draft_timer.setInterval(0)
+    draft_timer.timeout.connect(_note_draft)
+    ui.track(draft_timer.stop)
+
+    def _note_draft_soon() -> None:
+        # Not at once: a board being loaded passes through states that look like an Untitled one.
+        if session.scene_path is None and now["draft"] is None:
+            draft_timer.start()
+
+    ui.on_ui("canvas.refreshed", lambda _e: _note_draft_soon())
+
+    def _forget_replaced_draft() -> None:
+        """The document was replaced. An Untitled board that wasn't put aside first is gone."""
+        entry, now["draft"], now["disposable"] = _entry(now["draft"]), None, False
+        recovery.current_draft = None
+        if entry is not None and entry.text is None:
+            open_files.remove(entry)
+
+    def _draft_got_file(path: Path) -> None:
+        """The current Untitled board was saved: its place in the list becomes the file's."""
+        entry, now["draft"] = _entry(now["draft"]), None
+        if entry is None:
+            return
+        recovery.discard(entry.path)
+        recovery.current_draft = None
+        ident = ws.board_ident(path)
+        if _entry(ident) is not None or unlisted(ident):
+            open_files.remove(entry)
+        else:
+            entry.path, entry.name = ident, default_name(ident)
+
+    def disposable_board() -> None:
+        """The Untitled board just loaded isn't the user's work: leave it out of the lists, and let
+        go of it when it is left, unless it gets changed."""
+        now["disposable"] = True
+
+    # ---- Leaving a board and coming back to it ------------------------------------------------
 
     def _capture_state() -> None:
-        """Capture the current file's state (text + camera) into its registry entry."""
-        path = session.scene_path
-        if path is None or unlisted(path):
+        """Put the current board aside: its text (when no file has it) and its view."""
+        if unlisted(session.scene_path):
             return
-        entry = _find_entry(Path(path))
-        if entry is None:
-            entry = OpenFile(str(Path(path).resolve()))
-            open_files.append(entry)
         ui.canvas.flush_pending()  # an edit still in flight would make a "clean" board dirty
+        if session.scene_path is None:
+            _note_draft()
+        else:
+            _register_open(session.scene_path)
+        entry = _entry(_current_ident())
+        if entry is None:
+            return  # an Untitled board with nothing on it
         view = app.active_view()
         entry.camera = view.camera() if view is not None else None
+        entry.used = time.time_ns()
         entry.unsaved = session.unsaved
-        if entry.unsaved or not EVICT_CLEAN or not Path(entry.path).is_file():
+        entry.image = None
+        if entry.kept or not EVICT_CLEAN or not Path(entry.path).is_file():
+            if entry.kept:
+                entry.image = thumbnail_image(recovery.embed_thumbnail())
+                entry.stamp = watcher.known if not entry.draft else None
             entry.text = session.serialize()  # nothing but this copy holds the board's state
-            if entry.unsaved:  # and a crash must not lose it either: keep a copy on disk too
-                recovery.park(entry.path, entry.text, len(session.scene.nodes))
+            if entry.kept:  # and a crash must not lose it either: keep a copy on disk too
+                recovery.park(entry.path, entry.text, len(session.scene.nodes), _snapshot_extra(entry))
+                if entry.draft:
+                    recovery.clear_slot()  # the single slot's copy of it is older
         else:
             entry.text = None  # clean and on disk: no serialization, nothing retained
 
-    def _restore_state(entry: OpenFile) -> None:
-        """Restore a registry entry's captured state into the session."""
-        session.load_text(entry.text, Path(entry.path))
+    def _uncapture() -> None:
+        """The board that was put aside stays the current one after all."""
+        entry = _entry(_current_ident())
+        if entry is None:
+            return
+        if entry.kept:
+            recovery.adopt(entry.path)
+            if entry.draft:
+                recovery.current_draft = entry.path
+        entry.text, entry.unsaved = None, False
+
+    def _snapshot_extra(entry: OpenFile) -> dict[str, Any]:
+        extra = {"name": entry.name, "camera": entry.camera, "untouched": not entry.unsaved}
+        if entry.stamp is not None:  # the file as it was opened, not as it is now
+            extra.update(disk_mtime_ns=entry.stamp[0], disk_size=entry.stamp[1])
+        return extra
+
+    def _text(entry: OpenFile) -> str | None:
+        """The captured text of a board that was put aside, read back from its snapshot if need be."""
+        if entry.text is None and entry.kept:
+            recovery.wait()
+            snapshot = recovery.snapshot_of(entry.path)
+            if snapshot is not None:
+                try:
+                    return snapshot.scene_file.read_text(encoding="utf-8")
+                except OSError:
+                    return None
+        return entry.text
+
+    def _restore_state(entry: OpenFile, text: str) -> None:
+        """Make a board that was put aside the current one again."""
+        session.load_text(text, None if entry.draft else Path(entry.path))
         session.revision = session.saved_revision = 0
+        if entry.draft:
+            now["draft"] = recovery.current_draft = entry.path
+        if entry.kept:
+            recovery.adopt(entry.path)  # its snapshot is the current board's again
         if entry.unsaved:
             session.mark_unsaved()
-            recovery.adopt(entry.path)  # its snapshot is the current board's again
+        watcher.sync()
+        if entry.stamp is not None:
+            watcher.known = entry.stamp  # a change to the file since then is still news
         if EVICT_CLEAN:
             # The board is current now, so the session holds its state; a second copy as text is
             # dead weight (switching away captures it again if it needs one).
             entry.text, entry.unsaved = None, False
+        _mark_used()
+        note_listed()
         cache = session.services.get("image_cache")
         if cache is not None:
             cache.clear()
@@ -946,50 +1178,67 @@ def activate_ui(ui: Any) -> None:
             view.set_camera(cam["center"], cam["zoom"], cam["rotation"],
                             flip_x=cam["flip_x"], flip_y=cam["flip_y"])
 
-    def switch_to(path: str) -> bool:
-        """Switch to an open file. Files switch without a prompt (the current one is captured first);
-        an Untitled board with work in it is asked about, because it has no file to come back to."""
-        target = Path(path).resolve()
-        current = session.scene_path
-        if current is not None and Path(current).resolve() == target:
-            return True  # already the current file
-
-        entry = _find_entry(target)
-        if entry is not None and entry.text is None and not target.is_file():
-            _mark_missing(entry.path)  # say so quietly, rather than failing with a dialog
-            ui.status(f"File not found: {target.name}")
+    def _load_entry(entry: OpenFile) -> bool:
+        """Make a listed board the current document. The one that was current must have been put
+        aside or closed before."""
+        if entry.kept or entry.text is not None:
+            text = _text(entry)
+            try:
+                if text is None:
+                    raise OSError("The copy of its unsaved changes can't be read")
+                _restore_state(entry, text)
+                return True
+            except Exception as exc:  # noqa: BLE001  (loading is atomic: the open board is untouched)
+                logging.getLogger(__name__).exception("Bringing back %s failed", entry.path)
+                QMessageBox.warning(app.main_window(), "Unsaved Changes", f"{entry.name}\n\n{exc}\n\nThe copy "
+                                    "is kept in the recovery folder, and the saved file is untouched.")
+                recovery.store.quarantine(rs.doc_id(entry.path))
+                entry.text, entry.unsaved, entry.image = None, False, None
+                if entry.draft:
+                    open_files.remove(entry)
+                app.events.emit("files.changed", {})
+                return False
+        if not _open_file(entry.path, track_recent=False):
             return False
-
-        left_untitled = False
-        if current is None and (session.unsaved or session.scene.nodes):
-            # An Untitled board cannot be parked, so leaving it discards it: ask first, never silently.
-            ui.canvas.flush_pending()
-            if not confirm_discard():
-                return False
-            left_untitled = session.scene_path is None  # saved: it is a file now, captured below
-            current = session.scene_path
-
-        # Capture the current file's state (no prompt)
-        if current is not None:
-            if unlisted(current):
-                ui.canvas.flush_pending()
-                if not save_unlisted() and not confirm_discard():
-                    return False
-            _capture_state()
-
-        # Check if the target is in the registry with captured state
-        if entry is not None and entry.text is not None:
-            _restore_state(entry)
-            ui.status(f"Switched to: {target.name}")
-        else:
-            # Load from disk (new open)
-            if not open_path(str(target), confirm=False, track_recent=False):
-                return False
-            apply_saved_camera(str(target))  # a dormant or evicted entry's remembered view
-        if left_untitled:
-            recovery.clear_slot()  # the discarded Untitled board's recovery copy goes with it
-        save_workspace()
+        apply_saved_camera(entry.path)  # a dormant or evicted entry's remembered view
         return True
+
+    def _leave_current() -> bool:
+        """The current board is about to make place for another: put it aside, unsaved changes and
+        all. Asks nothing, except when a plugin's own board can't be saved."""
+        ui.canvas.flush_pending()
+        if unlisted(session.scene_path):
+            return save_unlisted() or confirm_discard()
+        _capture_state()
+        return True
+
+    def switch_to(path: str) -> bool:
+        """Switch to an open board, or open a file. The current one is put aside, unsaved changes
+        included, and comes back as it is now when you switch back."""
+        target = ws.board_ident(path)
+        if target == _current_ident():
+            return True  # already the current board
+        entry = _entry(target)
+        if entry is None and (ws.is_draft(target) or windows.focus(target)):
+            return False  # another window has it, and is in front now
+        if (entry is None or not (entry.kept or entry.text is not None)) and not Path(target).is_file():
+            _mark_missing(target)  # say so quietly, rather than failing with a dialog
+            ui.status(f"File not found: {Path(target).name}")
+            return False
+        if not _leave_current():
+            return False
+        loaded = _load_entry(entry) if entry is not None else _open_file(target, track_recent=False)
+        if not loaded:
+            _uncapture()
+            return False
+        ui.status(f"Switched to: {board_name(target)}")
+        save_workspace()
+        app.events.emit("files.changed", {})
+        return True
+
+    def board_name(ident: str) -> str:
+        entry = _entry(ident)
+        return entry.name if ws.is_draft(ident) and entry is not None else Path(ident).name
 
     def reorder_open_files(from_path: str, to_path: str) -> None:
         """Reorder the open-files registry (drag-and-drop)."""
@@ -1002,12 +1251,33 @@ def activate_ui(ui: Any) -> None:
         save_workspace()
 
     def open_files_list() -> list[str]:
-        """The open files in registry order (for the panel and cycling)."""
-        return [e.path for e in open_files]
+        """The open files in registry order (Untitled boards have no file: see open_boards)."""
+        return [e.path for e in open_files if not e.draft]
 
     def open_files_state() -> list[tuple[str, bool]]:
-        """(path, unsaved) pairs in registry order, for the panel's border sync."""
-        return [(e.path, e.unsaved) for e in open_files]
+        """(path, unsaved) pairs of the open files in registry order."""
+        return [(b["path"], b["unsaved"]) for b in open_boards() if not b["draft"]]
+
+    def open_boards() -> list[dict[str, Any]]:
+        """Every board open in this window, in list order: path (an Untitled board's id), name,
+        draft, unsaved, active, used (time_ns) and camera."""
+        current = _current_ident()
+        return [{"path": e.path, "name": e.name, "draft": e.draft, "active": e.path == current,
+                 "unsaved": session.unsaved if e.path == current else e.unsaved,
+                 "used": e.used, "camera": e.camera} for e in open_files]
+
+    thumbnails = ThumbnailCache()
+
+    def board_image(ident: str) -> Any:
+        """A board's picture (a QImage or None), with its unsaved changes when they are known."""
+        entry = _entry(ident)
+        if entry is not None and entry.image is not None:
+            return entry.image
+        if entry is None or entry.kept or entry.path == _current_ident():
+            kept = thumbnails.get(str(recovery.store.files(ident)[0]))
+            if kept is not None:
+                return kept
+        return None if ws.is_draft(ident) else thumbnails.get(ident)
 
     # ---- Persistent workspace -----------------------------------------------------------------
     # The saved Files list (paths, order, remembered views; never scene data). Entries restored
@@ -1026,32 +1296,77 @@ def activate_ui(ui: Any) -> None:
         data = ws.parse_manifest(ui.settings.json_value(ws.MANIFEST_SETTING), SCENE_EXTS)
         return None if unlisted(data["active"]) else data["active"]
 
+    def _list_boards(boards: list[dict[str, Any]], claim_all: bool) -> int:
+        """Register boards as dormant entries (nothing is loaded). Unsaved changes kept for them are
+        taken over: those left on purpose, or with ``claim_all`` a crashed window's too."""
+        added = 0
+        for board in boards:
+            ident = board["path"]
+            if _entry(ident) is not None or unlisted(ident):
+                continue
+            entry = OpenFile(ident, board.get("name", ""))
+            entry.camera, entry.used = board.get("camera"), board.get("used", 0)
+            snapshot = recovery.snapshot_of(ident)
+            if snapshot is not None and (claim_all or (snapshot.clean and not snapshot.closed)):
+                snapshot = recovery.claim(ident)
+                if snapshot is not None:
+                    _from_snapshot(entry, snapshot)
+            elif entry.draft:
+                continue  # nothing is left of it (or a crash's copy, which is offered separately)
+            open_files.append(entry)
+            added += 1
+        return added
+
+    def _from_snapshot(entry: OpenFile, snapshot: rs.Snapshot) -> None:
+        meta = snapshot.meta
+        entry.unsaved = not meta.get("untouched")
+        if entry.draft:
+            entry.name = _free_name(str(meta.get("name") or "Untitled"))
+        entry.camera = ws.clean_camera(meta.get("camera")) or entry.camera
+        if isinstance(meta.get("disk_mtime_ns"), int) and isinstance(meta.get("disk_size"), int):
+            entry.stamp = (meta["disk_mtime_ns"], meta["disk_size"])
+
     def restore_workspace() -> int:
         """Register the saved Files list as dormant entries, honouring the startup mode, and let
         the workspace start saving itself. Returns how many entries were restored."""
         workspace["ready"] = True  # until now a startup event could overwrite what is being restored
-        if not workspace_owner() or recovery.restore_mode == ws.MODE_EMPTY:
-            return 0
-        data = ws.parse_manifest(ui.settings.json_value(ws.MANIFEST_SETTING), SCENE_EXTS)
-        known = {e.path for e in open_files}
-        added = 0
-        for item in data["files"]:
-            if item["path"] in known or unlisted(item["path"]):
-                continue
-            entry = OpenFile(item["path"])
-            entry.camera = item["camera"]
-            open_files.append(entry)
-            added += 1
+        windows.start()
+        given = windows.given
+        if given is not None:  # started to show these boards
+            added = _list_boards(given["boards"], claim_all=True)
+        elif not workspace_owner() or recovery.restore_mode == ws.MODE_EMPTY:
+            added = 0
+        else:
+            raw = ui.settings.json_value(ws.MANIFEST_SETTING)
+            data = ws.parse_manifest(raw, SCENE_EXTS)
+            added = _list_boards(data["files"], claim_all=False)
+            if isinstance(raw, dict) and recovery.restore_mode == ws.MODE_WORKSPACE:
+                windows.place(raw.get("geometry"), raw.get("maximized") is True)
+        windows.publish()
         if added:
             app.events.emit("files.changed", {})
             check_availability()
         return added
 
+    def can_open(path: str) -> bool:
+        """Whether a listed board can be shown: its file is there, or its content is kept."""
+        entry = _entry(ws.board_ident(path))
+        if entry is not None and (entry.kept or entry.text is not None):
+            return True
+        return not ws.is_draft(path) and Path(path).exists()
+
+    def open_restored() -> bool:
+        """Show the boards this window was started for."""
+        given = windows.given or {}
+        windows.place(given.get("geometry"), bool(given.get("maximized")))
+        order = [given.get("active"), *(b["path"] for b in given.get("boards", ()))]
+        return any(switch_to(path) for path in order if path and can_open(path))
+
     def dormant_files() -> list[str]:
         """Open files whose scene is not held in memory (restored, never loaded or evicted)."""
         current = session.scene_path
         current = str(Path(current).resolve()) if current else None
-        return [e.path for e in open_files if e.text is None and e.path != current]
+        return [e.path for e in open_files if e.text is None and e.path != current and not e.kept]
 
     def apply_saved_camera(path: str) -> bool:
         """After a dormant entry has loaded, put the view back where it was left (once)."""
@@ -1063,40 +1378,47 @@ def activate_ui(ui: Any) -> None:
         return True
 
     def register_open_path(path: str) -> None:
-        """List a file as open (a board restored from recovery that already has a path)."""
-        _register_open(Path(path))
+        """List a board restored from recovery (a file, or an Untitled board's id) as open."""
+        _register_open(path)
+        if ws.is_draft(path) and session.scene_path is None:
+            now["draft"] = path
         save_workspace()
         app.events.emit("files.changed", {})
 
     def park_recovered(path: str, text: str) -> None:
         """List a board recovered from a snapshot as parked with unsaved changes."""
-        entry = _find_entry(Path(path))
+        _register_open(path)
+        entry = _entry(ws.board_ident(path))
         if entry is None:
-            entry = OpenFile(str(Path(path).resolve()))
-            open_files.append(entry)
+            return  # a plugin keeps this board for itself
         entry.text, entry.unsaved = text, True
         save_workspace()
         app.events.emit("files.changed", {})
 
     def save_workspace() -> bool:
-        """Write the manifest if it changed. Cheap: no scene is serialized."""
-        if not workspace["ready"] or not workspace_owner():
+        """Write what this window has open, if it changed: its record for the other windows and, in
+        the window that owns it, the manifest. Cheap: no scene is serialized."""
+        if not workspace["ready"]:
+            return False
+        windows.publish()
+        if not workspace_owner():
             return False
         current = session.scene_path
         active = str(Path(current).resolve()) if current else None
         if unlisted(active):  # the next launch opens the user's own board, not a plugin's
             active = last_listed()
-            current = active
+            active = None if ws.is_draft(active) else active
         view = app.active_view()
         shown = str(Path(session.scene_path).resolve()) if session.scene_path else None
+        # Not the current Untitled board: on closing it goes to the single slot, and comes back from there.
         entries = [(e.path, view.camera() if (e.path == shown and view is not None) else e.camera)
-                   for e in open_files]
+                   for e in open_files if e.path != now["draft"]]
         untitled = session.scene_path is None and bool(session.scene.nodes or session.unsaved)
         manifest = ws.build_manifest(entries, active, untitled)
         dumped = ws.dumps(manifest)
         if dumped == workspace["written"]:
             return False
-        ui.settings.set_json(ws.MANIFEST_SETTING, manifest)
+        ui.settings.set_json(ws.MANIFEST_SETTING, {**manifest, "window": windows.id, **windows.placement()})
         workspace["written"] = dumped
         return True
 
@@ -1130,7 +1452,7 @@ def activate_ui(ui: Any) -> None:
             availability["again"] = availability["again"] or force
             return False
         now = time.monotonic()
-        stale = [e.path for e in open_files
+        stale = [e.path for e in open_files if not e.draft
                  if force or now - availability["checked"].get(e.path, float("-inf")) > AVAILABILITY_TTL]
         if not stale:
             return False
@@ -1176,12 +1498,14 @@ def activate_ui(ui: Any) -> None:
             ui.status(f"Not a scene file: {target.name}")
             return False
         new_key = str(target.resolve())
+        if windows.focus(new_key):
+            return False  # open in another window
         old_key = entry.path
         existing = next((e for e in open_files if e.path == new_key and e is not entry), None)
         if existing is not None:
             open_files.remove(entry)  # already listed: no duplicate
         else:
-            entry.path = new_key
+            entry.path, entry.name = new_key, default_name(new_key)
         mapping = _load_colors()
         moved = mapping.pop(ws.path_key(old_key), None)
         if moved and ws.path_key(new_key) not in mapping:
@@ -1226,8 +1550,8 @@ def activate_ui(ui: Any) -> None:
     def set_color(path: str | None = None, color: str | None = None) -> bool:
         """Label a file (default: the current one) with a colour from the palette
         (blue, green, yellow, orange, purple, pink); an empty colour removes the label."""
-        target = str(Path(path).resolve()) if path else _current_key()
-        if target is None:
+        target = ws.board_ident(path) if path else _current_key()
+        if target is None or ws.is_draft(target):
             ui.status("The scene hasn't been saved to a file yet")
             return False
         if color and color not in ws.PALETTE:
@@ -1248,24 +1572,15 @@ def activate_ui(ui: Any) -> None:
         """Remove a file's colour label (default: the current file)."""
         return set_color(path, None)
 
-    # ---- Closing files ------------------------------------------------------------------------
-    # Closing removes a file from the Files list only: it stays in Recent Files, and nothing is
-    # closed until every unsaved board involved has been saved, discarded or the user cancelled.
+    # ---- Closing and reopening boards ---------------------------------------------------------
+    # Closing never asks. A closed board goes to the Closed list; its unsaved changes stay in its
+    # snapshot until it is reopened, saved or discarded, however long that takes.
+
+    closed_list = ClosedList(RecoveryService.recovery_dir() / "windows")
 
     def _current_key() -> str | None:
         current = session.scene_path
         return str(Path(current).resolve()) if current else None
-
-    def _load_entry(entry: OpenFile) -> bool:
-        """Make a registry entry the current document. Unlike switch_to this never captures the
-        current one: it is being closed, and capturing would put it back in the list."""
-        if entry.text is not None:
-            _restore_state(entry)
-            return True
-        if not open_path(entry.path, confirm=False, track_recent=False):
-            return False
-        apply_saved_camera(entry.path)
-        return True
 
     def _empty_document() -> None:
         session.run("new_scene")
@@ -1274,88 +1589,296 @@ def activate_ui(ui: Any) -> None:
             view.set_camera([0.0, 0.0], 1.0, 0.0)
         recovery.clear()
 
-    def _closed(message: str) -> None:
+    def _changed_list(message: str = "") -> None:
         save_workspace()
         app.events.emit("files.changed", {})
-        ui.status(message)
+        if message:
+            ui.status(message)
 
-    def close_file(path: str | None = None) -> bool:
-        """Close a file (default: the current one). Unsaved changes are asked about first; if the
-        file is the current one the next file in the list (else the previous) takes its place,
-        and with none left the empty board and start screen show."""
-        ui.canvas.flush_pending()
-        current = _current_key()
-        target = str(Path(path).resolve()) if path else current
-        if target is None:
-            return new_unprompted()  # an Untitled board: closing it is a new, empty board
-        entry = next((e for e in open_files if e.path == target), None)
-        if entry is None:
+    def _shelve(entries: list[OpenFile]) -> bool:
+        """Move boards that were put aside to the Closed list. Any whose unsaved changes can't be
+        kept are asked about; False (and nothing is closed) when the user cancels that."""
+        done: list[OpenFile] = []
+        failed: list[OpenFile] = []
+        for entry in entries:
+            if entry.draft and not entry.unsaved:
+                recovery.discard(entry.path)  # only opened files, never changed: nothing to come back to
+            elif entry.kept:
+                kept = recovery.close_board(entry.path, entry.text, _snapshot_extra(entry))
+                (done if kept else failed).append(entry)
+        if failed and not confirm_close_all(include_current=False, entries=failed):
+            for entry in done:
+                recovery.claim(entry.path)
             return False
-        is_current = target == current
-        if not confirm_close_all(include_current=is_current, entries=[entry]):
-            return False
-        index = open_files.index(entry)
-        open_files.remove(entry)
-        if is_current:
-            neighbour = (open_files[index] if index < len(open_files)
-                         else open_files[index - 1] if open_files else None)
-            if neighbour is None:
-                _empty_document()
-            elif not _load_entry(neighbour):  # it could not be opened: leave everything as it was
-                open_files.insert(index, entry)
-                return False
-        recovery.discard(target)  # saved or discarded: either way its unsaved work is gone
-        _closed(f"Closed: {Path(target).name}")
+        for entry in failed:
+            recovery.discard(entry.path)  # saved or discarded just now
+        plain = [e for e in entries if not e.draft and e not in done]
+        if plain:
+            closed_list.add([{"path": e.path, "camera": e.camera, "used": time.time_ns()} for e in plain])
         return True
 
-    def close_others(path: str | None = None) -> bool:
-        """Close every file except ``path`` (default: the current one)."""
+    def _close(entries: list[OpenFile], show: OpenFile | None, leaving: bool, quiet: bool = False) -> bool:
+        """Close boards. With ``leaving`` the board shown now goes too, and ``show`` takes its place
+        (None: the empty board). Nothing is asked, and nothing is lost."""
+        before = list(open_files)
+        if leaving and not _leave_current():
+            return False
+        count = len(open_files)
+        open_files[:] = [e for e in open_files if e not in entries]
+        if not _shelve(entries):
+            open_files[:] = before
+            if leaving:
+                _uncapture()
+            return False
+        now["last_closed"] = [e.path for e in sorted(entries, key=lambda e: -e.used) if e.unsaved or not e.draft]
+        if leaving:
+            if show is None or not _load_entry(show):
+                _empty_document()
+        dirty = [e for e in entries if e.unsaved]
+        gone = count - len(open_files)
+        _changed_list(f"Closed: {board_name_of(entries[0])}" if gone == 1 else f"Closed {gone} boards" if gone else "")
+        if quiet or not now["last_closed"] or not (dirty or gone > 1):
+            return True
+        what = f"Closed {board_name_of(entries[0])}." if gone == 1 else f"Closed {gone} boards."
+        kept = {0: "", 1: " Its unsaved changes are kept." if gone == 1 else " 1 has unsaved changes, which are kept."}
+        actions = [("Reopen", lambda paths=list(now["last_closed"]): app.run_command("file.reopen", paths))]
+        if dirty:
+            actions.insert(0, ("Save" if len(dirty) == 1 else f"Save {len(dirty)}",
+                               lambda paths=[e.path for e in dirty]: app.run_command("file.save_closed", paths)))
+        ui.toast(what + kept.get(len(dirty), f" {len(dirty)} have unsaved changes, which are kept."),
+                 duration_ms=CLOSED_NOTICE_MS, actions=actions)
+        return True
+
+    def board_name_of(entry: OpenFile) -> str:
+        return entry.name if entry.draft else Path(entry.path).name
+
+    def close_file(path: str | None = None) -> bool:
+        """Close a board (default: the current one). Nothing is asked: unsaved changes are kept in the
+        Closed list. If it is the current one the next board in the list (else the previous) takes
+        its place, and with none left the empty board and start screen show."""
         ui.canvas.flush_pending()
-        keep_key = str(Path(path).resolve()) if path else _current_key()
-        keep = next((e for e in open_files if e.path == keep_key), None)
+        _note_draft()
+        target = ws.board_ident(path) if path else _current_ident()
+        if target is None:  # nothing on this board: closing it leads back to the one used before
+            last = max(open_files, key=lambda e: e.used, default=None)
+            return switch_to(last.path) if last is not None else True
+        entry = _entry(target)
+        if entry is None:
+            return False
+        index = open_files.index(entry)
+        rest = open_files[index + 1:index + 2] or open_files[max(0, index - 1):index]
+        return _close([entry], rest[0] if rest else None, leaving=target == _current_ident())
+
+    def close_others(path: str | None = None) -> bool:
+        """Close every board except ``path`` (default: the current one), keeping unsaved changes."""
+        ui.canvas.flush_pending()
+        _note_draft()
+        keep = _entry(ws.board_ident(path) if path else _current_ident())
         if keep is None:
             return False
         others = [e for e in open_files if e is not keep]
-        if not others:
-            return True
-        current = _current_key()
-        # An Untitled board goes too when a file replaces it.
-        current_goes = current is None or current != keep.path
-        if not confirm_close_all(include_current=current_goes, entries=others):
-            return False
-        before = list(open_files)
-        open_files[:] = [keep]
-        if current_goes and not _load_entry(keep):
-            open_files[:] = before
-            return False
-        if current is None:
-            recovery.clear_slot()  # the Untitled board went
-        for gone in others:
-            recovery.discard(gone.path)
-        _closed(f"Closed {len(others)} other file{'s' if len(others) != 1 else ''}")
-        return True
+        return _close(others, keep, leaving=keep.path != _current_ident()) if others else True
 
     def close_all() -> bool:
-        """Close every file, leaving the empty board and start screen."""
+        """Close every board, keeping unsaved changes, and leave the empty board and start screen."""
         ui.canvas.flush_pending()
-        if not confirm_close_all(include_current=True, entries=list(open_files)):
+        _note_draft()
+        return _close(list(open_files), None, leaving=True) if open_files else True
+
+    def closed_boards() -> list[dict[str, Any]]:
+        """The Closed list: boards with unsaved changes first (all of them), then those closed
+        lately without. Each has path, name, draft, unsaved and closed (time_ns)."""
+        busy = {ws.path_key(e.path) for e in open_files} | windows.held()
+        found = []
+        for snapshot in recovery.closed_boards():
+            if ws.path_key(snapshot.path) not in busy:
+                found.append({"path": snapshot.path, "draft": ws.is_draft(snapshot.path), "unsaved": True,
+                              "name": snapshot.meta.get("name") or default_name(snapshot.path),
+                              "closed": snapshot.meta.get("closed_ns") or 0})
+        busy |= {ws.path_key(b["path"]) for b in found}
+        for board in closed_list.items():
+            if ws.path_key(board["path"]) not in busy and not unlisted(board["path"]):
+                found.append({"path": board["path"], "draft": False, "unsaved": False, "name": board["name"],
+                              "closed": board["used"]})
+        return found
+
+    def _take_back(ident: str) -> OpenFile | None:
+        """List a closed board (or a file) as open again, with its kept changes; nothing is loaded."""
+        entry = _entry(ident)
+        if entry is not None:
+            return entry
+        entry = OpenFile(ident)
+        known = closed_list.remove([ident])
+        if known:
+            entry.camera = known[0]["camera"]
+        snapshot = recovery.snapshot_of(ident)
+        if snapshot is not None and snapshot.closed:
+            snapshot = recovery.claim(ident)
+            if snapshot is None:
+                return None
+            _from_snapshot(entry, snapshot)
+        elif entry.draft or not Path(ident).is_file():
+            return None
+        open_files.append(entry)
+        return entry
+
+    def _tell_kept(entry: OpenFile) -> None:
+        """A closed board was opened with the changes it was closed with: say so."""
+        if entry.draft or not session.unsaved:
+            return
+        changed = entry.stamp is not None and stamp_of(Path(entry.path)) not in (None, entry.stamp)
+        ui.toast(f"{Path(entry.path).name} came back with its unsaved changes."
+                 + (" The file has changed since." if changed else ""), duration_ms=CLOSED_NOTICE_MS,
+                 actions=[("Use Saved Version", lambda: app.run_command("file.discard_changes", entry.path))])
+
+    def reopen(paths: list[str] | str | None = None) -> bool:
+        """Open closed boards again, unsaved changes included (default: what was closed last, all of
+        it if it was closed together). The first one becomes the current board."""
+        if isinstance(paths, str):
+            paths = [paths]
+        if paths is None:
+            closed = {b["path"]: b["closed"] for b in closed_boards()}
+            paths = [p for p in now["last_closed"] if p in closed]
+            if not paths and closed:
+                paths = [max(closed, key=closed.get)]
+        elsewhere = [p for p in map(ws.board_ident, paths) if windows.focus(p)]
+        paths = [p for p in map(ws.board_ident, paths) if p not in elsewhere]
+        if elsewhere and not paths:
+            return False  # shown in the window that has it
+        if not paths:
+            ui.status("No closed board to reopen")
             return False
-        count = len(open_files)
-        gone = [e.path for e in open_files]
-        open_files.clear()
-        _empty_document()
-        for path in gone:
-            recovery.discard(path)
-        _closed(f"Closed {count} file{'s' if count != 1 else ''}")
+        entries = [e for e in map(_take_back, paths) if e is not None]
+        now["last_closed"] = []
+        if not entries:
+            ui.status(f"File not found: {Path(paths[0]).name}")
+            return False
+        shown = switch_to(entries[0].path)
+        _changed_list(f"Reopened: {board_name_of(entries[0])}" if len(entries) == 1
+                      else f"Reopened {len(entries)} boards")
+        if shown:
+            _tell_kept(entries[0])
+        return shown
+
+    def save_closed(paths: list[str] | str) -> int:
+        """Save the unsaved changes of closed boards to their files; they stay closed. An Untitled
+        one is opened, because it needs a name. Returns how many were saved."""
+        saved = 0
+        for ident in map(ws.board_ident, [paths] if isinstance(paths, str) else list(paths)):
+            snapshot = recovery.snapshot_of(ident)
+            if snapshot is None or not snapshot.closed:
+                continue
+            entry = OpenFile(ident)
+            _from_snapshot(entry, snapshot)
+            if entry.draft:
+                back = _current_ident()
+                if reopen([ident]) and save_as():
+                    saved += 1
+                    if len(open_files) > 1 or back is None:
+                        _close([_entry(_current_ident())], _entry(back), leaving=True, quiet=True)
+                continue
+            if _write_entry(entry):
+                saved += 1
+                closed_list.add([{"path": entry.path, "camera": entry.camera, "used": time.time_ns()}])
+        if saved:
+            _changed_list(f"Saved {saved} closed board{'s' if saved != 1 else ''}")
+        return saved
+
+    def discard_changes(path: str | None = None, confirm: bool = True) -> bool:
+        """Throw away a board's unsaved changes, open or closed (default: the current board), and go
+        back to its saved file. An Untitled board has none, so it goes altogether. Asks first."""
+        ident = ws.board_ident(path) if path else _current_ident()
+        if ident is None:
+            return False
+        ui.canvas.flush_pending()
+        entry, draft = _entry(ident), ws.is_draft(ident)
+        snapshot = recovery.snapshot_of(ident) if entry is None else None
+        if entry is None and (snapshot is None or not snapshot.closed):
+            return False
+        name = board_name_of(entry) if entry is not None else snapshot.meta.get("name") or Path(ident).name
+        text = (f"{name} was never saved. Delete it?" if draft
+                else f"Discard the unsaved changes to {name} and go back to the saved file?")
+        if confirm and QMessageBox.question(app.main_window(), "Discard Unsaved Changes", text,
+                                            QMessageBox.Discard | QMessageBox.Cancel,
+                                            QMessageBox.Cancel) != QMessageBox.Discard:
+            return False
+        if entry is None:
+            recovery.forget_closed(ident)
+            closed_list.add([] if draft else [{"path": ident, "used": time.time_ns()}])
+        elif ident == _current_ident():
+            if draft:
+                index = open_files.index(entry)
+                open_files.remove(entry)
+                recovery.discard(ident)
+                rest = open_files[index:index + 1] or open_files[max(0, index - 1):index]
+                if not rest or not _load_entry(rest[0]):
+                    _empty_document()
+                recovery.clear_slot()
+            elif not open_for_reload(Path(ident)):
+                return False
+            else:
+                recovery.discard(ident)
+        else:
+            entry.text, entry.unsaved, entry.image, entry.stamp = None, False, None, None
+            recovery.discard(ident)
+            if draft:
+                open_files.remove(entry)
+        _changed_list(f"Discarded: {name}")
         return True
 
-    def new_unprompted() -> bool:
-        """Replace an Untitled board with a new one after asking about its unsaved work."""
-        if not may_discard():
+    def forget_closed(path: str) -> bool:
+        """Take a board off the Closed list. One with unsaved changes is asked about first."""
+        ident = ws.board_ident(path)
+        snapshot = recovery.snapshot_of(ident)
+        if snapshot is not None and snapshot.closed and not discard_changes(ident):
             return False
-        _empty_document()
-        _closed("Closed the Untitled board")
+        closed_list.remove([ident])
+        _changed_list()
         return True
+
+    # ---- Saving several boards ----------------------------------------------------------------
+
+    def _write_entry(entry: OpenFile) -> bool:
+        """Save a board that isn't the current one to its file."""
+        file = Path(entry.path)
+        disk = stamp_of(file)
+        if entry.stamp is not None and disk not in (None, entry.stamp) and QMessageBox.question(
+                app.main_window(), "File Changed on Disk",
+                f"{file.name} was changed outside pixelRef since you opened it.\n\n"
+                "Saving will overwrite those changes. Save anyway?",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel) != QMessageBox.Yes:
+            return False
+        try:
+            text = _text(entry)
+            if text is None:
+                raise OSError("The copy of its unsaved changes can't be read")
+            session.format.write_text(entry.path, text)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(app.main_window(), "Save failed", f"{file.name}\n\n{exc}")
+            return False
+        entry.text, entry.unsaved, entry.image, entry.stamp = None, False, None, None
+        recovery.discard(entry.path)
+        recovery.forget_closed(entry.path)
+        return True
+
+    def save_all() -> int:
+        """Save every open board with unsaved changes. Untitled ones are shown one by one, to be
+        given a name; cancelling that skips the board. Returns how many were saved."""
+        ui.canvas.flush_pending()
+        _note_draft()
+        back, saved = _current_ident(), 0
+        if session.scene_path is not None and session.unsaved:
+            saved += bool(save())
+        for entry in [e for e in open_files if e.unsaved and not e.draft and e.path != back]:
+            saved += _write_entry(entry)
+        for draft in [e.path for e in open_files if e.draft]:
+            if switch_to(draft) and save_as():
+                saved += 1
+                back = _current_ident() if back == draft else back
+        if back is not None:
+            switch_to(back)
+        _changed_list(f"Saved {saved} board{'s' if saved != 1 else ''}" if saved else "Nothing to save")
+        return saved
 
     # ---- Confirmations ------------------------------------------------------------------------
 
@@ -1370,8 +1893,9 @@ def activate_ui(ui: Any) -> None:
         return reply == QMessageBox.Discard
 
     def may_discard() -> bool:
-        ui.canvas.flush_pending()
-        return not session.unsaved or save_unlisted() or confirm_discard()
+        """Something else is about to be shown instead of the current board. It is put aside with its
+        unsaved changes, so there is nothing to ask (False only when a plugin's board can't be saved)."""
+        return _leave_current()
 
     def confirm_close_all(include_current: bool = True, entries: list[OpenFile] | None = None) -> bool:
         """Ask about every open file with unsaved changes (checkboxes, default checked).
@@ -1389,10 +1913,10 @@ def activate_ui(ui: Any) -> None:
             name = Path(current).name if current else "Untitled"
             dirty.append((name, None, None))  # None text = save via the normal save() path
         for entry in (open_files if entries is None else entries):
-            if entry.unsaved and entry.text is not None:
+            if entry.kept:
                 if current is not None and Path(current).resolve() == Path(entry.path):
                     continue  # already listed above
-                dirty.append((Path(entry.path).name, entry.text, entry))
+                dirty.append((board_name_of(entry), entry.text, entry))
         if not dirty:
             return True
         if len(dirty) == 1:
@@ -1411,14 +1935,8 @@ def activate_ui(ui: Any) -> None:
                 if entry is None:
                     if not save():
                         return False  # save_as was cancelled: don't lose the choice
-                else:
-                    try:
-                        session.format.write_text(entry.path, text)
-                        entry.unsaved = False
-                        recovery.discard(entry.path)
-                    except Exception as exc:  # noqa: BLE001
-                        QMessageBox.critical(app.main_window(), "Save failed", f"{name}\n\n{exc}")
-                        return False
+                elif not _save_put_aside(entry):
+                    return False
             return True
 
         dialog = QDialog(app.main_window())
@@ -1447,34 +1965,72 @@ def activate_ui(ui: Any) -> None:
                 if entry is None:
                     if not save():
                         return False  # save_as was cancelled: don't lose the choice
-                else:
-                    try:
-                        session.format.write_text(entry.path, text)
-                        entry.unsaved = False
-                        recovery.discard(entry.path)
-                    except Exception as exc:  # noqa: BLE001
-                        QMessageBox.critical(app.main_window(), "Save failed", f"{name}\n\n{exc}")
-                        return False
+                elif not _save_put_aside(entry):
+                    return False
+        return True
+
+    def _save_put_aside(entry: OpenFile) -> bool:
+        if not entry.draft:
+            return _write_entry(entry)
+        path, _ = QFileDialog.getSaveFileName(app.main_window(), f"Save {entry.name} As",
+                                              str(save_dir(ui.settings) / f"{fun_name(ui.settings)}{SCENE_EXT}"),
+                                              SCENE_FILTER)
+        if not path:
+            return False
+        try:
+            session.format.write_text(path, _text(entry) or "")
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(app.main_window(), "Save failed", f"{entry.name}\n\n{exc}")
+            return False
+        add_recent(Path(path))
         return True
 
     # ---- Commands -----------------------------------------------------------------------------
 
     def new() -> None:
-        """New, empty scene (asks about unsaved changes)."""
-        if not may_discard():
+        """New, empty board. The current one stays in the Files list, unsaved changes included."""
+        if not _leave_current():
             return
-        session.run("new_scene")
-        view = app.active_view()
-        if view is not None:
-            view.set_camera([0.0, 0.0], 1.0, 0.0)
-        recovery.clear()
+        _empty_document()
+        app.events.emit("files.changed", {})
         ui.status("New scene")
 
     def open_path(path: str, confirm: bool = True, track_recent: bool = True) -> bool:
-        """Open a scene file (asks about unsaved changes unless confirm=False). Switching between
-        files already in the Files list passes track_recent=False: it is not a new access."""
-        if confirm and not may_discard():
+        """Open a board file. The current board stays in the Files list with its unsaved changes
+        (``confirm=False``: it was dealt with already, and is simply replaced). A board that is open
+        already is shown, in its own window; one that was closed with unsaved changes has them again."""
+        ident = ws.board_ident(path)
+        entry = _entry(ident)
+        if ident == _current_ident() and confirm:
+            add_recent(Path(path))
+            ui.status(f"Already open: {Path(path).name} (F5 reloads it from disk)")
+            return True
+        if ident != _current_ident():
+            if entry is None and windows.focus(ident):
+                return False
+            closed = recovery.snapshot_of(ident) if entry is None else None
+            if closed is not None and closed.closed and not unlisted(ident):
+                entry = _take_back(ident)
+            if entry is not None and (confirm or entry.kept):
+                if not (switch_to(ident) if confirm else _load_entry(entry)):
+                    return False
+                if track_recent:
+                    add_recent(Path(path))
+                if closed is not None:
+                    _tell_kept(entry)
+                return True
+        if confirm and not _leave_current():
             return False
+        if not _open_file(path, track_recent):
+            if confirm:
+                _uncapture()
+            return False
+        closed_list.remove([ident])
+        app.events.emit("files.changed", {})
+        return True
+
+    def _open_file(path: str, track_recent: bool = True) -> bool:
+        """Read a board from disk into this window, in place of the current one."""
         opener = opener_for(path)
         try:
             if opener is None:
@@ -1517,12 +2073,10 @@ def activate_ui(ui: Any) -> None:
         return ";;".join([everything] + [f"{label} ({patterns(exts)})" for label, exts in kinds])
 
     def open_dialog() -> None:
-        """Choose a scene or board file to open (asks about unsaved changes first)."""
-        if not may_discard():
-            return
+        """Choose a scene or board file to open."""
         path, _ = QFileDialog.getOpenFileName(app.main_window(), "Open", str(session.base_dir()), open_filter())
         if path:
-            open_path(path, confirm=False)
+            open_path(path)
 
     def open_for_reload(path: Path) -> bool:
         """Re-read the open scene file in place: no unsaved-changes prompt (the caller
@@ -1550,6 +2104,16 @@ def activate_ui(ui: Any) -> None:
         """Save the scene to ``path``. With ``interactive`` off (a plugin saving on its own, such
         as the Agent Board), a failed save raises instead of showing a modal box nobody may see."""
         ui.canvas.flush_pending()
+        ident = ws.board_ident(path)
+        if ident != _current_ident() and not unlisted(ident):
+            # Saved under the name of a board that is open too: the two would overwrite each other.
+            other = _entry(ident)
+            if (other is not None and other.kept) or windows.holder(ident) is not None:
+                message = f"{Path(path).name} is open as another board. Close it first, or choose another name."
+                if not interactive:
+                    raise OSError(message)
+                QMessageBox.warning(app.main_window(), "Save", message)
+                return False
         if not watcher.confirm_save(path):
             return False
         try:
@@ -1637,6 +2201,64 @@ def activate_ui(ui: Any) -> None:
         """Bring back the Untitled draft kept from the last time pixelRef closed."""
         return recovery.restore()
 
+    def _take_out(ident: str) -> dict[str, Any] | None:
+        """Close a board here because it goes to another window; returns what that needs to know."""
+        entry = _entry(ident)
+        if entry is None:
+            return None
+        rest = [e for e in open_files if e is not entry]
+        show = max(rest, key=lambda e: e.used, default=None)
+        if not _close([entry], show, leaving=ident == _current_ident(), quiet=True):
+            return None
+        now["last_closed"] = []
+        return {"path": entry.path, "name": entry.name, "unsaved": entry.unsaved, "camera": entry.camera,
+                "used": time.time_ns()}
+
+    def _receive(board: dict[str, Any]) -> bool:
+        """A board another window closed for this one."""
+        if board.get("camera") and _entry(board["path"]) is None:
+            closed_list.add([board] if not ws.is_draft(board["path"]) else [])
+        return reopen([board["path"]])
+
+    def _put_in_closed(boards: list[dict[str, Any]]) -> None:
+        """The boards of a window that is gone, or that isn't brought back, go to the Closed list."""
+        plain = [b for b in boards if not recovery.mark_closed(b["path"]) and not ws.is_draft(b["path"])]
+        closed_list.add([{**b, "used": time.time_ns()} for b in plain])
+
+    windows = BoardWindows(ui, recovery, type("Boards", (), {
+        "open": staticmethod(open_boards), "current": staticmethod(_current_ident),
+        "take_out": staticmethod(_take_out), "receive": staticmethod(_receive),
+        "switch_to": staticmethod(switch_to), "adopt": staticmethod(lambda bs: _list_boards(bs, claim_all=True)),
+        "put_in_closed": staticmethod(_put_in_closed), "can_open": staticmethod(can_open),
+        "save_workspace": staticmethod(save_workspace), "owner": staticmethod(workspace_owner),
+        "owned": staticmethod(lambda: lock.owned), "mark_used": staticmethod(_mark_used),
+        "closed": staticmethod(closed_list.items), "quit": staticmethod(lambda: quit_now()),
+    }))
+    ui.track(windows.dispose)
+
+    def keep_session(value: bool = True) -> None:
+        """This window is about to close and should come back as it is, though others may stay open
+        (Quit All, a restart after an update)."""
+        now["keep_session"] = bool(value)
+
+    def quit_now() -> bool:
+        """Close this window as part of Quit All: the next launch brings it back."""
+        keep_session()
+        if app.request_close():
+            return True
+        keep_session(False)
+        return False
+
+    def move_to_window(path: str | None = None, window: str | None = None) -> bool:
+        """Move a board (default: the current one), unsaved changes included, to another pixelRef
+        window (its id), or to a new one."""
+        return windows.move(path, window)
+
+    def quit_all() -> bool:
+        """Close every pixelRef window. The next launch brings them all back, each with its boards."""
+        windows.tell_quit()
+        return quit_now()
+
     for name, fn in (("new", new), ("open", open_dialog), ("open_path", open_path), ("save", save),
                      ("save_as", save_as), ("save_to", save_to), ("clear_recent", clear_recent),
                      ("copy_path", copy_path), ("copy_folder", copy_folder), ("open_folder", open_folder),
@@ -1644,6 +2266,9 @@ def activate_ui(ui: Any) -> None:
                      ("set_watch_mode", set_watch_mode), ("check_external", check_external),
                      ("switch_to", switch_to), ("reorder_open_files", reorder_open_files),
                      ("close", close_file), ("close_others", close_others), ("close_all", close_all),
+                     ("save_all", save_all), ("reopen", reopen), ("save_closed", save_closed),
+                     ("discard_changes", discard_changes), ("forget_closed", forget_closed),
+                     ("move_to_window", move_to_window), ("quit_all", quit_all),
                      ("set_color", set_color), ("clear_color", clear_color), ("relocate", relocate_file)):
         ui.command(name, fn, undoable=False)
     ui.provide_service("files", type("Files", (), {
@@ -1670,6 +2295,19 @@ def activate_ui(ui: Any) -> None:
         "close_file": staticmethod(close_file),
         "close_others": staticmethod(close_others),
         "close_all": staticmethod(close_all),
+        "save_all": staticmethod(save_all),
+        "reopen": staticmethod(reopen),
+        "open_boards": staticmethod(open_boards),
+        "closed_boards": staticmethod(closed_boards),
+        "current_board": staticmethod(_current_ident),
+        "board_image": staticmethod(board_image),
+        "disposable_board": staticmethod(disposable_board),
+        "can_open": staticmethod(can_open),
+        "restored_window": staticmethod(lambda: windows.given is not None),
+        "open_restored": staticmethod(open_restored),
+        "restore_windows": staticmethod(lambda: windows.restore_others()),
+        "keep_session": staticmethod(keep_session),
+        "windows": windows,
         "confirm_close_all": staticmethod(confirm_close_all),
         "open_entries": staticmethod(lambda: list(open_files)),
         "dormant_files": staticmethod(dormant_files),
@@ -1698,12 +2336,21 @@ def activate_ui(ui: Any) -> None:
       enabled=has_file)
     a("file.reload", "file.reload", "Reload from Disk", keywords="refresh revert external changed update",
       category="File", enabled=has_file, icon="refresh")
-    a("file.close", "file.close", "Close File", keywords="close tab remove open files list", category="File",
+    a("file.save_all", "file.save_all", "Save All", keywords="save every board unsaved changes files",
+      category="File", enabled=lambda: any(b["unsaved"] or b["draft"] for b in open_boards()), icon="save")
+    a("file.close", "file.close", "Close Board", keywords="close file tab remove open files list", category="File",
       enabled=lambda: bool(open_files) or session.scene_path is None, icon="close")
-    a("file.close_others", "file.close_others", "Close Other Files", keywords="close all except others tabs",
+    a("file.close_others", "file.close_others", "Close Other Boards", keywords="close all files except others tabs",
       category="File", enabled=lambda: len(open_files) > 1, icon="isolate")
-    a("file.close_all", "file.close_all", "Close All Files", keywords="close everything tabs empty",
+    a("file.close_all", "file.close_all", "Close All Boards", keywords="close every file everything tabs empty",
       category="File", enabled=lambda: bool(open_files), icon="delete")
+    a("file.reopen", "file.reopen", "Reopen Closed Board", keywords="undo close last closed file tab restore back",
+      category="File", icon="history")
+    a("file.discard_changes", "file.discard_changes", "Discard Unsaved Changes…",
+      keywords="revert saved version throw away edits", category="File", icon="undo",
+      enabled=lambda: session.unsaved)
+    a("file.quit_all", "file.quit_all", "Quit All Windows", keywords="exit close every window session restore",
+      category="File", icon="close")
     for color_name in ws.PALETTE:
         a(f"file.color_{color_name}", "file.set_color", f"Colour File: {color_name.title()}",
           args=(None, color_name), keywords="colour color label tag mark file list", category="File",
@@ -1714,7 +2361,9 @@ def activate_ui(ui: Any) -> None:
         a(f"file.watch_{mode_id}", "file.set_watch_mode", mode_text, args=(mode_id,), keywords=mode_keywords,
           category="File", group="file.watch", checked=lambda m=mode_id: watcher.mode == m)
     for key, action in (("F5", "file.reload"), ("Ctrl+N", "file.new"), ("Ctrl+O", "file.open"), ("Ctrl+S", "file.save"),
-                        ("Ctrl+Shift+S", "file.save_as"), ("Ctrl+Shift+W", "file.close")):
+                        ("Ctrl+Shift+S", "file.save_as"), ("Ctrl+Shift+W", "file.close"),
+                        ("Ctrl+Alt+W", "file.close_all"), ("Ctrl+Alt+O", "file.reopen"),
+                        ("Ctrl+Alt+Q", "file.quit_all")):
         ui.bind(key, action)
 
     def recent_menu(menu: Any) -> None:
@@ -1733,10 +2382,14 @@ def activate_ui(ui: Any) -> None:
     ui.menu("canvas", builder=recent_menu, text="Open Recent", icon="history", path="File", group="file", order=2)
     ui.menu("canvas", "file.save", path="File", group="file.save", order=0)
     ui.menu("canvas", "file.save_as", path="File", group="file.save", order=1)
-    ui.menu("canvas", "file.reload", path="File", group="file.save", order=2)
-    ui.menu("canvas", "file.close", path="File", group="file.save", order=3)
+    ui.menu("canvas", "file.save_all", path="File", group="file.save", order=2)
+    ui.menu("canvas", "file.reload", path="File", group="file.save", order=3)
+    ui.menu("canvas", "file.close", path="File", group="file.save", order=4)
+    ui.menu("canvas", "file.close_all", path="File", group="file.save", order=5)
+    ui.menu("canvas", "file.reopen", path="File", group="file.save", order=6)
+    ui.menu("canvas", "file.quit_all", path="File", group="file.save", order=7)
+    ui.menu("canvas", "file.discard_changes", path="File/Files && Paths", group="file.close", order=2)
     ui.menu("canvas", "file.close_others", path="File/Files && Paths", group="file.close", order=1)
-    ui.menu("canvas", "file.close_all", path="File/Files && Paths", group="file.close", order=2)
     for order, mode_id in enumerate(WATCH_MODES):
         ui.menu("canvas", f"file.watch_{mode_id}", path="File/Preferences/When the File Changes", group="file.watch",
                 order=order)
@@ -1835,38 +2488,79 @@ def activate_ui(ui: Any) -> None:
         # session's resumability untouched (there's simply nothing new to report).
         if session.scene.nodes or session.unsaved:
             ui.settings.setValue(LAST_SESSION_HAD_CONTENT_SETTING, True)
-        if recovery.resume_enabled:
+        ui.canvas.flush_pending()
+        saving_session = getattr(QGuiApplication.instance(), "isSavingSession", lambda: False)
+        together = now["keep_session"] or bool(saving_session())  # everything closes, and comes back
+        if windows.others() and not together:
+            return _finish_window()
+        if together and workspace["ready"] and not lock.owned:
+            return _keep_window() if recovery.resume_enabled else _finish_window()
+        windows.promote()  # the last window open: what it has is what the next launch brings back
+        if recovery.restore_mode != ws.MODE_EMPTY:
             # Session Resume: keep whatever was open (saved, Untitled, or edited)
             # instead of interrupting the close with a save/discard prompt.
-            ui.canvas.flush_pending()
             # The current board is kept by suspend(). Boards parked with unsaved edits are kept
-            # on disk too, marked as left on purpose, and offered back at the next launch; any
+            # on disk too, marked as left on purpose, and come back at the next launch; any
             # that cannot be kept are asked about instead of being dropped.
             save_unlisted()
-            current = _current_key()
-            parked = [e for e in open_files if e.unsaved and e.text is not None and e.path != current]
-            failed = [e for e in parked if not recovery.keep(e.path, e.text)]
+            current = _current_ident()
+            parked = [e for e in open_files if e.kept and e.path != current]
+            failed = [e for e in parked if not recovery.keep(e.path, e.text, extra=_snapshot_extra(e))]
             if failed and not confirm_close_all(include_current=False, entries=failed):
                 return False
             save_workspace()
             recovery.suspend()
-            recovery.timer.stop()
-            lock.release()
-            return True
-        if not confirm_close_all():
+            return _closing()
+        # Starting empty next time: every board goes to the Closed list, unsaved changes included. An
+        # Untitled one that is open stays recoverable as the start panel's "Resume Last Session" card.
+        untitled = session.scene_path is None
+        if not untitled and not _leave_current():
             return False
-        for entry in open_files:
-            recovery.discard(entry.path)  # saved or discarded just now
+        if not _shelve([e for e in open_files if not (untitled and e.path == now["draft"])]):
+            _uncapture()
+            return False
+        if not untitled:
+            session.mark_saved()  # what was unsaved is in the Closed list now
+        open_files[:] = []
         save_workspace()
-        lock.release()
-        recovery.timer.stop()
-        if session.scene_path is None and session.unsaved:
-            # Session Resume is off, but don't lose an Untitled draft entirely: keep it
-            # recoverable (with a thumbnail) as a "Resume Last Session" card next time.
-            ui.canvas.flush_pending()
+        if untitled and session.unsaved:
             recovery.suspend()
         else:
             recovery.clear()
+        return _closing()
+
+    def _finish_window() -> bool:
+        """One window of several was closed: its boards go to the Closed list, and it doesn't come back."""
+        if not _leave_current():
+            return False
+        if not _shelve(list(open_files)):
+            _uncapture()
+            return False
+        open_files.clear()
+        now["draft"] = None
+        listed["last"] = None
+        session.new_document()
+        save_workspace()  # the window that owns the workspace leaves an empty one for the next owner
+        if lock.owned:
+            ui.settings.remove(RESUME_STATE_SETTING)
+        recovery.clear()
+        return _closing()
+
+    def _keep_window() -> bool:
+        """Closing together with the window that owns the workspace: leave a record to come back from."""
+        if not _leave_current():
+            return False
+        failed = [e for e in open_files if e.kept and not recovery.keep(e.path, e.text, extra=_snapshot_extra(e))]
+        if failed and not confirm_close_all(include_current=False, entries=failed):
+            _uncapture()
+            return False
+        app.wm.persist = False  # the panels come back as the first window leaves them
+        return _closing(keep_record=True)
+
+    def _closing(keep_record: bool = False) -> bool:
+        windows.leave(keep_record or (lock.owned and now["keep_session"]))
+        recovery.timer.stop()
+        lock.release()
         return True
 
     ui.contribute("app.close_handlers", on_close)
@@ -1878,6 +2572,10 @@ def activate_ui(ui: Any) -> None:
     from .panel import activate_files_panel_ui
 
     activate_files_panel_ui(ui)
+
+    from .switcher import activate_switcher
+
+    activate_switcher(ui)
 
     from .importing import activate_file_imports
 

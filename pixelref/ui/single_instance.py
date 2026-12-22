@@ -76,7 +76,11 @@ def forward(paths: list[str], name: str | None = None, timeout: float = 1.5) -> 
         return False
     # Absolute, but as given: a link's target may have another name (or no extension), and a mapped
     # drive would become its network path.
-    payload = encode([os.path.abspath(p) for p in paths])
+    return send(encode([os.path.abspath(p) for p in paths]), name, timeout)
+
+
+def send(payload: bytes, name: str | None = None, timeout: float = 1.5) -> bool:
+    """Send one message to whoever listens as ``name``. True when it was received."""
     address = listen_address(name)
     deadline = time.monotonic() + timeout
     while True:
@@ -126,13 +130,16 @@ def _allow_foreground() -> None:
 
 
 class Listener:
-    """The receiving side, in the running pixelRef. ``on_paths`` is called on the GUI thread."""
+    """The receiving side, in the running pixelRef. ``on_paths`` is called on the GUI thread with
+    what ``parse`` makes of a message (nothing: the message is ignored)."""
 
-    def __init__(self, on_paths: Callable[[list[str]], Any], name: str | None = None) -> None:
+    def __init__(self, on_paths: Callable[[Any], Any], name: str | None = None,
+                 parse: Callable[[bytes], Any] = decode) -> None:
         from PySide6.QtCore import QCoreApplication
         from PySide6.QtNetwork import QLocalServer
 
         self.on_paths = on_paths
+        self.parse = parse
         self.address = listen_address(name)
         # Owned by the application, so it never outlives it (a parentless one crashes at exit).
         self.server = QLocalServer(QCoreApplication.instance())
@@ -176,6 +183,6 @@ class Listener:
         if buffer is None:
             return
         conn.deleteLater()
-        paths = decode(bytes(buffer))
+        paths = self.parse(bytes(buffer))
         if paths:
             self.on_paths(paths)

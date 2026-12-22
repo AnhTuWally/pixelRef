@@ -1974,8 +1974,9 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
         viewing = bool(bridge is not None and bridge.board.viewing_agent_board())
         files = ui.service("files")
         last = files.last_listed() if viewing and files is not None else None
+        name = next((b["name"] for b in files.open_boards() if b["path"] == last), Path(last).name) if last else ""
         for panel in service.panels:
-            panel.show_board_state(viewing, record is not None, Path(last).name if last else "")
+            panel.show_board_state(viewing, record is not None, name)
 
     def recount() -> None:
         bridge = ui.service("agent_bridge")

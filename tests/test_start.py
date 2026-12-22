@@ -153,7 +153,8 @@ def test_start_panel_is_never_clipped_in_other_workspaces_or_small_views():
         shown = len(_assert_fits(h, "Main").cards)
         assert shown >= 4
         h.app.run_command("wm.workspace", "Review")
-        APP.processEvents()
+        for _ in range(3):  # the two views settle at their final widths in a few rounds
+            APP.processEvents()
         for name in ("ReviewColor", "ReviewValue"):
             _assert_fits(h, name)
         # A short window: fewer rows of cards, never a cropped panel.

@@ -163,6 +163,7 @@ def activate_ui(ui: Any) -> None:
             return False
         session.scene.sections.pop(BOARD_KEY, None)  # a copy: saving it makes a board of its own
         session.revision = session.saved_revision = 0  # the guide opens clean: closing it never asks to save
+        files.disposable_board()  # nobody's work: it needn't stay in the Files list when you go on
         cache = ui.service("image_cache")
         if cache is not None:
             cache.clear()

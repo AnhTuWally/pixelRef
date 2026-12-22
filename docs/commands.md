@@ -457,25 +457,32 @@ the rest also work headless (batch mode, scripts).
 | `file.check_external()` |  |  | Look at the open file on disk now; returns "changed", "missing" or None. |
 | `file.clear_color(path: str \| None = None)` |  |  | Remove a file's colour label (default: the current file). |
 | `file.clear_recent()` |  |  | Forget the recent files list. |
-| `file.close(path: str \| None = None)` |  |  | Close a file (default: the current one). Unsaved changes are asked about first; if the |
-| `file.close_all()` |  |  | Close every file, leaving the empty board and start screen. |
-| `file.close_others(path: str \| None = None)` |  |  | Close every file except ``path`` (default: the current one). |
+| `file.close(path: str \| None = None)` |  |  | Close a board (default: the current one). Nothing is asked: unsaved changes are kept in the |
+| `file.close_all()` |  |  | Close every board, keeping unsaved changes, and leave the empty board and start screen. |
+| `file.close_others(path: str \| None = None)` |  |  | Close every board except ``path`` (default: the current one), keeping unsaved changes. |
 | `file.copy_folder()` |  |  | Copy the path of the folder holding the open scene file to the clipboard. |
 | `file.copy_path()` |  |  | Copy the open scene file's full path to the clipboard. |
-| `file.cycle(direction: int = 1)` |  |  | Cycle to the next/previous open file (current window). |
+| `file.cycle(direction: int = 1)` |  |  | Go to the next/previous board in the Files panel's order (this window's). |
+| `file.discard_changes(path: str \| None = None, confirm: bool = True)` |  |  | Throw away a board's unsaved changes, open or closed (default: the current board), and go |
+| `file.forget_closed(path: str)` |  |  | Take a board off the Closed list. One with unsaved changes is asked about first. |
 | `file.jump(n: int)` |  |  | Jump to the n-th open file (1-based). |
-| `file.new()` |  |  | New, empty scene (asks about unsaved changes). |
-| `file.open()` |  |  | Choose a scene or board file to open (asks about unsaved changes first). |
+| `file.move_to_window(path: str \| None = None, window: str \| None = None)` |  |  | Move a board (default: the current one), unsaved changes included, to another pixelRef |
+| `file.new()` |  |  | New, empty board. The current one stays in the Files list, unsaved changes included. |
+| `file.open()` |  |  | Choose a scene or board file to open. |
 | `file.open_folder()` |  |  | Open the folder holding the open scene file in the system file browser. |
-| `file.open_in_new_window(path: str \| None = None)` |  |  | Open a scene file in its own window (a new pixelRef process). |
-| `file.open_path(path: str, confirm: bool = True, track_recent: bool = True)` |  |  | Open a scene file (asks about unsaved changes unless confirm=False). Switching between |
+| `file.open_in_new_window(path: str \| None = None)` |  |  | Give a board a window of its own (default: the current one). It moves there with its |
+| `file.open_path(path: str, confirm: bool = True, track_recent: bool = True)` |  |  | Open a board file. The current board stays in the Files list with its unsaved changes |
 | `file.pick_save_dir()` |  |  | Choose the folder new scenes are saved to. |
+| `file.quit_all()` |  |  | Close every pixelRef window. The next launch brings them all back, each with its boards. |
 | `file.reload()` |  |  | Reload the open scene from disk (asks before discarding unsaved changes). |
 | `file.relocate(old_path: str, new_path: str \| None = None)` |  |  | Point a listed (typically missing) file at its new location, keeping its place in the |
+| `file.reopen(paths: list[str] \| str \| None = None)` |  |  | Open closed boards again, unsaved changes included (default: what was closed last, all of |
 | `file.reorder_open_files(from_path: str, to_path: str)` |  |  | Reorder the open-files registry (drag-and-drop). |
 | `file.resume_last_session()` |  |  | Bring back the Untitled draft kept from the last time pixelRef closed. |
 | `file.save()` |  |  | Save the scene to its file (asks for a name the first time). |
+| `file.save_all()` |  |  | Save every open board with unsaved changes. Untitled ones are shown one by one, to be |
 | `file.save_as()` |  |  | Save the scene under a new file name (dialog). |
+| `file.save_closed(paths: list[str] \| str)` |  |  | Save the unsaved changes of closed boards to their files; they stay closed. An Untitled |
 | `file.save_to(path: str, interactive: bool = True)` |  |  | Save the scene to ``path``. With ``interactive`` off (a plugin saving on its own, such |
 | `file.set_color(path: str \| None = None, color: str \| None = None)` |  |  | Label a file (default: the current one) with a colour from the palette |
 | `file.set_fun_names(enabled: bool)` |  |  | Give new scenes a random fun name (e.g. Brave-Tiger) instead of scene.pxref. |
@@ -483,7 +490,8 @@ the rest also work headless (batch mode, scripts).
 | `file.set_resume_enabled(value: bool)` |  |  | Turn Session Resume on or off (the start panel's checkbox). |
 | `file.set_save_dir(path: str)` |  |  | Set the folder new scenes are saved to ("" = the default Documents/pixelRef/boards). |
 | `file.set_watch_mode(mode: str)` |  |  | When the open file changes on disk: "reload" automatically, "notify" with a Reload |
-| `file.switch_to(path: str)` |  |  | Switch to an open file. Files switch without a prompt (the current one is captured first); |
+| `file.switch_to(path: str)` |  |  | Switch to an open board, or open a file. The current one is put aside, unsaved changes |
+| `file.switcher(direction: int = 1)` |  |  | Show the open boards to choose from, last used first. Opened with Ctrl+Tab it switches |
 | `file.thumbnail(path: str \| None = None, save_to: str \| None = None)` |  |  | A scene file's thumbnail (default: the open scene's file): its size and date, |
 | `file.toggle_resume()` |  |  | Switch Session Resume (reopen your last board automatically on launch) on or off. |
 
