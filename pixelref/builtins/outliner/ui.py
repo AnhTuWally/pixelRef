@@ -749,9 +749,11 @@ class LockBadge(InputHandler):
     def _set_hovered(self, hovered: tuple[Any, str] | None, over: bool) -> None:
         if hovered == self.hovered and over == self.over:
             return
-        for view in {entry[0] for entry in (self.hovered, hovered) if entry is not None}:
-            view.viewport().update()
+        views = {entry[0] for entry in (self.hovered, hovered) if entry is not None}
         self.hovered, self.over = hovered, over
+        for view in views:
+            if isValid(view):  # the last hovered view may have been closed since
+                view.viewport().update()
 
     def hover(self, e: PointerEvent) -> None:
         if self._badge_at(e.view, e.pos) is not None:
