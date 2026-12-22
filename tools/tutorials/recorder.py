@@ -465,7 +465,7 @@ class TutorialRecorder:
     ) -> Path | None:
         """Execute beat choreography across exact frame count matching ``duration_s``."""
         from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
-        from PySide6.QtGui import QImage, QMouseEvent
+        from PySide6.QtGui import QImage, QKeyEvent, QMouseEvent
 
         from .art import render_chapter_card, render_outro_card, render_title_card
 
@@ -681,6 +681,7 @@ class TutorialRecorder:
                                 act.params.get("subheading", ""),
                                 self.theme,
                                 t=phase,
+                                style=str(act.params.get("style", "")),
                             )
                         if act.type == "chapter_card":
                             return render_chapter_card(
@@ -699,6 +700,7 @@ class TutorialRecorder:
                             act.params.get("next_ep", ""),
                             self.theme,
                             t=phase,
+                            style=str(act.params.get("style", "")),
                         )
 
                     write_step_frames(rem, render_fn=_draw_card, show_cursor=False)
@@ -895,6 +897,10 @@ class TutorialRecorder:
                         self.APP.processEvents()
                 elif atype == "move_cursor":
                     dest = self._resolve_point(params.get("to"), params.get("widget"), params.get("node"))
+                    if "spot" in params and params.get("node"):  # a place on the node: [0..1 across, 0..1 down]
+                        box = self._find_node_rect(params["node"])
+                        dest = (box.left() + box.width() * float(params["spot"][0]),
+                                box.top() + box.height() * float(params["spot"][1]))
                     move_cursor_smooth(dest, float(params.get("duration", 0.7)))
                 elif atype == "cursor_wiggle":
                     dur_s = float(params.get("duration", 1.5))
@@ -949,6 +955,10 @@ class TutorialRecorder:
                     if "from_scene" in params:
                         fs = params["from_scene"]
                         start = self._scene_to_win(float(fs[0]), float(fs[1]))
+                    elif "from_title_of" in params:  # a backdrop, by its title bar
+                        bd = self.h.app.canvas.item(str(params["from_title_of"]))
+                        grip = bd.mapToScene(QPointF(bd.pill().width * 0.5, bd.header_height() * 0.5))
+                        start = self._scene_to_win(grip.x(), grip.y())
                     else:
                         start = self._resolve_point(params.get("from"), None, params.get("node"))
                     drag_cursor = str(params.get("cursor_style", "grab"))
@@ -2953,6 +2963,9 @@ class TutorialRecorder:
                         if n_pre > 0:
                             write_step_frames(n_pre, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
                         n_type = min(max(4, int(round(float(params.get("type_duration", 0.9)) * self.fps))), max(0, total_frames - frames_written))
+                        if "type_wait_until" in params:
+                            wait_until_time(float(params["type_wait_until"]))
+                            n_type = min(n_type, max(0, total_frames - frames_written))
                         if n_type > 0 and query:
                             def _type_find(i: int, _t: float) -> Any:
                                 chars = min(len(query), max(1, int(math.ceil((i + 1) / float(n_type) * len(query)))))
@@ -2961,11 +2974,33 @@ class TutorialRecorder:
                                 return self._grab_window_frame(live_tick=True)
 
                             write_step_frames(n_type, render_fn=_type_find, cursor_style="ibeam")
-                        n_res = min(max(3, int(round(float(params.get("result_hold", 0.8)) * self.fps))), max(0, total_frames - frames_written))
+                        prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                        if "label" in params and hasattr(panel, "results"):
+                            panel.run()  # results are up before the row is ringed
+                            if panel.results.count():
+                                row = panel.results.visualItemRect(panel.results.item(0))
+                                at = self.h.window.mapFromGlobal(panel.results.viewport().mapToGlobal(row.topLeft()))
+                                spotlight_rect = QRectF(at.x(), at.y(), row.width(), row.height())
+                                spotlight_label = str(params["label"])
+                        if "enter_wait_until" in params:
+                            # Hold on the results, then really press Enter in the field when it's said.
+                            active_keycap = ""
+                            wait_until_time(float(params["enter_wait_until"]))
+                            active_keycap = "Enter"
+                            keycap_override_active = True
+                            keycap_pulse_start = frames_written
+                            write_step_frames(3, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                            for kind in (QEvent.KeyPress, QEvent.KeyRelease):
+                                self.APP.sendEvent(panel.field, QKeyEvent(kind, Qt.Key_Return, Qt.NoModifier, "\r"))
+                            want = params.get("locate")
+                            if want and list(self.h.session.selection.names) != [str(want)]:
+                                raise RuntimeError(f"{beat.id}: Enter in Find went to {self.h.session.selection.names}, not {want}")
+                        n_res = 0 if "enter_wait_until" in params else min(max(3, int(round(float(params.get("result_hold", 0.8)) * self.fps))), max(0, total_frames - frames_written))
                         if n_res > 0:
                             write_step_frames(n_res, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        spotlight_rect, spotlight_label = prev_spot, prev_lbl
                     locate = params.get("locate")
-                    if locate:
+                    if locate and "enter_wait_until" not in params:
                         self.run("find.locate", str(locate))
                     if panel is not None:
                         win = panel.window()
@@ -2973,6 +3008,9 @@ class TutorialRecorder:
                             win.close()
                     self.h.refresh()
                     self.APP.processEvents()
+                    if "enter_wait_until" in params:  # leave the Enter key up long enough to read
+                        n_key = int(round(float(params.get("enter_hold", 1.2)) * self.fps))
+                        write_step_frames(n_key, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
                     if "keycap" in params:
                         keycap_override_active = False
                         active_keycap = ""
@@ -3243,6 +3281,131 @@ class TutorialRecorder:
                     self.run("select", clear=True)
                     self.h.refresh()
                     self.APP.processEvents()
+                elif atype == "title_dialog":
+                    # Commands that ask for a title first (New Sub-canvas, K for a backdrop): the app's own
+                    # dialog, driven from inside its event loop.
+                    from PySide6.QtCore import QTimer
+                    from PySide6.QtWidgets import QDialogButtonBox, QInputDialog, QLineEdit
+
+                    title = str(params["text"])
+                    dialog_errors: list[Exception] = []
+                    if "keycap" in params:
+                        active_keycap = str(params["keycap"])
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+
+                    def _drive_dialog() -> None:
+                        nonlocal spotlight_rect, spotlight_label
+                        dlg = next((w for w in self.APP.topLevelWidgets()
+                                    if isinstance(w, QInputDialog) and w.isVisible()), None)
+                        if dlg is None:
+                            return
+                        try:
+                            dlg.resize(max(360, dlg.width()), dlg.height())
+                            origin = self.h.window.mapToGlobal(QPoint(0, 0))
+                            dlg.move(origin.x() + (self.width - dlg.width()) // 2, origin.y() + int(self.height * 0.24))
+                            field = dlg.findChild(QLineEdit)
+                            # Offscreen there is no window frame: ring the dialog and show its window title.
+                            at = self.h.window.mapFromGlobal(dlg.mapToGlobal(QPoint(0, 0)))
+                            spotlight_rect = QRectF(at.x(), at.y(), dlg.width(), dlg.height())
+                            spotlight_label = dlg.windowTitle()
+                            move_cursor_smooth(self._widget_win_center(field), float(params.get("move_duration", 0.4)))
+                            n_type = max(4, int(round(float(params.get("type_duration", 0.7)) * self.fps)))
+
+                            def _type_title(i: int, _t: float) -> Any:
+                                field.setText(title[:max(1, math.ceil((i + 1) / n_type * len(title)))])
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_type, render_fn=_type_title, cursor_style="ibeam")
+                            field.setText(title)
+                            ok = dlg.findChild(QDialogButtonBox).button(QDialogButtonBox.Ok)
+                            move_cursor_smooth(self._widget_win_center(ok), 0.35)
+                            write_step_frames(8, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                        except Exception as exc:  # noqa: BLE001 - re-raised once the modal loop has ended
+                            dialog_errors.append(exc)
+                        finally:
+                            dlg.accept()
+
+                    QTimer.singleShot(0, _drive_dialog)
+                    self.run(params["name"])
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
+                    if dialog_errors:
+                        raise dialog_errors[0]
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    if "keycap" in params:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype in ("enter_subcanvas", "click_breadcrumb"):
+                    # Real clicks on the canvas: a double-click on a card, or a click on a breadcrumb segment.
+                    view = self.view()
+                    vp = view.viewport()
+                    if atype == "enter_subcanvas":
+                        target_pt = self._resolve_point(node=str(params["node"]))
+                        kinds = (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                                 QEvent.MouseButtonDblClick, QEvent.MouseButtonRelease)
+                    else:
+                        target_pt = self._breadcrumb_point(str(params["label"]))
+                        kinds = (QEvent.MouseButtonPress, QEvent.MouseButtonRelease)
+                    move_cursor_smooth(target_pt, float(params.get("move_duration", 0.5)))
+                    if "keycap" in params:
+                        active_keycap = str(params["keycap"])
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    write_step_frames(8, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                    before_level = self.run("subcanvas.level")
+                    local, glob = self._win_to_vp(*target_pt)
+                    for kind in kinds:
+                        held = Qt.NoButton if kind == QEvent.MouseButtonRelease else Qt.LeftButton
+                        self.APP.sendEvent(vp, QMouseEvent(kind, local, glob, Qt.LeftButton, held, Qt.NoModifier))
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    if self.run("subcanvas.level") == before_level:
+                        raise RuntimeError(f"{beat.id}: {atype} {params} did not change the level")
+                    write_step_frames(8, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=8)
+                elif atype == "point_breadcrumb":
+                    spotlight_node = None
+                    pt = self._breadcrumb_point(str(params["label"]))
+                    move_cursor_smooth((pt[0] + 90.0, pt[1] + 90.0), float(params.get("duration", 0.6)))
+                    spotlight_rect = self._breadcrumb_rect()
+                    spotlight_label = str(params.get("tag", ""))
+                elif atype == "type_title":
+                    # A sub-canvas's Title in the Attribute Editor, typed live.
+                    from PySide6.QtWidgets import QWidget
+
+                    node = str(params["node"])
+                    title = str(params["text"])
+                    self.h.app.panels.hidden_all = False
+                    for pid in list(self.h.app.panels.types):
+                        if pid != "inspector":
+                            self.h.app.panels.set_mode(pid, "hidden")
+                    self.h.app.panels.set_width(340)
+                    self.h.app.panels.set_mode("inspector", "docked")
+                    self.h.app.panels.update()
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self._settle_layout()
+                    insp = self._find_inspector()
+                    sec = insp.section("attributes")
+                    editor = next(w for w in sec.findChildren(QWidget) if type(w).__name__ == "TextEditor")
+                    insp.scroll.ensureWidgetVisible(editor, 0, 60)
+                    self._settle_layout()
+                    move_cursor_smooth(self._widget_win_center(editor), 0.45)
+                    n_type = max(4, int(round(float(params.get("type_duration", 0.8)) * self.fps)))
+
+                    def _type_node_title(i: int, _t: float) -> Any:
+                        self.run("set_attr", node, "title", title[:max(1, math.ceil((i + 1) / n_type * len(title)))])
+                        self.h.refresh()
+                        return self._grab_window_frame(live_tick=True)
+
+                    write_step_frames(n_type, render_fn=_type_node_title, cursor_style="ibeam")
+                    write_step_frames(int(round(float(params.get("hold", 0.5)) * self.fps)),
+                                      render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    self.h.app.panels.hidden_all = True
+                    self.h.app.panels.update()
+                    self._settle_layout()
 
                 detail_val = (
                     params.get("label")
@@ -3323,6 +3486,28 @@ class TutorialRecorder:
             if rect is not None:
                 return (rect.center().x(), rect.center().y())
         return self.cursor_pos
+
+    def _breadcrumb_rect(self) -> Any:
+        """The whole breadcrumb, in window pixels."""
+        from PySide6.QtCore import QRectF
+        from pixelref.builtins.subcanvas.ui import Breadcrumb
+
+        view = self.view()
+        box, _parts = Breadcrumb(None, self.h.session.services.get("subcanvas.levels")).layout(view)
+        top_left = self.h.window.mapFromGlobal(view.viewport().mapToGlobal(box.topLeft().toPoint()))
+        return QRectF(top_left.x(), top_left.y(), box.width(), box.height())
+
+    def _breadcrumb_point(self, label: str) -> tuple[float, float]:
+        """Where the breadcrumb segment ``label`` (e.g. ``Board``) is, in window pixels."""
+        from pixelref.builtins.subcanvas.ui import Breadcrumb
+
+        view = self.view()
+        _box, parts = Breadcrumb(None, self.h.session.services.get("subcanvas.levels")).layout(view)
+        for rect, text, _board in parts:
+            if text == label:
+                pt = self.h.window.mapFromGlobal(view.viewport().mapToGlobal(rect.center().toPoint()))
+                return (float(pt.x()), float(pt.y()))
+        raise ValueError(f"No breadcrumb segment {label!r}; showing {[t for _r, t, _b in parts]}")
 
 
 def resolve_beat_anchors(beat: BeatSpec, t_entry: dict[str, Any]) -> BeatSpec:
