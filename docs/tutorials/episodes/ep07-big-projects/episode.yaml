@@ -1,0 +1,337 @@
+id: "ep07"
+track: 2
+number: 7
+title: "Keeping Big Art Projects Organised"
+short_title: "A Board Inside Every Cookie Tin"
+subtitle: "Design a Christmas cookie box: sub-canvases to tuck things away, backdrops to keep them together, and Find for whatever goes missing"
+board: "ep07_cookie_start.pxref"
+summary: >
+  It's nearly Christmas and there's one design left for our cookie box. Give a messy
+  pile its own board with a sub-canvas (Ctrl+Alt+N), step in and out with a double-click
+  and U, tuck a tin inside a tin with Ctrl+Alt+S, gather everything on a backdrop with K,
+  and use Find (Ctrl+F) to catch whoever took the gold star.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - christmas
+  - christmas cookies
+  - dessert design
+  - sub-canvas
+  - art organisation
+  - reference board
+  - digital art beginner
+
+thumbnail:
+  style: "christmas"
+  headline: "Who Took\nthe Star\nCookie?"
+  tagline: "Tidy big art projects"
+  stickers:
+    - {asset: "holiday/Reindeer_Sticker.gif", at: [880, 420], width: 540}
+    - {asset: "holiday/Gold_Star.png", at: [1085, 215], width: 260, angle: 12}
+
+youtube:
+  title: "Designing a Christmas Cookie Box With a Board in Every Tin 🍪🎄 pixelRef Ep 7"
+  titles:
+    - "Organise Big Art Projects Like a Cookie Box | pixelRef Ep 7"
+    - "Who Took the Star Cookie? Sub-Canvases, Backdrops & Find in pixelRef (Ep 7)"
+  description: |-
+    One design left for the Christmas cookie box, one very messy board, and somebody has taken the gold star cookie. 🍪⭐
+
+    In this cosy Christmas episode we keep a big art project organised by giving every cookie design its own tin: make a sub-canvas, lift the lid, tuck a tiny tin inside a tin, pack the whole box on a backdrop, and use Find to look inside every closed tin at once.
+
+    ⏱️ Chapters
+    {chapters}
+
+    ⌨️ Shortcuts from today
+    {shortcuts}
+
+    🎁 Practice along
+    Open the cookie board (ep07_cookie_start.pxref) and peek inside the tins!
+
+    📺 Up next, Episode 8: Connecting Ideas & Visual Mind-Maps
+
+    {pinned}
+
+    #pixelRef #digitalart #christmasart #cookiedesign
+  shortcuts:
+    - "`Ctrl + Alt + N` — New sub-canvas: a card with its own board behind it (drag things onto it)"
+    - "`Double-click` / `U` — Step inside a sub-canvas / go back up one level"
+    - "`Ctrl + Alt + S` — Fold the selection into a sub-canvas, right where it is"
+    - "`K` — Wrap the selection in a backdrop that moves as one"
+    - "`Ctrl + F` — Find anything, even inside closed tins"
+  pinned: "Which Christmas cookie would you design first? 🍪🎄"
+  tags:
+    - pixelRef
+    - pixelRef tutorial
+    - christmas art
+    - christmas cookies
+    - dessert design
+    - organise art references
+    - reference board
+    - digital art
+    - artist workflow
+
+chapters:
+  - id: intro
+    title: "One Design to Go"
+  - id: tins
+    title: "A Board Inside Every Cookie Tin"
+  - id: together
+    title: "Backdrop or Sub-Canvas?"
+  - id: star
+    title: "The Case of the Missing Star"
+  - id: outro
+    title: "Merry Christmas!"
+
+# Narration lives in script.md (one `## <beat id>` section per beat).
+# Actions are timed by what the narrator says (`at:` phrases); see `timeline ep07 --words`.
+# Every beat sets itself up from ep07_cookie_start.pxref so any beat can be re-recorded on its own.
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "A Board Inside Every Cookie Tin"
+    director_note: "Title card."
+    pause_before: 0.4
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        style: "christmas"
+        badge: "EPISODE 07  ·  MARK UP & ORGANISE"
+        heading: "A Board Inside\nEvery Cookie Tin"
+        subheading: "Tidy a big project with sub-canvases, backdrops & Find"
+
+  - id: b02_cookie_box
+    chapter: intro
+    title: "One Design to Go"
+    director_note: "Overview first. Never point at the Reindeer tin: the star is in it and Beat 7 is the reveal."
+    step_md: |
+      The practice board is a Christmas cookie box. Five designs are finished and tucked away in their tins;
+      everything for the gingerbread house is still loose, and the gold star cookie is missing.
+    pause_before: 0.3
+    pause_after: 0.8
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: move_cursor, node: "Box_Title", spot: [0.4, 0.95], duration: 0.6, at: "our cookie box"}
+      - {type: move_cursor, node: "Snowflakes", spot: [0.6, 0.8], duration: 0.5, at: "Five cookie designs"}
+      - {type: move_cursor, node: "Fir_Trees", spot: [0.6, 0.8], duration: 0.5}
+      - {type: move_cursor, node: "Baubles", spot: [0.6, 0.8], duration: 0.5}
+      - {type: move_cursor, node: "Snowmen", spot: [0.6, 0.8], duration: 0.6, at: "with their lids"}
+      - {type: move_cursor, node: "Cabin_Sketch_WIP", spot: [0.45, 0.6], duration: 0.7, at: "The gingerbread house"}
+      - type: smooth_frame
+        nodes: ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]
+        duration: 1.1
+        at: "a messy pile"
+      - {type: move_cursor, node: "Cabin_Sketch_WIP", spot: [0.45, 0.6], duration: 0.35, at: "a sketch"}
+      - {type: move_cursor, node: "Snow_Flicker_Ref", spot: [0.55, 0.6], duration: 0.5, at: "some glowing"}
+      - {type: move_cursor, node: "Gingerbread_Ref", spot: [0.5, 0.55], duration: 0.6, at: "biscuit textures"}
+      - {type: move_cursor, node: "Cat_Nap_Sketch", spot: [0.6, 0.75], duration: 0.6, at: "two very sleepy"}
+      - {type: move_cursor, node: "Cat_Santa_Hat", spot: [0.6, 0.75], duration: 0.5, at: "sugar cats"}
+      - {type: smooth_frame, all: true, duration: 0.8, at: "And on tonight's"}
+      - {type: move_cursor, node: "Tonight_List", spot: [0.45, 0.2], duration: 0.5, at: "list, one"}
+      - {type: highlight_node, node: "Tonight_List", label: "Find the gold star!", at: "one gold star"}
+      - {type: move_cursor, node: "Tonight_List", spot: [0.8, 0.88], duration: 0.4, at: "one gold star"}
+
+  - id: b03_new_tin
+    chapter: tins
+    title: "Step 1 · A Tin for the Gingerbread House"
+    director_note: "The new card lands in the middle of the view, which is the empty slot in the box. Real dialog, real drag: the green chip is the app's own."
+    step_md: |
+      Press **`Ctrl + Alt + N`** for a **New Sub-canvas** and give it a name. It's a small card with a whole
+      board behind it. Select your loose pictures and **drag them onto the card**; when it glows green, let go.
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: title_dialog, name: "subcanvas.new_dialog", text: "Gingerbread", keycap: "Ctrl + Alt + N", at: "Press Ctrl+Alt+N"}
+      - {type: highlight_node, node: "Gingerbread", label: "Sub-canvas", at: "a little card"}
+      - {type: highlight_node, clear: true, at: "Now select"}
+      - type: marquee_select
+        nodes: ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]
+        pad: 24
+        duration: 1.0
+        at: "select the whole pile"
+      - type: canvas_drag
+        node: "Cabin_Sketch_WIP"
+        at: "drag it onto"
+        path:
+          - {scene: [765, 205], duration: 1.6, hold: 1.7}  # from below: a pile covering two tins goes into the first
+
+      - {type: select, clear: true}
+      - {type: smooth_frame, nodes: ["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], zoom_scale: 0.8, duration: 0.9, at: "One tidy tin"}
+
+  - id: b04_lift_the_lid
+    chapter: tins
+    title: "Step 2 · Lift the Lid"
+    director_note: "Real double-click; the level change is instant in the app. Hold on the breadcrumb while it's named."
+    step_md: |
+      **Double-click** the card (or select it and press **`Enter`**) to go inside. Only its contents show, and
+      the trail at the top left tells you where you are. Whatever you paste, drop or draw stays in there.
+      Press **`U`** to go back up.
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: command, name: "subcanvas.add", args: ["Gingerbread", 652.0, 116.0]}
+      - type: command
+        name: "subcanvas.move_into"
+        args: ["Gingerbread", ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]]
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], zoom_scale: 0.8}
+      - {type: enter_subcanvas, node: "Gingerbread", keycap: "Double-Click", at: "Double-click the tin"}
+      - {type: smooth_frame, all: true, duration: 0.9, at: "Just the gingerbread"}
+      - {type: set_keycap, clear: true}
+      - {type: point_breadcrumb, label: "Gingerbread", tag: "You are here", at: "The trail"}
+      - {type: highlight_widget, clear: true, at: "and anything"}
+      - {type: command, name: "subcanvas.up", keycap: "U", at: "Press U"}
+
+  - id: b05_tin_in_tin
+    chapter: tins
+    title: "Step 3 · A Tin Inside a Tin"
+    director_note: "Starts inside Gingerbread. Zoom in on the cats once we're in their tin; quiet moment on 'Shh!'."
+    step_md: |
+      Select a few things and press **`Ctrl + Alt + S`** (**Collapse to Sub-canvas**) to fold them into a card
+      right where they were. Name it with **Title** in the Attribute Editor. Sub-canvases nest as deep as you
+      like; click any step of the trail to jump back to it.
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "subcanvas.add", args: ["Gingerbread", 652.0, 116.0]}
+      - type: command
+        name: "subcanvas.move_into"
+        args: ["Gingerbread", ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]]
+      - {type: frame, all: true}
+      - {type: command, name: "subcanvas.enter", args: ["Gingerbread"]}
+      - {type: frame, all: true}
+      - {type: marquee_select, nodes: ["Cat_Nap_Sketch", "Cat_Santa_Hat"], pad: 14, duration: 0.8, at: "select both cat"}
+      - {type: command, name: "subcanvas.collapse_ui", keycap: "Ctrl + Alt + S", at: "Ctrl+Alt+S"}
+      - {type: set_keycap, clear: true, at: "Type a Title"}
+      - {type: type_title, node: "Sub-canvas", text: "Sugar Cat", type_duration: 0.9, at: "Type a Title"}
+      - {type: enter_subcanvas, node: "Sub-canvas", at: "Double-click to peek"}
+      - {type: smooth_frame, all: true, duration: 0.7}
+      - {type: click_breadcrumb, label: "Board", at: "click Board"}
+
+  - id: b06_backdrop_box
+    chapter: together
+    title: "Step 4 · Pack the Box on a Backdrop"
+    director_note: "The drag starts on the title bar and swings the box out and back, so Beat 7 continues from the same spot; hold for the backdrop vs sub-canvas line."
+    step_md: |
+      Select all six tins, press **`K`** and name the **backdrop**. Drag its title bar and everything on it
+      moves too. **Backdrop** = things you want to see together. **Sub-canvas** = things you want tucked away.
+    pause_before: 0.3
+    pause_after: 1.0
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: command, name: "subcanvas.add", args: ["Gingerbread", 652.0, 116.0]}
+      - type: command
+        name: "subcanvas.move_into"
+        args: ["Gingerbread", ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]]
+      - {type: command, name: "subcanvas.collapse", args: [["Cat_Nap_Sketch", "Cat_Santa_Hat"], "Sugar Cat"]}
+      - {type: command, name: "subcanvas.top"}
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], zoom_scale: 0.62}
+      - {type: marquee_select, nodes: ["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], pad: 14, duration: 0.9, at: "Select all six"}
+      - {type: title_dialog, name: "backdrops.make", text: "Cookie Box", keycap: "K", at: "press K"}
+      - type: canvas_drag
+        at: "Drag its title"
+        from_title_of: "Backdrop"
+        path:
+          - {delta: [250, 110], duration: 1.3, hold: 0.3}
+          - {delta: [-250, -110], duration: 1.1}
+      - {type: select, clear: true}
+      - {type: highlight_node, node: "Backdrop", label: "Backdrop: see it together", at: "use a backdrop"}
+      - {type: highlight_node, node: "Gingerbread", label: "Sub-canvas: tuck it away", at: "and a sub-canvas"}
+
+  - id: b07_find_star
+    chapter: star
+    title: "Step 5 · Find Looks Inside Every Tin"
+    director_note: "The reveal. Land tight on the star first, then ease out to the reindeer on 'It was the reindeer'."
+    step_md: |
+      Press **`Ctrl + F`** and type a name, a tag or a word from a note. **Find** searches inside closed
+      sub-canvases too; press **`Enter`** and it takes you to the right board.
+    pause_before: 0.3
+    pause_after: 1.1
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: command, name: "subcanvas.add", args: ["Gingerbread", 652.0, 116.0]}
+      - type: command
+        name: "subcanvas.move_into"
+        args: ["Gingerbread", ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]]
+      - {type: command, name: "subcanvas.collapse", args: [["Cat_Nap_Sketch", "Cat_Santa_Hat"], "Sugar Cat"]}
+      - {type: command, name: "subcanvas.top"}
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], 24.0, "Cookie Box"]
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], zoom_scale: 0.8}
+      - {type: find_search, query: "star", keycap: "Ctrl + F", type_wait_until: "type star", type_duration: 0.7, label: "Found it!", enter_wait_until: "Enter", locate: "Gold_Star", at: "press Ctrl+F"}
+      - {type: smooth_frame, nodes: ["Reindeer_Sticker", "Gold_Star"], duration: 1.4, at: "It was the reindeer"}
+
+  - id: b08_star_on_top
+    chapter: star
+    title: "Step 6 · Star on the Roof"
+    director_note: "Starts where Beat 7 ended. The finished design lands to the left of the sketches; slow push in on it at the end and hold."
+    step_md: |
+      Cut with **`Ctrl + X`**, step into another tin and paste with **`Ctrl + V`**: it lands on the board
+      you're standing in.
+    pause_before: 0.3
+    pause_after: 1.6
+    actions:
+      - {type: open_board, board: "ep07_cookie_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: command, name: "subcanvas.add", args: ["Gingerbread", 652.0, 116.0]}
+      - type: command
+        name: "subcanvas.move_into"
+        args: ["Gingerbread", ["Cabin_Sketch_WIP", "Snow_Flicker_Ref", "Cat_Nap_Sketch", "Cat_Santa_Hat", "House_Note", "Gingerbread_Ref"]]
+      - {type: command, name: "subcanvas.collapse", args: [["Cat_Nap_Sketch", "Cat_Santa_Hat"], "Sugar Cat"]}
+      - {type: command, name: "subcanvas.top"}
+      - type: command
+        name: "backdrops.wrap"
+        args: [["Snowflakes", "Fir_Trees", "Baubles", "Reindeer", "Snowmen", "Gingerbread"], 24.0, "Cookie Box"]
+      - {type: command, name: "subcanvas.enter", args: ["Gingerbread"]}
+      - {type: frame, all: true, zoom_scale: 0.54}
+      - {type: command, name: "subcanvas.top"}
+      - {type: command, name: "subcanvas.enter", args: ["Reindeer"]}
+      - {type: frame, nodes: ["Reindeer_Sticker", "Gold_Star"]}
+      - {type: select, nodes: ["Gold_Star"]}
+      - {type: command, name: "clipboard.cut", keycap: "Ctrl + X", at: "Ctrl+X"}
+      - {type: command, name: "subcanvas.up", keycap: "U", at: "U to go up"}
+      - {type: enter_subcanvas, node: "Gingerbread", keycap: "Double-Click", at: "double-click Gingerbread"}
+      - {type: set_keycap, clear: true}
+      - {type: import_image, asset: "holiday/Cabin_Final_Glowing.png", translate: [-50.0, -190.0], width: 600.0, drag_drop: true, drag_duration: 1.3, at: "Drop in the finished"}
+      - {type: select, clear: true}
+      - {type: command, name: "clipboard.paste", keycap: "Ctrl + V", at: "then Ctrl+V"}
+      - {type: set_keycap, clear: true, at: "Pop it on"}
+      - type: canvas_drag
+        node: "Gold_Star"
+        at: "Pop it on"
+        path:
+          - {scene: [214.0, -128.0], duration: 1.2}
+      - {type: set_keycap, clear: true}
+      - {type: select, clear: true}
+      - {type: smooth_frame, nodes: ["Cabin_Final_Glowing"], duration: 1.8, at: "there it is"}
+
+  - id: b09_outro_card
+    chapter: outro
+    title: "Merry Christmas!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.6
+    actions:
+      - type: outro_card
+        style: "christmas"
+        heading: "Merry Christmas!"
+        try_it: "Try it: Ctrl+Alt+N for a new tin · double-click in, U back out · Ctrl+F to find anything"
+        next_ep: "Up Next in Ep 08: Connecting Ideas & Visual Mind-Maps"

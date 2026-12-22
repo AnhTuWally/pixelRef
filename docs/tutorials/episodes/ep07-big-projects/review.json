@@ -1,0 +1,128 @@
+{
+  "episode": "ep07",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n2",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 8.39,
+          "text": "make this more chrismast theme",
+          "state": "done",
+          "fix": "New Christmas title card: snowy night, falling snow, twinkling lights, candy-cane border, iced cookies, and the cat in a Santa hat; check b01 0:08",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b02_cookie_box": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "voice",
+          "kind": "script",
+          "t": 8.35,
+          "text": "what does \"is still this lot\" means?",
+          "state": "fixed",
+          "fix": "\"This lot\" meant \"this whole pile of things\". Wording changed as you agreed: \"The gingerbread house is still a messy pile\"; re-voiced, check b02 8.7s",
+          "type": "question",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n3",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.0,
+          "text": "make sure that the mouse move over what is being talked about. make it act like a pointer.",
+          "state": "done",
+          "fix": "The mouse now points at each thing as it's named: title, tins, gingerbread house, sketch, windows, biscuits, both cats, then the gold star line. It skips the Reindeer tin so beat 7 stays a surprise; check b02 1s-21s",
+          "type": "fix",
+          "whole": true,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b03_new_tin": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b04_lift_the_lid": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b05_tin_in_tin": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b06_backdrop_box": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b07_find_star": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": [
+        {
+          "id": "n4",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 10.89,
+          "text": "the timing between press enter being say and the switch to the star is not align. make sure that when you talk about press enter it actually press enter and show the star and also have a enter key at the bottom",
+          "state": "done",
+          "fix": "Enter is now really pressed on the word Enter, with the Enter key at the bottom, and the star appears right then. Typing also waits for 'type star'; check b07 11.7s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b08_star_on_top": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    },
+    "b09_outro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "pending",
+      "notes": "",
+      "items": []
+    }
+  },
+  "publish": {
+    "status": "pending",
+    "notes": "",
+    "items": []
+  }
+}

@@ -74,6 +74,11 @@ SUPPORTED_ACTIONS = frozenset({
     "click_checklist_item",
     "click_backdrop_collapse",
     "add_tag_live",
+    "title_dialog",
+    "enter_subcanvas",
+    "click_breadcrumb",
+    "point_breadcrumb",
+    "type_title",
 })
 
 # Mouse / pointer gestures that are not registered as QKeySequence shortcuts in Keymap.
@@ -145,6 +150,7 @@ class EpisodeSpec:
     summary: str = ""
     tts_style: str = ""
     youtube: dict[str, Any] = field(default_factory=dict)  # optional: titles (list), intro (str)
+    thumbnail: dict[str, Any] = field(default_factory=dict)  # optional: style, headline, tagline, stickers
 
 
 @dataclass
@@ -321,6 +327,7 @@ def load_episode(ep_id_or_slug: str) -> EpisodeSpec:
         summary=str(data.get("summary", "")).strip(),
         tts_style=str(data.get("tts_style", "")).strip(),
         youtube=dict(data.get("youtube") or {}),
+        thumbnail=dict(data.get("thumbnail") or {}),
     )
 
 

@@ -81,7 +81,7 @@ def _draw_sparkle(p: QPainter, cx: float, cy: float, r: float, color: QColor) ->
     p.restore()
 
 
-def _draw_mascot_cat(p: QPainter, cx: float, cy: float, size: float, theme: dict[str, str]) -> None:
+def _draw_mascot_cat(p: QPainter, cx: float, cy: float, size: float, theme: dict[str, str], *, santa: bool = False) -> None:
     """Cute pastel pixel-cat artist badge with ears, rosy cheeks and tiny paintbrush."""
     p.save()
     p.translate(cx, cy)
@@ -122,10 +122,20 @@ def _draw_mascot_cat(p: QPainter, cx: float, cy: float, size: float, theme: dict
     p.setBrush(_c(theme, "cream_alt"))
     p.drawEllipse(QPointF(0, 0), r * 0.95, r * 0.86)
 
-    # Cute beret
-    p.setBrush(_c(theme, "lavender"))
-    p.drawEllipse(QRectF(-r * 0.68, -r * 1.02, r * 1.20, r * 0.50))
-    p.drawEllipse(QPointF(-r * 0.10, -r * 1.05), r * 0.10, r * 0.10)
+    if santa:
+        hat = QPainterPath(QPointF(-r * 0.58, -r * 0.68))
+        hat.cubicTo(-r * 0.46, -r * 1.30, r * 0.02, -r * 1.66, r * 0.72, -r * 1.34)
+        hat.cubicTo(r * 0.36, -r * 1.26, r * 0.42, -r * 0.98, r * 0.50, -r * 0.68)
+        hat.closeSubpath()
+        p.setBrush(QColor("#D6404F"))
+        p.drawPath(hat)
+        p.setBrush(QColor("#FFFFFF"))
+        p.drawRoundedRect(QRectF(-r * 0.70, -r * 0.86, r * 1.32, r * 0.28), r * 0.14, r * 0.14)
+        p.drawEllipse(QPointF(r * 0.76, -r * 1.30), r * 0.15, r * 0.15)
+    else:  # Cute beret
+        p.setBrush(_c(theme, "lavender"))
+        p.drawEllipse(QRectF(-r * 0.68, -r * 1.02, r * 1.20, r * 0.50))
+        p.drawEllipse(QPointF(-r * 0.10, -r * 1.05), r * 0.10, r * 0.10)
 
     # Eyes + rosy cheeks + ":3" mouth
     p.setPen(Qt.NoPen)
@@ -357,6 +367,128 @@ def ensure_tutorial_assets(force: bool = False) -> dict[str, Path]:
     }
 
 
+def _cookie_shape(kind: str) -> QPainterPath:
+    """The icing outline of a cut-out cookie, on a 512 px square."""
+    path = QPainterPath()
+    if kind in ("star", "snowflake"):
+        points, outer, inner = (5, 160.0, 82.0) if kind == "star" else (6, 158.0, 104.0)
+        for i in range(points * 2):
+            r = outer if i % 2 == 0 else inner
+            a = -math.pi / 2.0 + i * math.pi / points
+            pt = QPointF(256.0 + r * math.cos(a), 264.0 + r * math.sin(a))
+            path.moveTo(pt) if i == 0 else path.lineTo(pt)
+        path.closeSubpath()
+    elif kind == "tree":
+        right = [(256, 84), (330, 190), (300, 194), (372, 290), (336, 296), (412, 390), (290, 390), (290, 436)]
+        pts = [QPointF(x, y) for x, y in right] + [QPointF(512 - x, y) for x, y in reversed(right[1:])]
+        path.addPolygon(QPolygonF(pts))
+        path.closeSubpath()
+    else:  # bauble
+        path.addEllipse(QPointF(256, 286), 146, 146)
+        cap = QPainterPath()
+        cap.addRoundedRect(QRectF(222, 96, 68, 62), 12, 12)
+        path = path.united(cap)
+    return path
+
+
+def _paint_cookie(path: Path, kind: str) -> None:
+    """A cut-out biscuit with royal icing and piped details, on a transparent background."""
+    base = {"star": "#FFC94D", "snowflake": "#BFE3F2", "tree": "#5DAA78", "bauble": "#D9536A"}[kind]
+    img = QImage(512, 512, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    shape = _cookie_shape(kind)
+
+    if kind == "star":
+        glow = QRadialGradient(QPointF(256, 264), 254.0)
+        glow.setColorAt(0.0, QColor(255, 226, 140, 220))
+        glow.setColorAt(0.65, QColor(255, 205, 100, 110))
+        glow.setColorAt(1.0, QColor(255, 200, 90, 0))
+        p.fillRect(img.rect(), glow)
+
+    def band(width: float, colour: str) -> None:
+        p.setPen(QPen(QColor(colour), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(QColor(colour))
+        p.drawPath(shape)
+
+    band(78.0, "#6B3E1E")  # outline
+    band(64.0, "#C98A4B")  # biscuit
+    band(44.0, "#E0A867")  # its baked top
+    band(12.0, "#FFF8F0")  # piped white edge
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(base))
+    p.drawPath(shape)
+
+    # Glossy highlight, then piping.
+    p.save()
+    p.setClipPath(shape)
+    p.setBrush(QColor(255, 255, 255, 60))
+    p.drawEllipse(QPointF(180, 170), 150, 110)
+    white = QPen(QColor("#FFF8F0"), 10, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(white)
+    p.setBrush(Qt.NoBrush)
+    if kind == "bauble":
+        for y in (236, 326):
+            wave = QPainterPath(QPointF(90, y))
+            for x in range(90, 430, 48):
+                wave.quadTo(QPointF(x + 12, y - 30), QPointF(x + 24, y))
+                wave.quadTo(QPointF(x + 36, y + 30), QPointF(x + 48, y))
+            p.drawPath(wave)
+    elif kind == "tree":
+        for y, half in ((186, 74), (286, 116), (376, 156)):
+            swag = QPainterPath(QPointF(256 - half, y - 14))
+            swag.quadTo(QPointF(256, y + 34), QPointF(256 + half, y - 14))
+            p.drawPath(swag)
+    p.restore()
+    if kind == "snowflake":
+        p.setPen(white)
+        for i in range(6):
+            a = -math.pi / 2.0 + i * math.pi / 3.0
+            ux, uy = math.cos(a), math.sin(a)
+            p.drawLine(QPointF(256, 264), QPointF(256 + 126 * ux, 264 + 126 * uy))
+            for side in (-0.7, 0.7):
+                b = a + side
+                p.drawLine(QPointF(256 + 74 * ux, 264 + 74 * uy),
+                           QPointF(256 + 74 * ux + 36 * math.cos(b), 264 + 74 * uy + 36 * math.sin(b)))
+
+    # Sugar pearls.
+    pearls = {
+        "star": [(256 + 104 * math.cos(-math.pi / 2 + i * math.tau / 5),
+                  264 + 104 * math.sin(-math.pi / 2 + i * math.tau / 5)) for i in range(5)] + [(256.0, 264.0)],
+        "snowflake": [(256.0, 264.0)],
+        "tree": [(256, 130), (222, 238), (292, 240), (200, 336), (258, 346), (314, 336)],
+        "bauble": [(176, 282), (229, 282), (283, 282), (336, 282)],
+    }[kind]
+    colours = {"star": ["#FFF8F0"], "snowflake": ["#FFFFFF"], "tree": ["#FFC94D", "#FF8FAB", "#FFF8F0"],
+               "bauble": ["#FFE08A"]}[kind]
+    p.setPen(QPen(QColor(107, 62, 30, 90), 3))
+    for i, (x, y) in enumerate(pearls):
+        p.setBrush(QColor(colours[i % len(colours)]))
+        p.drawEllipse(QPointF(x, y), 13, 13)
+    p.end()
+    img.save(str(path))
+
+
+def ensure_cookie_assets(force: bool = False) -> dict[str, Path]:
+    """Episode 7 extras: iced cookies (the gold star is the missing one) and close-ups of the sugar cat."""
+    from PySide6.QtCore import QRect
+
+    hol = ASSETS_DIR / "holiday"
+    cookies = {"Gold_Star": "star", "Cookie_Snowflake": "snowflake", "Cookie_Tree": "tree", "Cookie_Bauble": "bauble"}
+    out = {}
+    for name, kind in cookies.items():
+        out[name] = hol / f"{name}.png"
+        if force or not out[name].exists():
+            _paint_cookie(out[name], kind)
+    for name, source in (("Cat_Nap_Sketch", "Cabin_Sketch_WIP.png"), ("Cat_Santa_Hat", "Cabin_Final_Glowing.png")):
+        out[name] = hol / f"{name}.png"
+        if force or not out[name].exists():
+            crop = QImage(str(hol / source)).copy(QRect(390, 440, 160, 120))
+            crop.scaled(640, 480, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).save(str(out[name]))
+    return out
+
+
 def _draw_dot_notebook_bg(p: QPainter, w: int, h: int, theme: dict[str, str]) -> None:
     grad = QLinearGradient(0, 0, w, h)
     grad.setColorAt(0.0, _c(theme, "cream"))
@@ -380,6 +512,102 @@ def _draw_dot_notebook_bg(p: QPainter, w: int, h: int, theme: dict[str, str]) ->
             p.drawEllipse(QPointF(x, y), 2.2, 2.2)
 
 
+_garland_frames: list[QImage] = []
+
+
+def _garland(t: float) -> QImage | None:
+    """The fairy-light garland, twinkling as the card plays."""
+    from PySide6.QtGui import QImageReader
+
+    if not _garland_frames:
+        reader = QImageReader(str(ASSETS_DIR / "holiday" / "Fairy_Lights_Garland.gif"))
+        while (frame := reader.read()) and not frame.isNull():
+            _garland_frames.append(frame.convertToFormat(QImage.Format_ARGB32))
+            if len(_garland_frames) >= 64:
+                break
+    if not _garland_frames:
+        return None
+    return _garland_frames[int(t * 80) % len(_garland_frames)]
+
+
+def _draw_snow(p: QPainter, w: int, h: int, t: float, count: int, size: float, seed: int) -> None:
+    """Falling snow. Each flake falls a whole number of screens over the card, so nothing jumps."""
+    import random
+
+    rng = random.Random(seed)
+    p.setPen(Qt.NoPen)
+    for _ in range(count):
+        x, y, phase = rng.random(), rng.random(), rng.random() * math.tau
+        radius = size * (0.5 + rng.random())
+        falls = rng.choice((1, 2))
+        fy = ((y + t * falls) % 1.0) * (h + 40) - 20
+        fx = x * w + math.sin(phase + t * math.tau * 2) * 22
+        p.setBrush(QColor(255, 255, 255, 120 + int(110 * rng.random())))
+        p.drawEllipse(QPointF(fx, fy), radius, radius)
+
+
+def _draw_christmas_bg(p: QPainter, w: int, h: int, t: float) -> None:
+    """A snowy night: sky, fir trees, drifts and falling snow."""
+    sky = QLinearGradient(0, 0, 0, h)
+    sky.setColorAt(0.0, QColor("#14304A"))
+    sky.setColorAt(1.0, QColor("#2F6B6B"))
+    p.fillRect(0, 0, w, h, sky)
+    p.setPen(Qt.NoPen)
+    for i in range(15):
+        x, s = w * (i + 0.3) / 14.0 - 30, 0.75 + 0.45 * ((i * 7) % 5) / 4.0
+        base = h * 0.93
+        p.setBrush(QColor("#1D4B45") if i % 2 else QColor("#245A50"))
+        for k in range(3):
+            top, half = base - (300 - k * 74) * s, (48 + k * 28) * s
+            p.drawPolygon(QPolygonF([QPointF(x, top), QPointF(x + half, top + 128 * s), QPointF(x - half, top + 128 * s)]))
+    p.setBrush(QColor("#DCEBF5"))
+    p.drawEllipse(QPointF(w * 0.24, h * 1.09), w * 0.56, h * 0.22)
+    p.setBrush(QColor("#F4FAFF"))
+    p.drawEllipse(QPointF(w * 0.76, h * 1.12), w * 0.52, h * 0.24)
+    _draw_snow(p, w, h, t, 90, 3.6, seed=7)
+    _draw_snow(p, w, h, t, 26, 6.5, seed=21)  # a few nearer flakes; the card stays in front, so text is clear
+
+
+def _draw_christmas_card_trim(p: QPainter, card: QRectF, w: int, h: int, t: float) -> None:
+    """Candy-cane border, a snow cap along the top edge, garland and iced cookies."""
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(QColor("#D6404F"), 20))
+    p.drawRoundedRect(card, 44, 44)
+    stripes = QPen(QColor("#FFF8F0"), 20, Qt.CustomDashLine, Qt.FlatCap)
+    stripes.setDashPattern([1.5, 1.5])
+    p.setPen(stripes)
+    p.drawRoundedRect(card, 44, 44)
+
+    cap = QPainterPath()
+    cap.setFillRule(Qt.WindingFill)
+    n = 13
+    for i in range(n):
+        x = card.left() + 30 + (card.width() - 60) * i / (n - 1)
+        cap.addEllipse(QPointF(x, card.top() - 4), 82, 22 + 12 * ((i * 5) % 3) / 2.0)
+    p.setPen(Qt.NoPen)
+    p.setBrush(QColor(120, 160, 190, 90))
+    p.drawPath(cap.translated(0, 7))
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawPath(cap)
+
+    lights = _garland(t)
+    if lights is not None:
+        for i in range(3):
+            p.drawImage(QRectF(w * i / 3.0 - 6, 6, w / 3.0 + 12, (w / 3.0 + 12) * lights.height() / lights.width()), lights)
+    for name, x, y, size, angle in (
+        ("Cookie_Tree", card.left() + 6, card.bottom() - 44, 210, -14),
+        ("Cookie_Snowflake", card.right() - 190, card.bottom() + 4, 180, 10),
+        ("Cookie_Bauble", card.right() - 16, card.bottom() - 60, 190, 16),
+    ):
+        cookie = QImage(str(ASSETS_DIR / "holiday" / f"{name}.png"))
+        if not cookie.isNull():
+            p.save()
+            p.translate(x, y)
+            p.rotate(angle)
+            p.drawImage(QRectF(-size / 2, -size / 2, size, size), cookie)
+            p.restore()
+
+
 def render_title_card(
     width: int,
     height: int,
@@ -388,18 +616,23 @@ def render_title_card(
     subheading: str,
     theme: dict[str, str] | None = None,
     t: float = 0.0,
+    style: str = "",
 ) -> QImage:
-    """Render an animated cosy pastel sticker-book title card."""
+    """Render an animated cosy pastel sticker-book title card (``style="christmas"``: a snowy festive one)."""
+    christmas = style == "christmas"
     theme = theme or DEFAULT_THEME
     img = QImage(width, height, QImage.Format_ARGB32)
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing, True)
     p.setRenderHint(QPainter.SmoothPixmapTransform, True)
-    _draw_dot_notebook_bg(p, width, height, theme)
+    if christmas:
+        _draw_christmas_bg(p, width, height, t)
+    else:
+        _draw_dot_notebook_bg(p, width, height, theme)
 
     # Keep card anchored to integer pixels so text baselines never shimmer
     bob = 0.0
-    card_rect = QRectF(width * 0.10, height * 0.15 + bob, width * 0.80, height * 0.70)
+    card_rect = QRectF(width * 0.10, height * (0.19 if christmas else 0.15) + bob, width * 0.80, height * 0.70)
 
     # Shadow + main rounded paper card
     p.setPen(Qt.NoPen)
@@ -409,22 +642,25 @@ def render_title_card(
     p.setBrush(QColor(255, 255, 255, 245))
     p.drawRoundedRect(card_rect, 44, 44)
 
-    # Pastel tape strips at top corners
-    p.save()
-    p.setPen(Qt.NoPen)
-    p.setBrush(_c(theme, "mint", 190))
-    p.translate(card_rect.left() + 90, card_rect.top() + 6)
-    p.rotate(-14)
-    p.drawRoundedRect(QRectF(-75, -20, 150, 40), 8, 8)
-    p.restore()
+    if christmas:
+        _draw_christmas_card_trim(p, card_rect, width, height, t)
+    else:
+        # Pastel tape strips at top corners
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(_c(theme, "mint", 190))
+        p.translate(card_rect.left() + 90, card_rect.top() + 6)
+        p.rotate(-14)
+        p.drawRoundedRect(QRectF(-75, -20, 150, 40), 8, 8)
+        p.restore()
 
-    p.save()
-    p.setPen(Qt.NoPen)
-    p.setBrush(_c(theme, "peach", 190))
-    p.translate(card_rect.right() - 90, card_rect.top() + 8)
-    p.rotate(12)
-    p.drawRoundedRect(QRectF(-75, -20, 150, 40), 8, 8)
-    p.restore()
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(_c(theme, "peach", 190))
+        p.translate(card_rect.right() - 90, card_rect.top() + 8)
+        p.rotate(12)
+        p.drawRoundedRect(QRectF(-75, -20, 150, 40), 8, 8)
+        p.restore()
 
     # Episode pill badge
     badge_font = _font(26, bold=True)
@@ -433,7 +669,7 @@ def render_title_card(
     bw = fm.horizontalAdvance(badge) + 54
     badge_rect = QRectF(card_rect.left() + 84, card_rect.top() + 84, bw, 56)
     p.setPen(QPen(_c(theme, "charcoal"), 4))
-    p.setBrush(_c(theme, "butter"))
+    p.setBrush(QColor("#A8DDBB") if christmas else _c(theme, "butter"))
     p.drawRoundedRect(badge_rect, 28, 28)
     p.setPen(_c(theme, "charcoal"))
     p.drawText(badge_rect, Qt.AlignCenter, badge)
@@ -469,7 +705,7 @@ def render_title_card(
         p.drawText(sub_rect, wrap, subheading)
 
     # Mascot cat on the right side
-    _draw_mascot_cat(p, card_rect.right() - 205, card_rect.center().y() + 10, 320, theme)
+    _draw_mascot_cat(p, card_rect.right() - 205, card_rect.center().y() + 10, 320, theme, santa=christmas)
     _draw_sparkle(p, card_rect.right() - 335, card_rect.top() + 125, 22, _c(theme, "butter"))
     _draw_sparkle(p, card_rect.right() - 75, card_rect.bottom() - 115, 20, _c(theme, "berry"))
 
@@ -524,6 +760,7 @@ def render_outro_card(
     next_ep_text: str,
     theme: dict[str, str] | None = None,
     t: float = 0.0,
+    style: str = "",
 ) -> QImage:
     """Quirky-cute outro card encouraging artists to try the practice board."""
     theme = theme or DEFAULT_THEME
@@ -535,6 +772,7 @@ def render_outro_card(
         subheading=f"{try_it_text}\n{next_ep_text}".strip(),
         theme=theme,
         t=t,
+        style=style,
     )
 
 
@@ -632,6 +870,93 @@ def render_thumbnail(
     _draw_sparkle(p, 495, 620, 20, _c(theme, "butter"))
     p.end()
 
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    thumb.save(str(out_path))
+    return out_path
+
+
+def render_christmas_thumbnail(
+    badge: str,
+    headline: str,
+    tagline: str,
+    stickers: list[dict[str, Any]],
+    out_path: Path,
+    theme: dict[str, str] | None = None,
+) -> Path:
+    """A festive 1280x720 thumbnail: snowy night, a few big words and the episode's own pictures.
+
+    Each sticker is ``{asset, at: [x, y] centre, width, angle}``, drawn in order.
+    """
+    theme = theme or DEFAULT_THEME
+    w, h = 1280, 720
+    thumb = QImage(w, h, QImage.Format_ARGB32)
+    p = QPainter(thumb)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    _draw_christmas_bg(p, w, h, 0.45)
+
+    glow = QRadialGradient(QPointF(905, 380), 430)
+    glow.setColorAt(0.0, QColor(255, 214, 120, 150))
+    glow.setColorAt(1.0, QColor(255, 214, 120, 0))
+    p.fillRect(0, 0, w, h, glow)
+
+    lights = _garland(0.45)
+    if lights is not None:
+        for i in range(2):
+            p.drawImage(QRectF(w * i / 2.0 - 6, -6, w / 2.0 + 12, (w / 2.0 + 12) * lights.height() / lights.width()), lights)
+
+    for spec in stickers:
+        image = QImage(str(ASSETS_DIR / str(spec["asset"])))
+        if image.isNull():
+            raise FileNotFoundError(f"Thumbnail sticker not found: {spec['asset']}")
+        width = float(spec["width"])
+        height = width * image.height() / image.width()
+        p.save()
+        p.translate(*(float(v) for v in spec["at"]))
+        p.rotate(float(spec.get("angle", 0.0)))
+        p.drawImage(QRectF(-width / 2, -height / 2, width, height), image)
+        p.restore()
+
+    ep_rect = QRectF(56, 122, 180, 62)
+    p.setPen(QPen(_c(theme, "charcoal"), 5))
+    p.setBrush(_c(theme, "butter"))
+    p.drawRoundedRect(ep_rect, 31, 31)
+    p.setFont(_font(28, bold=True))
+    p.setPen(_c(theme, "charcoal"))
+    p.drawText(ep_rect, Qt.AlignCenter, badge)
+    logo_path = ROOT / "pixelref" / "resources" / "logo_256.png"
+    if logo_path.exists():
+        p.drawImage(QRectF(255, 118, 70, 70), QImage(str(logo_path)))
+
+    # Outlined headline: readable at phone size over any background.
+    y = 204.0
+    lines = headline.split("\n")
+    size = 84
+    while size > 40 and max(QFontMetrics(_font(size, bold=True)).horizontalAdvance(line) for line in lines) > 600:
+        size -= 2
+    font = _font(size, bold=True)
+    fm = QFontMetrics(font)
+    for line in lines:
+        text = QPainterPath()
+        text.setFillRule(Qt.WindingFill)  # letters with overlapping strokes stay solid
+        text.addText(QPointF(56, y + fm.ascent()), font, line)
+        outline = QPen(QColor("#10263A"), 18)
+        outline.setJoinStyle(Qt.RoundJoin)
+        p.strokePath(text, outline)
+        p.fillPath(text, QColor("#FFF8F0"))
+        y += fm.height() * 0.98
+
+    if tagline:
+        p.setFont(_font(30, bold=True))
+        tag = QRectF(56, y + 26, QFontMetrics(p.font()).horizontalAdvance(tagline) + 60, 70)
+        p.setPen(QPen(_c(theme, "charcoal"), 5))
+        p.setBrush(QColor("#D6404F"))
+        p.drawRoundedRect(tag, 35, 35)
+        p.setPen(QColor("#FFFFFF"))
+        p.drawText(tag, Qt.AlignCenter, tagline)
+
+    _draw_mascot_cat(p, 1160, 584, 190, theme, santa=True)
+    p.end()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     thumb.save(str(out_path))
     return out_path

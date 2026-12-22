@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from . import ASSETS_DIR, BOARDS_DIR, ROOT
-from .art import ensure_tutorial_assets
+from .art import ensure_cookie_assets, ensure_tutorial_assets
 from .exr_art import ensure_aov_pack
 
 SAMPLE_ANIMALS = ROOT / "examples" / "scenes" / "animals.pxref"
@@ -1003,6 +1003,81 @@ def _build_ep06(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     return (comic_path,)
 
 
+def _build_ep07(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 7: a Christmas cookie box with a board inside every tin. Five designs are finished
+    sub-canvases, the gingerbread house is still loose, and the gold star cookie is in the reindeer's tin."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    start_path = out_dir / "ep07_cookie_start.pxref"
+    hol = ASSETS_DIR / "holiday"
+    ensure_cookie_assets()
+
+    def _tag(name: str, text: str, x: float, y: float, size: float = 17.0, *, dark: bool = False) -> str:
+        return h.run("create_node", "annotation_text", name, attrs={
+            "text": text,
+            "translate": [x, y],
+            "font_size": size,
+            "color": [245, 248, 252] if dark else [45, 38, 56],
+            "background_color": [45, 52, 64, 235] if dark else [255, 224, 138, 245],
+            "padding": 10.0,
+            "corner_radius": 8.0,
+        })
+
+    h.run("file.new")
+    h.refresh()
+
+    # The finished tins, three to a row. The empty slot for the gingerbread house is the middle of the
+    # framed board, which is where New Sub-canvas puts its card.
+    red, green, gold, blue = [198, 66, 82], [62, 142, 104], [214, 158, 62], [74, 138, 196]
+    tins = [
+        ("Snowflakes", 42.0, 0.0, blue, [("holiday/Cookie_Snowflake.png", 0, 0, 440)], "Pale blue icing, silver pearls"),
+        ("Fir Trees", 292.0, 0.0, green, [("holiday/Cookie_Tree.png", 0, 0, 440)], "Pistachio icing, extra sprinkles"),
+        ("Baubles", 542.0, 0.0, red, [("holiday/Cookie_Bauble.png", 0, 0, 440)], "Raspberry icing, zigzag piping"),
+        ("Reindeer", 42.0, 84.0, gold,
+         [("holiday/Reindeer_Sticker.gif", 0, 0, 440), ("holiday/Gold_Star.png", 250, -14, 130)],
+         "Reindeer: very innocent face"),
+        ("Snowmen", 292.0, 84.0, blue, [("holiday/Snowman_Portrait_Final.png", 0, 0, 520)], "Marshmallow snow family"),
+    ]
+    for title, x, y, color, pictures, note in tins:
+        card = h.run("subcanvas.add", title, x + 110.0, y + 32.0)
+        h.run("set_attr", card, "color", color)
+        names = [_add_picture(h, ASSETS_DIR / rel, x + px, y + py, w) for rel, px, py, w in pictures]
+        h.refresh()
+        # Find fits the whole tin in view: the reindeer's note sits to the left, clear of the Enter keycap.
+        note_dx = -470.0 if title == "Reindeer" else 20.0
+        names.append(_tag(f"{card}_Note", note, x + note_dx, y + 590.0, 20.0, dark=True))
+        h.run("subcanvas.move_into", card, names)
+        h.refresh()
+
+    # Header and tonight's list (locked: they are scenery).
+    garland = _add_picture(h, hol / "Fairy_Lights_Garland.gif", -40, -262, 720)
+    h.run("set_attr", garland, "locked", 1)
+    _add_note(h, "Box_Title", "Christmas Cookie Box  ·  one to go", 90, -126, width=560.0, scale=1.6,
+              color=[255, 232, 168], bold=True)
+    todo = _tag("Tonight_List", "Tonight:\n☑ Five cookie designs\n☐ The gingerbread house\n☐ Find the gold star!", 42, 323, 21.0)
+    h.run("set_attr", todo, "locked", 1)
+
+    for n, name in enumerate(("Cookie_Snowflake", "Cookie_Tree", "Cookie_Bauble")):  # a taste of what's in the tins
+        cookie = h.run("image.import_image", str(hol / f"{name}.png"), [414.0 + n * 122.0, 324.0], f"Decor_{n + 1}", None, False)
+        h.run("set_attr", cookie, "scale", [0.25, 0.25])
+        h.run("set_attr", cookie, "locked", 1)
+
+    # The gingerbread house, all loose. The two cat pictures stay clear of the rest (they get their own tin).
+    _add_picture(h, hol / "Cabin_Sketch_WIP.png", 790, -250, 320, rotate=-3.0)
+    _add_picture(h, hol / "Snow_Flicker_Ref.gif", 1075, -190, 190, rotate=4.0)
+    _add_picture(h, hol / "Cat_Nap_Sketch.png", 790, 70, 200, rotate=2.0)
+    _add_picture(h, hol / "Cat_Santa_Hat.png", 800, 262, 200, rotate=-3.0)
+    _tag("House_Note", "Barley-sugar windows\nSugar cat needs a tiny hat\nGold star on the roof!", 1081, 40, 15.0)
+    biscuits = _add_picture(h, hol / "Ref_Gingerbread_Textures.png", 1075, 200, 190, rotate=-4.0)
+    h.run("rename", biscuits, "Gingerbread_Ref")
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(start_path))
+    return (start_path,)
+
+
 def _build_wf02(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path, Path]:
     """Workflow 02: Holiday Commission Kanban & Info System (start board + blank starter template)."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1228,6 +1303,7 @@ BUILDERS = {
     "ep04": _build_ep04,
     "ep05": _build_ep05,
     "ep06": _build_ep06,
+    "ep07": _build_ep07,
     "wf01": _build_wf01,
     "wf02": _build_wf02,
 }

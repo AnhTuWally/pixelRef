@@ -399,6 +399,47 @@ def mux_beats(
     return muxed_outputs
 
 
+def build_thumbnail(ep: Any, ep_build: Path, theme: dict[str, str], width: int = 1920, height: int = 1080) -> Path:
+    """Paint the episode's YouTube thumbnail (no video needed)."""
+    # Thumbnail generation (requires Qt QImage/QPainter; safe headless)
+    thumb_path = ep_build / f"{ep.id}_thumbnail.png"
+    rec_manifest_path = ep_build / "recording_manifest.json"
+    hero_path = ""
+    if rec_manifest_path.exists():
+        hero_path = json.loads(rec_manifest_path.read_text(encoding="utf-8")).get("hero_screenshot", "")
+
+    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+    from PySide6.QtGui import QImage
+    from .art import render_christmas_thumbnail, render_thumbnail, render_title_card
+
+    is_wf = ep.id.startswith("wf")
+    if ep.thumbnail.get("style") == "christmas":
+        return render_christmas_thumbnail(
+            f"WF {ep.number:02d}" if is_wf else f"EP {ep.number:02d}",
+            str(ep.thumbnail.get("headline") or ep.short_title),
+            str(ep.thumbnail.get("tagline", "")),
+            list(ep.thumbnail.get("stickers") or []),
+            thumb_path,
+            theme,
+        )
+    card_badge = f"WORKFLOW {ep.number:02d}" if is_wf else f"EPISODE {ep.number:02d}"
+    hero_img = QImage(hero_path) if hero_path and Path(hero_path).exists() else render_title_card(
+        width, height, card_badge, ep.title, ep.subtitle, theme
+    )
+    render_thumbnail(
+        hero_img,
+        ep.number,
+        ep.short_title if hasattr(ep, "short_title") else ep.title,
+        ep.subtitle or "Beginner Artist Guide",
+        thumb_path,
+        theme,
+        badge_text=f"WF {ep.number:02d}" if is_wf else None,
+    )
+    return thumb_path
+
+
 def edit_episode(
     ep_id_or_slug: str,
     *,
@@ -508,33 +549,7 @@ def edit_episode(
         music_volume=float(music_cfg.get("volume", 0.08)),
     )
 
-    # Thumbnail generation (requires Qt QImage/QPainter; safe headless)
-    thumb_path = ep_build / f"{ep.id}_thumbnail.png"
-    rec_manifest_path = ep_build / "recording_manifest.json"
-    hero_path = ""
-    if rec_manifest_path.exists():
-        hero_path = json.loads(rec_manifest_path.read_text(encoding="utf-8")).get("hero_screenshot", "")
-
-    if not os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-
-    from PySide6.QtGui import QImage
-    from .art import render_thumbnail, render_title_card
-
-    is_wf = ep.id.startswith("wf")
-    card_badge = f"WORKFLOW {ep.number:02d}" if is_wf else f"EPISODE {ep.number:02d}"
-    hero_img = QImage(hero_path) if hero_path and Path(hero_path).exists() else render_title_card(
-        width, height, card_badge, ep.title, ep.subtitle, manifest.theme
-    )
-    render_thumbnail(
-        hero_img,
-        ep.number,
-        ep.short_title if hasattr(ep, "short_title") else ep.title,
-        ep.subtitle or "Beginner Artist Guide",
-        thumb_path,
-        manifest.theme,
-        badge_text=f"WF {ep.number:02d}" if is_wf else None,
-    )
+    thumb_path = build_thumbnail(ep, ep_build, manifest.theme, width, height)
 
     srt_path = ep_build / f"{ep.id}.srt"
     # The cut's exact chapter times, for Review Studio's Publish tab (publish.chapter_starts).

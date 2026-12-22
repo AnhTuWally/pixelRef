@@ -256,6 +256,30 @@ def test_unlock_from_canvas_menu_and_lock_badge():
         h.close()
 
 
+def test_lock_badge_survives_a_closed_view():
+    """The item last hovered can be in a view that has been closed since."""
+    from PySide6.QtWidgets import QGraphicsView
+    from shiboken6 import delete
+
+    from pixelref.builtins.outliner.ui import LockBadge
+
+    h = make()
+    try:
+        h.reset_view()
+        h.add_image("Img", 0, 0, 300, 200)
+        h.run("set_attr", "Img", "locked", 1)
+        h.refresh()
+        h.set_tool("select")
+        badge = next(x for x in h.app.input.handlers() if isinstance(x, LockBadge))
+        closed = QGraphicsView()
+        badge.hovered = (closed, "Img")
+        delete(closed)
+        badge._set_hovered((h.view, "Img"), False)
+        assert badge.hovered == (h.view, "Img")
+    finally:
+        h.close()
+
+
 def test_outliner_filter_icons_and_empty_hint():
     h = make()
     try:
