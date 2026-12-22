@@ -58,7 +58,7 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsScene, QGraphicsView, QHB
 from pixelref.plugin_api import CommandError
 
 from . import radial as R
-from .model import LIBRARY_MIME, Node, library_items
+from .model import LIBRARY_MIME, PLACE_TEXT, Node, library_items, place_pixmap
 from .store import LibraryError
 
 log = logging.getLogger(__name__)
@@ -117,6 +117,7 @@ class MapNode(QGraphicsItem):
         self.hidden = 0
         self.more = 0
         self.file: str | None = None
+        self.place = ""  # where a board's file is kept (model.PLACES)
         self.pinned = False
         self.thumb: QPixmap | None = None
         self._thumb_tried = False
@@ -130,11 +131,12 @@ class MapNode(QGraphicsItem):
         self.setZValue(2.0 if kind != "board" else 1.0)
 
     def set_info(self, title: str, color: QColor, icon: str = "", missing: bool = False, folded: bool = False,
-                 foldable: bool = False, hidden: int = 0, more: int = 0, file: str | None = None) -> None:
+                 foldable: bool = False, hidden: int = 0, more: int = 0, file: str | None = None,
+                 place: str = "") -> None:
         if file != self.file:
             self.thumb, self._thumb_tried = None, False
         self.prepareGeometryChange()
-        self.title, self.color, self.icon, self.missing = title, color, icon, missing
+        self.title, self.color, self.icon, self.missing, self.place = title, color, icon, missing, place
         self.folded, self.foldable, self.hidden, self.more, self.file = folded, foldable, hidden, more, file
         self.update()
 
@@ -142,6 +144,8 @@ class MapNode(QGraphicsItem):
         tip = self.title
         if kind_text := {"smart": "Smart bin", "unsorted": "Boards in no bin"}.get(self.kind):
             tip += f"\n{kind_text}"
+        if self.place:
+            tip += f"\n{PLACE_TEXT[self.place]}"
         if self.missing:
             tip += "\nMissing: its file isn't there"
         if self.folded and self.hidden:
@@ -308,6 +312,12 @@ class MapNode(QGraphicsItem):
         if lod < 0.25:
             return
         small = 8 if lod >= 0.35 else 11
+        if self.place:
+            corner = QRectF(body.right() - 15, body.top() + 2, 13, 13)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(20, 22, 27, 215))
+            painter.drawRoundedRect(corner, 3, 3)
+            painter.drawPixmap(corner.adjusted(1.5, 1.5, -1.5, -1.5).toRect(), place_pixmap(self.place, 10))
         if self.folded and self.hidden:
             text = str(self.hidden)
             font = self._font(small, bold=True)
@@ -769,7 +779,8 @@ class LibraryMap(QWidget):
             if row and not row.get("missing"):
                 path = self.api.resolve(row.get("path", ""))
                 file = str(path) if path is not None else None
-            item.set_info(row.get("name") or node[:8], QColor(BIN_COLOR), missing=bool(row.get("missing")), file=file)
+            item.set_info(row.get("name") or node[:8], QColor(BIN_COLOR), missing=bool(row.get("missing")), file=file,
+                          place="library" if self.api.is_own(file) else "file")
         elif kind == "unsorted":
             title = "Unsorted" + (f" ({self.tree.unsorted_total})" if self.tree and not folded else "")
             item.set_info(title, QColor(UNSORTED_COLOR), folded=folded, foldable=True, hidden=hidden, more=more)
@@ -1266,7 +1277,7 @@ class LibraryMap(QWidget):
         if not name or not name.strip():
             return
         if item.kind == "board":
-            self._batch("Rename board", lambda s: s.update_board(item.id, name=name.strip()))
+            self._run("library.board_set", item.id, name.strip())
         else:
             self._run("library.bin_set", item.id, name.strip())
 

@@ -46,6 +46,10 @@ ID_ROLE = Qt.UserRole + 2
 KEY_ROLE = Qt.UserRole + 3
 COUNT_ROLE = Qt.UserRole + 4
 ROW_ROLE = Qt.UserRole + 5
+PLACE_ROLE = Qt.UserRole + 6
+# Where a board's file is, and how that is shown: (icon, colour).
+PLACES = {"library": ("library", "#c9a86a"), "file": ("files", "#77808f")}
+PLACE_TEXT = {"library": "Kept in the library", "file": "Separate file, saved outside the library"}
 
 VIRTUAL = ("unsorted", "older", "missing")
 BIN_KINDS = ("bin", "smart")
@@ -128,6 +132,17 @@ def _icon(name: str, color: str) -> Any:
     return cached
 
 
+def place_pixmap(place: str, size: int) -> Any:
+    """The mark for where a board's file is: books for the library's own, a sheet for a separate file."""
+    cached = _ICONS.get((place, size))
+    if cached is None:
+        from pixelref.ui.icons import icon_pixmap
+
+        name, color = PLACES[place]
+        cached = _ICONS[(place, size)] = icon_pixmap(name, size, color)
+    return cached
+
+
 def library_items(mime: QMimeData) -> list[dict[str, Any]]:
     """The rows a library drag carries (``[]`` for anything else)."""
     if mime is None or not mime.hasFormat(LIBRARY_MIME):
@@ -147,6 +162,7 @@ class LibraryModel(QAbstractItemModel):
                  on_info: Callable[[str], None] | None = None, parent: Any = None) -> None:
         super().__init__(parent)
         self.api = api
+        self._places: dict[str, str] = {}  # stored path -> PLACES key
         self.on_error = on_error or (lambda text: log.warning("%s", text))
         self.on_info = on_info or (lambda text: None)
         self.page = PAGE
@@ -393,6 +409,14 @@ class LibraryModel(QAbstractItemModel):
         except Exception:  # noqa: BLE001 - a broken root never breaks the tree
             return None
 
+    def place(self, row: dict[str, Any]) -> str:
+        """"library" for a board kept in the library's own folder, "file" for one saved elsewhere."""
+        stored = row.get("path", "")
+        found = self._places.get(stored)
+        if found is None:
+            found = self._places[stored] = "library" if self.api.is_own(self.board_file(row)) else "file"
+        return found
+
     def data(self, index: QModelIndex, role: int = Qt.DisplayRole) -> Any:
         if not index.isValid():
             return None
@@ -409,6 +433,8 @@ class LibraryModel(QAbstractItemModel):
             return node.key
         if role == ROW_ROLE:
             return node.row if node.kind in ("bin", "smart", "board") else None
+        if role == PLACE_ROLE:
+            return self.place(node.row) if node.kind == "board" else None
         if role == COUNT_ROLE:
             return self.count(node) if node.kind != "board" else None
         if role == Qt.ForegroundRole:
@@ -449,7 +475,8 @@ class LibraryModel(QAbstractItemModel):
     def _tooltip(self, node: Node) -> str:
         if node.kind == "board":
             file = self.board_file(node.row)
-            lines = [node.row.get("name", ""), file.as_posix() if file is not None else node.row.get("path", "")]
+            lines = [node.row.get("name", ""), PLACE_TEXT[self.place(node.row)],
+                     file.as_posix() if file is not None else node.row.get("path", "")]
             if node.row.get("missing"):
                 lines.append("Missing: the file isn't where the library last saw it (right-click > Locate…)")
             elif not node.row.get("stamped"):
@@ -499,7 +526,7 @@ class LibraryModel(QAbstractItemModel):
             if node.kind in BIN_KINDS:
                 self.store().update_bin(node.id, name=name)
             elif node.kind == "board":
-                self.store().update_board(node.id, name=name)
+                self.api.board_set(node.id, name=name)
             else:
                 return False
         except (LibraryError, CommandError, AttributeError) as exc:

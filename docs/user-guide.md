@@ -1783,8 +1783,18 @@ doesn't lose it: the entry heals the next time the board is opened or saved.
   *New Board Here*, or *File → Library → New Library Board*) makes an empty
   board, saves it and opens it at once, with no file dialog. It goes into the
   selected bin, else Unsorted, and its file is kept in the library's own
-  folder, which the library backs up. It gets a name by itself (`F2` renames it
-  in the library); from then on `Ctrl+S` saves it like any other board.
+  folder, which the library backs up. It gets a name by itself (`F2` renames
+  the board and its file); from then on `Ctrl+S` saves it like any other board.
+- **Where a board's file is.** A board kept in the library's own folder carries
+  a small gold **books** mark; one you saved somewhere else and added to the
+  library carries a grey **sheet**. The mark is on the right of each row, on the
+  boards of the Library Map, and in the Files and start panels, where a board
+  kept in the library says *Board Library* instead of its folder.
+- **Renaming** a board that is kept in the library (`F2`, or right-click →
+  *Rename*) renames its file too, also while it is open, with its unsaved
+  changes. If the name is taken the file gets a number (`Knight 2.pxref`).
+  `Ctrl+Z` in the panel gives both their old name back. A file you saved
+  elsewhere keeps its own name: only its name in the library changes.
 - **Bins** come first. A board can sit in several bins at once: `Ctrl`-drag it
   onto another bin to place a clone (renaming it renames every row). Plain
   drags move boards between bins and move bins into other bins.
@@ -1838,7 +1848,8 @@ It shares the panel's selection. Fold a bin with its **±**, double-click a bin
 to focus on it, drag a board onto a bin to file it (`Ctrl`-drag places a
 clone), and drag a board out onto a canvas like from the panel.
 
-**Safety.** Board files are never deleted or rewritten by the library; only
+**Safety.** Board files are never deleted or rewritten by the library (it only
+renames the files in its own folder, when you rename the board); only
 the organisation lives in its database, and that is protected in layers.
 
 - **Recently Removed** (*File → Library*): removed boards, bins and

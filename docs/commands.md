@@ -659,7 +659,7 @@ the rest also work headless (batch mode, scripts).
 | `library.bin_new(name: str, parent: str \| None = None, smart_query: str \| None = None)` |  |  | A new bin (or a smart bin: a saved search) at the root or in ``parent``; returns its id. |
 | `library.bin_set(bin: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None, query: str \| None = None)` |  |  | Change a bin's name, colour, icon, note or (smart bin) search; returns the bin. |
 | `library.board_backups(board: str)` |  |  | The backup copies of one of the library's own boards, newest first: name, path and save time. |
-| `library.board_set(board: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None)` |  |  | Change a board's library name, colour, icon or note (never its file); returns its entry. |
+| `library.board_set(board: str, name: str \| None = None, color: str \| None = None, icon: str \| None = None, note: str \| None = None)` |  |  | Change a board's name, colour, icon or note; returns its entry. Renaming a board that is kept |
 | `library.check()` |  |  | A full integrity check of the library database. |
 | `library.dismiss(board: str)` |  |  | Remove a board and never add it again automatically; returns the trash id. |
 | `library.export(path: str)` |  |  | Write the whole library as plain JSON (to import here or on another machine). |

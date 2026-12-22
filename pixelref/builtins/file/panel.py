@@ -24,9 +24,10 @@ from PySide6.QtWidgets import (QApplication, QHBoxLayout, QFrame, QLabel, QMenu,
 
 from pixelref.core.paths import launch_executable
 from pixelref.plugin_api.contracts import IngestHandler
+from pixelref.ui.icons import icon_pixmap
 from pixelref.ui.panels import PanelType
 
-from .start import ThumbnailCache
+from .start import LIBRARY_COLOR, ThumbnailCache
 from .windows import ID_ENV
 from .workspace import CHILD_ENV, PALETTE, board_ident, is_draft
 
@@ -93,7 +94,7 @@ class FileRow(QFrame):
     command_requested = Signal(str, str)  # a command to run on the row's board, its path
 
     def __init__(self, path: str, image: QImage | None, parent: QWidget | None = None, name: str = "",
-                 where: str = HERE) -> None:
+                 where: str = HERE, in_library: bool = False) -> None:
         super().__init__(parent)
         self.path = path
         self.where = where
@@ -132,6 +133,12 @@ class FileRow(QFrame):
         self.folder = ElidedLabel("Not saved to a file yet" if self.draft else str(file.parent),
                                   Qt.ElideMiddle, self)
         self.folder.setObjectName("fileRowFolder")
+        self.place = QLabel(self)  # books: this board is kept in the Board Library
+        self.place.setPixmap(icon_pixmap("library", 13, LIBRARY_COLOR))
+        self.place.setToolTip("Kept in the Board Library")
+        self.place.setVisible(in_library)
+        if in_library:
+            self.folder.setText("Board Library")
         name_line = QHBoxLayout()
         name_line.setContentsMargins(0, 0, 0, 0)
         name_line.setSpacing(6)
@@ -143,7 +150,12 @@ class FileRow(QFrame):
         self.badge.setVisible(False)
         name_line.addWidget(self.badge)
         titles.addLayout(name_line)
-        titles.addWidget(self.folder)
+        folder_line = QHBoxLayout()
+        folder_line.setContentsMargins(0, 0, 0, 0)
+        folder_line.setSpacing(4)
+        folder_line.addWidget(self.place)
+        folder_line.addWidget(self.folder, 1)
+        titles.addLayout(folder_line)
         layout.addWidget(self.thumb)
         layout.addLayout(titles, 1)
         # A small, muted close control; it also takes keyboard focus (Tab) and never starts a drag
@@ -457,7 +469,8 @@ class FilesPanel(QWidget):
     def _row(self, board: dict[str, Any], where: str) -> FileRow:
         files = self.ui.service("files")
         path = board["path"]
-        row = FileRow(path, files.board_image(path), self.scroll.widget(), board["name"], where)
+        row = FileRow(path, files.board_image(path), self.scroll.widget(), board["name"], where,
+                      files.in_library(path))
         row.set_state(bool(board.get("active")) and where == HERE, board["unsaved"])
         row.command_requested.connect(self._run)
         if not row.draft:

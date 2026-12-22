@@ -66,6 +66,8 @@ DB_NAME = "library.sqlite"
 BOARDS_DIR = "boards"  # the library's own boards, beside the database
 DAILY = timedelta(hours=24)
 MAX_DUPLICATES = 20
+RENAME_WAIT = 3.0  # seconds to wait for a backup that is copying the library's boards
+RENAME_TRIES = 10
 SEARCH_CACHE = 64  # queries whose results are kept (until the library or its content index changes)
 DOC_CACHE = 2000  # parsed content documents kept between searches
 _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
@@ -92,13 +94,15 @@ def _norm(path: Path | str) -> str:
     return os.path.normcase(os.path.normpath(os.path.abspath(str(path))))
 
 
-def _board_file(folder: Path, name: str) -> Path:
-    """A free ``.pxref`` path in ``folder`` for a board called ``name`` (valid on every system)."""
+def _board_file(folder: Path, name: str, keep: Path | None = None,
+                taken: Callable[[Path], bool] = Path.exists) -> Path:
+    """A free ``.pxref`` path in ``folder`` for a board called ``name`` (valid on every system).
+    ``keep``: the file being renamed, which is never in its own way (only its case may change)."""
     stem = _BAD_CHARS.sub("-", name).strip(" .")[:100].rstrip(" .") or "Board"
     if _RESERVED.match(stem):
         stem = f"_{stem}"
     path, n = folder / f"{stem}.pxref", 2
-    while path.exists():
+    while taken(path) and not (keep is not None and _same_file(path, keep)):
         path, n = folder / f"{stem} {n}.pxref", n + 1
     return path
 
@@ -722,7 +726,7 @@ class LibraryApi:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise CommandError(f"The library's boards folder can't be made: {exc}") from exc
-        target = _board_file(folder, title)
+        target = _board_file(folder, title, taken=self._taken)
         commands = self.session.commands
         in_app = commands.exists("file.new")
         commands.execute("file.new" if in_app else "new_scene")
@@ -780,7 +784,8 @@ class LibraryApi:
     @_command
     def board_set(self, board: str, name: str | None = None, color: str | None = None,
                   icon: str | None = None, note: str | None = None) -> dict[str, Any]:
-        """Change a board's library name, colour, icon or note (never its file); returns its entry.
+        """Change a board's name, colour, icon or note; returns its entry. Renaming a board that is kept
+        in the library renames its file too; a file you saved elsewhere keeps its name.
 
         A colour is a palette name (red, orange…) or ``#rrggbb``; "" clears it. One library undo step."""
         board_id = self.board_id(board)
@@ -788,8 +793,66 @@ class LibraryApi:
                   if v is not None}
         if "name" in fields and not fields["name"].strip():
             raise CommandError("A board needs a name")
-        self.store.update_board(board_id, **fields)
+        moved = self._rename_file(board_id, fields["name"].strip()) if "name" in fields else None
+        if moved is not None:
+            fields["path"] = self.stored(moved[1])
+        try:
+            self.store.update_board(board_id, **fields)
+        except Exception:
+            if moved is not None:
+                self._move_file(moved[1], moved[0])
+            raise
         return self.board_info(board_id)
+
+    def _taken(self, path: Path) -> bool:
+        """A file of that name is there, or a closed board still has unsaved changes kept for one."""
+        files = self.session.services.get("files")
+        return path.exists() or (files is not None and files.has_kept_changes(str(path)))
+
+    def _rename_file(self, board_id: str, name: str) -> tuple[Path, Path] | None:
+        """Give a board that is kept in the library the file name for ``name``. Returns (old, new), or
+        None when there is nothing to rename: a file saved elsewhere is the user's own."""
+        store = self.store
+        if store.read_only:
+            raise CommandError("The library is open in another pixelRef window: rename the board there")
+        row = store.get_board(board_id)
+        file = self.resolve(row["path"]) if row is not None else None
+        if file is None or not self.is_own(file) or not self._present(row):
+            return None
+        target = _board_file(file.parent, name, keep=file, taken=self._taken)
+        if target.name == file.name:
+            return None
+        self._move_file(file, target)
+        return file, target
+
+    def _move_file(self, old: Path, new: Path) -> None:
+        """Rename one of the library's own files, and tell whoever has the board open."""
+        from pixelref.builtins.collab import livelock
+
+        if livelock.is_fresh(livelock.read(old)):
+            raise CommandError(f"{old.name} is being worked on by several people: rename it when they have finished")
+        if new.exists() and not _same_file(old, new):
+            raise CommandError(f"There is a file called {new.name} already")
+        if not self._copying.acquire(timeout=RENAME_WAIT):
+            raise CommandError("The library is being backed up: try again in a moment")
+        try:
+            for attempt in range(RENAME_TRIES):
+                try:
+                    os.rename(old, new)
+                    break
+                except PermissionError as exc:  # a virus scanner or a sync tool is reading it
+                    if attempt == RENAME_TRIES - 1:
+                        raise CommandError(f"{old.name} is in use by another program: try again") from exc
+                    time.sleep(0.05)
+                except OSError as exc:
+                    raise CommandError(f"{old.name} can't be renamed: {exc}") from exc
+        finally:
+            self._copying.release()
+        files = self.session.services.get("files")
+        if files is not None:
+            files.renamed(str(old), str(new))
+        elif self.session.scene_path is not None and _norm(self.session.scene_path) == _norm(old):
+            self.session.scene_path = new
 
     @_command
     def bin_move(self, bin: str, parent: str | None = None) -> None:  # noqa: A002
@@ -1035,8 +1098,26 @@ class LibraryApi:
 
     @_command
     def undo(self) -> str | None:
-        """Undo the last library change (its own history, apart from the board's); returns its label."""
-        return self.store.undo()
+        """Undo the last library change (its own history, apart from the board's); returns its label.
+        Undoing a rename gives the library's file its old name back."""
+        store = self.store
+        before = {row["id"]: row["path"] for row in store.boards() if self.is_own(self.resolve(row["path"]))}
+        label = store.undo()
+        for board_id, stored in before.items():
+            row = store.get_board(board_id)
+            if row is None or row["path"] == stored:
+                continue
+            old, new = self.resolve(stored), self.resolve(row["path"])
+            if old is None or not old.is_file() or read_board_id(old) != board_id:
+                continue
+            try:
+                if new is None or not self.is_own(new):
+                    raise CommandError("its file isn't in the library's folder")
+                self._move_file(old, new)
+            except CommandError as exc:
+                log.warning("Undo left the file %s as it is: %s", old, exc)
+                store.touch(board_id, path=stored)  # the name is undone; the entry still finds the file
+        return label
 
     def _backup(self) -> bk.BackupInfo:
         folder = self.backups_folder()

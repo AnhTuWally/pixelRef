@@ -380,6 +380,11 @@ def _draw(name: str, painter: QPainter, color: QColor) -> None:
     elif name == "folder":
         painter.drawPolygon(QPolygonF([QPointF(1.5, 3.5), QPointF(6, 3.5), QPointF(7.5, 5.5),
                                        QPointF(14.5, 5.5), QPointF(14.5, 13), QPointF(1.5, 13)]))
+    elif name == "library":  # books on a shelf
+        painter.drawRect(QRectF(2.5, 3, 3, 9.5))
+        painter.drawRect(QRectF(5.5, 5, 3, 7.5))
+        painter.drawPolygon(QPolygonF([QPointF(9.3, 4.4), QPointF(11.8, 3.6), QPointF(14, 11.6), QPointF(11.5, 12.4)]))
+        painter.drawLine(QPointF(1.5, 14), QPointF(14.5, 14))
     elif name == "files":  # a document with a folded corner and text lines
         painter.drawPolygon(QPolygonF([QPointF(3, 1.5), QPointF(10.5, 1.5), QPointF(13, 4),
                                        QPointF(13, 14.5), QPointF(3, 14.5)]))

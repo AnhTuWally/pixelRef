@@ -275,6 +275,29 @@ class RecoveryService:
                 pass
         self.owns_recovery = False
 
+    def renamed(self, old: str, new: str) -> None:
+        """A board's file has a new name: its kept changes go with it."""
+        self.wait()
+        old_key, new_key = rs.doc_id(old), rs.doc_id(new)
+        snapshot = self.store.read(old_key)
+        if snapshot is None or old_key == new_key:
+            return
+        scene_file, meta_file = self.store.files_for(new_key)
+        try:
+            shutil.copyfile(snapshot.scene_file, scene_file)
+        except OSError:
+            logging.getLogger(__name__).exception("The kept changes of %s stay under its old name", old)
+            return
+        if not write_json(meta_file, {**snapshot.meta, "scene_file": new}):
+            return
+        for group in (self.owned, self.committed):
+            if old_key in group:
+                group.discard(old_key)
+                group.add(new_key)
+        if self.current_snapshot == old_key:
+            self.current_snapshot = new_key
+        self.store.remove(old_key)
+
     def purge_all(self) -> None:
         """Delete every recovery copy there is (tests, a deliberate reset)."""
         self.generation += 1
@@ -939,11 +962,12 @@ def activate_ui(ui: Any) -> None:
 
     # ---- Recent files -----------------------------------------------------------------------
 
-    def recent_files() -> list[str]:
+    def _recent_setting() -> list[str]:
         value = ui.settings.value("recent_files", [])
-        if isinstance(value, str):
-            value = [value]
-        return [str(v) for v in (value or []) if Path(str(v)).exists() and not unlisted(v)]
+        return [str(v) for v in ([value] if isinstance(value, str) else value or [])]
+
+    def recent_files() -> list[str]:
+        return [v for v in _recent_setting() if Path(v).exists() and not unlisted(v)]
 
     def add_recent(path: Path) -> None:
         if unlisted(path):
@@ -1514,6 +1538,55 @@ def activate_ui(ui: Any) -> None:
         app.events.emit("files.color_changed", {"path": new_key})
         ui.status(f"Located: {target.name}")
         return True
+
+    def in_library(path: str) -> bool:
+        """Whether a board is kept in the Board Library's own folder (rather than saved elsewhere)."""
+        library = ui.service("library")
+        return library is not None and not ws.is_draft(path) and library.is_own(path)
+
+    def has_kept_changes(path: str) -> bool:
+        return recovery.snapshot_of(ws.board_ident(path)) is not None
+
+    def file_renamed(old: str, new: str, tell: bool = True) -> None:
+        """A board's file was given a new name in pixelRef: whatever knows it by the old one follows,
+        and the board stays open as it is, unsaved changes included."""
+        old_key, new_key = ws.board_ident(old), ws.board_ident(new)
+        entry = next((e for e in open_files if ws.path_key(e.path) == ws.path_key(old_key)), None)
+        if entry is not None:
+            old_key = entry.path
+        holder = windows.holder(old_key) if tell else None
+        current = session.scene_path is not None and ws.path_key(_current_key()) == ws.path_key(old_key)
+        if current:
+            session.scene_path = Path(new_key)
+            known = watcher.known
+            watcher.sync()
+            watcher.known = known  # a change made outside meanwhile is still noticed
+        if entry is not None:
+            entry.path, entry.name = new_key, default_name(new_key)
+        if holder is None:  # else that window has them
+            recovery.renamed(old_key, new_key)
+        if tell:
+            # Not recent_files(): that leaves out what isn't there, as the old name is by now.
+            ui.settings.setValue("recent_files", [new_key if ws.path_key(f) == ws.path_key(old_key) else f
+                                                  for f in _recent_setting()])
+            known_closed = closed_list.items()
+            if any(ws.path_key(b["path"]) == ws.path_key(old_key) for b in known_closed):
+                closed_list.remove([b["path"] for b in known_closed])
+                closed_list.add([{**b, "path": new_key, "name": default_name(new_key)}
+                                 if ws.path_key(b["path"]) == ws.path_key(old_key) else b for b in known_closed])
+            mapping = _load_colors()
+            color = mapping.pop(ws.path_key(old_key), None)
+            if color:
+                mapping[ws.path_key(new_key)] = color
+                _store_colors(mapping)
+        availability["known"].pop(old_key, None)
+        if holder is not None:
+            windows.tell_renamed(holder["id"], old_key, new_key)
+        save_workspace()
+        windows.publish()
+        app.events.emit("files.changed", {})
+        if current:
+            app.update_titles()
 
     # ---- Colour labels ------------------------------------------------------------------------
     # A global path -> colour map in settings: independent of which files are open, and of the
@@ -2230,7 +2303,7 @@ def activate_ui(ui: Any) -> None:
 
     windows = BoardWindows(ui, recovery, type("Boards", (), {
         "open": staticmethod(open_boards), "current": staticmethod(_current_ident),
-        "take_out": staticmethod(_take_out), "receive": staticmethod(_receive),
+        "renamed": staticmethod(file_renamed), "take_out": staticmethod(_take_out), "receive": staticmethod(_receive),
         "switch_to": staticmethod(switch_to), "adopt": staticmethod(lambda bs: _list_boards(bs, claim_all=True)),
         "put_in_closed": staticmethod(_put_in_closed), "can_open": staticmethod(can_open),
         "save_workspace": staticmethod(save_workspace), "owner": staticmethod(workspace_owner),
@@ -2307,6 +2380,9 @@ def activate_ui(ui: Any) -> None:
         "disposable_board": staticmethod(disposable_board),
         "can_open": staticmethod(can_open),
         "close_quietly": staticmethod(close_quietly),
+        "in_library": staticmethod(in_library),
+        "has_kept_changes": staticmethod(has_kept_changes),
+        "renamed": staticmethod(file_renamed),
         "restored_window": staticmethod(lambda: windows.given is not None),
         "open_restored": staticmethod(open_restored),
         "restore_windows": staticmethod(lambda: windows.restore_others()),

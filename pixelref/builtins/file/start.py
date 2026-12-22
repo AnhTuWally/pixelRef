@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 
 from pixelref.plugin_api import APP_VERSION, read_thumbnail
 from pixelref.plugin_api.ui import logo_pixmap
+from pixelref.ui.icons import icon_file
 
 from .workspace import path_key
 
@@ -102,14 +103,19 @@ class ThumbnailCache:
 # ---- The start panel -----------------------------------------------------------------------------------
 
 
+LIBRARY_COLOR = "#c9a86a"  # the Board Library's own colour
+
+
 class RecentCard(QFrame):
     """One recent file: thumbnail, name, folder and date. Click to open it."""
 
     clicked = Signal(str)
 
-    def __init__(self, path: str, image: QImage | None, parent: QWidget | None = None) -> None:
+    def __init__(self, path: str, image: QImage | None, parent: QWidget | None = None,
+                 in_library: bool = False) -> None:
         super().__init__(parent)
         self.path = path
+        self.in_library = in_library
         self.setObjectName("recentCard")
         self.is_open = False
         self.setCursor(Qt.PointingHandCursor)
@@ -129,7 +135,10 @@ class RecentCard(QFrame):
         self.folder = QLabel(self)
         self.folder.setObjectName("recentPath")
         metrics = self.folder.fontMetrics()
-        self.folder.setText(metrics.elidedText(str(file.parent), Qt.ElideMiddle, CARD_THUMB.width()))
+        if in_library:  # the library's own folder says nothing: show its mark instead
+            self.folder.setText(f"<img src='{icon_file('library', 12, LIBRARY_COLOR)}'> Board Library")
+        else:
+            self.folder.setText(metrics.elidedText(str(file.parent), Qt.ElideMiddle, CARD_THUMB.width()))
         try:
             when = datetime.fromtimestamp(file.stat().st_mtime).strftime("%d %b %Y, %H:%M")
         except OSError:
@@ -419,7 +428,7 @@ class StartPanel(QFrame):
             grid.setContentsMargins(0, 0, 0, 0)
             grid.setSpacing(self.grid.spacing())
             for path in paths[:columns]:
-                card = RecentCard(path, self.cache.get(path), line)
+                card = RecentCard(path, self.cache.get(path), line, self.ui.service("files").in_library(path))
                 card.set_open(path_key(path) in opened)
                 card.clicked.connect(self._open_card)
                 grid.addWidget(card)
@@ -462,7 +471,8 @@ class StartPanel(QFrame):
             rows = max(0, (room + spacing) // (card_height + spacing))
         files = files[:rows * columns]
         for index, path in enumerate(files):
-            card = RecentCard(path, self.cache.get(path), self.grid_host)
+            card = RecentCard(path, self.cache.get(path), self.grid_host,
+                              self.ui.service("files").in_library(path))
             card.set_open(path_key(path) in opened)
             card.clicked.connect(self._open_card)
             self.grid.addWidget(card, index // columns, index % columns)

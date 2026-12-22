@@ -350,6 +350,10 @@ class BoardWindows:
         record = self.holder(ws.board_ident(board))
         return record is not None and self.registry.send(record["id"], {"do": "give", "board": board, "to": self.id})
 
+    def tell_renamed(self, window: str, old: str, new: str) -> bool:
+        """The file of a board that is open in another window was renamed."""
+        return self.registry.send(window, {"do": "renamed", "old": old, "new": new})
+
     def tell_quit(self) -> None:
         """Quit All: every other window closes too, to come back with this one."""
         if not self.boards.owned():
@@ -363,7 +367,11 @@ class BoardWindows:
     def _message(self, message: dict[str, Any]) -> None:
         from pixelref.ui import _hand_overs
 
-        if message["do"] != "ping" and self.running:
+        if message["do"] == "renamed" and self.running:
+            old, new = message.get("old"), message.get("new")
+            if isinstance(old, str) and isinstance(new, str):
+                self.boards.renamed(old, new, tell=False)  # at once: the old name must not be saved to again
+        elif message["do"] != "ping" and self.running:
             # After an open dialog has been answered: it may be about the board that would change.
             _hand_overs(self.app).add_next(lambda: self._do(message))
 

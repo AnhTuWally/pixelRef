@@ -10,6 +10,7 @@ All notable changes to pixelRef are documented here.
 - **Files panel: see what needs saving, and get closed boards back.** Boards with unsaved changes carry an orange dot and the word *Unsaved*, and *Save All* saves them in one go. Untitled boards are listed too. Closed boards go to a *Closed* list; the ones with unsaved changes stay there, marked, until you reopen, save or discard them.
 - **Reopen Closed Board** (`Ctrl+Alt+O`), **Close All Boards** (`Ctrl+Alt+W`) and **Discard Unsaved Changes…** in the File menu.
 - **Several windows with different boards.** *Open in New Window* moves the board to a window of its own, unsaved changes included. The Files panel and the switcher list the boards of every window, and boards can be moved between windows. A board is only ever open in one window.
+- **See which boards are kept in the Board Library.** They carry a gold books mark, and boards saved elsewhere a grey sheet, in the library, the Library Map, the Files panel and the start panel.
 - **Quit All Windows** (`Ctrl+Alt+Q`) closes every window; the next start brings them all back in their places, with their boards.
 - **Linked images: one picture, many looks.** Several images can share a picture: replace it on any of them, or fill the template field among them, and all of them show the new one in one undo step. Each keeps its own EXR layer, exposure, colour, crop, effects, place and size. *Duplicate Linked* (`Alt+D`) makes a linked copy; right-click *Image ▸ Link to Source* links images already on the board, with *Select Linked* and *Unlink* beside it.
 - **Agent panel: Clear message** (the eraser button above the terminal, or `Ctrl+Shift+Backspace`) empties the message you are typing, for example after pasting something by accident. It isn't sent, and a working agent isn't interrupted.
@@ -40,6 +41,7 @@ All notable changes to pixelRef are documented here.
 
 - **Closing, switching and opening boards no longer ask about unsaved changes.** The changes are kept with the board, and are still marked as unsaved when you come back to it, also after a restart.
 - **`Ctrl+Shift+Tab` goes backwards in the board switcher.** It used to go to the next file in the Files panel's order; that is still there as *Next Open Board*, without a key.
+- **Renaming a board that is kept in the Board Library renames its file too**, also while it is open. Undo in the library gives the file its old name back. Files saved elsewhere keep their own name.
 - **Starting an agent session leaves your board open** instead of switching to a new one. The agent board is made only when it is first needed.
 - **Agent panel: Ctrl+C and Ctrl+V copy and paste.** Ctrl+C copies the selected text, and still interrupts the agent when nothing is selected. Ctrl+V pastes text, the paths of copied files, or a copied picture in agents that accept one. Ctrl+Shift+C, Ctrl+Shift+V and right-click work as before.
 

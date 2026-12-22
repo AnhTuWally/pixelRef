@@ -51,7 +51,8 @@ from pixelref.plugin_api.contracts import IngestHandler
 from pixelref.plugin_api.ui import PanelType
 from pixelref.ui.icons import icon
 
-from .model import COUNT_ROLE, LIBRARY_MIME, LibraryModel, Node, is_smart, library_items
+from .model import (COUNT_ROLE, LIBRARY_MIME, PLACE_ROLE, PLACE_TEXT, LibraryModel, Node, is_smart, library_items,
+                    place_pixmap)
 from .query import COLORS
 from .store import LibraryError
 
@@ -202,9 +203,17 @@ def _plural(n: int, word: str) -> str:
 # ---- The tree -----------------------------------------------------------------------------------------
 
 class BadgeDelegate(QStyledItemDelegate):
-    """Rows as usual, plus a count pill on the right of bins and virtual bins."""
+    """Rows as usual, plus a count pill on the right of bins and virtual bins, and on the right of
+    each board a mark for where its file is: kept in the library, or saved elsewhere."""
 
     def paint(self, painter: QPainter, option: Any, index: Any) -> None:
+        place = index.data(PLACE_ROLE)
+        if place:
+            narrowed = type(option)(option)
+            narrowed.rect = option.rect.adjusted(0, 0, -20, 0)
+            super().paint(painter, narrowed, index)
+            painter.drawPixmap(option.rect.right() - 16, option.rect.center().y() - 6, place_pixmap(place, 13))
+            return
         count = index.data(COUNT_ROLE)
         if not count:
             super().paint(painter, option, index)
@@ -526,7 +535,8 @@ class DetailStrip(QFrame):
         file = info.get("file")
         self.thumb.setPixmap(self._pixmap(self.panel.lib.thumbnail(board_id, file if info["exists"] else None)))
         self.name.setText(info.get("name") or "(unnamed)")
-        self.path.setText(file or info.get("path", ""))
+        place = "library" if self.panel.api.is_own(file) else "file"
+        self.path.setText(f"{PLACE_TEXT[place]}\n{file or info.get('path', '')}")
         self.path.show()
         missing = not info["exists"]
         if missing:
