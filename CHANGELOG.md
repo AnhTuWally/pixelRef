@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-23
+
 ### Fixed
 
 - **Windows: two pixelRef windows can no longer freeze each other.** When both looked for other windows at the same moment, each waited for the other to answer and neither ever did. A window that hangs no longer holds up the others either.
