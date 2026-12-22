@@ -3,8 +3,11 @@ the same address, a terminal without mouse support, and full paths in the termin
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from harness import APP, TMP, make
@@ -15,6 +18,8 @@ from pixelref.builtins.agent_bridge import protocol
 from pixelref.builtins.agent_bridge.listener import Listener
 from pixelref.builtins.agent_panel import terminal_view
 from pixelref.builtins.agent_panel import ui as panel_ui
+
+REPO = Path(__file__).resolve().parents[1]
 
 
 # ---- The canvas prompt bar outlives the view it is on ------------------------------------------------
@@ -220,3 +225,83 @@ def test_a_long_line_is_matched_quickly():
     file_links("a.b-" * 512 + "/")
     file_links("ab\\" * 700)
     assert time.monotonic() - start < 2.0
+
+
+# ---- The docs and render commands, and agents in another checkout --------------------------------------
+
+
+OFFSCREEN_TOOL = """
+import sys
+from pixelref.core.settings import MemorySettings
+from pixelref.ui import settings as user_settings
+
+def chosen():
+    settings = MemorySettings()
+    settings.setValue("plugins/enabled", ["agent_panel", "agent_bridge"])
+    return settings
+
+user_settings.plugin_choices = user_settings.snapshot = chosen
+from pixelref.builtins.agent_bridge import protocol
+from pixelref.builtins.agent_bridge.listener import Listener
+Listener.start = lambda self: print("LISTENING") or True
+"""
+
+
+def run_python(code: str, *flags: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": str(REPO)}
+    return subprocess.run([sys.executable, *flags, "-c", code], cwd=cwd or REPO, env=env, capture_output=True,
+                          text=True, encoding="utf-8", errors="replace", timeout=120)
+
+
+def test_docs_lookups_have_the_agent_commands_but_never_listen():
+    done = run_python(OFFSCREEN_TOOL + """
+from pixelref.mcp_server import Server
+server = Server()
+assert server.docs.get("action:agent.start") is not None
+assert server.docs.get("agent_bridge.show_board") is not None
+assert not [name for name in sys.modules if "WebEngine" in name], "no browser for a lookup"
+server.close()
+print("DONE")
+""")
+    assert done.returncode == 0 and "DONE" in done.stdout, done.stderr
+    assert "LISTENING" not in done.stdout + done.stderr
+
+
+def test_a_render_never_listens_and_bakes_the_agents_properties_as_they_are():
+    h = make()
+    try:
+        assert h.run("load_plugin", "agent_bridge")
+        h.run("open_scene", str(REPO / "examples" / "templates" / "contact_sheet.pxref"))
+        for node in list(h.scene.iter_nodes()):
+            if node.node_type not in ("link", "connection"):
+                h.scene.set_attrs(node.name, {"agent_item": True, "agent_session": "abc"})
+        board = TMP / "agent_marks.pxref"
+        h.run("save_scene", str(board))
+    finally:
+        leave(h)
+    out = TMP / "agent_marks_out"
+    inputs = REPO / "examples" / "templates" / "trinity.json"
+    args = [str(board), "--inputs", str(inputs), "--format", "pxref", "--out", str(out)]
+    done = run_python(OFFSCREEN_TOOL + f"""
+from pixelref import render_cli
+raise SystemExit(render_cli.main({args!r}))
+""")
+    assert done.returncode == 0, done.stderr
+    assert "LISTENING" not in done.stdout + done.stderr
+    baked = [json.loads(path.read_text(encoding="utf-8")) for path in out.iterdir()]
+    marked = [node for board in baked for node in board["nodes"] if node["attrs"].get("agent_session")]
+    assert marked
+    # With the plugin off they would come out as properties the user had added by hand.
+    assert not [node for node in marked if "agent_session" in node.get("dynamic", {})]
+
+
+def test_the_agents_commands_run_this_copy_even_inside_another_checkout():
+    from pixelref.builtins.agent_bridge import launch
+
+    other = TMP / "other_checkout"
+    (other / "pixelref").mkdir(parents=True)
+    (other / "pixelref" / "__init__.py").write_text("", encoding="utf-8")
+    (other / "pixelref" / "__main__.py").write_text("print('WRONG COPY')", encoding="utf-8")
+    done = subprocess.run([*launch.pixelref_cli(), "shell", "--help"], cwd=other, capture_output=True, text=True,
+                          env={**os.environ, **launch.cli_env()}, timeout=60)
+    assert "WRONG COPY" not in done.stdout and done.returncode == 0, done.stderr

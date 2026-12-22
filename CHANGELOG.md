@@ -18,7 +18,9 @@ All notable changes to pixelRef are documented here.
 - **Agent panel on Windows 10: the mouse wheel scrolls the conversation**, so you can read a long plan before you approve it. Claude Code starts in its classic mode there, because Windows 10's terminal passes no mouse input to its full-screen mode.
 - **Agent panel: clicking a full path opens the file.** Paths like `C:\work\plan.md`, `C:/work/plan.md`, `\\server\share\plan.md` and `~/notes/plan.md` are links as a whole, not just their file name.
 - **The agent no longer loses its connection to the board when a second pixelRef runs.** Each one now has a connection of its own, and if the connection file does go missing, the agent is told that rather than that pixelRef isn't running.
-- **`pixelref render` on Windows no longer crashes as it finishes** when the Agent panel is switched on. The images were written, but the command reported a failure to the script or farm that ran it. It also no longer starts the Agent panel, which a render doesn't need.
+- **`pixelref render` on Windows no longer crashes as it finishes** when the Agent panel is switched on. The images were written, but the command reported a failure to the script or farm that ran it. `pixelref docs` crashed the same way.
+- **Looking something up in the documentation no longer disturbs the agent's connection.** The docs and render commands, and the agent's own docs lookups, no longer listen for agents as if they were a pixelRef window.
+- **An agent working in a folder with another copy of pixelRef's source uses the pixelRef that started it**, not that copy.
 - **Agent panel on Windows: the terminal works when pixelRef is started with its output redirected**, for example from a script that writes a log. The agent used to run without a terminal there.
 - **Agent panel on Windows: your own Claude Code status line keeps its accents and symbols**, which could come out garbled.
 - **Agent board on Windows: a search of the whole project is logged with the same kind of path** as everything else the agent reads.

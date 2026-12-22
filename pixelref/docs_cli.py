@@ -49,7 +49,7 @@ def build_app(user: bool = True, plugin_paths: tuple[str, ...] = (), trusted_pat
                           trusted_plugin_paths=tuple(Path(p) for p in trusted_paths),
                           user_plugin_dir=_user_plugin_dir() if user else None)
         session.start()
-        return App(session, persist_layout=False, load_user_files=user)
+        return App(session, persist_layout=False, load_user_files=user, interactive=False)
 
 
 def main(argv: list[str]) -> int:

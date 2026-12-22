@@ -276,7 +276,7 @@ def test_launch_command_attaches_the_board_for_one_session():
     assert "mcp" in args and args[args.index("--agent-socket") + 1] == protocol.socket_path()
     assert args[args.index("--agent-project") + 1] == "/work/my project" and "--agent-session" in args
     assert argv[argv.index("--append-system-prompt-file") + 1].endswith("agent_instructions.txt")
-    assert launch.pixelref_cli()[1:] == ["-m", "pixelref"]
+    assert launch.pixelref_cli()[1:] == ["-P", "-m", "pixelref"]
 
     resumed = launch.claude_command("/work", session_id="2222", name="", resume="1111")
     assert resumed[resumed.index("--resume") + 1] == "1111" and "--session-id" not in resumed and "-n" not in resumed

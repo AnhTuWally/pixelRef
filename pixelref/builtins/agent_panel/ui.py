@@ -2220,7 +2220,9 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
     }
 
     def make_panel(_parent: Any = None) -> AgentPanel:
-        panel = AgentPanel(controller, passthrough=passthrough, flow=flow, show_history=sessions,
+        # The docs and render commands load the panel for its actions; a web view would only slow them.
+        make_view = None if ui.app.interactive else (lambda parent, _bridge: QWidget(parent))
+        panel = AgentPanel(controller, make_view=make_view, passthrough=passthrough, flow=flow, show_history=sessions,
                            open_file=import_file, file_extensions=supported_file_extensions(ui),
                            board_actions=board_actions)
         service.panels.append(panel)

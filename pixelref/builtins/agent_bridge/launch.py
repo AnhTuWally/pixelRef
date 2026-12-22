@@ -48,14 +48,17 @@ def source_root() -> Path | None:
 
 
 def pixelref_cli() -> list[str]:
-    """The command that runs pixelRef's command line on this computer (``agent-hook``, ``mcp`` …)."""
+    """The command that runs pixelRef's command line on this computer (``agent-hook``, ``mcp`` …).
+
+    ``-P``: agents run it in the project folder, which ``-m`` alone would search first, so in a folder
+    with a ``pixelref`` package of its own (another checkout) that one would run instead of this one."""
     if getattr(sys, "frozen", False):
         from pixelref.core.paths import launch_executable
 
         if launch_executable() != Path(sys.executable):  # an AppImage: one file for everything
             return [str(launch_executable())]
         return [str(Path(sys.executable).with_name("pixelref-cli" + (".exe" if sys.platform == "win32" else "")))]
-    return [sys.executable, "-m", "pixelref"]
+    return [sys.executable, "-P", "-m", "pixelref"]
 
 
 def cli_env() -> dict[str, str]:

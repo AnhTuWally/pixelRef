@@ -16,7 +16,7 @@ import traceback
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from PySide6.QtCore import QPoint, QPointF, QStandardPaths, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QStandardPaths, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox, QWidget
 from shiboken6 import isValid
@@ -95,7 +95,8 @@ RESIZE_MODE_KEYS = (
 class App:
     """The running desktop application (one per session)."""
 
-    def __init__(self, session: Session, persist_layout: bool = True, load_user_files: bool = True) -> None:
+    def __init__(self, session: Session, persist_layout: bool = True, load_user_files: bool = True,
+                 interactive: bool = True) -> None:
         self.qapp = QApplication.instance() or QApplication(sys.argv)
         self.session = session
         session.headless = False
@@ -116,6 +117,9 @@ class App:
         self.closed = False
         self.started = False
         self.load_user_files = load_user_files
+        # False in the offscreen apps behind the docs and render commands: every plugin loads, but
+        # nothing starts that only a person at a window needs (the agent's connection, its terminal).
+        self.interactive = interactive
         self._status_text = "Ready"
         self._disposables: list[Disposable] = []
         self._view_keymaps: dict[str, Disposable] = {}
@@ -1163,6 +1167,10 @@ class App:
                 pass
         self._disposables.clear()
         self.session.shutdown()
+        if not self.interactive:
+            # Without an event loop nothing deletes what closing left for later, and widgets that
+            # outlive the application can crash the process as it exits.
+            QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 class UIContext:

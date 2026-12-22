@@ -407,7 +407,9 @@ def activate_agent_bridge_ui(ui: Any) -> None:
     # ---- The listener ----------------------------------------------------------------------------
 
     listener = Listener(bridge.handle)
-    if listener.start():
+    if not ui.app.interactive:
+        pass  # the docs and render commands: agents talk to the user's window, never to these
+    elif listener.start():
         bridge.listener = listener
     else:
         ui.log.warning("The Agent Board bridge isn't listening")

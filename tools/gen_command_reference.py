@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QSettings, QStandardPaths  # noqa: E402
+from PySide6.QtCore import QSettings, QStandardPaths  # noqa: E402
 
 QStandardPaths.setTestModeEnabled(True)
 QSettings.setDefaultFormat(QSettings.IniFormat)
@@ -29,7 +29,7 @@ def main() -> int:
 
     from pixelref.ui import create_app
 
-    app = create_app([], persist_layout=False, load_user_files=False)
+    app = create_app([], persist_layout=False, load_user_files=False, interactive=False)
     plugins = app.session.plugins
     for plugin_id in plugins.load_order():  # built-in plugins that start off (mcp) are documented too
         record = plugins.get(plugin_id)
@@ -76,7 +76,6 @@ def main() -> int:
     out.write_text("\n".join(lines), encoding="utf-8")
     print(f"Wrote {out} ({sum(len(c) for c in groups.values())} commands)")
     app.close(force=True)
-    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)  # while the application still exists
     return 0
 
 

@@ -134,11 +134,6 @@ def collect_sheets(run: Any, args: argparse.Namespace) -> list[dict[str, Any]]:
     return sheets
 
 
-# Plugins the user may have on that a render has no use for: they would start a web browser for the agent's
-# terminal, and listen for agents as if this were the app.
-NOT_IN_RENDERS = ("agent_panel", "agent_bridge")
-
-
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     board = Path(args.board)
@@ -147,14 +142,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # no window, works without a display
     from .core.errors import CommandError
-    from .core.plugins import DISABLED_KEY
     from .ui import create_app
     from .ui.settings import snapshot
 
-    settings = snapshot()
-    off = settings.value(DISABLED_KEY, [], list) or []
-    settings.setValue(DISABLED_KEY, [*off, *(p for p in NOT_IN_RENDERS if p not in off)])
-    app = create_app([sys.argv[0]], persist_layout=False, load_user_files=False, settings=settings)
+    app = create_app([sys.argv[0]], persist_layout=False, load_user_files=False, settings=snapshot(),
+                     interactive=False)
     session = app.session
     hood = session.services.get("hood")
     if hood is not None and args.frame is not None:
@@ -207,11 +199,6 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         session.mark_saved()  # the board on disk is never changed
         app.close(force=True)
-        # Without an event loop, nothing deletes what closing left for later; Qt must do it while the
-        # application still exists (a web view deleted after it crashes the process at exit).
-        from PySide6.QtCore import QCoreApplication, QEvent
-
-        QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 if __name__ == "__main__":

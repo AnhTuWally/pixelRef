@@ -24,9 +24,10 @@ MODAL_POLL_MS = 200  # how often files waiting for a dialog to close look again
 
 def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugin_paths: tuple = (),
                load_user_files: bool = True, trusted_plugin_paths: tuple = (),
-               settings: Any = None):  # noqa: ANN201
+               settings: Any = None, interactive: bool = True):  # noqa: ANN201
     """Create the session and the App (without entering the Qt event loop). ``settings``: where
-    preferences are read and written (default: the user's own)."""
+    preferences are read and written (default: the user's own). ``interactive=False``: for a command
+    that shows no window (see ``App.interactive``)."""
     from PySide6.QtWidgets import QApplication
 
     from ..core.session import Session
@@ -55,7 +56,7 @@ def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugi
     if data_dir is not None:  # violations the plugin activity monitor notices are kept here too
         session.plugins.monitor.log_path = data_dir / "plugin-activity.jsonl"
     session.start()
-    return App(session, persist_layout=persist_layout, load_user_files=load_user_files)
+    return App(session, persist_layout=persist_layout, load_user_files=load_user_files, interactive=interactive)
 
 
 def _data_dir() -> Path | None:
