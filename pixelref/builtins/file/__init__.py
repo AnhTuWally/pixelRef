@@ -140,7 +140,6 @@ class RecoveryService:
         self.current_snapshot: str | None = None  # id of the snapshot that belongs to the current board
         self.current_draft: str | None = None  # the open Untitled board, when its copy isn't in the single slot
         self.reserved: set[str] = set()  # snapshot ids of boards other windows bring back themselves
-        self.offered: dict[str, dict[str, Any]] = {}  # snapshots the recovery toast offers, by id, until answered
         self._park_gen: dict[str, int] = {}
         self._park_queue: queue.Queue = queue.Queue()
         self._park_thread: threading.Thread | None = None
@@ -193,8 +192,6 @@ class RecoveryService:
         if self._writing is not None:
             return False  # the previous autosave is still being written
         scene_file, meta_file, key = target = self._target()
-        if key is not None:
-            self._set_aside(key)  # the toast still offers last session's copy: never write over it
         try:
             scene_file.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
@@ -307,29 +304,7 @@ class RecoveryService:
 
     # ---- Boards parked in the Files list ------------------------------------------------------
 
-    def _set_aside(self, key: str) -> None:
-        """The recovery toast still offers this snapshot, and the board is about to be written over
-        or dropped (edited, parked or saved before you answered): move the offered copy to an id of
-        its own, so the toast (or the next launch) still has it."""
-        info = self.offered.pop(key, None)
-        if info is None:
-            return
-        new_key = f"{key}-{time.time_ns():x}"
-        moved = list(zip(self.store.files_for(key), self.store.files_for(new_key)))
-        try:
-            for old, new in moved:  # the scene first, the metadata last (a snapshot without it is ignored)
-                os.replace(old, new)
-        except OSError:
-            logging.getLogger(__name__).exception("Setting aside an offered recovery copy failed")
-            self.offered[key] = info
-            return
-        self.owned.discard(key)
-        self.committed.discard(key)
-        info["key"], info["path"] = new_key, moved[0][1]  # in place: the toast holds these dicts
-        self.offered[new_key] = info
-
     def _drop(self, key: str) -> None:
-        self._set_aside(key)
         self._park_gen[key] = self._park_gen.get(key, 0) + 1  # a write still in flight is thrown away
         if key in self.owned:
             self.store.remove(key)
@@ -359,7 +334,6 @@ class RecoveryService:
     def park(self, path: str, text: str, items: int | None = None, extra: dict[str, Any] | None = None) -> None:
         """Write a parked board's unsaved text to its snapshot (on a worker thread)."""
         key = rs.doc_id(path)
-        self._set_aside(key)
         self.generation += 1  # an autosave of this board still in flight would land older text over it
         gen = self._park_gen[key] = self._park_gen.get(key, 0) + 1
         if self.current_snapshot == key:
@@ -414,7 +388,6 @@ class RecoveryService:
         snapshot already holds it. False if that failed."""
         self.wait()
         key = rs.doc_id(path)
-        self._set_aside(key)
         scene_file, meta_file = self.store.files(path)
         try:
             snapshot = self.store.read(key) if key in self.committed else None
@@ -630,7 +603,7 @@ class RecoveryService:
             return False
         current = self.session.scene_path
         current_key = rs.doc_id(str(Path(current).resolve())) if current else None
-        # By the board's path, not the snapshot id: a copy set aside while the toast waited has an id of its own.
+        # By the board's path, not the snapshot id: an older version set some aside under ids of their own.
         active = next((i for i in infos if current_key and i.get("scene_file")
                        and rs.doc_id(str(Path(i["scene_file"]).resolve())) == current_key), None)
         if active is None and current is None and not self.session.scene.nodes:
@@ -666,7 +639,11 @@ class RecoveryService:
             return False
         chosen = self._choose(items, crash=True)
         if chosen is None:
-            return False  # decide later: everything stays where it is
+            files = self.session.services.get("files")  # decide later: they wait in the Closed list
+            if files is not None:
+                files.close_quietly([i.get("scene_file") or i.get("draft") for i in items if i.get("key")])
+                self._tell_shelved(self.shelve_leftovers(items))
+            return False
         for info in items:
             if not any(info is c for c in chosen):
                 self._forget(info)
@@ -770,7 +747,7 @@ class RecoveryService:
 
     def resume(self) -> bool:
         """At startup: bring back the workspace as the restore mode says, unsaved changes included.
-        Kept changes that belong to no board in it are offered. True if a board was opened."""
+        Kept changes that belong to no board in it go to the Closed list. True if a board was opened."""
         files = self.session.services.get("files")
         # Registers the saved Files list as dormant entries (nothing is loaded) and lets the
         # workspace start saving itself; a window that doesn't own the workspace gets nothing.
@@ -781,6 +758,8 @@ class RecoveryService:
             return files.open_restored()  # a window that shows what another one, or the last session, gave it
         if files is None or not files.workspace_owner() or ws.is_child_window():
             return False
+        # Before any board is opened, so that the one they belong to opens with them.
+        shelved = self.shelve_leftovers(self.collect(clean=True))
         opened = False
         if self.restore_mode == ws.MODE_WORKSPACE:
             state = self.ui.settings.json_value(RESUME_STATE_SETTING)
@@ -796,54 +775,65 @@ class RecoveryService:
                 elif files.can_open(path):
                     opened = files.switch_to(path)
         opened = files.restore_windows() or opened  # the other windows of the last session
-        # Kept changes no open board has taken back (its entry is gone from the list, say): one question.
-        return self.offer_unsaved() or opened
+        opened = self._offer_slot() or opened
+        self._tell_shelved(shelved)
+        return opened
 
-    def offer_unsaved(self) -> bool:
-        """Offer back the unsaved work of boards left open on purpose, in a toast in the top-left
-        corner that waits for an answer without blocking. Nothing is restored here (so False): that
-        happens when you click Recover."""
-        items = self.collect(clean=True)
-        if not items:
-            return False
-        if not all(info.get("key") for info in items):
-            # An older pixelRef's single slot has no snapshot of its own to set aside while a toast
-            # waits (an Untitled board's autosave would write over it): ask up front, as before.
-            self.offered = {str(i): info for i, info in enumerate(items)}
-            return self.answer_offer("choose")
-        self.offered = {info["key"]: info for info in items}
-        if len(self.offered) == 1:
-            info = next(iter(self.offered.values()))
-            when = str(info.get("saved_at", "")).replace("T", " ")[:16]
-            changed = " · the file has changed since" if rs.changed_on_disk(info) else ""
-            text = f"Unsaved changes to {self._name(info)} from {when}{changed}"
-            actions = [("Recover", lambda: self.answer_offer("recover")),
-                       ("Discard", lambda: self.answer_offer("discard"))]
-        else:
-            text = f"Unsaved changes to {len(self.offered)} boards from your last session"
-            actions = [("Recover All", lambda: self.answer_offer("recover")),
-                       ("Choose…", lambda: self.answer_offer("choose")),
-                       ("Discard All", lambda: self.answer_offer("discard"))]
-        # The cross decides nothing: the copies stay and are offered again at the next launch.
-        if not self.ui.notice(text, actions, on_dismiss=lambda: self.answer_offer("later")):
-            self.offered = {}
-        return False
+    def shelve_leftovers(self, infos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Put kept changes that no open board has in the Closed list, marked as unsaved: there they
+        are seen, and opening the board in any way brings them back, so nothing writes over them.
+        Returns those that were moved (an older version's single slot stays where it is)."""
+        shelved = []
+        for info in infos:
+            key, ident = info.get("key"), info.get("scene_file") or info.get("draft")
+            if not key or not ident:
+                continue
+            if rs.doc_id(ident) != key:  # an older version put it aside under an id of its own
+                ident = self._rehome(key, ident)
+            if ident is not None and self.mark_closed(ident):
+                shelved.append({**info, "board": ident})
+        return shelved
 
-    def answer_offer(self, answer: str) -> bool:
-        """The recovery toast's answer: "recover", "discard", "choose" (the dialog with a tick per
-        board) or "later". True if a board became the current one."""
-        items, self.offered = list(self.offered.values()), {}
-        for view in self.ui.app.views.values():
-            view.clear_notice()
-        if not items or answer == "later":
-            return False
-        if answer == "discard":
-            for info in items:
-                self._forget(info)
-            return False
-        chosen = items if answer == "recover" else self._choose(items, crash=False)
+    def _rehome(self, key: str, ident: str) -> str | None:
+        """Give a snapshot the id of its board, or make it an Untitled board of its own when that
+        board has another snapshot already."""
+        snapshot = self.store.read(key)
+        if snapshot is None:
+            return None
+        meta = dict(snapshot.meta)
+        if any(path.exists() for path in self.store.files(ident)):
+            meta["name"] = f"{meta.get('name') or default_name(ident)} (recovered)"
+            ident = ws.new_draft()
+            meta.update(scene_file=None, draft=ident)
+        scene_file, meta_file = self.store.files(ident)
+        try:
+            shutil.copyfile(snapshot.scene_file, scene_file)
+        except OSError:
+            return None
+        if not write_json(meta_file, meta):
+            return None
+        self.store.remove(key)
+        return ident
+
+    def _tell_shelved(self, shelved: list[dict[str, Any]]) -> None:
+        """Say where they are, except for what has been opened meanwhile."""
+        files = self.session.services.get("files")
+        waiting = {b["path"] for b in files.closed_boards()}
+        boards = [info["board"] for info in shelved if info["board"] in waiting]
+        if not boards:
+            return
+        what = (f"Unsaved changes to {self._name(next(i for i in shelved if i['board'] == boards[0]))} are"
+                if len(boards) == 1 else f"Unsaved changes to {len(boards)} boards are")
+        self.ui.toast(f"{what} in the Closed list of the Files panel.", duration_ms=0,
+                      actions=[("Reopen", lambda: self.ui.app.run_command("file.reopen", boards))])
+
+    def _offer_slot(self) -> bool:
+        """An older pixelRef's single slot has no snapshot of its own to keep in the Closed list (an
+        Untitled board's autosave would write over it): ask up front, as before."""
+        items = [info for info in self.collect(clean=True) if not info.get("key")]
+        chosen = self._choose(items, crash=False) if items else None
         if chosen is None:
-            return False  # Decide Later in the dialog
+            return False
         for info in items:
             if not any(info is c for c in chosen):
                 self._forget(info)
@@ -1225,6 +1215,10 @@ def activate_ui(ui: Any) -> None:
             _mark_missing(target)  # say so quietly, rather than failing with a dialog
             ui.status(f"File not found: {Path(target).name}")
             return False
+        if entry is None and not unlisted(target):
+            closed = recovery.snapshot_of(target)
+            if closed is not None and closed.closed:
+                return reopen([target])  # with the changes it was closed with
         if not _leave_current():
             return False
         loaded = _load_entry(entry) if entry is not None else _open_file(target, track_recent=False)
@@ -1684,6 +1678,15 @@ def activate_ui(ui: Any) -> None:
         ui.canvas.flush_pending()
         _note_draft()
         return _close(list(open_files), None, leaving=True) if open_files else True
+
+    def close_quietly(paths: list[str]) -> None:
+        """At startup: take boards off the list, because a crash's changes to them wait in the Closed list."""
+        keys = {ws.path_key(p) for p in paths if p}
+        entries = [e for e in open_files if ws.path_key(e.path) in keys]
+        if entries:
+            show = max((e for e in open_files if e not in entries), key=lambda e: e.used, default=None)
+            _close(entries, show, leaving=any(e.path == _current_ident() for e in entries), quiet=True)
+            now["last_closed"] = []
 
     def closed_boards() -> list[dict[str, Any]]:
         """The Closed list: boards with unsaved changes first (all of them), then those closed
@@ -2303,6 +2306,7 @@ def activate_ui(ui: Any) -> None:
         "board_image": staticmethod(board_image),
         "disposable_board": staticmethod(disposable_board),
         "can_open": staticmethod(can_open),
+        "close_quietly": staticmethod(close_quietly),
         "restored_window": staticmethod(lambda: windows.given is not None),
         "open_restored": staticmethod(open_restored),
         "restore_windows": staticmethod(lambda: windows.restore_others()),

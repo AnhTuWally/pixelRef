@@ -1687,14 +1687,15 @@ data, and every other image, import as before.
   recovery copy every minute, one per board, and whenever you switch away from
   or close a board, so a crash cannot lose it. After a crash, the next start
   offers every board with recoverable work in **one dialog** (tick the ones to
-  restore; *Discard All*; or *Decide Later*, which keeps everything for next
-  time). Restored boards come back as unsaved work, never written over the file:
+  restore; *Discard All*; or *Decide Later*, which puts them in the Closed
+  list). Restored boards come back as unsaved work, never written over the file:
   if the file changed on disk since, the dialog says so. If one of several
   windows crashes, its boards appear in the Closed list of the others. A copy
   that cannot be read is set aside in the `corrupt` folder next to the recovery
   files instead of being deleted.
 - **About pixelRef…** in the canvas context menu shows the app, Python and Qt
   versions.
+
 ### Opening files with pixelRef
 
 Give pixelRef any file a board can hold, on the command line

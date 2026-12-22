@@ -330,10 +330,7 @@ def test_session_resume_reopens_saved_file_and_offers_unsaved_changes():
             recovery2 = h2.service("recovery")
             recovery2.resume_enabled = True
             assert recovery2.resume()
-            notice = h2.app.active_view().notice_text()
-            assert notice and "board.pxref" in notice, "must offer the unsaved edits explicitly (a toast)"
-            assert len(h2.nodes_of("image")) == 1, "not restored silently: the saved version until you answer"
-            recovery2.answer_offer("recover")
+            assert "unsaved changes" in h2.app.active_view()._toast["text"], "it says so"
             h2.refresh()
             assert h2.session.scene_path == path, "the saved file reopens at its own path"
             assert len(h2.nodes_of("image")) == 2, "the recovered edit (image B) came back"
@@ -369,17 +366,18 @@ def test_session_resume_declining_unsaved_changes_keeps_last_saved_version():
             recovery2.resume_enabled = True
 
             class _Box:
-                Yes = file_plugin.QMessageBox.Yes
-                No = file_plugin.QMessageBox.No
+                Discard, Cancel = file_plugin.QMessageBox.Discard, file_plugin.QMessageBox.Cancel
 
                 @staticmethod
                 def question(*_a, **_k):
-                    return _Box.No  # keep only the last saved version
+                    return _Box.Discard  # keep only the last saved version
 
-            file_plugin.QMessageBox = _Box
             assert recovery2.resume()
+            assert len(h2.nodes_of("image")) == 2, "it comes back as it was left"
+            file_plugin.QMessageBox = _Box
+            assert h2.run("file.discard_changes")
             h2.refresh()
-            assert len(h2.nodes_of("image")) == 1, "declining drops the unsaved edit"
+            assert len(h2.nodes_of("image")) == 1, "discarding drops the unsaved edit"
             assert not h2.session.unsaved
         finally:
             file_plugin.QMessageBox = original

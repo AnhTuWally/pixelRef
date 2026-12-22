@@ -19,6 +19,7 @@ All notable changes to pixelRef are documented here.
 
 ### Fixed
 
+- **Unsaved changes kept from an earlier session can no longer be missed or written over.** Changes that belonged to no open board, and boards you chose to *Decide Later* about after a crash, used to appear only in a passing notice; dismissing it and then editing the board replaced them. They are now in the Closed list, marked as unsaved, and opening the board brings them back.
 - **Files panel: the unsaved mark no longer disappears** when a file is opened or closed, or the list changes in another way.
 - **Link to File… offers EXR files** (and every other image format pixelRef reads).
 - **Agent panel on Windows: pasting several lines no longer sends each line as its own message.** The text stays in the message box until you press Enter.
