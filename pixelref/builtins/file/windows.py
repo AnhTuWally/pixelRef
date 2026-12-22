@@ -127,10 +127,11 @@ class WindowRegistry:
             return self.starting(record)
         if not self.alive(record["pid"], record["token"]):
             return False
-        # The process number may have been given to another program since: a window answers.
+        # The process number may have been given to another program since: a window listens. (Not a
+        # message: that window may be asking the same of this one, and both would wait.)
         key = (record["id"], record["pid"])
         if key not in self._answered:
-            if not self.send(record["id"], {"do": "ping"}):
+            if record["id"] not in _HERE and not single_instance.is_listening(self.address(record["id"])):
                 return False
             self._answered.add(key)
         return True

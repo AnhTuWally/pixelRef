@@ -86,7 +86,7 @@ def send(payload: bytes, name: str | None = None, timeout: float = 1.5) -> bool:
     while True:
         try:
             if sys.platform == "win32":
-                _send_pipe(address, payload)
+                _send_pipe(address, payload, max(0.0, deadline - time.monotonic()))
             else:
                 _send_unix(address, payload, timeout)
             _allow_foreground()
@@ -99,9 +99,43 @@ def send(payload: bytes, name: str | None = None, timeout: float = 1.5) -> bool:
             time.sleep(0.05)  # the pipe is busy with another client: try again
 
 
-def _send_pipe(name: str, payload: bytes) -> None:
-    with open(rf"\\.\pipe\{name}", "wb", buffering=0) as pipe:
-        pipe.write(payload)
+def is_listening(name: str) -> bool:
+    """Whether somebody listens as ``name``. It needs nothing from them, so it never waits for a busy
+    one: two windows may ask each other at the same moment."""
+    address = listen_address(name)
+    try:
+        if sys.platform == "win32":
+            with open(rf"\\.\pipe\{address}", "wb", buffering=0):
+                return True
+        if not os.path.exists(address):
+            return False
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.2)
+            sock.connect(address)
+            return True
+    except (FileNotFoundError, ConnectionRefusedError):
+        return False
+    except OSError:
+        return True  # it is there, with more callers than it takes at once
+
+
+def _send_pipe(name: str, payload: bytes, timeout: float) -> None:
+    """Write to a named pipe. Qt's pipes have no buffer: a write ends when the other side reads it. One
+    that is busy (or is itself sending to us) must not hold us up for ever, so an unread message is
+    taken back after ``timeout`` seconds and TimeoutError raised."""
+    import _winapi
+
+    handle = _winapi.CreateFile(rf"\\.\pipe\{name}", _winapi.GENERIC_WRITE, 0, _winapi.NULL,
+                                _winapi.OPEN_EXISTING, _winapi.FILE_FLAG_OVERLAPPED, _winapi.NULL)
+    try:
+        write, _error = _winapi.WriteFile(handle, payload, overlapped=True)
+        if _winapi.WaitForMultipleObjects([write.event], False, int(timeout * 1000)) != _winapi.WAIT_OBJECT_0:
+            write.cancel()
+        written, error = write.GetOverlappedResult(True)  # it may have been read just before the cancel
+        if error or written != len(payload):
+            raise TimeoutError(f"{name} did not read the message")
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 def _send_unix(path: str, payload: bytes, timeout: float) -> None:

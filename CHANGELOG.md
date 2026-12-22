@@ -4,6 +4,12 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Windows: two pixelRef windows can no longer freeze each other.** When both looked for other windows at the same moment, each waited for the other to answer and neither ever did. A window that hangs no longer holds up the others either.
+- **Outliner: no more crash after closing a view** in which you had last pointed at a locked item.
+- **Agent panel: no more crash** when the command that checks your quota can't start and the panel closes right away.
+
 ## [1.8.2] - 2026-12-22
 
 ### Added

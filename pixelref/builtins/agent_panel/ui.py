@@ -617,6 +617,9 @@ class AgentPanelController(QObject):
         def cleanup() -> None:
             if self._quota_proc is proc:
                 self._quota_proc = None
+            # Without this, throwing the panel away before Qt has deleted the process ends pixelRef.
+            proc.finished.disconnect(done)
+            proc.errorOccurred.disconnect(failed)
             proc.deleteLater()
 
         def done(_code: int, _status: Any) -> None:

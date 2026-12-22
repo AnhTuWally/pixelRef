@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import APP, make, tmp_dir  # noqa: F401  (configures Qt for tests first)
+from harness import APP, flush_deleted, make, tmp_dir  # noqa: F401  (configures Qt for tests first)
 
 from PySide6.QtCore import QEvent, QMimeData, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QKeySequence
@@ -1066,6 +1066,21 @@ def test_follow_and_quota_refresh_and_disabled_buckets(monkeypatch) -> None:
     assert controller._last_quota_turns == 1
     assert controller._quota_turn_timer.isActive()
     controller.shutdown()
+
+
+def test_a_quota_command_that_cannot_start_never_takes_the_app_down() -> None:
+    """The panel goes away before Qt has deleted the failed process (it used to abort pixelRef)."""
+    controller = AgentPanelController(settings=MemorySettings(), which=lambda name: f"/nowhere/{name}")
+    controller.set_backend("antigravity")
+    assert controller.refresh_quota()
+    end = time.monotonic() + 5
+    while controller._quota_proc is not None and time.monotonic() < end:
+        APP.processEvents()
+    assert controller._quota_proc is None, "ready to ask again"
+    controller.refresh_quota()
+    controller.shutdown()
+    del controller
+    flush_deleted()
 
 
 def test_the_assistant_says_hello_until_the_first_output_and_hops_while_running(monkeypatch) -> None:

@@ -3442,6 +3442,8 @@ class TutorialRecorder:
             if rc != 0:
                 raise RuntimeError(f"FFmpeg failed encoding {out_mp4} (code {rc}):\n{stderr}")
         finally:
+            from shiboken6 import isValid
+
             try:
                 active_tool = self.h.app.tools.active
                 if active_tool is not None and getattr(active_tool, "id", "") == "crop":
@@ -3454,7 +3456,8 @@ class TutorialRecorder:
                 except Exception:
                     pass
             for w in list(self.APP.topLevelWidgets()):
-                if w is not self.h.window and w.isVisible():
+                # Closing one window can delete another that is still in the list.
+                if isValid(w) and w is not self.h.window and w.isVisible():
                     try:
                         w.close()
                     except Exception:
