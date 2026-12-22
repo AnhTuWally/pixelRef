@@ -710,7 +710,7 @@ class Server:
 
         args = dict(arguments)
         if self.agent_session and "session" not in args:
-            args["session"] = self.agent_session
+            args["session"] = args["agent"] = self.agent_session  # the bridge knows if it has moved on (/clear)
         if self.agent_project:
             args.setdefault("project_dir", self.agent_project)
         if name == "board_context":

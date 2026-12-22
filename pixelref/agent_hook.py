@@ -145,10 +145,17 @@ def session_start_lines(result: dict[str, Any], payload: dict[str, Any]) -> list
     return lines
 
 
+def agent_started_as() -> dict[str, str]:
+    """The conversation id pixelRef started this agent with. The agent's board tools only ever know that
+    one; sent with the current id, it tells the bridge which conversation they act for (``/clear``)."""
+    started = os.environ.get("PIXELREF_AGENT_SESSION")
+    return {"agent": started} if started else {}
+
+
 def on_session_start(payload: dict[str, Any], socket: str | None, *, antigravity: bool = False) -> str:
     args = {"session_id": payload.get("session_id", ""), "project_dir": payload.get("cwd") or os.getcwd(),
             "source": payload.get("source", ""), "name": payload.get("session_name", ""),
-            "transcript_path": payload.get("transcript_path", "")}
+            "transcript_path": payload.get("transcript_path", ""), **agent_started_as()}
     result = bridge_call("session.begin", args, socket, TIMEOUTS["session-start"])
     text = "\n".join(session_start_lines(result or {}, payload))
     return antigravity_inject(text) if antigravity else additional_context("SessionStart", text)
@@ -163,7 +170,8 @@ def on_user_prompt(payload: dict[str, Any], socket: str | None, *, antigravity: 
         except (TypeError, ValueError):
             pass
     result = bridge_call("context.delta", {"session_id": payload.get("session_id", ""), "selection": True,
-                                           "transcript_path": payload.get("transcript_path", "")},
+                                           "transcript_path": payload.get("transcript_path", ""),
+                                           **agent_started_as()},
                          socket, TIMEOUTS["user-prompt-submit"]) or {}
     text = str(result.get("text") or "").strip()
     if not text:

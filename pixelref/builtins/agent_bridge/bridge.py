@@ -92,6 +92,7 @@ class Bridge:
         self.requests: OrderedDict[str, dict[str, Any]] = OrderedDict()  # request id -> outcome
         self.sessions: dict[str, dict[str, Any]] = {}  # session id -> record
         self.current: str | None = None                # the last session that began
+        self.agents: dict[str, str] = {}               # the id an agent was started with -> its session now
         self.status: dict[str, dict[str, Any]] = {}    # session id -> latest status line data
         self.background = BackgroundBoard(self)        # the agent board while it isn't on screen
         self.offscreen = False                         # this bridge is that background one
@@ -146,6 +147,7 @@ class Bridge:
         def fn(args: dict[str, Any]) -> Any:
             return self.dispatch(op, args)
 
+        self.follow_agent(op, args)
         request_id = str(args.pop("request_id", "") or "")
         if not request_id or op in READ_OPS:
             return fn(args)
@@ -160,6 +162,19 @@ class Bridge:
             raise
         self.remember(request_id, {"ok": True, "op": op, "result": result})
         return result
+
+    def follow_agent(self, op: str, args: dict[str, Any]) -> None:
+        """An agent's board tools keep the conversation id it was started with, but ``/clear`` or
+        ``/resume`` in its terminal moves it to another one. Its hooks say which (``agent``: the id it
+        was started with), and the tools' requests then go to that conversation."""
+        agent = str(args.pop("agent", "") or "")
+        if not agent:
+            return
+        if op in ("session.begin", "context.delta"):  # not the other hooks: one may arrive late, for the old one
+            if args.get("session_id"):
+                self.agents[agent] = str(args["session_id"])
+        elif agent in self.agents:
+            args["session"] = self.agents[agent]
 
     def dispatch(self, op: str, args: dict[str, Any]) -> Any:
         """Run an op on the board it is for: the open one, or the agent board (``board: "agent"``)."""

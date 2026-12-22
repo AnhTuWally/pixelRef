@@ -19,6 +19,7 @@ All notable changes to pixelRef are documented here.
 - **Agent panel: clicking a full path opens the file.** Paths like `C:\work\plan.md`, `C:/work/plan.md`, `\\server\share\plan.md` and `~/notes/plan.md` are links as a whole, not just their file name.
 - **The agent no longer loses its connection to the board when a second pixelRef runs.** Each one now has a connection of its own, and if the connection file does go missing, the agent is told that rather than that pixelRef isn't running.
 - **`pixelref render` on Windows no longer crashes as it finishes** when the Agent panel is switched on. The images were written, but the command reported a failure to the script or farm that ran it. `pixelref docs` crashed the same way.
+- **After `/clear` or `/resume` in the agent's terminal, what the agent adds belongs to the conversation you are in.** Its notes, recap and *You added* list used to go to the one it was started with, and *Rebuild* waited for a recap that never came.
 - **Looking something up in the documentation no longer disturbs the agent's connection.** The docs and render commands, and the agent's own docs lookups, no longer listen for agents as if they were a pixelRef window.
 - **An agent working in a folder with another copy of pixelRef's source uses the pixelRef that started it**, not that copy.
 - **Agent panel on Windows: the terminal works when pixelRef is started with its output redirected**, for example from a script that writes a log. The agent used to run without a terminal there.

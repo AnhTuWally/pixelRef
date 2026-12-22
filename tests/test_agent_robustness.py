@@ -8,6 +8,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 from harness import APP, TMP, make
@@ -305,3 +307,64 @@ def test_the_agents_commands_run_this_copy_even_inside_another_checkout():
     done = subprocess.run([*launch.pixelref_cli(), "shell", "--help"], cwd=other, capture_output=True, text=True,
                           env={**os.environ, **launch.cli_env()}, timeout=60)
     assert "WRONG COPY" not in done.stdout and done.returncode == 0, done.stderr
+
+
+# ---- /clear and /resume in the agent's terminal ---------------------------------------------------------
+
+
+def off_thread(fn, *args):  # noqa: ANN001, ANN002, ANN201
+    """Run ``fn`` as the agent's own process would, while pixelRef's event loop answers it."""
+    box: dict = {}
+    thread = threading.Thread(target=lambda: box.update(result=fn(*args)))
+    thread.start()
+    deadline = time.monotonic() + 30
+    while thread.is_alive() and time.monotonic() < deadline:
+        APP.processEvents()
+        thread.join(0.005)
+    return box["result"]
+
+
+def test_the_agents_tools_follow_clear_and_resume(monkeypatch):
+    from pixelref import agent_hook
+    from pixelref.mcp_server import Server
+
+    h = in_app(monkeypatch)
+    folder = TMP / "clear_project"
+    folder.mkdir()
+    monkeypatch.setenv("PIXELREF_AGENT_SESSION", "first")  # what pixelRef gives the agent it starts
+    bridge = h.service("agent_bridge")
+    recaps: list[str] = []
+    h.app.events.on("agent.recap", lambda event: recaps.append(event.payload["session_id"]))
+    h.session.events.on("agent.recap", lambda event: recaps.append(event.payload["session_id"]))
+    try:
+        server = Server(agent_socket=protocol.socket_path(), agent_project=str(folder), agent_session="first")
+
+        def hook(event: str, session: str, **more: str) -> None:
+            payload = {"session_id": session, "cwd": str(folder), **more}
+            off_thread(agent_hook.run, event, json.dumps(payload), protocol.socket_path())
+
+        def add(text: str) -> str:
+            """The conversation a note the agent adds belongs to."""
+            reply = off_thread(server.call_tool, "board_add", {"items": [{"kind": "note", "text": text}]})
+            assert not reply["isError"], reply
+            return h.attr(reply["structuredContent"]["created"][0]["name"], "agent_session")
+
+        hook("session-start", "first", source="startup")
+        assert add("one") == "first"
+        hook("session-end", "first", reason="clear")
+        hook("session-start", "second", source="clear")
+        assert add("two") == "second"
+        hook("post-tool-use", "first", tool_name="Read")  # a late one, for the conversation before
+        assert add("three") == "second"
+        assert not off_thread(server.call_tool, "session_recap", {"text": "Decided: blue"})["isError"]
+        assert recaps and set(recaps) == {"second"}, "a Rebuild waits for this conversation's recap"
+        hook("session-start", "first", source="resume")
+        assert add("four") == "first"
+        bridge.agents.clear()  # the plugin was switched off and on: the next prompt says it again
+        hook("user-prompt-submit", "second")
+        assert add("five") == "second"
+        other = Server(agent_socket=protocol.socket_path(), agent_project=str(folder), agent_session="other")
+        reply = off_thread(other.call_tool, "board_add", {"items": [{"kind": "note", "text": "mine"}]})
+        assert h.attr(reply["structuredContent"]["created"][0]["name"], "agent_session") == "other"
+    finally:
+        leave(h)
