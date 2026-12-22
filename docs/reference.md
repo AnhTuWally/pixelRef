@@ -561,7 +561,7 @@ shows the actual bindings.
 | --- | --- |
 | Everywhere | `Ctrl+K` command search · `Ctrl+F` find items · `F1` shortcuts · `Ctrl+Z` / `Ctrl+Y` undo / redo · `Esc` cancel or leave |
 | Files | `Ctrl+N` new · `Ctrl+O` open · `Ctrl+S` save · `Ctrl+E` export image · `Ctrl+Alt+C` copy as image · `Ctrl+Shift+E` export originals · `Ctrl+I` insert images |
-| Edit | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` · `Ctrl+D` duplicate · `Del` delete · `Ctrl+A` select all |
+| Edit | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` · `Ctrl+D` duplicate · `Alt+D` duplicate linked · `Del` delete · `Ctrl+A` select all |
 | Navigate | wheel zoom · middle/right-drag or `Space`+drag pan · `F` frame selection · `Shift+F` / `Home` frame all · `Ctrl+0` 100% · tap `Space` maximise view · `Ctrl+1`–`9` view markers |
 | Tools | `V` select · `T` text · `R` rect · `O` ellipse · `A` arrow · `P` pen · `Shift+P` edit drawing · `E` eraser · `I` colour picker · `Ctrl+Alt+I` pick from screen · `W` link · `N` step · `B` blur · `X` pixelate · `C` crop |
 | Transform | arrows nudge (`Shift` ×10) · `Alt+'` snap to grid (`Ctrl` while dragging flips it) · `Ctrl+Wheel` scale · `Shift+H` / `Shift+V` flip · `Ctrl+R` / `Ctrl+Shift+R` rotate 90° · `Ctrl+Shift+0` reset · `Shift+C` reset crop |
@@ -1112,6 +1112,7 @@ Which built-in plugin provides each feature:
 | `canvas_background` | background colour and pattern |
 | `attr_transfer` | copy / paste attributes, push one attribute, shared attributes of several items |
 | `clipboard` | copy, paste, duplicate, delete; ingesting drops and pastes |
+| `image_links` | images sharing one picture, each with its own look |
 | `color_picker`, `eraser`, `crop` | the colour picker, eraser and crop tools |
 | `console` | the Script Editor |
 | `contact_sheet`, `minimap` | the contact sheet view and the minimap |

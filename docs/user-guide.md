@@ -1389,6 +1389,36 @@ and their orientation: **horizontal** (wide) or **vertical** (tall).
 - Scripting: `pxcmd.render_area.create / wrap / set_resolution / set_orientation / areas /
   preview / view_actual_size / export_to / export_folder / copy_image`.
 
+### Linked images
+
+Several images can share **one picture**, each with its own look: a render's
+beauty, normal and depth passes side by side, or the same photo in colour and in
+grey. Replace the picture on any of them and all of them show the new one, in
+one undo step.
+
+- **Duplicate Linked** (`Alt+D`, or right-click *Image*) makes a copy that shares
+  the picture. `Ctrl+D` still makes an independent copy.
+- **Link to Source** (right-click *Image*) links the images you selected. They
+  take the picture of the template field among them, otherwise of the image you
+  selected last.
+- **Only the picture is shared.** EXR layer, exposure, gamma, colour space, LUT,
+  matte, crop, effects, position and size stay each image's own. A picture of
+  another size or shape is fitted where the old one showed; crops keep the same
+  part of the picture.
+- **Select Linked** selects all of them, **Unlink** gives the selected ones a
+  picture of their own again (they keep what they show). Both are also in the
+  Attribute Editor, under *Shared picture*.
+- Selecting a linked image outlines the others in teal and shows how many there
+  are (*Linked · 6*). These marks are never exported.
+- When the new file doesn't have the layer an image shows, a message names that
+  image; it shows the file's main image instead.
+- Duplicating or pasting a whole set makes a set of its own. One linked image
+  copied without the others, or cut and pasted, is independent.
+
+**With a template:** link the other images of the sheet to the field's image, and
+filling the field updates them all, in *Batch Export…* too. Two fields can't
+share a picture, and neither can the images of a grid.
+
 ### Templates
 
 Turn a render area into a **template** to make the same kind of sheet again and

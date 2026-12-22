@@ -6,6 +6,7 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
+- **Linked images: one picture, many looks.** Several images can share a picture: replace it on any of them, or fill the template field among them, and all of them show the new one in one undo step. Each keeps its own EXR layer, exposure, colour, crop, effects, place and size. *Duplicate Linked* (`Alt+D`) makes a linked copy; right-click *Image ▸ Link to Source* links images already on the board, with *Select Linked* and *Unlink* beside it.
 - **Agent panel: Clear message** (the eraser button above the terminal, or `Ctrl+Shift+Backspace`) empties the message you are typing, for example after pasting something by accident. It isn't sent, and a working agent isn't interrupted.
 - **Talk with the agent about the board you have open.** It can read your board, add to it, and move, change or remove anything that isn't locked, without you selecting it first. Each change is one undo step.
 - **Agent board button** in the Agent panel: opens the session's own board, where the agent keeps its plans and ideas and what it read and changed. *Back to my board* returns you to yours.
@@ -13,6 +14,7 @@ All notable changes to pixelRef are documented here.
 
 ### Fixed
 
+- **Link to File… offers EXR files** (and every other image format pixelRef reads).
 - **Agent panel on Windows: pasting several lines no longer sends each line as its own message.** The text stays in the message box until you press Enter.
 - **Closing a canvas view no longer breaks the board while the Agent panel is on.** Afterwards, dropping an image sequence failed with an error and was undone, and the agent's *Agent read* entries piled up as plain notes in one spot. The prompt bar now moves to another view and keeps what you typed.
 - **Agent panel on Windows 10: the mouse wheel scrolls the conversation**, so you can read a long plan before you approve it. Claude Code starts in its classic mode there, because Windows 10's terminal passes no mouse input to its full-screen mode.

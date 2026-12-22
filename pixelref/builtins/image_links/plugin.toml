@@ -1,0 +1,7 @@
+id = "image_links"
+name = "Linked images"
+version = "1.0.0"
+api = 1
+requires = ["image"]
+optional = ["templates", "exr", "clipboard", "hood"]
+description = "Images that share one picture: replace it on any of them and all of them show the new one, each with its own layer, exposure, crop, effects, place and size. Duplicate Linked (Alt+D), Link to Source, Select Linked and Unlink."

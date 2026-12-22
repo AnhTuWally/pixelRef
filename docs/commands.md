@@ -234,7 +234,7 @@ the rest also work headless (batch mode, scripts).
 | `arrange.arrange_ui(mode: str)` |  |  | Arrange the selection (or everything) and frame the result in the active view. |
 | `arrange.distribute(mode: str = 'horizontal', nodes: Any = None)` | `distribute` | yes | Equalize the gaps between 3+ items, horizontally or vertically; the outer edges stay put. |
 | `arrange.match(mode: str = 'size', reference: str \| None = None, nodes: Any = None)` | `match_size` | yes | Make items the height, width or size of one of them (the reference: by default the item |
-| `arrange.normalize(mode: str = 'size', nodes: Any = None)` | `normalize` | yes | Make items the same height, width or size (area), about their centres. |
+| `arrange.normalize(mode: str = 'size', nodes: Any = None)` | `normalize` | yes | Make items the same height or width (keeping their shapes), or the same size: the |
 | `arrange.swap(nodes: Any = None, origin: Any = None)` | `swap` | yes | Swap the places of two items or groups: each centre goes where the other's was, and each |
 
 ## arrow
@@ -476,7 +476,7 @@ the rest also work headless (batch mode, scripts).
 | `file.resume_last_session()` |  |  | Bring back the Untitled draft kept from the last time pixelRef closed. |
 | `file.save()` |  |  | Save the scene to its file (asks for a name the first time). |
 | `file.save_as()` |  |  | Save the scene under a new file name (dialog). |
-| `file.save_to(path: str)` |  |  | Save the scene to ``path``. |
+| `file.save_to(path: str, interactive: bool = True)` |  |  | Save the scene to ``path``. With ``interactive`` off (a plugin saving on its own, such |
 | `file.set_color(path: str \| None = None, color: str \| None = None)` |  |  | Label a file (default: the current one) with a colour from the palette |
 | `file.set_fun_names(enabled: bool)` |  |  | Give new scenes a random fun name (e.g. Brave-Tiger) instead of scene.pxref. |
 | `file.set_open_pref(value: str)` |  |  | Set the *Open files on double-click* preference ("current" or "new"). |
@@ -576,6 +576,16 @@ the rest also work headless (batch mode, scripts).
 | --- | --- | --- | --- |
 | `image_info.describe(name: str \| None = None)` | `image_info` |  | Size, crop and source of an image (the selected one by default). |
 | `image_info.toggle()` | `toggle_image_info` |  | Show or hide the image info readout (Alt+I): pixel coordinates, size, scale and source. |
+
+## image_links
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `image_links.duplicate(nodes: Any = None)` |  | yes | Duplicate the selection (or ``nodes``), with every copied image linked to its original: |
+| `image_links.link(nodes: Any = None, source: str \| None = None)` |  | yes | Make images (default: the selected ones) share one picture, each keeping its own look. |
+| `image_links.members(node: str)` |  |  | The images sharing an image's picture, itself included, in board order (none: not linked). |
+| `image_links.select(nodes: Any = None)` |  |  | Select every image sharing a picture with these (default: the selected ones). |
+| `image_links.unlink(nodes: Any = None)` |  | yes | Give images (default: the selected ones) a picture of their own again. They keep what |
 
 ## image_storage
 
@@ -731,6 +741,47 @@ the rest also work headless (batch mode, scripts).
 | `magnet.toggle()` | `toggle_magnet` |  | Turn the magnet on or off. |
 | `magnet.toggle_reduced_motion()` |  |  | Turn the magnet's spring and flash off or back on. |
 | `magnet.toggle_ui()` |  |  | Turn the magnet on or off, and say so. |
+
+## magnifier
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `magnifier.add()` |  |  |  |
+| `magnifier.create(x: float = 0.0, y: float = 0.0, width: float = 120.0, height: float = 120.0, multiplier: float = 3.0, shape: str = 'rect', connector: str = 'callout', sampling: str = 'smooth', output_pos: list[float] \| tuple[float, float] \| None = None, label: str = '')` | `create_magnifier` | yes | Create a linked Magnifier Input and Output pair on the board. |
+| `magnifier.cycle_connector()` |  |  |  |
+| `magnifier.select_partner(name: str \| None = None)` |  |  | Switch selection between Magnifier Input and Output. |
+| `magnifier.set_attrs(updates: dict[str, Any], names: list[str] \| None = None)` |  | yes | Update attributes on selected Magnifier pair(s). |
+| `magnifier.set_multiplier(multiplier: float, names: list[str] \| None = None)` |  | yes | Set magnification multiplier on selected Magnifier node(s). |
+| `magnifier.step_multiplier(delta: int = 1, names: list[str] \| None = None)` |  | yes | Step magnification up or down across standard presets. |
+| `magnifier.toggle_sampling()` |  |  |  |
+| `magnifier.toggle_shape()` |  |  |  |
+| `magnifier.zoom_in()` |  |  |  |
+| `magnifier.zoom_out()` |  |  |  |
+
+## markdown
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `markdown.add(markdown: str = '# Untitled\n\nStart writing in **Markdown**…\n\n- [ ] First task')` |  |  | Create a Markdown note at the cursor and open inline edit. |
+| `markdown.clear_source(nodes: Any = None)` |  | yes | Detach Markdown notes from their external source file (keeps embedded text). |
+| `markdown.collapse(nodes: Any = None, collapsed: bool \| None = None)` |  | yes | Collapse or expand Markdown notes into compact title pills. |
+| `markdown.copy(names: list[str] \| None = None)` |  |  |  |
+| `markdown.create(markdown: str = '# Untitled\n\nStart writing in **Markdown**…\n\n- [ ] First task', translate: Any = None, parent: str \| None = None, title: str = '', **attrs: Any)` | `create_markdown` | yes | Create a Markdown document note at ``translate``. |
+| `markdown.edit_inline(name: str \| None = None)` |  |  |  |
+| `markdown.get_markdown(nodes: Any = None)` |  |  |  |
+| `markdown.import_dialog()` |  |  |  |
+| `markdown.import_file(path: str, translate: Any = None, parent: str \| None = None)` | `import_markdown` | yes | Import a ``.md`` file as an embedded Markdown note (remembering its source path for manual sync). |
+| `markdown.link_source_dialog(name: str \| None = None)` |  |  |  |
+| `markdown.pull_from_file(nodes: Any = None)` |  | yes | Manually pull external ``.md`` file contents into the selected Markdown note(s). |
+| `markdown.pull_ui(nodes: Any = None)` |  |  |  |
+| `markdown.push_to_file(name: str \| None = None, path: str \| None = None)` |  | yes | Manually write a Markdown note's content to its linked ``.md`` file (or ``path``). |
+| `markdown.push_ui(name: str \| None = None)` |  |  |  |
+| `markdown.set_attrs(updates: dict[str, Any], nodes: Any = None, label: str = 'Edit markdown')` |  | yes |  |
+| `markdown.set_markdown(name: str, markdown: str)` |  | yes | Set the Markdown source of ``name``. |
+| `markdown.set_source(name: str, path: str)` |  | yes | Link a Markdown note to a ``.md`` file path for manual Pull / Push sync. |
+| `markdown.sync_frontmatter(nodes: Any = None)` |  | yes | Copy YAML frontmatter ``tags`` and scalar fields onto the node's tags and metadata. |
+| `markdown.sync_status(name: str \| None = None)` |  |  | Sync status between a Markdown note and its linked ``.md`` file on disk. |
+| `markdown.toggle_task(name: str, line: int)` |  | yes | Toggle a Markdown task checkbox on 0-based ``line``; returns the new checked state. |
 
 ## mcp
 
@@ -1075,6 +1126,37 @@ the rest also work headless (batch mode, scripts).
 | `snapshots.take_dialog()` |  |  |  |
 | `snapshots.usage()` |  |  | Bytes the snapshots add to the file: their layouts and pictures, and the images only |
 
+## stacks
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `stacks.add(direction: str = 'vertical')` |  |  |  |
+| `stacks.add_markdown_child()` |  |  |  |
+| `stacks.chain(anchor_node: str, incoming_node: str, side: str = 'below')` |  | yes | Magnetically chain two items into a seamless stack. |
+| `stacks.collapse(name: str \| None = None, state: bool \| None = None)` |  | yes | Collapse or expand a document stack. |
+| `stacks.collapse_ui()` |  |  |  |
+| `stacks.create(x: float = 0.0, y: float = 0.0, direction: str = 'vertical', chrome: str = 'seamless', title: str = '', width: float = 560.0, gap: float = 12.0, with_markdown: bool = True)` |  | yes | Create a new document stack (with an initial Markdown block). |
+| `stacks.create_pages(stack_name: str, paper: str = 'A4', orientation: str = 'portrait', margin: float = 40.0)` |  | yes | Generate print/PDF page frames covering a document stack. |
+| `stacks.create_pages_ui(stack_name: str \| None = None)` |  |  |  |
+| `stacks.detach_selected()` |  |  |  |
+| `stacks.export_dialog(stack_name: str \| None = None)` |  |  |  |
+| `stacks.export_markdown(stack_name: str, path: str, copy_images: bool = True)` |  |  | Export a document stack to a Markdown file. |
+| `stacks.import_dialog()` |  |  |  |
+| `stacks.import_markdown(source: str, translate: list[float] \| None = None, is_file: bool = True, chrome: str = 'seamless', width: float = 560.0)` |  | yes | Import a Markdown file or string as a document stack. |
+| `stacks.insert(stack_name: str, node_name: str, index: int = -1)` |  | yes | Insert an item into a stack at a given visual index. |
+| `stacks.insert_markdown_after(node_name: str, initial_text: str = '')` |  | yes | Insert a new Markdown block below the given block. |
+| `stacks.move_down()` |  |  |  |
+| `stacks.move_step(delta: int = -1, names: list[str] \| None = None)` |  | yes | Move a selected stack child up or down one slot. |
+| `stacks.move_up()` |  |  |  |
+| `stacks.reflow(name: str \| None = None)` |  | yes | Reflow one or all document stacks. |
+| `stacks.remove(node_name: str, new_parent: str \| None = None, world_pos: list[float] \| tuple[float, float] \| None = None)` |  | yes | Detach an item out of a stack. |
+| `stacks.reorder(stack_name: str, child_name: str, index: int)` |  | yes | Move a stack child to a new visual index. |
+| `stacks.set_attrs(attrs: dict[str, Any], names: list[str] \| None = None)` |  | yes | Update attributes on selected document stacks and reflow. |
+| `stacks.split_row(target_child: str, incoming_node: str, side: str = 'right')` |  | yes | Split an item in a stack into a side-by-side horizontal row. |
+| `stacks.wrap(names: list[str] \| None = None, direction: str = 'vertical', chrome: str = 'seamless', title: str = '')` |  | yes | Wrap selected items into a seamless document stack. |
+| `stacks.wrap_horizontal()` |  |  |  |
+| `stacks.wrap_vertical()` |  |  |  |
+
 ## steps
 
 | Command | Alias | Undo | Description |
@@ -1129,6 +1211,7 @@ the rest also work headless (batch mode, scripts).
 | `templates.clear(areas: Any = None)` |  | yes | Make render areas (default: the selected ones, or the one a selected item sits in) plain |
 | `templates.clear_fields(nodes: Any = None)` |  | yes | Stop nodes (default: the selection) being fields; they keep what they show. |
 | `templates.clear_selected()` |  |  |  |
+| `templates.detach(nodes: Any)` |  | yes | Make only these nodes plain again, whatever they were in a template (a grid they were a |
 | `templates.export_batch(sheets, folder, suffix='.png', pattern='', base_dir=None, progress=None, templates=None)` |  |  |  |
 | `templates.fields()` |  |  | Every field of the board, in board order: {name, kind ("image" / "text"), nodes, sample, |
 | `templates.fill(data: Any, base_dir: str \| None = None, check_only: bool = False)` |  | yes | Fill the board's fields from ``data`` (one sheet). A field name goes to every template |
@@ -1158,7 +1241,7 @@ the rest also work headless (batch mode, scripts).
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
 | `text.add(text: str = 'Text')` |  |  | Create a note at the mouse and start editing it; with one image selected |
-| `text.apply_preset(preset: str, nodes: Any = None)` |  | yes | Apply a style preset (Plain, Title, Label, Sticky note, Callout, Highlighter). |
+| `text.apply_preset(preset: str, nodes: Any = None)` |  | yes | Apply a style preset (built-in or user-saved). |
 | `text.choose_default_width()` |  |  |  |
 | `text.clear_default_style()` |  |  | New notes go back to the plain style. |
 | `text.clear_formatting(nodes: Any = None)` |  | yes | Remove character formatting from text notes (keeps the text). |
@@ -1166,13 +1249,23 @@ the rest also work headless (batch mode, scripts).
 | `text.copy_style()` | `copy_text_style` |  | Copy the text style: at the cursor while typing, else the selected note's look (Ctrl+Shift+C). |
 | `text.copy_text(names: list[str] \| None = None)` | `copy_note_text` |  | Copy the selected note's plain text to the clipboard (Ctrl+Alt+T). |
 | `text.create(text: str = 'Text', translate: Any = None, parent: str \| None = None)` | `create_note` | yes | Create a text note at ``translate`` (world units if no parent). |
+| `text.custom_presets()` |  |  | User-saved note style presets (stored in settings; invalid keys are skipped). |
 | `text.default_style()` |  |  | Your style for new notes (saved values that no longer fit are skipped). |
 | `text.default_width()` |  |  | Width pasted text wraps at (0 = never wrap); kept across restarts. |
+| `text.delete_preset(name: str)` |  |  | Delete a user-saved style preset. |
 | `text.link_dialog()` |  |  | Link the selected text (while typing, Ctrl+K) or the selected notes to a web address or file. |
 | `text.link_file_dialog()` |  |  | Link the selected text or notes to a file: a scene or PureRef board opens here, others in their app. |
+| `text.manage_presets()` |  |  |  |
 | `text.open_link(href: str)` |  |  | Open a link: web pages in the browser, scenes and PureRef boards here, other files in their app. |
+| `text.ordered_custom_presets()` |  |  | Custom preset names ordered by pinned first, then most recently used, then remaining. |
 | `text.paste_style()` | `paste_text_style` |  | Paste the copied text style onto the selected text (while typing) or the selected notes (Ctrl+Shift+V). |
+| `text.pin_preset(name: str, pinned: bool = True)` |  |  | Pin or unpin a custom style preset in the right-click Style Preset menu. |
+| `text.preset_meta()` |  |  | Pinned and recently used custom style preset names. |
+| `text.presets()` |  |  | All available note style presets (built-in presets plus user-saved ones). |
+| `text.rename_preset(old_name: str, new_name: str)` |  |  | Rename a user-saved style preset. |
 | `text.save_default_style(node: str \| None = None)` |  |  | Use a note's style (font, colours, box…) for every new note; kept across restarts. |
+| `text.save_preset(name: str, node: str \| None = None)` |  |  | Save the selected note's style as a reusable preset; kept across restarts. |
+| `text.save_preset_dialog()` |  |  |  |
 | `text.set_attrs(updates: dict[str, Any], nodes: Any = None, strip: tuple[str, ...] \| list[str] = (), label: str = 'Edit text')` |  | yes | Set note attributes on the selected notes; ``strip`` removes those styles |
 | `text.set_default_width(width: float)` |  |  | Set the width pasted text wraps at; 0 lets pasted text grow as long as it is. |
 | `text.set_link(href: str, nodes: Any = None)` | `set_note_link` | yes | Link the whole text of the selected notes to a web address or file ("" removes links). |

@@ -72,8 +72,9 @@ def activate_storage_ui(ui: Any) -> None:
         if len(images) != 1:
             ui.status("Select a single image to link")
             return
+        exts = sorted(session.services.require("images").supported_exts())
         path_str, _ = QFileDialog.getOpenFileName(app.main_window(), "Link Image to File", str(session.base_dir()),
-                                                  "Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.tif *.tiff)")
+                                                  f"Images ({' '.join('*' + ext for ext in exts)})")
         if path_str:
             app.run_command("image_storage.link", images[0], path_str)
 

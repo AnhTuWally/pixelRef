@@ -597,7 +597,8 @@ def activate(ctx: Any) -> None:
     def new_cell(template: str, grid: str, index: int, attrs: dict[str, Any]) -> str:
         node = scene.get_node(template)
         copied = {k: v for k, v in node.attrs.items()
-                  if k not in ("tpl_grid", "tpl_sample", "tpl_value", "tpl_resolved")}
+                  if k not in ("tpl_grid", "tpl_sample", "tpl_value", "tpl_resolved",
+                               "source_image", "source_frame")}  # a cell never shares its picture
         suffix = "_caption" if node.node_type == TEXT else ""
         name = scene.unique_name(f"{grid.replace(' ', '_')}_{index + 1}{suffix}")
         scene.create_node(node.node_type, name, parent=node.parent, attrs={**copied, **attrs, "tpl_cell": grid})
@@ -647,6 +648,23 @@ def activate(ctx: Any) -> None:
                 write_text(target)
         ctx.run("set_attr", f"{first}.tpl_grid", {**grid, "value": value})
 
+    def unlink(name: str) -> None:
+        """Give a linked image (image_links plugin) a picture of its own."""
+        links = session.services.get("image_links")
+        if links is not None and links.members(name):
+            ctx.run("image_links.unlink", [name])
+
+    def unlink_other_fields(area: str, was: set[str]) -> None:
+        """Two fields can't share a picture, each being filled with its own: the new one
+        (not in ``was``, the fields there were before) is unlinked."""
+        links = session.services.get("image_links")
+        for name in scene.descendants(area) if links is not None else ():
+            if not scene.get_node(name).attrs.get("tpl_field"):
+                continue
+            fields = [n for n in links.members(name) if scene.get_node(n).attrs.get("tpl_field")]
+            for other in sorted(fields, key=lambda n: n not in was)[1:]:
+                unlink(other)
+
     def make_grid(name: str, nodes: list[str], captions: list[str | None]) -> str:
         """Make images (and the captions under them) one grid: the first is the cell repeated."""
         if len(nodes) < 1:
@@ -657,6 +675,8 @@ def activate(ctx: Any) -> None:
         nodes = [nodes[i] for i in order]
         captions = [captions[i] if i < len(captions) else None for i in order]
         boxes = [boxes[i] for i in order]
+        for node in nodes:
+            unlink(node)
         first, caption = nodes[0], captions[0]
         cw, ch = boxes[0][2], boxes[0][3]
         total = ch
@@ -1174,6 +1194,7 @@ def activate(ctx: Any) -> None:
         repair(area)
         follow_moves()
         members = scene.descendants(area)
+        fields_before = {n for names in image_fields().values() for n in names}
         images: dict[str, str] = {}
         image_settings: dict[str, dict[str, Any]] = {}
         for key, value in (image_fields_spec or {}).items():
@@ -1262,7 +1283,20 @@ def activate(ctx: Any) -> None:
                     make_text_fields(name, "{{" + check_name(spec) + "}}", {spec.strip(): current})
             else:
                 make_text_fields(name, str(spec.get("text", "")), dict(spec.get("samples") or {}), spec.get("runs"))
+        unlink_other_fields(area, fields_before)
         return sorted(kinds)
+
+    def detach(nodes: Any) -> list[str]:
+        """Make only these nodes plain again, whatever they were in a template (a grid they were a
+        cell of stays as it is). They keep what they show. Returns the nodes changed."""
+        changed = []
+        for name in [scene.resolve(n) for n in ([nodes] if isinstance(nodes, str) else nodes)]:
+            attrs = scene.get_node(name).attrs
+            values = {attr.name: attr.default for attr in ATTRS if attr.name in attrs}
+            if values:
+                ctx.run("set_attrs", name, values)
+                changed.append(name)
+        return changed
 
     def clear_fields(nodes: Any = None) -> list[str]:
         """Stop nodes (default: the selection) being fields; they keep what they show."""
@@ -1480,6 +1514,7 @@ def activate(ctx: Any) -> None:
 
     ctx.command("set_text_fields", set_text_fields, label="Change text fields")
     ctx.command("clear_fields", clear_fields, label="Stop being a field")
+    ctx.command("detach", detach, label="Detach from template")
     ctx.command("clear", clear_template, label="Clear template")
     ctx.command("set_slot", set_slot, label="Change slot")
     ctx.command("rename_field", rename_field, label="Rename field")

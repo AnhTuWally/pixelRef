@@ -296,6 +296,21 @@ def crop_bounds(crop: Any, full_size: tuple[float, float] | None = None) -> list
     return [x0, y0, x1 - x0, y1 - y0]
 
 
+def scale_crop(crop: Any, fx: float, fy: float) -> Any:
+    """``crop`` for the same picture ``fx`` × ``fy`` times as big: the same part of it."""
+    if crop is None:
+        return None
+    if is_rect_crop(crop):
+        return [round(float(v) * f, 3) + 0.0 for v, f in zip(crop, (fx, fy, fx, fy))]
+
+    def scaled(points: list[list[float]]) -> list[list[float]]:
+        return [[float(v) * (fy if i % 2 else fx) for i, v in enumerate(point)] for point in points]
+
+    if isinstance(crop, dict):
+        return validate_crop({"contours": [{**c, "points": scaled(c["points"])} for c in crop["contours"]]})
+    return validate_crop(scaled(crop))
+
+
 # ---- Polyline Simplification (Ramer-Douglas-Peucker) & Flattening ------------------------------
 
 
