@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import APP, TMP, tmp_dir  # noqa: F401  (configures Qt for tests first)
+from harness import APP, TMP, agent_begin, tmp_dir  # noqa: F401  (configures Qt for tests first)
 
 from PySide6.QtWidgets import QWidget
 
@@ -24,7 +24,7 @@ from pixelref.builtins.agent_panel.terminal_view import TerminalBridge
 from pixelref.builtins.agent_panel.ui import AgentPanel, AgentPanelController
 from pixelref.core.settings import MemorySettings
 
-linux_only = pytest.mark.skipif(not pty_proc.available(), reason="the terminal runs on Linux only for now")
+needs_pty = pytest.mark.skipif(not pty_proc.available(), reason="no pseudo-terminal on this system")
 
 
 def pump(condition, timeout=5.0):
@@ -212,7 +212,7 @@ def test_agent_hook_normalizes_camel_case_payloads(monkeypatch) -> None:
 # ---- PtyProcess empty exit_text & env customization -------------------------------------------
 
 
-@linux_only
+@needs_pty
 def test_pty_empty_exit_text_sends_sigterm_directly() -> None:
     proc = PtyProcess()
     codes: list[int] = []
@@ -225,7 +225,7 @@ def test_pty_empty_exit_text_sends_sigterm_directly() -> None:
     started = time.monotonic()
     proc.terminate()
     assert pump(lambda: codes, timeout=2.0)
-    assert codes == [-15]
+    assert codes == [1 if sys.platform == "win32" else -15]
     # Did not wait GRACE_MS (3s) before sending SIGTERM.
     assert time.monotonic() - started < 1.5
 
@@ -265,7 +265,7 @@ def test_controller_backend_selection_and_missing_messages() -> None:
     assert "nonexistent-cli" in controller.last_error
 
 
-@linux_only
+@needs_pty
 def test_controller_runs_custom_command_and_panel_selector_switches_backends() -> None:
     folder = tmp_dir()
     settings = MemorySettings()
@@ -291,7 +291,7 @@ def test_controller_runs_custom_command_and_panel_selector_switches_backends() -
         panel.deleteLater()
 
 
-@linux_only
+@needs_pty
 def test_rebuild_falls_back_to_new_session_when_backend_has_no_recap() -> None:
     folder = tmp_dir()
     settings = MemorySettings()
@@ -436,7 +436,7 @@ def test_antigravity_adopts_real_session_id_and_resumes_from_section_and_history
         assert procs[-1].argv == ["agy", "--no-server"]
 
         # Antigravity's SessionStart hook reports the real conversationId to the bridge.
-        begun = bridge.handle("session.begin", {"session_id": real_id, "project_dir": str(folder)})
+        begun = agent_begin(bridge, {"session_id": real_id, "project_dir": str(folder)})
         section_name = begun["section"]["name"]
         assert controller.session_id == real_id
         assert controller.provisional_session_id is False

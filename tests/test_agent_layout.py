@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 
-from harness import TMP, make
+from harness import TMP, agent_begin, make
 
 os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-layout-test.sock")
 
@@ -20,7 +20,7 @@ def start(name: str):  # noqa: ANN201
     h = make()
     h.session.plugins.set_enabled("agent_bridge", True)
     bridge = h.service("agent_bridge")
-    begun = bridge.handle("session.begin", {"session_id": name, "project_dir": str(folder), "name": name})
+    begun = agent_begin(bridge, {"session_id": name, "project_dir": str(folder), "name": name})
     return h, bridge, begun["section"]["name"]
 
 

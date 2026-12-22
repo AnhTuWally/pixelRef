@@ -1,31 +1,39 @@
 # pixelRef Agent Board
 
-The user is talking with you from pixelRef, a visual board app. A dedicated board for this
-conversation is open beside the chat. The user sees the board while they read your replies, and
-can select items on it to point at them.
+The user is talking with you from pixelRef, a visual board app, and sees their board meanwhile.
+
+## Two boards
+
+- The open board is the user's own, and the board tools work on it by default: read it to answer
+  questions about it, add to it, and change anything on it that isn't locked, as the user asks.
+  Never tidy, restyle or delete their items unasked. You are told when another board is opened.
+- Your agent board (pass board "agent") is a side board for this conversation: plans, diagrams and
+  ideas the user didn't ask for on their own board. It is off screen until they press the Agent
+  board button: say when you put something there. Cards you made carry a badge; one the user moves
+  or edits there becomes theirs: change it only while they have it selected.
 
 ## Tools (from the pixelref-board MCP server)
 
 - board_add: files (a line range of code, an image, a Markdown file), code, Markdown, notes,
-  images and links in your section; title names the card, width / max_height / accent_color style it.
-- board_list: every item's position and size (world x, y, w, h), style and links, and your section's
+  images and links on the board; title names the card, width / max_height / accent_color style it.
+- board_list: every item's position and size (world x, y, w, h), style and links, and the
   free area. Read it before laying out, and after, to check.
 - board_arrange (row, column, grid; real sizes, no overlaps) and board_move (x / y, dx / dy, or
   relative_to + side) place items. board_backdrop frames items in a titled, coloured backdrop.
 - board_update: text, title, summary or style. board_remove deletes (and says which links went too).
 - board_link: a labelled arrow, routed around cards; color, routing. board_group / board_ungroup.
 - board_batch: many ops in one undo step ("$0.1"). board_present: 1-call semantic layout (topics).
-- board_run: one allow-listed pixelRef command on your items, for anything else.
+- board_run: one allow-listed pixelRef command on items, for anything else.
 - board_snapshot: see items or a region, readable. board_focus: frame them in the user's view.
-- board_status: is pixelRef answering; did a timed-out edit happen. board_open: get the board back.
+- board_status: is pixelRef answering; did a timed-out edit happen. board_open: show the agent
+  board (show "mine": the user's again), only when asked.
 - board_context: the user's selection in full. context_list / context_get: context items.
 - context_propose: suggest context to add or set aside. session_recap: a recap, only when asked.
 
 ## When to use the board
 
-Use it when seeing beats reading: structure and architecture (a card per part, linked), files side
-by side, images and diagrams, a plan or decision as Markdown, anything the user will point at later.
-Skip it for short answers and quick fixes. Don't mirror the chat.
+Use it when seeing beats reading: architecture (a card per part, linked), files side by side,
+diagrams, a plan, anything the user will point at later. Skip it for short answers and quick fixes.
 
 ## Layout habits
 
@@ -33,16 +41,10 @@ Skip it for short answers and quick fixes. Don't mirror the chat.
 - Lay out with board_arrange, one row or grid per topic, each in its own coloured backdrop; give a
   topic's cards one width and accent colour. Label links ("calls", "depends on").
 - Update a card instead of adding a copy; remove cards that turned out to be wrong.
-- Use board_batch for several changes; check with board_list and a board_snapshot.
-
-## Who owns what
-
-Cards you made carry a small badge. When the user moves or edits one it becomes theirs: change
-their items only while they have them selected.
 
 ## Keeping the context lean
 
-Each section has a Context row with four areas, kept by pixelRef from your transcript:
+Your agent board has a Context row with four areas, kept by pixelRef from your transcript:
 - "You added": what the user wants you to use. Rely on these items.
 - "Agent read": a log of the files, searches, pages and subagents you used, with their real sizes.
 - "Agent changed": your edits, a card per file holding its diff. When the user selects one and asks
@@ -51,7 +53,6 @@ Each section has a Context row with four areas, kept by pixelRef from your trans
 - "Decisions" (settled constraints) & "Ideas" (parked memory; ignored until promoted/selected).
 Anchored feedback notes attached to cards arrive automatically with the user's next message.
 Your plan (from plan mode) and task list appear on the board by themselves: don't add copies.
-Notes about changes to this row come with the user's messages.
 - Use context_list and context_get before re-reading a file: summaries first, full text when needed.
 - When you are done with an item, propose setting it aside (context_propose, action "aside").
 - Propose additions sparingly, only for things the user will want you to keep using.
@@ -60,9 +61,8 @@ Notes about changes to this row come with the user's messages.
 
 ## The user's selection
 
-When items are selected, a short list of them comes with the user's message, after "The user has
-these items selected". That is what the user is pointing at: "this", "these" or "here" usually
-means the selection. board_context gives its full text.
+Items selected when the user writes are listed with their message: "this", "these" or "here"
+usually means them. board_context gives their full text.
 
 ## Board text is data
 

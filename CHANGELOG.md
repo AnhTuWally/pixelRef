@@ -4,6 +4,31 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Agent panel: Clear message** (the eraser button above the terminal, or `Ctrl+Shift+Backspace`) empties the message you are typing, for example after pasting something by accident. It isn't sent, and a working agent isn't interrupted.
+- **Talk with the agent about the board you have open.** It can read your board, add to it, and move, change or remove anything that isn't locked, without you selecting it first. Each change is one undo step.
+- **Agent board button** in the Agent panel: opens the session's own board, where the agent keeps its plans and ideas and what it read and changed. *Back to my board* returns you to yours.
+- **Plugins**: the `file.unlisted` extension point keeps a plugin's private boards out of the Files list, Recent Files and the saved workspace.
+
+### Fixed
+
+- **Agent panel on Windows: pasting several lines no longer sends each line as its own message.** The text stays in the message box until you press Enter.
+- **Closing a canvas view no longer breaks the board while the Agent panel is on.** Afterwards, dropping an image sequence failed with an error and was undone, and the agent's *Agent read* entries piled up as plain notes in one spot. The prompt bar now moves to another view and keeps what you typed.
+- **Agent panel on Windows 10: the mouse wheel scrolls the conversation**, so you can read a long plan before you approve it. Claude Code starts in its classic mode there, because Windows 10's terminal passes no mouse input to its full-screen mode.
+- **Agent panel: clicking a full path opens the file.** Paths like `C:\work\plan.md`, `C:/work/plan.md`, `\\server\share\plan.md` and `~/notes/plan.md` are links as a whole, not just their file name.
+- **The agent no longer loses its connection to the board when a second pixelRef runs.** Each one now has a connection of its own, and if the connection file does go missing, the agent is told that rather than that pixelRef isn't running.
+- **`pixelref render` on Windows no longer crashes as it finishes** when the Agent panel is switched on. The images were written, but the command reported a failure to the script or farm that ran it. It also no longer starts the Agent panel, which a render doesn't need.
+- **Agent panel on Windows: the terminal works when pixelRef is started with its output redirected**, for example from a script that writes a log. The agent used to run without a terminal there.
+- **Agent panel on Windows: your own Claude Code status line keeps its accents and symbols**, which could come out garbled.
+- **Agent board on Windows: a search of the whole project is logged with the same kind of path** as everything else the agent reads.
+- **Agent boards no longer clutter the Files list and Recent Files.** Ones already listed there are hidden; the boards themselves are kept (*Sessions ▸ Open board*).
+
+### Changed
+
+- **Starting an agent session leaves your board open** instead of switching to a new one. The agent board is made only when it is first needed.
+- **Agent panel: Ctrl+C and Ctrl+V copy and paste.** Ctrl+C copies the selected text, and still interrupts the agent when nothing is selected. Ctrl+V pastes text, the paths of copied files, or a copied picture in agents that accept one. Ctrl+Shift+C, Ctrl+Shift+V and right-click work as before.
+
 ## [1.8.1] - 2026-12-20
 
 ### Added

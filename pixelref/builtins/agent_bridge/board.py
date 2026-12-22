@@ -1,6 +1,7 @@
 """The session board and what the agent puts on it.
 
-One board per session: stored privately outside the project repo in pixelRef's app data
+The *agent board*, one per session and made when first needed: stored privately outside the
+project repo in pixelRef's app data
 (``<data dir>/agent-sessions/<project-slug>-<hash>/<session-id>.pxref``), excluded from the Board
 Library so ephemeral chats never clutter git or the library. When a board is worth keeping or
 sharing, the user can promote it to a project file (``save_to_project``) or into the Board Library
@@ -9,6 +10,9 @@ sharing, the user can promote it to a project file (``save_to_project``) or into
 Each session board holds a **section**: a backdrop marked ``agent_section`` and ``agent_session``,
 with a Context row of zones at its top (see :mod:`.context`). What the agent adds flows left to
 right below them, wrapping to a new row past :data:`ROW_WIDTH`, and the backdrop grows to fit.
+
+The board tools work on whatever board is open. On the user's own board there is no section: new
+items go on the board itself, and the agent may change anything that isn't locked (:meth:`BoardOps.free`).
 
 Everything here runs headless (through a :class:`~pixelref.core.session.Session`), so it can be
 tested without the app; :class:`~.bridge.Bridge` wraps each change in one undo step.
@@ -266,38 +270,50 @@ class BoardOps:
     def _stamp_board_meta(self, project: str, session_id: str) -> None:
         if not session_id:
             return
-        meta = dict(self.scene.get_plugin_data(PLUGIN_DATA_KEY, {}) or {})
+        meta = self.meta()
         wanted = {**meta, "session_id": session_id, "project_dir": project}
         if wanted != meta:
             self.scene.set_plugin_data(PLUGIN_DATA_KEY, wanted)
 
+    def meta(self) -> dict[str, Any]:
+        return dict(self.scene.get_plugin_data(PLUGIN_DATA_KEY, {}) or {})
+
+    def viewing_agent_board(self) -> bool:
+        """Is a conversation's private board (any conversation's) the open one?"""
+        return is_session_board_path(self.session.scene_path)
+
     def open_board(self, project_dir: str, session_id: str = "", name: str = "") -> dict[str, Any]:
-        """Find or make this session's private board and make it the open board."""
+        """Show this session's agent board, made first when it has none. The user's board is parked in
+        the Files list, unsaved changes and view included."""
         project = normalize_project(project_dir)
         sid = str(session_id or "").strip() or "default"
         board = self.board_of(project, sid)
-        note = ""
-        if board is not None and not self.is_open(board):
+        if board is None:
+            self.bridge.background.create(project, sid)
+            board = self.board_of(project, sid)
+        assert board is not None
+        if not self.is_open(board):
             self.auto_save_if_session_board()
             if board["kind"] == "library":
                 self.run("library.open", board["id"])
             else:
                 self.open_file(board["path"])
             if not self.is_open(board):
-                raise BoardError("The session board wasn't opened (the user kept the current board open)")
-        elif board is None:
-            self.auto_save_if_session_board()
-            path = session_board_path(project, sid)
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-            except OSError as exc:
-                message = f"The session board can't be made in {path.parent.as_posix()}: {exc}"
-                self.bridge.report(message)
-                raise BoardError(message) from exc
-            self.new_file(path, plugin_data={"session_id": sid, "project_dir": project})
-            board = {"kind": "file", "path": path.as_posix(), "promoted": False}
+                raise BoardError("The agent board wasn't opened (the user kept the current board open)")
         self._stamp_board_meta(project, sid)
-        return {"name": board_name(project, name), "project_dir": project, "board": board, "note": note}
+        return {"name": board_name(project, name), "project_dir": project, "board": board, "note": ""}
+
+    def leave_board(self) -> bool:
+        """From an agent board back to the user's own board that was open before it."""
+        if not self.viewing_agent_board():
+            return False
+        files = self.session.services.get("files")
+        last = files.last_listed() if files is not None else None
+        if last:
+            return bool(self.run("file.switch_to", last))
+        self.auto_save_if_session_board()
+        self.run("file.new" if self.has_command("file.new") else "new_scene")
+        return not self.viewing_agent_board()
 
     def save_to_project(self, session_id: str, project_dir: str, dest: str | Path) -> dict[str, Any]:
         """Promote the currently open session board to a file (typically inside the project repo)."""
@@ -349,19 +365,10 @@ class BoardOps:
         return board
 
     def open_file(self, path: str) -> None:
-        if self.has_command("file.open_path"):
-            self.run("file.open_path", path)
+        if self.has_command("file.switch_to"):  # keeps the user's board, unsaved changes included
+            self.run("file.switch_to", path)
         else:
             self.run("open_scene", path)
-
-    def new_file(self, path: Path, plugin_data: dict[str, Any] | None = None) -> None:
-        in_app = self.has_command("file.new")
-        self.run("file.new" if in_app else "new_scene")
-        if in_app and self.session.unsaved:
-            raise BoardError("The session board wasn't made (the user kept the current board open)")
-        if plugin_data:
-            self.scene.set_plugin_data(PLUGIN_DATA_KEY, plugin_data)
-        self.save_board(path)
 
     # ---- Sections ------------------------------------------------------------------------------
 
@@ -418,8 +425,8 @@ class BoardOps:
         if len(items) > MAX_ITEMS:
             raise BoardError(f"At most {MAX_ITEMS} items at a time")
         host = self.resolve(section) if section else record.get("section")
-        if not host or not self.scene.has(host):
-            raise BoardError("This conversation has no section on the board: start it from the Agent panel")
+        if host and not self.scene.has(host):
+            host = None  # (None: the user's own board, no section)
         anchor = self.resolve(near) if near else None
         side = str(side or "right")
         if side not in SIDES:
@@ -443,14 +450,17 @@ class BoardOps:
             if anchor is not None:
                 cursor = self.place_near(name, anchor, cursor, side)
                 anchor_host = self.scene.get_node(anchor).parent
-                if anchor_host == host:
-                    self.run("backdrops.adopt", host, [name])
+                if anchor_host and (anchor_host == host or (
+                        host is None and self.scene.get_node(anchor_host).node_type == SECTION_TYPE)):
+                    self.run("backdrops.adopt", anchor_host, [name])
+            elif host is None:
+                self.place_on_board(name, record.get("session_id", ""))
             else:
                 self.place_in_section(name, host, record.get("session_id", ""))
                 self.run("backdrops.adopt", host, [name])
             node = self.scene.get_node(name)
             created.append({"id": node.id, "name": name, "type": node.node_type})
-        layout.after_change([c["name"] for c in created] + [host])
+        layout.after_change([c["name"] for c in created] + ([host] if host else []))
         for entry in created:
             entry["bounds"] = layout.short(entry["name"])["bounds"]
         return created
@@ -611,6 +621,40 @@ class BoardOps:
         bottom = max((b[1] + b[3] for b in bounds), default=top - GAP)
         self.move_to(name, left, bottom + GAP)
 
+    def place_on_board(self, name: str, session_id: str) -> None:
+        """On the user's own board: right of the conversation's last item there while that spot is free,
+        then a new row; its first item goes below everything on the board. Never on top of anything."""
+        rect, _offset = self.size_of(name)
+        w, h = rect[2], rect[3]
+        boxes: list[list[float]] = []
+        mine: list[list[float]] = []
+        for other in self.scene.children_of(None):
+            node = self.scene.get_node(other)
+            box = self.session.world_bounds(other) if other != name and node.node_type not in ("link", "connection") \
+                else None
+            if box:
+                boxes.append(box)
+                if session_id and node.attrs.get("agent_session") == session_id:
+                    mine.append(box)
+        if not boxes:
+            self.move_to(name, 0.0, 0.0)
+            return
+
+        def is_free(x: float, y: float) -> bool:
+            return not any(x < b[0] + b[2] and b[0] < x + w and y < b[1] + b[3] and b[1] < y + h for b in boxes)
+
+        if mine:
+            left = min(b[0] for b in mine)
+            x, y = mine[-1][0] + mine[-1][2] + GAP, mine[-1][1]
+            if x + w <= left + ROW_WIDTH and is_free(x, y):
+                self.move_to(name, x, y)
+                return
+            y = max(b[1] + b[3] for b in mine) + GAP
+            if is_free(left, y):
+                self.move_to(name, left, y)
+                return
+        self.move_to(name, min(b[0] for b in boxes), max(b[1] + b[3] for b in boxes) + SECTION_SPACING)
+
     def place_near(self, name: str, anchor: str, cursor: list[float] | None, side: str = "right") -> list[float]:
         """On ``side`` of ``anchor``, or past the previous item placed near it (they line up in that
         direction); returns the cursor: the previous item's bounds."""
@@ -634,13 +678,27 @@ class BoardOps:
 
     # ---- Other edits ---------------------------------------------------------------------------
 
+    def free(self, name: str) -> bool:
+        """Is this an item on the user's own board, which the agent may change without it being
+        selected? Not on agent boards, not in a conversation's section, and never when locked."""
+        meta = self.meta()
+        if meta.get("session_id") or meta.get("project_dir") or self.bridge.context.is_structural(name):
+            return False
+        return self.bridge.context.section_of(name) is None and not self.locked(name)
+
+    def locked(self, name: str) -> bool:
+        return any(self.scene.get_node(n).attrs.get("locked") for n in (name, *self.scene.ancestors(name)))
+
     def editable(self, ref: Any) -> str:
-        """A node the agent may change: one it made (still badged) or one the user has selected."""
+        """A node the agent may change: one it made (still badged), one the user has selected, or
+        anything unlocked on the user's own board."""
         name = self.resolve(ref)
         node = self.scene.get_node(name)
         if node.attrs.get("agent_section") or node.attrs.get("agent_zone") not in (None, "none"):
             raise BoardError(f"'{name}' is a conversation's section or a context zone: it can't be changed")
-        if not node.attrs.get("agent_item") and name not in self.bridge.user_selection():
+        if not node.attrs.get("agent_item") and name not in self.bridge.user_selection() and not self.free(name):
+            if self.locked(name):
+                raise BoardError(f"'{name}' is locked: it can only be changed while the user has it selected")
             raise BoardError(f"'{name}' belongs to the user: it can only be changed while the user has it selected")
         return name
 
@@ -694,6 +752,9 @@ class BoardOps:
         inside: list[str] = []
         for name in names:
             inside.extend(self.bridge.layout.walk(name))
+        kept = [n for n in inside if self.scene.get_node(n).attrs.get("locked")]
+        if kept:
+            raise BoardError(f"'{kept[0]}' inside it is locked: nothing was removed")
         ids = {self.scene.get_node(n).id for n in [*names, *inside]}
         links = [n.name for n in self.scene.iter_nodes() if n.node_type in ("link", "connection") and n.name not in inside
                  and n.name not in names and (n.attrs.get("source") in ids or n.attrs.get("target") in ids)]

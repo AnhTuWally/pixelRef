@@ -7,7 +7,7 @@ from __future__ import annotations
 import os
 import time
 
-from harness import TMP, make
+from harness import TMP, agent_begin, make
 
 # Never the real socket: a pixelRef the developer has open may be listening on it.
 os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-context-test.sock")
@@ -30,7 +30,7 @@ def headless(folder):  # noqa: ANN001, ANN201
     session = Session(settings=MemorySettings(), make_current=False).start()
     session.run("load_plugin", "agent_bridge")
     bridge = session.services.get("agent_bridge")
-    begun = bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder), "name": "Chat"})
+    begun = agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder), "name": "Chat"})
     return session, bridge, begun["section"]["name"]
 
 
@@ -292,7 +292,7 @@ def test_in_the_app_drag_into_a_zone_rings_and_snapshot_cleanup():
     try:
         h.session.plugins.set_enabled("agent_bridge", True)
         bridge = h.service("agent_bridge")
-        section = bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder)})["section"]["name"]
+        section = agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder)})["section"]["name"]
         zone = bridge.context.zones(section)["added"]
         note = h.run("create_note", "drag me", [-600.0, -200.0])
         loose = h.run("create_note", "ringed", [-600.0, 200.0])
@@ -378,7 +378,7 @@ def test_decisions_and_ideas_carry_over_and_clear_ideas():
 
         # Carry-over to a new session board preserves Decisions and Ideas.
         bridge.handle("session.seed", {"session_id": "s2", "from_session": "s1", "recap": ""})
-        begun = bridge.handle("session.begin", {"session_id": "s2", "project_dir": str(folder), "source": "startup"})
+        begun = agent_begin(bridge, {"session_id": "s2", "project_dir": str(folder), "source": "startup"})
         assert begun["carried"] == 3
         assert any("[Decision] Use Choice A" in e["summary"] for e in begun["added"])
         assert not any("keyboard shortcut" in e["summary"] for e in begun["added"]), "ideas stay parked at 0 tokens"

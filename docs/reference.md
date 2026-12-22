@@ -1015,6 +1015,7 @@ be called more than once, so keep state in a service, not in the widget.
 | --- | --- | --- |
 | `ingest.handlers` | `IngestHandler(name, order, accepts(mime), describe(mime), ingest(view, pos, mime))` | turn drops and pastes into nodes (for example, URLs or a new file type) |
 | `file.importers` | `FileImporter(name, extensions)`; `extensions` is a callable returning a set of suffixes | let files of your types be opened onto a board (command line, *Open with*, `file.add_files`); an ingest handler then adds them |
+| `file.unlisted` | `fn(path) -> bool` | keep boards your plugin makes for itself out of the Files list, Recent Files and the saved workspace |
 | `clipboard.exporters` | `fn(names, QMimeData)` | add clipboard formats when copying |
 | `canvas.item_hooks` | `fn(item, node)` | add paint filters that change how any node is drawn |
 | `gizmo.handles` | a handle provider for one type | add handles of its own to a type (see `rect/ui.py`) |

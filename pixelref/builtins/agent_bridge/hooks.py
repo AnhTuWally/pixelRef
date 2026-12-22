@@ -104,9 +104,13 @@ def pre_compact(bridge: "Bridge", args: dict[str, Any]) -> dict[str, Any]:
                     session_id)
     record = bridge.sessions.get(session_id)
     instructions = ""
-    if record is not None and bridge.board.is_open(record.get("board")):
-        record["section"] = bridge.board.find_section(session_id) or record.get("section")
-        instructions = bridge.context.compaction_text(record)
+    if record is not None:
+        other = None
+        if not bridge.locate(record):
+            background = bridge.background.open(record)
+            if background is not None:
+                other = background.context.compaction_items(background.sessions[session_id])
+        instructions = bridge.context.compaction_text(record, other)
     return {"recorded": bool(count), "instructions": instructions}
 
 

@@ -1,7 +1,7 @@
 # Agent Board
 
-Talk with Claude Code about a project and see what it shows you on a board beside the chat: code
-from your files, notes, plans, images and links, laid out in a section for each conversation.
+Talk with Claude Code about the board you have open, and let it work on that board with you. For its
+own plans and ideas, each session also has an agent board of its own, one click away.
 Point at things by selecting them; your selection goes along with your next message.
 
 ## Switching it on
@@ -10,26 +10,38 @@ Open *Window → Plugins…* and switch on **Agent panel (Claude Code)**: it bri
 Nothing changes in your own Claude Code setup: pixelRef passes its board tools and hooks to the
 `claude` it starts, for that session only. The Agent panel's terminal runs on Linux and Windows 10+.
 
-## One board per session
+## Your board and the agent board
 
-Each conversation gets its own board, stored privately in pixelRef's app data folder
-(`<data dir>/agent-sessions/<project>/<session>.pxref`)—never inside your project repo and excluded
-from the Board Library's auto-add, so ephemeral sessions never create git noise or clutter your
-library.
+**Your board** is the one you have open. Starting a session doesn't change it: no new file is made,
+and nothing is added to the Files list or Recent Files. Ask about the board, or ask for changes to
+it. The agent can read everything on it, add to it, and move, change or remove any item that isn't
+**locked**; Ctrl+Z takes each change back. Open another board and the agent works on that one: it is
+told with your next message.
 
-When a session board is worth keeping or sharing in version control, right-click the canvas and
-choose **Agent ▸ Save Session Board to Project…** (to save it into your repo, e.g. `docs/` or
-`.pixelref/boards/`) or **Agent ▸ Add Session Board to Library**. Resuming that session later
-continues in the promoted board.
+**The agent board** belongs to the session. The agent puts plans, diagrams and ideas there that you
+didn't ask for on your own board, and it holds the Context row (below). It is made when first needed,
+and the agent can write on it while you work on yours. **Agent board** in the Agent panel (or
+right-click ▸ *Agent*) opens it, and **Back to my board** returns you to where you were. An Untitled
+board with work on it asks to be saved first.
+
+Agent boards are saved by themselves in pixelRef's app data folder
+(`<data dir>/agent-sessions/<project>/<session>.pxref`). They never appear in the Files list, Recent
+Files, the Board Library or your project repo.
+
+When an agent board is worth keeping or sharing, open it, right-click the canvas and choose
+**Agent ▸ Save Session Board to Project…** (to save it into your repo, e.g. `docs/` or
+`.pixelref/boards/`) or **Agent ▸ Add Session Board to Library**. It is then a board like any other,
+and the agent can change it only while it is open.
 
 ## What the agent can do on the board
 
 - **Add** a file (code with a line range, an image, or a Markdown file), a code snippet, a Markdown
   note, a short note, an image, or a link (YouTube and Vimeo links become online videos). Each card is
-  named after its title. Items flow left to right inside the conversation's section and wrap to a new
-  row, measured so rows never overlap, or line up on one side of another item.
+  named after its title. On your board, items start below everything that is there, never on top of
+  anything; on the agent board they flow left to right in the conversation's section and wrap to a new row. They can
+  also line up on one side of another item.
 - **Read the layout**: every item's position and size, style, parent and links, and how much room
-  the section has, so it can plan a layout and check it afterwards.
+  there is, so it can plan a layout and check it afterwards. A big board is read in parts.
 - **Move** items (to a position, by an offset, or next to another item) and **arrange** them in a
   row, a column or a grid, using each card's real size.
 - **Style** its cards: width, a maximum height (long code fades out at the bottom instead of making
@@ -41,9 +53,9 @@ continues in the promoted board.
   around the cards between its ends, and again when the agent moves them.
 - **Batch**: many changes in one request, as one undo step; if one fails, none is made.
 - **Run one pixelRef command** from a short allow-list (set_attrs, backdrops.wrap, ungroup, links…)
-  on its own items, for anything the other tools don't cover. If the command would change anything
-  of yours, nothing is changed.
-- **Update** or **remove** its own items. Removing a card says which links went with it; names of
+  for anything the other tools don't cover. If the command would change an item the agent may not
+  change, nothing is changed.
+- **Update** or **remove** items. Removing a card says which links went with it; names of
   deleted items are never given to new ones.
 - **Focus** the view on what it is talking about, and take a **snapshot** of some items or a region
   of the board. Snapshots stay readable: when everything wouldn't fit, the agent gets the top-left
@@ -51,7 +63,7 @@ continues in the promoted board.
 - **Read your selection**: the names, sources and first lines of the items you have selected.
 
 Each change the agent makes is one undo step named *Agent: …*, so Ctrl+Z takes it back. Your
-selection stays as it was. The conversation's section grows, in any direction, to hold what the
+selection stays as it was. On the agent board, the conversation's section grows, in any direction, to hold what the
 agent puts in it.
 
 If pixelRef is slow to answer (a dialog is open, say), the agent's request is tried once more. An
@@ -59,7 +71,7 @@ edit is never made twice, and the agent can ask whether an edit that timed out w
 
 ## What the agent has in mind: the Context row
 
-At the top of each conversation's section are four small areas:
+At the top of the agent board are these small areas:
 
 - **You added**: drag cards here (or drop files from your file manager) to give them to the agent.
   With your next message it gets a one-line summary and a rough size of each; it reads the full
@@ -89,7 +101,8 @@ At the top of each conversation's section are four small areas:
   any time with **Clear Old Ideas** (or `pxcmd.agent_bridge.clear_ideas(keep=...)`).
 
 **Anchored visual feedback**: right-click any code, diff, markdown, or image card and choose
-*Agent* → **Add Feedback Note** (or draw a link from any note to a card). Pending feedback notes are
+*Agent* → **Add Feedback Note** (on the agent board, drawing a link from any note to a card does the
+same). This works on your own board too. Pending feedback notes are
 sent automatically with your next message, anchored to that card's file and line range, and won't
 repeat unless you edit them. Choose **Resolve Feedback** once addressed.
 
@@ -99,7 +112,8 @@ compaction or a new session (Rebuild) takes it out of the window. When Claude Co
 conversation a dashed **compacted** marker row goes into *Agent read*, and every row shows *compacted*.
 
 The agent's **plan** (when it leaves plan mode) and its **task list** appear as Markdown cards in the
-section and update themselves as it goes.
+agent board and update themselves as it goes. What the agent read and changed is added when you open
+the agent board.
 
 Right-click a card in these areas for **Expand into Card** (the lines the agent read as a code card,
 or a change card's diff, both yours), **Ask Agent to Read Again** (your next message asks it to
@@ -134,14 +148,14 @@ counts of added, read and set-aside items beside it.
 
 ## New conversations, recaps and resuming
 
-- **New session** (Agent panel) starts a fresh conversation with a new section. Your *You added*
+- **New session** (Agent panel) starts a fresh conversation with a new agent board. Your *You added*
   cards are copied into it (the originals stay where they were), and the agent gets their one-line
   summaries at the start; set-aside cards and the read log aren't carried over.
 - **Rebuild** asks the agent for a recap first. It is kept as a **Recap** note in the old section
   and given to the new conversation at its start.
 - **Resume**: right-click an older conversation's section and choose **Resume this Conversation**;
   it continues in the same section. The running conversation's section has a **●** before its title.
-- **`/clear`** in the terminal starts a new conversation: it gets a new section, with your *You added*
+- **`/clear`** in the terminal starts a new conversation: it gets a new agent board, with your *You added*
   cards copied in, as with New session.
 - When Claude Code compacts a long conversation, pixelRef tells it to keep the items you added and
   recent decisions, and to drop the details of what you set aside.
@@ -150,21 +164,22 @@ counts of added, read and set-aside items beside it.
 
 Items the agent made show a small **AI** badge in their corner (not the rows of the Context row, whose
 area already says whose they are, and not once you zoom out far). As soon as you move, resize or edit
-one, the badge goes: the item is yours now. The agent can change or remove your items only while you
-have them selected. The *Agent* group in the Attribute Editor shows an item's source and summary.
+one, the badge goes: the item is yours now. On your own board the agent can change any item that isn't
+locked. On the agent board it can change or remove your items only while you have them selected. The *Agent* group in the Attribute Editor shows an item's source and summary.
 
 ## Safety
 
 The connection is a local socket (loopback only) that only your user account can reach, protected
 by a token that changes every time pixelRef starts. It can't run Python or other code (only a few
-allow-listed board commands), can't write or overwrite files, and changes only items the agent made
-or items you selected (its suggestions
-change nothing until you accept them). Text the agent reads from the board is treated as data,
+allow-listed board commands) and can't write or overwrite your files. On the open board it can change
+anything that isn't locked, one undo step at a time; it never saves your board (its suggestions change
+nothing until you accept them). Text the agent reads from the board is treated as data,
 not as instructions, and the agent is told so.
 
 ## For scripts
 
 `pxcmd.agent_bridge.status()` tells whether the bridge is listening and which conversations it knows.
+`pxcmd.agent_bridge.show_board()` opens the agent board, or goes back to yours.
 `pxcmd.agent_bridge.context()` lists the latest conversation's context items,
 `pxcmd.agent_bridge.context_aside_stale()` sets its stale items aside,
 `context_expand()`, `context_reread()` and `context_related()` do the card actions above, and

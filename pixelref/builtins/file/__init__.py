@@ -773,6 +773,8 @@ def activate_ui(ui: Any) -> None:
     session = ui.session
     app = ui.app
     ui.declare_extension_point("file.openers", "FileOpener: open a foreign file type from File > Open, recents, argv and drops")
+    ui.declare_extension_point("file.unlisted", "callable(path) -> bool: boards a plugin keeps for itself. They stay "
+                               "out of the Files list, Recent and the saved workspace, and save themselves when left")
     recovery = RecoveryService(ui)
     ui.provide_service("recovery", recovery)
     ui.track(recovery.timer.stop)
@@ -785,12 +787,54 @@ def activate_ui(ui: Any) -> None:
 
     ui.on("revision.changed", on_revision)
 
+    # ---- Boards a plugin keeps for itself ("file.unlisted") --------------------------------------
+
+    listed: dict[str, str | None] = {"last": None}  # the user's own board that was open last (None: Untitled)
+
+    def unlisted(path: Any) -> bool:
+        """Whether a plugin keeps this board for itself (an agent's session board, say)."""
+        if not path:
+            return False
+        for check in ui.contributions("file.unlisted"):
+            try:
+                if check(str(path)):
+                    return True
+            except Exception:  # noqa: BLE001  (a broken check only means the board is listed)
+                logging.getLogger(__name__).exception("A file.unlisted check failed")
+        return False
+
+    def note_listed() -> None:
+        path = session.scene_path
+        if not unlisted(path):
+            listed["last"] = str(Path(path).resolve()) if path else None
+
+    def last_listed() -> str | None:
+        """The user's own board that was open last (the open one, unless that is an unlisted board);
+        None when it was Untitled or its file is gone."""
+        path = listed["last"]
+        return path if path and (_find_entry(Path(path)) is not None or Path(path).is_file()) else None
+
+    def save_unlisted() -> bool:
+        """Save the open board without asking when a plugin keeps it: no list would lead back to its
+        unsaved changes. False for the user's own boards, and when it couldn't be saved."""
+        path = session.scene_path
+        if not unlisted(path):
+            return False
+        if session.unsaved:
+            try:
+                session.run("save_scene", str(path))
+            except Exception:  # noqa: BLE001  (the caller asks what to do instead)
+                logging.getLogger(__name__).exception("Saving %s failed", path)
+                return False
+        return True
+
     # Every successful open registers the file in this window's open-files list,
     # regardless of which code path opened it (plugin open_path, startup arg,
     # session resume). Registered before the panel activates so the panel's own
     # scene.opened refresh sees the updated registry.
     def on_opened(event: Any) -> None:
         path = event.payload.get("path")
+        note_listed()
         if path:
             _register_open(Path(path))
             save_workspace()
@@ -804,6 +848,7 @@ def activate_ui(ui: Any) -> None:
         # New / Open restart the revision count at 0: a stale autosaved revision would
         # otherwise skip autosaving the new document once its edits reach that number.
         recovery.autosaved_revision = 0
+        note_listed()
         save_workspace()
 
     ui.on("document.replaced", on_replaced)
@@ -814,9 +859,11 @@ def activate_ui(ui: Any) -> None:
         value = ui.settings.value("recent_files", [])
         if isinstance(value, str):
             value = [value]
-        return [str(v) for v in (value or []) if Path(str(v)).exists()]
+        return [str(v) for v in (value or []) if Path(str(v)).exists() and not unlisted(v)]
 
     def add_recent(path: Path) -> None:
+        if unlisted(path):
+            return
         entry = str(Path(path).resolve())
         files = [f for f in recent_files() if f != entry]
         files.insert(0, entry)
@@ -851,13 +898,13 @@ def activate_ui(ui: Any) -> None:
     def _register_open(path: Path) -> None:
         """Add a file to the open-files registry if not already present."""
         resolved = str(path.resolve())
-        if not any(e.path == resolved for e in open_files):
+        if not unlisted(resolved) and not any(e.path == resolved for e in open_files):
             open_files.append(OpenFile(resolved))
 
     def _capture_state() -> None:
         """Capture the current file's state (text + camera) into its registry entry."""
         path = session.scene_path
-        if path is None:
+        if path is None or unlisted(path):
             return
         entry = _find_entry(Path(path))
         if entry is None:
@@ -924,6 +971,10 @@ def activate_ui(ui: Any) -> None:
 
         # Capture the current file's state (no prompt)
         if current is not None:
+            if unlisted(current):
+                ui.canvas.flush_pending()
+                if not save_unlisted() and not confirm_discard():
+                    return False
             _capture_state()
 
         # Check if the target is in the registry with captured state
@@ -973,7 +1024,7 @@ def activate_ui(ui: Any) -> None:
 
     def workspace_active() -> str | None:
         data = ws.parse_manifest(ui.settings.json_value(ws.MANIFEST_SETTING), SCENE_EXTS)
-        return data["active"]
+        return None if unlisted(data["active"]) else data["active"]
 
     def restore_workspace() -> int:
         """Register the saved Files list as dormant entries, honouring the startup mode, and let
@@ -985,7 +1036,7 @@ def activate_ui(ui: Any) -> None:
         known = {e.path for e in open_files}
         added = 0
         for item in data["files"]:
-            if item["path"] in known:
+            if item["path"] in known or unlisted(item["path"]):
                 continue
             entry = OpenFile(item["path"])
             entry.camera = item["camera"]
@@ -1033,10 +1084,14 @@ def activate_ui(ui: Any) -> None:
             return False
         current = session.scene_path
         active = str(Path(current).resolve()) if current else None
+        if unlisted(active):  # the next launch opens the user's own board, not a plugin's
+            active = last_listed()
+            current = active
         view = app.active_view()
-        entries = [(e.path, view.camera() if (e.path == active and view is not None) else e.camera)
+        shown = str(Path(session.scene_path).resolve()) if session.scene_path else None
+        entries = [(e.path, view.camera() if (e.path == shown and view is not None) else e.camera)
                    for e in open_files]
-        untitled = current is None and bool(session.scene.nodes or session.unsaved)
+        untitled = session.scene_path is None and bool(session.scene.nodes or session.unsaved)
         manifest = ws.build_manifest(entries, active, untitled)
         dumped = ws.dumps(manifest)
         if dumped == workspace["written"]:
@@ -1316,7 +1371,7 @@ def activate_ui(ui: Any) -> None:
 
     def may_discard() -> bool:
         ui.canvas.flush_pending()
-        return not session.unsaved or confirm_discard()
+        return not session.unsaved or save_unlisted() or confirm_discard()
 
     def confirm_close_all(include_current: bool = True, entries: list[OpenFile] | None = None) -> bool:
         """Ask about every open file with unsaved changes (checkboxes, default checked).
@@ -1330,7 +1385,7 @@ def activate_ui(ui: Any) -> None:
         # Collect files with unsaved changes: the current session plus captured entries.
         dirty: list[tuple[str, str | None, OpenFile | None]] = []  # (display, text, entry)
         current = session.scene_path
-        if include_current and session.unsaved:
+        if include_current and session.unsaved and not save_unlisted():
             name = Path(current).name if current else "Untitled"
             dirty.append((name, None, None))  # None text = save via the normal save() path
         for entry in (open_files if entries is None else entries):
@@ -1621,6 +1676,8 @@ def activate_ui(ui: Any) -> None:
         "workspace_active": staticmethod(workspace_active),
         "apply_saved_camera": staticmethod(apply_saved_camera),
         "save_workspace": staticmethod(save_workspace),
+        "unlisted": staticmethod(unlisted),
+        "last_listed": staticmethod(last_listed),
     })())
 
     a = ui.action
@@ -1785,6 +1842,7 @@ def activate_ui(ui: Any) -> None:
             # The current board is kept by suspend(). Boards parked with unsaved edits are kept
             # on disk too, marked as left on purpose, and offered back at the next launch; any
             # that cannot be kept are asked about instead of being dropped.
+            save_unlisted()
             current = _current_key()
             parked = [e for e in open_files if e.unsaved and e.text is not None and e.path != current]
             failed = [e for e in parked if not recovery.keep(e.path, e.text)]

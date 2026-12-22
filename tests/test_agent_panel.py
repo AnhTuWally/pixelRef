@@ -15,18 +15,24 @@ import pytest
 
 from harness import APP, make, tmp_dir  # noqa: F401  (configures Qt for tests first)
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QGuiApplication, QKeyEvent, QKeySequence
+from PySide6.QtCore import QEvent, QMimeData, Qt, QUrl
+from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QKeySequence
 from PySide6.QtWidgets import QLabel, QToolButton, QWidget
 
 from pixelref.builtins.agent_panel import pty_proc, terminal_view
 from pixelref.builtins.agent_panel.pty_proc import PtyProcess
-from pixelref.builtins.agent_panel.terminal_view import KeyGuard, TerminalBridge, TerminalWidget, key_matches
+from pixelref.builtins.agent_panel.terminal_view import (PASTE_IMAGE_KEY, KeyGuard, TerminalBridge,
+                                                         TerminalWidget, key_matches)
 from pixelref.builtins.agent_panel.ui import (CLAUDE_MISSING, ENDED_TEXT, AgentPanel, AgentPanelController,
                                               UsageBar, session_name)
 from pixelref.core.settings import MemorySettings
 
-linux_only = pytest.mark.skipif(not pty_proc.available(), reason="the terminal runs on Linux only for now")
+needs_pty = pytest.mark.skipif(not pty_proc.available(), reason="no pseudo-terminal on this system")
+WINDOWS = sys.platform == "win32"
+# How a program ended by us exits: Windows has no signals, TerminateProcess gives code 1.
+TERMINATED, KILLED = (1, 1) if WINDOWS else (-15, -9)
+# Windows 10's ClosePseudoConsole leaves its console host's handle open: one for each terminal.
+SYSTEM_LEAK = 1 if WINDOWS else 0
 
 
 def pump(condition, timeout=5.0):
@@ -55,35 +61,47 @@ class Recorder:
 
 
 def open_fds() -> int:
+    """This process's open files (on Windows, handles of any kind)."""
+    if WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        kernel32.GetProcessHandleCount.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        count = wintypes.DWORD()
+        assert kernel32.GetProcessHandleCount(kernel32.GetCurrentProcess(), ctypes.byref(count))
+        return count.value
     return len(os.listdir("/proc/self/fd"))
 
 
 # ---- The pseudo-terminal process -------------------------------------------------------------
 
 
-@linux_only
+@needs_pty
 def test_pty_round_trip_through_cat() -> None:
     proc = PtyProcess()
     rec = Recorder(proc)
-    proc.start(["cat"], cols=80, rows=24)
+    cat = "import sys; [print(line, end='', flush=True) for line in sys.stdin]"
+    proc.start(script(cat) if WINDOWS else ["cat"], cols=80, rows=24)
     assert proc.running and proc.pid
-    proc.write(b"hello pty\n")
+    proc.write(b"hello pty\r" if WINDOWS else b"hello pty\n")
     assert pump(lambda: rec.out.count(b"hello pty") >= 2)  # the terminal's echo, then cat's copy
     proc.GRACE_MS, proc.KILL_MS = 100, 100
     proc.terminate()  # cat just prints /exit back: SIGTERM ends it
     assert pump(lambda: rec.codes)
-    assert rec.codes == [-15]
+    assert rec.codes == [TERMINATED]
     assert not proc.running
 
 
-@linux_only
+@needs_pty
 def test_pty_is_a_real_terminal_with_the_given_size_env_and_folder() -> None:
     folder = tmp_dir()
     proc = PtyProcess()
     rec = Recorder(proc)
-    code = ("import os, sys; print('TTY', os.isatty(0), os.isatty(1)); print('SIZE', os.get_terminal_size(0));"
+    code = ("import os, sys; print('TTY', os.isatty(0), os.isatty(1)); print('SIZE', os.get_terminal_size(1));"
             "print('ENV', os.environ.get('TERM'), os.environ.get('COLORTERM'), os.environ.get('CLAUDECODE'));"
-            "print('CWD', os.getcwd()); input(); print('NOW', os.get_terminal_size(0))")
+            "print('CWD', os.getcwd()); input(); print('NOW', os.get_terminal_size(1))")
     env = pty_proc.terminal_env({**os.environ, "CLAUDECODE": "1"})
     proc.start(script(code), cwd=folder, env=env, cols=120, rows=40)
     assert pump(lambda: b"CWD" in rec.out)
@@ -99,7 +117,7 @@ def test_pty_is_a_real_terminal_with_the_given_size_env_and_folder() -> None:
     assert "NOW os.terminal_size(columns=132, lines=43)" in rec.out.decode()
 
 
-@linux_only
+@needs_pty
 def test_pty_reports_the_exit_code_and_last_output_then_closes_its_fd() -> None:
     before = open_fds()
     proc = PtyProcess()
@@ -110,11 +128,11 @@ def test_pty_reports_the_exit_code_and_last_output_then_closes_its_fd() -> None:
     assert b"bye" in rec.out
     assert proc._fd is None
     pump(lambda: False, 0.05)
-    assert open_fds() <= before
+    assert open_fds() <= before + SYSTEM_LEAK
     proc.write(b"ignored")  # after the exit: nothing happens
 
 
-@linux_only
+@needs_pty
 def test_terminate_types_exit_first() -> None:
     proc = PtyProcess()
     rec = Recorder(proc)
@@ -125,7 +143,7 @@ def test_terminate_types_exit_first() -> None:
     assert rec.codes == [0]
 
 
-@linux_only
+@needs_pty
 def test_terminate_escalates_to_sigkill() -> None:
     proc = PtyProcess()
     proc.GRACE_MS, proc.KILL_MS = 150, 150
@@ -136,11 +154,11 @@ def test_terminate_escalates_to_sigkill() -> None:
     started = time.monotonic()
     proc.terminate()
     assert pump(lambda: rec.codes, timeout=3.0)
-    assert rec.codes == [-9]
-    assert time.monotonic() - started >= 0.25
+    assert rec.codes == [KILLED]
+    assert time.monotonic() - started >= (0.15 if WINDOWS else 0.25)
 
 
-@linux_only
+@needs_pty
 def test_kill_now_ends_the_program_before_returning() -> None:
     proc = PtyProcess()
     rec = Recorder(proc)
@@ -148,17 +166,17 @@ def test_kill_now_ends_the_program_before_returning() -> None:
     assert pump(lambda: b"ready" in rec.out)
     proc.kill_now(grace_s=0.2)
     assert not proc.running
-    assert rec.codes == [-15]
+    assert rec.codes == [TERMINATED]
 
 
-@linux_only
+@needs_pty
 def test_a_program_that_cannot_start_raises_and_leaks_nothing() -> None:
     before = open_fds()
     proc = PtyProcess()
     with pytest.raises(OSError):
         proc.start(["/no/such/program-pixelref"])
     assert not proc.running
-    assert open_fds() == before
+    assert open_fds() <= before + SYSTEM_LEAK
 
 
 # ---- The terminal page's Python side ------------------------------------------------------------
@@ -184,7 +202,8 @@ def test_bridge_holds_output_until_ready_then_coalesces() -> None:
     assert base64.b64decode(sent[1]) == b"one two"
 
 
-def test_bridge_input_resize_copy_paste_and_links() -> None:
+def test_bridge_input_resize_copy_paste_and_links(monkeypatch) -> None:
+    monkeypatch.setattr(terminal_view, "TYPED_PASTE", False)
     opened: list[str] = []
     bridge = TerminalBridge(open_url=opened.append)
     typed: list[bytes] = []
@@ -208,6 +227,87 @@ def test_bridge_input_resize_copy_paste_and_links() -> None:
     bridge.openUrl("javascript:alert(1)")
     assert opened == ["https://example.com/a"]
     QGuiApplication.clipboard().clear()
+
+
+def test_pasting_files_types_their_paths_and_a_picture_sends_the_image_key(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(terminal_view, "TYPED_PASTE", False)
+    bridge = TerminalBridge()
+    typed: list[bytes] = []
+    pasted: list[str] = []
+    bridge.typed.connect(typed.append)
+    bridge.pasteText.connect(pasted.append)
+    clipboard = QGuiApplication.clipboard()
+    plain, spaced = tmp_path / "a.png", tmp_path / "my file.png"
+
+    def put(**parts) -> None:
+        mime = QMimeData()
+        if "urls" in parts:
+            mime.setUrls([QUrl.fromLocalFile(str(path)) for path in parts["urls"]])
+        if "image" in parts:
+            mime.setImageData(parts["image"])
+        if "text" in parts:
+            mime.setText(parts["text"])
+        clipboard.setMimeData(mime)
+
+    image = QImage(4, 4, QImage.Format_RGB32)
+    image.fill(0)
+    put(urls=[plain, spaced])
+    bridge.requestPaste()
+    assert pasted == [f'{plain} "{spaced}"'] and typed == []
+    put(image=image, text="cells")  # e.g. from a spreadsheet: the text wins
+    bridge.requestPaste()
+    assert pasted[1:] == ["cells"] and typed == []
+    put(image=image)
+    bridge.requestPaste()
+    assert len(pasted) == 2 and typed == [PASTE_IMAGE_KEY]
+    clipboard.clear()
+    bridge.requestPaste()
+    assert len(pasted) == 2 and len(typed) == 1
+
+
+def test_pasting_on_windows_never_presses_enter(monkeypatch) -> None:
+    monkeypatch.setattr(terminal_view, "TYPED_PASTE", True)
+    bridge = TerminalBridge()
+    typed: list[bytes] = []
+    pasted: list[str] = []
+    bridge.typed.connect(typed.append)
+    bridge.pasteText.connect(pasted.append)
+    QGuiApplication.clipboard().setText("one\r\n\ttwo\rthré\x1b\x03e")
+    bridge.requestPaste()
+    assert pasted == [] and typed == ["one\n    two\nthrée".encode()]
+    QGuiApplication.clipboard().clear()
+
+
+def test_clear_message_sends_small_bursts_only_to_a_running_session(monkeypatch) -> None:
+    from pixelref.builtins.agent_panel import ui as panel_ui
+
+    class Process:
+        running = True
+
+        def __init__(self) -> None:
+            self.written: list[bytes] = []
+
+        def write(self, data: bytes) -> None:
+            self.written.append(data)
+
+    monkeypatch.setattr(pty_proc, "available", lambda: True)
+    controller = AgentPanelController(MemorySettings())
+    panel = AgentPanel(controller, make_view=FakeView)
+    assert controller.clear_message() is False and not panel.clear_button.isEnabled()
+    process = controller.process = Process()
+    panel.refresh()
+    assert panel.clear_button.isEnabled()
+    panel.clear_button.click()
+    assert pump(lambda: len(process.written) == panel_ui.CLEAR_BURSTS)
+    assert set(b"".join(process.written)) == {0x15, 0x0B}, "never Esc, Ctrl+C or Enter"
+    assert max(map(len, process.written)) <= 20
+    # A session that ends (or is replaced) meanwhile gets no more keys.
+    process.written.clear()
+    controller.clear_message()
+    controller.process = None
+    pump(lambda: False, 0.2)
+    assert len(process.written) == 1
+    panel.disconnect_controller()
 
 
 def test_key_guard_keeps_shortcuts_off_the_terminal_except_passthrough() -> None:
@@ -310,7 +410,7 @@ def controller_with(code: str = ECHO_LINE, folder: Path | None = None, **options
     return controller, builder, asked, folder
 
 
-@linux_only
+@needs_pty
 def test_start_asks_for_the_folder_once_and_runs_the_command_there() -> None:
     controller, builder, asked, folder = controller_with()
     started: list[dict] = []
@@ -342,7 +442,7 @@ def test_start_asks_for_the_folder_once_and_runs_the_command_there() -> None:
     assert not controller.running
 
 
-@linux_only
+@needs_pty
 def test_resume_keeps_the_session_id_and_fork_makes_a_new_one() -> None:
     controller, builder, _asked, _folder = controller_with("import time; time.sleep(30)")
     assert controller.start(resume="abc-123")
@@ -355,7 +455,7 @@ def test_resume_keeps_the_session_id_and_fork_makes_a_new_one() -> None:
     controller.shutdown()
 
 
-@linux_only
+@needs_pty
 def test_stop_then_restart_starts_a_new_session_after_the_old_one_ends() -> None:
     controller, builder, _asked, _folder = controller_with()
     states: list[bool] = []
@@ -373,7 +473,7 @@ def test_stop_then_restart_starts_a_new_session_after_the_old_one_ends() -> None
     assert ENDED_TEXT.encode() in controller.history()
 
 
-@linux_only
+@needs_pty
 def test_missing_claude_shows_how_to_install_it() -> None:
     controller, _builder, _asked, _folder = controller_with(which=lambda name: None)
     controller.command_builder = lambda project, **kw: ["claude", "--settings", "{}"]
@@ -388,7 +488,7 @@ def test_missing_claude_shows_how_to_install_it() -> None:
     assert "some-other-tool" in controller.last_error
 
 
-@linux_only
+@needs_pty
 def test_cancelled_folder_dialog_starts_nothing() -> None:
     controller = AgentPanelController(MemorySettings(), command_builder=FakeBuilder("pass"),
                                       ask_folder=lambda start: None)
@@ -396,7 +496,7 @@ def test_cancelled_folder_dialog_starts_nothing() -> None:
     assert not controller.running and controller.project_dir == ""
 
 
-@linux_only
+@needs_pty
 def test_a_failing_command_builder_is_reported() -> None:
     def broken(project, **kwargs):
         raise RuntimeError("bridge not running")
@@ -456,7 +556,7 @@ def test_session_name() -> None:
 # ---- The panel ---------------------------------------------------------------------------------
 
 
-@linux_only
+@needs_pty
 def test_panel_strip_follows_the_session() -> None:
     controller, _builder, _asked, folder = controller_with()
     panel = AgentPanel(controller, make_view=FakeView)
@@ -492,7 +592,7 @@ def test_panel_says_when_the_terminal_is_not_available(monkeypatch) -> None:
     controller = AgentPanelController(MemorySettings(), command_builder=FakeBuilder("pass"),
                                       ask_folder=lambda start: str(tmp_dir()))
     panel = AgentPanel(controller, make_view=FakeView)
-    assert panel.terminal is None and "not available on this system yet" in panel.message.text()
+    assert panel.terminal is None and "not available on this system" in panel.message.text()
     assert not panel.start_button.isEnabled()
     assert not controller.start() and "not available" in controller.last_error
     panel.deleteLater()
@@ -997,7 +1097,8 @@ def test_the_assistant_says_hello_until_the_first_output_and_hops_while_running(
 def test_the_buttons_drop_their_labels_together_when_the_panel_is_narrow(monkeypatch) -> None:
     monkeypatch.setattr(pty_proc, "available", lambda: True)
     panel = AgentPanel(AgentPanelController(MemorySettings()), make_view=FakeView, show_history=lambda: None)
-    pills = (panel.start_button, panel.new_button, panel.rebuild_button, panel.history_button, panel.follow_button)
+    pills = (panel.start_button, panel.new_button, panel.rebuild_button, panel.history_button, panel.follow_button,
+             panel.clear_button)
     panel.resize(900, 500)
     panel.show()
     APP.processEvents()

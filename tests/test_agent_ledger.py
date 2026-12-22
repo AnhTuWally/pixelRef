@@ -8,7 +8,7 @@ import json
 import os
 from datetime import datetime, timezone
 
-from harness import APP, TMP  # noqa: F401  (configures Qt for tests first)
+from harness import APP, TMP, agent_begin  # noqa: F401  (configures Qt for tests first)
 
 os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-ledger-test.sock")
 
@@ -96,7 +96,7 @@ def headless(folder, transcript=None):  # noqa: ANN001, ANN201
     args = {"session_id": "s1", "project_dir": str(folder), "name": "Chat"}
     if transcript is not None:
         args["transcript_path"] = str(transcript.path)
-    begun = bridge.handle("session.begin", args)
+    begun = agent_begin(bridge, args)
     return session, bridge, begun["section"]["name"]
 
 
@@ -310,7 +310,7 @@ def test_transcript_activity_on_the_board():
         reads_before = attr(session, "Read notes.md", "agent_reads")
         bridge.ledgers.clear()
         bridge.sessions["s1"].pop("seen_calls", None)
-        bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder), "source": "resume",
+        agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder), "source": "resume",
                                         "transcript_path": str(transcript.path)})
         assert len(cards(session, bridge, section, "read")) == count
         assert attr(session, "Read notes.md", "agent_reads") == reads_before
@@ -350,7 +350,7 @@ def test_card_actions_expand_reread_related_and_clear():
         note = session.run("create_note", "keep this", [-900.0, -900.0])
         session.run("move_nodes", [note], bridge.context.zones(section)["added"], None, "into")
         bridge.handle("hook.session_end", {"session_id": "s1", "reason": "clear"})
-        begun = bridge.handle("session.begin", {"session_id": "s2", "project_dir": str(folder), "source": "clear"})
+        begun = agent_begin(bridge, {"session_id": "s2", "project_dir": str(folder), "source": "clear"})
         assert begun["board"]["path"] != old_board and begun["carried"] == 1
         assert [e["summary"] for e in begun["added"]] == ["keep this"]
     finally:
@@ -475,7 +475,7 @@ def test_antigravity_transcript_populates_usage_cache_and_read_log(monkeypatch):
         statuses: list[dict] = []
         session.events.subscribe(lambda ev: statuses.append(ev.payload) if ev.event_type == "agent.status" else None)
 
-        bridge.handle("session.begin", {"session_id": sid, "project_dir": str(folder)})
+        agent_begin(bridge, {"session_id": sid, "project_dir": str(folder)})
         assert statuses, "discovering Antigravity transcript emits initial status"
         latest = statuses[-1]
         assert latest["model"] == "gemini-4-neon-medium"
@@ -596,7 +596,7 @@ def test_antigravity_compact_transcript_parses_stringified_steps_plan_and_board_
     try:
         session.run("load_plugin", "agent_bridge")
         bridge = session.services.get("agent_bridge")
-        bridge.handle("session.begin", {"session_id": sid, "project_dir": str(folder)})
+        agent_begin(bridge, {"session_id": sid, "project_dir": str(folder)})
 
         todo_cards = [n for n in session.scene.iter_nodes() if n.attrs.get("agent_read_key") == "todos"]
         plan_cards = [n for n in session.scene.iter_nodes() if n.attrs.get("agent_read_key") == "plan"]

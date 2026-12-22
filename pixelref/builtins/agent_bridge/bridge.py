@@ -7,6 +7,8 @@ edit while it runs, so ownership tracking ignores it; the user's selection is pu
 **Ownership.** An item the agent makes has ``agent_item`` on (it shows a small badge). When the user
 moves, resizes or edits it, ``agent_item`` goes off in the same undo step: the item is now theirs,
 and the agent's ``board.update`` / ``board.remove`` refuse it unless the user has it selected.
+On the user's own board the agent may change anything that isn't locked (they asked for that when they
+chat about it); undo takes back each change.
 Changes are read with :class:`pixelref.core.ops.Tracker` between the start of each top-level command
 and its tidy hook, so drags, nudges and edits are all seen, and undo / redo are not edits.
 """
@@ -26,8 +28,9 @@ from pixelref.core import ops as scene_ops
 
 from . import hooks
 from .activity import ActivityOps
-from .board import (STYLE_UPDATE_KEYS, BoardError, BoardOps, as_list, brief_text, normalize_project, plain_title,
-                    section_title)
+from .background import BackgroundBoard
+from .board import (PLUGIN_DATA_KEY, STYLE_UPDATE_KEYS, BoardError, BoardOps, as_list, board_name, brief_text,
+                    normalize_project, plain_title, section_title)
 from .context import RECAP_LIMIT, STATES, ContextOps
 from .layout import LayoutOps
 from .ledger import CATEGORY_LABELS, Ledger, infer_context_window
@@ -45,6 +48,11 @@ MAX_SEEDS = 20           # seeds waiting for their session to begin
 MAX_REQUESTS = 200       # request ids remembered (so a retried edit isn't made twice)
 MAX_BATCH = 100          # operations in one board.batch
 REF = re.compile(r"^\$(\d+)(?:\.(\d+))?$")  # "$2" / "$2.1": a node an earlier batch operation made
+# Ops that take board "agent": the conversation's agent board, on screen or not (else: the open board).
+AGENT_BOARD_OPS = ("board.add", "board.link", "board.group", "board.update", "board.remove", "board.list",
+                   "board.move", "board.arrange", "board.backdrop", "board.ungroup", "board.batch", "board.present",
+                   "board.run", "board.focus", "board.snapshot", "context.propose")
+LIST_LIMIT = 200         # items board.list gives at once on the user's own board
 # Read-only ops: never remembered by request id, safe to send again.
 READ_OPS = ("ping", "board.status", "board.list", "board.snapshot", "context.selection", "context.list",
             "context.get")
@@ -85,6 +93,8 @@ class Bridge:
         self.sessions: dict[str, dict[str, Any]] = {}  # session id -> record
         self.current: str | None = None                # the last session that began
         self.status: dict[str, dict[str, Any]] = {}    # session id -> latest status line data
+        self.background = BackgroundBoard(self)        # the agent board while it isn't on screen
+        self.offscreen = False                         # this bridge is that background one
         self.busy = 0
         self._selection: list[str] | None = None        # the user's selection while an op runs
         self.tracker: scene_ops.Tracker | None = None
@@ -129,10 +139,13 @@ class Bridge:
     # ---- Dispatch ------------------------------------------------------------------------------
 
     def handle(self, op: str, args: dict[str, Any]) -> Any:
-        fn = self.ops.get(op)
-        if fn is None:
+        if op not in self.ops:
             raise BoardError(f"Unknown op '{op}'")
         args = dict(args) if isinstance(args, dict) else {}
+
+        def fn(args: dict[str, Any]) -> Any:
+            return self.dispatch(op, args)
+
         request_id = str(args.pop("request_id", "") or "")
         if not request_id or op in READ_OPS:
             return fn(args)
@@ -147,6 +160,20 @@ class Bridge:
             raise
         self.remember(request_id, {"ok": True, "op": op, "result": result})
         return result
+
+    def dispatch(self, op: str, args: dict[str, Any]) -> Any:
+        """Run an op on the board it is for: the open one, or the agent board (``board: "agent"``)."""
+        target = str(args.pop("board", "") or "open") if op in AGENT_BOARD_OPS else "open"
+        if target not in ("open", "agent"):
+            raise BoardError(f"board is open or agent, got {target!r}")
+        if target == "agent":
+            record = self.record_for(args)
+            if not self.locate(record):
+                if op in ("board.focus", "board.snapshot"):
+                    raise BoardError("The agent board isn't on screen, so it can't be shown or seen: read it with "
+                                     "board_list, or ask the user to open it (the Agent board button)")
+                return self.background.handle(record, op, args, read_only=op in READ_OPS)
+        return self.ops[op](args)
 
     def remember(self, request_id: str, outcome: dict[str, Any]) -> None:
         self.requests[request_id] = {**outcome, "time": time.time()}
@@ -189,7 +216,9 @@ class Bridge:
                 if not record_undo:
                     self.session.mark_unsaved()
                 self.session.notify_changed("agent")
-                if succeeded and record_undo:
+                if succeeded and self.offscreen:
+                    scene.set_plugin_data(PLUGIN_DATA_KEY, {**self.board.meta(), "unsettled": True})
+                if succeeded and (record_undo or self.offscreen):
                     self.board.auto_save_if_session_board()
             if self.tracker is not None:
                 self.tracker.sync()
@@ -264,12 +293,87 @@ class Bridge:
             return self.sessions[session_id or "default"]
         raise BoardError("No agent conversation is running: start Claude from pixelRef's Agent panel")
 
+    def locate(self, record: dict[str, Any]) -> bool:
+        """Is the conversation's agent board the open one? Points the record at it, and at its section
+        on the open board (None on the user's own board)."""
+        record["board"] = self.board.board_of(record["project_dir"], record["session_id"])
+        record["section"] = self.board.find_section(record["session_id"])
+        return self.board.is_open(record["board"])
+
     def ensure_board(self, record: dict[str, Any]) -> None:
-        board = self.board.board_of(record["project_dir"], record["session_id"])
-        if not self.board.is_open(board):
-            raise BoardError(f"pixelRef is showing another board, not '{record['board_name']}'; nothing was "
-                             "changed. Call board_open to switch back (the user is asked to save first if needed).")
-        record["section"] = self.board.find_section(record["session_id"]) or record.get("section")
+        if self.locate(record) and record["section"] is None:  # the user deleted it
+            self.ensure_section(record)
+
+    def ensure_section(self, record: dict[str, Any], carried_nodes: list[dict[str, Any]] | None = None) -> str:
+        """The conversation's section on its agent board (the open board here), made when missing with
+        the items it starts with."""
+        section = self.board.find_section(record["session_id"])
+        if section is None:
+            with self.agent_edit("new conversation"):
+                section = self.board.make_section(record["session_id"], section_title(str(record.get("name") or "")))
+                if carried_nodes:
+                    self.context.restore_carried(carried_nodes, section, record["project_dir"])
+        elif len(self.context.zones(section)) < len(STATES):
+            with self.agent_edit("context zones"):
+                self.context.ensure_zones(section)
+        record["section"] = section
+        return section
+
+    def show_agent_board(self, record: dict[str, Any]) -> dict[str, Any]:
+        """Make the conversation's agent board the open board and bring it up to date."""
+        if record.get("carried_nodes"):
+            self.background.open(record, create=True)
+        opened = self.board.open_board(record["project_dir"], session_id=record["session_id"],
+                                       name=str(record.get("name") or ""))
+        record["board"], record["board_name"] = opened["board"], opened["name"]
+        section = self.ensure_section(record)
+        if self.board.meta().get("unsettled"):
+            with self.agent_edit("lay out", record_undo=False):
+                self.layout.settle(section)
+            meta = self.board.meta()
+            meta.pop("unsettled", None)
+            self.session.scene.set_plugin_data(PLUGIN_DATA_KEY, meta)
+            self.session.mark_unsaved()
+        self.set_active(section if self.current == record["session_id"] and not record.get("ended") else None)
+        self.board.auto_save_if_session_board()
+        if record.get("transcript"):
+            self.sync_ledger(record["session_id"])  # what waited while it wasn't on screen
+        return opened
+
+    def open_board_info(self, record: dict[str, Any]) -> dict[str, Any]:
+        """The open board, as the agent is told about it."""
+        path = self.session.scene_path
+        info: dict[str, Any] = {"name": Path(path).stem if path else "Untitled", "agent_board": self.locate(record),
+                                "items": len(self.session.scene.nodes)}
+        if path:
+            info["path"] = Path(path).as_posix()
+        return info
+
+    def told_board(self, record: dict[str, Any]) -> str:
+        """A line about the open board when it isn't the one the agent was last told about."""
+        info = self.open_board_info(record)
+        key = info.get("path") or "Untitled"
+        if record.get("told_board") == key:
+            return ""
+        record["told_board"] = key
+        if info["agent_board"]:
+            return "The user now has this conversation's agent board open; the board tools work on it."
+        where = f" ({info['path']})" if info.get("path") else ""
+        return (f"The board now open in pixelRef is \"{info['name']}\"{where}, with {info['items']} items: the user's "
+                "own board. The board tools work on it (board_list reads it); board \"agent\" is your agent board.")
+
+    def added_of(self, session_id: str) -> list[dict[str, Any]]:
+        """The "You added", "Decisions" and "Ideas" items on a conversation's agent board, to carry over."""
+        section = self.board.find_section(session_id)
+        if section:
+            return self.context.snapshot_added(section)
+        record = self.sessions.get(session_id)
+        try:
+            background = self.background.open(record) if record is not None else None
+        except BoardError:
+            return []
+        section = background.board.find_section(session_id) if background is not None else None
+        return background.context.snapshot_added(section) if background is not None and section else []
 
     def op_ping(self, _args: dict[str, Any]) -> dict[str, Any]:
         from pixelref import __version__
@@ -291,49 +395,52 @@ class Bridge:
             if earlier and earlier != session_id and \
                     (self.sessions.get(earlier) or {}).get("project_dir") == project_dir:
                 seed = {"from_session": earlier}
-        # Capture "You added" items before switching away from the previous session's board.
         carried_nodes: list[dict[str, Any]] = list(seed.get("carried_nodes") or [])
         if not carried_nodes and seed.get("from_session"):
-            old_section = self.board.find_section(str(seed["from_session"]))
-            if old_section:
-                carried_nodes = self.context.snapshot_added(old_section)
+            carried_nodes = self.added_of(str(seed["from_session"]))
         if self.current and self.current != session_id:
             self.set_active(None)
-        opened = self.board.open_board(project_dir, session_id=session_id, name=name)
-        record = {**previous, "session_id": session_id, "name": name, "project_dir": opened["project_dir"],
-                  "board_name": opened["name"], "board": opened["board"], "source": source,
+        fresh = not previous and self.board.board_of(project_dir, session_id) is None
+        record = {**previous, "session_id": session_id, "name": name, "project_dir": project_dir,
+                  "board_name": board_name(project_dir, name), "source": source,
                   "started": previous.get("started") or time.time()}
+        record.pop("ended", None)
+        for key in ("known", "mtimes", "used", "suggestions"):  # shared with the agent board in the background
+            record.setdefault(key, {})
         if transcript_ok(args.get("transcript_path")):
             record["transcript"] = str(args["transcript_path"])
         elif not record.get("transcript"):
             discovered = discover_transcript(session_id)
             if discovered:
                 record["transcript"] = discovered
-        section = self.board.find_section(session_id)
-        fresh = section is None
-        carried: list[str] = []
-        if section is None:
-            with self.agent_edit("new conversation"):
-                section = self.board.make_section(session_id, section_title(name))
-                if carried_nodes:
-                    carried = self.context.restore_carried(carried_nodes, section, opened["project_dir"])
-                elif seed.get("from_session"):
-                    old = self.board.find_section(str(seed["from_session"]))
-                    if old and old != section:
-                        carried = self.context.carry(old, section)
-        elif len(self.context.zones(section)) < len(STATES):
-            with self.agent_edit("context zones"):
-                self.context.ensure_zones(section)
-        record["section"] = section
         self.sessions[session_id] = record
         self.current = session_id
-        self.set_active(section)
-        added = self.context.start_entries(record) if fresh else []
+        if fresh and carried_nodes:
+            record["carried_nodes"] = carried_nodes
+        # The user's board stays on screen. Only someone already looking at an agent board is taken
+        # along to this conversation's.
+        added: list[dict[str, Any]] = []
+        if self.board.viewing_agent_board() or self.locate(record):
+            self.show_agent_board(record)
+            if fresh:
+                added = self.context.start_entries(record)
+        else:
+            if fresh:
+                added = self.context.start_entries(record)  # what the user marked on their own board
+            if fresh and carried_nodes:
+                background = self.background.open(record, create=True)
+                assert background is not None
+                added += background.context.start_entries(background.sessions[session_id])
+        self.told_board(record)
         self.session.events.emit(SESSION_EVENT, {"event": "begin", "session": dict(record)})
-        node = self.session.scene.get_node(section)
-        result = {"board": opened["board"], "board_name": opened["name"], "note": opened["note"],
-                  "section": {"id": node.id, "name": section, "title": plain_title(str(node.attrs.get("title", "")))},
-                  "session_id": session_id, "carried": len(carried), "added": added}
+        section = record.get("section")
+        result: dict[str, Any] = {
+            "board": record["board"], "board_name": record["board_name"], "note": "", "section": None,
+            "open_board": self.open_board_info(record), "session_id": session_id,
+            "carried": len(carried_nodes) if fresh else 0, "added": added}
+        if section:
+            node = self.session.scene.get_node(section)
+            result["section"] = {"id": node.id, "name": section, "title": plain_title(str(node.attrs.get("title", "")))}
         if seed.get("recap"):
             result["recap"] = str(seed["recap"])[:RECAP_LIMIT]
         if record.get("transcript"):
@@ -347,11 +454,7 @@ class Bridge:
         if not session_id:
             raise BoardError("Give session_id")
         from_session = str(args.get("from_session") or "")
-        carried_nodes: list[dict[str, Any]] = []
-        if from_session:
-            old_section = self.board.find_section(from_session)
-            if old_section:
-                carried_nodes = self.context.snapshot_added(old_section)
+        carried_nodes = self.added_of(from_session) if from_session else []
         self.seeds[session_id] = {"from_session": from_session,
                                   "carried_nodes": carried_nodes,
                                   "recap": str(args.get("recap") or "")[:RECAP_LIMIT]}
@@ -370,12 +473,14 @@ class Bridge:
         record["recap"] = text
         node_name = ""
         note = "pixelRef starts the next conversation with this recap."
-        try:
-            self.ensure_board(record)
-            with self.agent_edit("recap"):
-                created = self.board.add(record, [{"kind": "markdown", "markdown": text, "title": "Recap",
-                                                   "summary": "Recap for the next conversation"}])
-            node_name = created[0]["name"] if created else ""
+        items = [{"kind": "markdown", "markdown": text, "title": "Recap", "summary": "Recap for the next conversation"}]
+        try:  # on the agent board, when the conversation has one (Sessions keeps the recap either way)
+            if self.locate(record):
+                self.ensure_board(record)
+                with self.agent_edit("recap"):
+                    node_name = self.board.add(record, items)[0]["name"]
+            elif record["board"] is not None:
+                node_name = self.background.handle(record, "board.add", {"items": items}, False)["created"][0]["name"]
         except BoardError as exc:
             note = f"The recap wasn't put on the board ({exc}); {note}"
         self.session.events.emit(RECAP_EVENT, {"session_id": record["session_id"], "text": text, "node": node_name})
@@ -421,6 +526,9 @@ class Bridge:
     # ---- Board ops -----------------------------------------------------------------------------
 
     def op_board_open(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Show the conversation's agent board, or (``show: "mine"``) the user's own board again."""
+        if str(args.get("show") or "agent") == "mine":
+            return {"left": self.board.leave_board()}
         session_id = str(args.get("session") or args.get("session_id") or self.current or "")
         record = self.sessions.get(session_id)
         project = args.get("project_dir") or (record["project_dir"] if record else None)
@@ -428,18 +536,13 @@ class Bridge:
             record = self.record_for(args, begin=False)
             project = record["project_dir"]
             session_id = record["session_id"]
-        opened = self.board.open_board(str(project), session_id=session_id,
-                                       name=str((record or {}).get("name") or ""))
-        result = {"board": opened["board"], "board_name": opened["name"], "note": opened["note"]}
-        if record is not None and record["project_dir"] == opened["project_dir"]:
-            record["board"] = opened["board"]
-            section = self.board.find_section(session_id)
-            if section is None:
-                with self.agent_edit("new conversation"):
-                    section = self.board.make_section(session_id, section_title(record.get("name", "")))
-            record["section"] = section
-            result["section"] = section
-        return result
+        if record is None:  # an earlier conversation's
+            record = {"session_id": session_id or "default", "project_dir": normalize_project(str(project)),
+                      "ended": time.time()}
+        opened = self.show_agent_board(record)
+        record["told_board"] = self.open_board_info(record).get("path")
+        return {"board": opened["board"], "board_name": opened["name"], "note": opened["note"],
+                "section": record["section"]}
 
     def op_board_add(self, args: dict[str, Any]) -> dict[str, Any]:
         record = self.record_for(args)
@@ -487,11 +590,15 @@ class Bridge:
         record = self.record_for(args)
         self.ensure_board(record)
         section = self.board.resolve(args["section"]) if args.get("section") else record.get("section")
-        if not section or not self.session.scene.has(section):
-            raise BoardError("This conversation has no section on the board: start it from the Agent panel")
-        listing = self.layout.listing(section, args.get("nodes"), zones=bool(args.get("zones")))
+        try:
+            offset = max(0, int(args.get("offset") or 0))
+        except (TypeError, ValueError) as exc:
+            raise BoardError("offset is a whole number") from exc
+        listing = self.layout.listing(section, args.get("nodes"), zones=bool(args.get("zones")), offset=offset,
+                                      limit=None if section else LIST_LIMIT)
         if args.get("compact"):
             return {
+                **({"more": listing["more"]} if listing.get("more") else {}),
                 "section": listing["section"]["name"],
                 "content": listing["section"]["content"],
                 "items": [f"{i['name']} ({i['type']})" + (f" — {i['summary']}" if i.get("summary") else "")
@@ -586,8 +693,6 @@ class Bridge:
         if len(topics) > 12:
             raise BoardError("At most 12 topics per board_present call")
         section = self.board.resolve(args["section"]) if args.get("section") else record.get("section")
-        if not section or not self.session.scene.has(section):
-            raise BoardError("This conversation has no section on the board")
 
         # Find free start position below existing non-zone content (or top of content area).
         listing = self.layout.listing(section)
@@ -717,11 +822,14 @@ class Bridge:
                     parent = op.get("parent")
                     parent_name = scene.name_of_id(parent) if parent else None
                     if parent is None or parent in allowed or (
-                            parent_name and self.context.is_structural(parent_name)):
+                            parent_name and (self.context.is_structural(parent_name) or self.board.free(parent_name))):
                         continue
                     raise BoardError(f"'{command}' would reorder the user's items; nothing was changed")
                 if op.get("id") not in allowed:
-                    name = scene.name_of_id(op.get("id", "")) or op.get("name") or op.get("id")
+                    name = scene.name_of_id(op.get("id", ""))
+                    if name and self.board.free(name):
+                        continue
+                    name = name or op.get("name") or op.get("id")
                     raise BoardError(f"'{command}' would change '{name}', which belongs to the user; nothing "
                                      "was changed")
             touched = []
@@ -743,8 +851,9 @@ class Bridge:
         session_id = str(args.get("session") or args.get("session_id") or self.current or "")
         record = self.sessions.get(session_id)
         if record is not None:
-            board_open = self.board.is_open(self.board.board_of(record["project_dir"], session_id))
-            status["board"] = record.get("board_name")
+            board_open = self.locate(record)
+            status["open_board"] = self.open_board_info(record)
+            status["agent_board"] = record.get("board_name") if record["board"] else "not made yet"
             status["board_open"] = board_open
             if board_open:
                 section = self.board.find_section(session_id)
@@ -783,10 +892,10 @@ class Bridge:
             picked = self.board.selection("brief")
             if picked.get("count"):
                 selection = brief_text(picked)
-        if record is None or not self.board.is_open(record.get("board")):
+        if record is None:
             text = self.context.compose([], selection)
             return {"text": text, "added": 0, "aside": 0, "changed": 0}
-        record["section"] = self.board.find_section(record["session_id"]) or record.get("section")
+        on_agent_board = self.locate(record)
         self.sync_ledger(record["session_id"], args.get("transcript_path"))
         self.context.note_prompt(record)
         if args.get("selection"):  # what the user points at is in use
@@ -796,20 +905,63 @@ class Bridge:
             with self.agent_edit("expire suggestions"):
                 self.context.expire(record, expired)
         result = self.context.delta(record, selection)
+        texts = [self.told_board(record)]
+        if on_agent_board:
+            record["agent_board_told"] = None  # changes made on screen are told; look again once it is left
+        else:
+            other = self.agent_board_delta(record)
+            for key, value in other.items():
+                if isinstance(value, int):
+                    result[key] = result.get(key, 0) + value
+            texts.append(str(other.get("text") or ""))
+        result["text"] = "\n".join(t for t in (*texts, result["text"]) if t)
         self.refresh_marks(record)
         return result
+
+    def agent_board_delta(self, record: dict[str, Any]) -> dict[str, Any]:
+        """What the user changed in the context areas of the agent board before leaving it (read only
+        when its file changed since the last time)."""
+        board = record.get("board")
+        path = str((board or {}).get("path") or (board or {}).get("file") or "")
+        try:
+            stamp = Path(path).stat().st_mtime_ns if path else None
+            if stamp is None or record.get("agent_board_told") == stamp:
+                return {}
+            background = self.background.open(record)
+            if background is None or not background.board.find_section(record["session_id"]):
+                return {}
+            result = background.context.delta(background.sessions[record["session_id"]])
+            record["agent_board_told"] = Path(path).stat().st_mtime_ns
+            return result
+        except (OSError, BoardError):
+            logger.warning("the agent board's changes couldn't be read", exc_info=True)
+            return {}
 
     def op_context_list(self, args: dict[str, Any]) -> dict[str, Any]:
         record = self.record_for(args, begin=False)
         self.ensure_board(record)
-        return self.context.listing(record)
+        listing = self.context.listing(record)
+        background = None if self.board.is_open(record["board"]) else self.background.open(record)
+        if background is not None:  # the agent board's areas too, when it isn't the open board
+            other = background.context.listing(background.sessions[record["session_id"]])
+            listing["items"] += [{**item, "board": "agent"} for item in other["items"]]
+            listing["counts"] = {k: v + other["counts"].get(k, 0) for k, v in listing["counts"].items()}
+        return listing
 
     def op_context_get(self, args: dict[str, Any]) -> dict[str, Any]:
         record = self.record_for(args, begin=False)
         self.ensure_board(record)
         if not args.get("node"):
             raise BoardError("Give the node (its name or id, from context_list)")
-        result = self.context.content(record, args["node"])
+        try:
+            result = self.context.content(record, args["node"])
+        except BoardError:
+            background = None if self.board.is_open(record["board"]) else self.background.open(record)
+            if background is None:
+                raise
+            result = background.context.content(background.sessions[record["session_id"]], args["node"])
+            record["used"][result["id"]] = int(record.get("prompts") or 0)
+            return {**result, "board": "agent"}
         self.context.mark_used(record, [result["name"]])
         self.refresh_marks(record)
         return result

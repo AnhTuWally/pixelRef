@@ -31,6 +31,11 @@ try:
 except TypeError:
     _TMP = tempfile.TemporaryDirectory(prefix="pixelref_tests_")
 TMP = Path(_TMP.name)
+# Never the real Agent Board address, which a pixelRef the developer has open may be listening on (and
+# which tests run from its Agent panel inherit). Set here so that no test file can forget it.
+os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent.sock")
+for _var in ("PIXELREF_AGENT_PROJECT", "PIXELREF_AGENT_SESSION"):
+    os.environ.pop(_var, None)
 # Qt's test-mode folders (recovery snapshots, app data) live under $HOME/.qttest on Linux and macOS:
 # give each test process its own home, so test runs side by side (run_tests.py -j) never see each
 # other's files and none are left in the user's real home. Fonts and other caches keep their real
@@ -442,3 +447,13 @@ def wait_for_images() -> bool:
 
 def make(**options: Any) -> Harness:
     return Harness(**options)
+
+
+def agent_begin(bridge: Any, args: dict[str, Any]) -> dict[str, Any]:
+    """Begin an agent conversation and show its agent board (beginning alone leaves the open board)."""
+    begun = bridge.handle("session.begin", args)
+    bridge.handle("board.open", {"session": args["session_id"]})
+    record = bridge.sessions[args["session_id"]]
+    node = bridge.session.scene.get_node(record["section"])
+    title = str(node.attrs.get("title", "")).removeprefix("● ")
+    return {**begun, "board": record["board"], "section": {"id": node.id, "name": node.name, "title": title}}

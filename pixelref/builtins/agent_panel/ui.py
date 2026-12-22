@@ -13,9 +13,10 @@ import logging
 import os
 import re
 import shutil
+import sys
 import time
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from PySide6.QtCore import QEvent, QObject, QProcess, QRectF, QSize, Qt, QTimer,
 from PySide6.QtGui import QColor, QPainter, QPainterPath
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMenu,
                                QMessageBox, QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError
 from pixelref.ui.icons import icon
@@ -42,12 +44,22 @@ PANEL_ID = "agent"
 TOGGLE_ACTION = "agent.toggle"
 TOGGLE_KEY = "Ctrl+Shift+A"
 ASK_KEY = "Ctrl+Alt+K"
+CLEAR_KEY = "Ctrl+Shift+Backspace"
+CLEAR_ACTION = "agent.clear_message"
+# Clearing the agent's message box: Ctrl+U and Ctrl+K delete the line before and after the cursor, then
+# the line break. Unlike Esc or Ctrl+C they never interrupt the agent, and do nothing in an empty box.
+# Sent in small bursts: Claude Code takes many keys at once for a paste and ignores them.
+CLEAR_BURST = b"\x15" * 10 + b"\x0b" * 10
+CLEAR_BURSTS = 10
+CLEAR_INTERVAL_MS = 40
 PROJECT_KEY = "project_dir"
 BACKEND_KEY = "agent_backend"
 CUSTOM_COMMAND_KEY = "custom_command"
 FOLLOW_KEY = "follow_agent"
 HISTORY_LIMIT = 2 * 1024 * 1024  # bytes of terminal output a newly created panel replays
 STATUS_EVENT = "agent.status"  # the bridge's: the status line reported the context window's use
+CLASSIC_SCREEN_ENV = "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"
+WINDOWS_11_BUILD = 22000
 COUNTS_DELAY_MS = 250  # the context counts are recounted this long after the board changes
 RECAP_EVENT = "agent.recap"  # the bridge's: the agent wrote a recap (a Rebuild waits for it)
 SESSION_EVENT = "agent.session"  # the bridge's: a conversation began or ended
@@ -343,6 +355,7 @@ class AgentPanelController(QObject):
                         ensure_antigravity_plugin()
                 except Exception:  # noqa: BLE001
                     pass
+                extra_env.update(scrolling_env(backend.id))
                 env = pty_proc.terminal_env(unset=backend.env_unset or ("CLAUDECODE",), extra=extra_env)
                 process.start(argv, cwd=folder, env=env, cols=self.size[0], rows=self.size[1],
                               exit_text=backend.exit_text)
@@ -426,6 +439,22 @@ class AgentPanelController(QObject):
             return False
         self.write(cleaned.encode("utf-8"))
         QTimer.singleShot(200, lambda: self.write(b"\r") if self.running else None)
+        return True
+
+    def clear_message(self) -> bool:
+        """Empty the agent's message box without sending it or interrupting the agent."""
+        if not self.running:
+            return False
+        process = self.process
+
+        def burst(left: int) -> None:
+            if self.process is not process or not self.running:
+                return
+            self.write(CLEAR_BURST)
+            if left > 1:
+                QTimer.singleShot(CLEAR_INTERVAL_MS, self, lambda: burst(left - 1))
+
+        burst(CLEAR_BURSTS)
         return True
 
     def write(self, data: bytes) -> None:
@@ -981,6 +1010,19 @@ def usage_detail_tooltip(usage: dict[str, Any] | None) -> str:
     return "\n".join(lines)
 
 
+def scrolling_env(backend_id: str, env: Mapping[str, str] | None = None,
+                  windows_build: int | None = None) -> dict[str, str]:
+    """What makes the mouse wheel scroll the conversation. Claude Code's full-screen mode scrolls by
+    itself when the terminal sends it the wheel, but Windows 10's console host passes no mouse input
+    on. There it is asked for its classic mode, whose output the terminal keeps and scrolls. The
+    user's own setting of the variable is left alone."""
+    if windows_build is None:
+        windows_build = sys.getwindowsversion().build if sys.platform == "win32" else 0
+    if backend_id != "claude" or not 0 < windows_build < WINDOWS_11_BUILD:
+        return {}
+    return {} if CLASSIC_SCREEN_ENV in (os.environ if env is None else env) else {CLASSIC_SCREEN_ENV: "1"}
+
+
 _DEFAULT_NAME_RE = re.compile(r"(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}|^Session\s+\d{1,2}\s+[A-Z][a-z]{2})")
 
 
@@ -998,6 +1040,7 @@ class PillButton(QToolButton):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._labelled: dict[str, int] = {}  # text -> width measured with the label showing
+        self.keep_label = False  # the last to lose its label in a narrow panel
 
     def compact(self) -> bool:
         return self.toolButtonStyle() == Qt.ToolButtonIconOnly
@@ -1020,7 +1063,7 @@ class PillButton(QToolButton):
 
 class ButtonRow(QWidget):
     """A row of buttons that turns its :class:`PillButton` s into icon-only pills, all together,
-    when the labels don't all fit."""
+    when the labels don't all fit. One with ``keep_label`` on keeps its label while that alone fits."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1060,13 +1103,19 @@ class ButtonRow(QWidget):
         self.fit(event.size().width())
 
     def fit(self, width: int | None = None) -> None:
-        full, _compact, _height = self._needed()
-        style = Qt.ToolButtonIconOnly if (self.width() if width is None else width) < full else \
-            Qt.ToolButtonTextBesideIcon
-        for i in range(self.row.count()):
-            widget = self.row.itemAt(i).widget()
-            if isinstance(widget, PillButton) and not widget.icon().isNull() and widget.toolButtonStyle() != style:
-                widget.setToolButtonStyle(style)
+        full, compact, _height = self._needed()
+        room = self.width() if width is None else width
+        pills = [w for w in (self.row.itemAt(i).widget() for i in range(self.row.count()))
+                 if isinstance(w, PillButton) and not w.icon().isNull()]
+        for pill in pills:
+            if pill.keep_label and not pill.isHidden():
+                labelled, alone = pill.widths()
+                compact += labelled - alone
+        for pill in pills:
+            style = Qt.ToolButtonTextBesideIcon if room >= full or (pill.keep_label and room >= compact) else \
+                Qt.ToolButtonIconOnly
+            if pill.toolButtonStyle() != style:
+                pill.setToolButtonStyle(style)
 
 
 def _button(text: str, tip: str, parent: QWidget, icon_name: str = "") -> QToolButton:
@@ -1230,6 +1279,17 @@ class AgentPanel(QWidget):
         self.follow_button.setCheckable(True)
         self.follow_button.setChecked(controller.follow_agent)
         self.follow_button.toggled.connect(controller.set_follow_agent)
+        self.board_button = _button("Agent board", "", strip, "note")
+        self.board_button.setObjectName("agentBoardButton")
+        self.board_button.keep_label = True  # it says which board you are on
+        self.board_button.clicked.connect(self.toggle_board)
+        self.board_button.setVisible(callable(self._board_actions.get("toggle_board")))
+        self.show_board_state(False, False)
+        self.clear_button = _button("", "Clear the message you are typing or pasted, without sending it "
+                                    f"({CLEAR_KEY}).\nIn Claude Code, Ctrl+Y right after a paste is cleared "
+                                    "brings it back.", strip, "eraser")
+        self.clear_button.setAccessibleName("Clear message")
+        self.clear_button.clicked.connect(self.clear_message)
         self.stale_label = QLabel(strip)
         self.stale_label.setObjectName("agentStaleCount")
         self.stale_label.setStyleSheet("color: #8a8f99;")
@@ -1241,7 +1301,9 @@ class AgentPanel(QWidget):
         buttons.addWidget(self.new_button)
         buttons.addWidget(self.rebuild_button)
         buttons.addWidget(self.history_button)
+        buttons.addWidget(self.board_button)
         buttons.addWidget(self.follow_button)
+        buttons.addWidget(self.clear_button)
         buttons.addStretch(1)
         buttons.addWidget(self.stale_label)
         buttons.addWidget(self.stale_button)
@@ -1400,6 +1462,7 @@ class AgentPanel(QWidget):
                                      if running else f"Start {controller.backend.name} in the project folder")
         idle = controller.available and not controller.stopping and not rebuilding
         self.new_button.setEnabled(idle)
+        self.clear_button.setEnabled(running and not controller.stopping)
         self.rebuild_button.setEnabled(idle)
         self.rebuild_button.setText("Rebuilding…" if rebuilding else "Rebuild")
         self.button_row.updateGeometry()  # labels changed: do they all still fit?
@@ -1509,6 +1572,22 @@ class AgentPanel(QWidget):
             return True
         return False
 
+    def toggle_board(self) -> None:
+        fn = self._board_actions.get("toggle_board")
+        if callable(fn):
+            fn()
+
+    def show_board_state(self, on_agent_board: bool, available: bool, back_to: str = "") -> None:
+        """The Agent board button: opens the conversation's own board, or goes back to yours."""
+        self.board_button.setText("Back to my board" if on_agent_board else "Agent board")
+        self.board_button.setToolTip(
+            (f"Go back to {back_to or 'your board'}" if on_agent_board else
+             "Show the agent's own board for this session: its ideas and plans, and what it read and changed.\n"
+             "Your board stays as it is; click again to come back.")
+            if on_agent_board or available else "Start a session first: each one has an agent board of its own")
+        self.board_button.setEnabled(on_agent_board or available)
+        self.button_row.fit()
+
     def _show_follow(self, enabled: bool) -> None:
         if self.follow_button.isChecked() != bool(enabled):
             self.follow_button.blockSignals(True)
@@ -1608,6 +1687,10 @@ class AgentPanel(QWidget):
         if self.flow.rebuild() and self.terminal is not None:
             self.terminal.focus_terminal()
 
+    def clear_message(self) -> None:
+        if self.controller.clear_message():
+            self.focus_terminal()
+
     def aside_stale(self) -> None:
         self.flow.aside_stale()
 
@@ -1633,10 +1716,12 @@ class CanvasPromptBar(QFrame):
 
     def __init__(self, controller: AgentPanelController, parent: QWidget | None = None,
                  selection_count: Callable[[], int] | None = None,
-                 return_focus: Callable[[], None] | None = None) -> None:
+                 return_focus: Callable[[], None] | None = None,
+                 board_name: Callable[[], str] | None = None) -> None:
         super().__init__(parent)
         self.controller = controller
         self._selection_count = selection_count or (lambda: 0)
+        self._board_name = board_name or (lambda: "")
         self._return_focus = return_focus
         self._dismissed = False
         self.setObjectName("agentCanvasPromptBar")
@@ -1729,7 +1814,9 @@ class CanvasPromptBar(QFrame):
             self.input.setPlaceholderText(f"Ask {name} about {count} selected item{'s' if count != 1 else ''}… (Enter)")
         else:
             self.selection_badge.hide()
-            self.input.setPlaceholderText(f"Ask {name}… ({ASK_KEY})")
+            board = self._board_name()
+            self.input.setPlaceholderText(f"Ask {name} about {board}… ({ASK_KEY})" if board
+                                          else f"Ask {name}… ({ASK_KEY})")
 
     def reveal_and_focus(self) -> bool:
         if not self.controller.running:
@@ -1883,20 +1970,29 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
 
     ui.on(ACTIVITY_EVENT, on_board_activity)
 
+    def show_board_state(bridge: Any, record: dict[str, Any] | None) -> None:
+        viewing = bool(bridge is not None and bridge.board.viewing_agent_board())
+        files = ui.service("files")
+        last = files.last_listed() if viewing and files is not None else None
+        for panel in service.panels:
+            panel.show_board_state(viewing, record is not None, Path(last).name if last else "")
+
     def recount() -> None:
         bridge = ui.service("agent_bridge")
         record = bridge.sessions.get(controller.session_id or "") if bridge is not None else None
+        show_board_state(bridge, record)
         if record is None or not controller.running:
             controller.set_counts(None)
             return
         try:
+            on_agent_board = bridge.locate(record)
             controller.set_counts(dict(
                 bridge.context.counts(record),
                 stale=len(bridge.context.stale_names(record)),
                 feedback=len(bridge.context.pending_feedback_names(record)),
             ))
-            board = bridge.board.board_of(record["project_dir"], record["session_id"])
-            if board is None:
+            board = record.get("board")
+            if board is None or not on_agent_board:  # it is about the agent board: say it only there
                 controller.set_storage(None)
             elif board.get("kind") == "library":
                 controller.set_storage({
@@ -1928,7 +2024,8 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
     ui.track(timer.stop)
 
     def passthrough(event: Any) -> bool:
-        return key_matches(event, ui.app.keymap.sequences_for(TOGGLE_ACTION))
+        keymap = ui.app.keymap
+        return key_matches(event, [*keymap.sequences_for(TOGGLE_ACTION), *keymap.sequences_for(CLEAR_ACTION)])
 
     # ---- Clicking files to import into the current session -----------------------------------------
 
@@ -2010,7 +2107,7 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
             folder = project or controller.session_project or controller.project_dir or ""
             if bridge is not None and folder and bridge.board.board_of(folder, session_id) is not None:
                 try:
-                    bridge.board.open_board(folder, session_id=session_id)
+                    ui.session.run("agent_bridge.show_board", session_id, folder)
                 except Exception:  # noqa: BLE001
                     return False
                 section = section_of_session(session_id)
@@ -2095,7 +2192,25 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
         if action is not None:
             action.trigger()
 
+    def _toggle_board() -> bool:
+        """Show the agent board, or from there your own board again."""
+        try:
+            return bool(ui.session.run("agent_bridge.show_board", "" if _viewing_agent_board()
+                                       else controller.session_id or ""))
+        except CommandError as exc:
+            ui.toast(str(exc))
+            return False
+
+    def _viewing_agent_board() -> bool:
+        bridge = ui.service("agent_bridge")
+        return bool(bridge is not None and bridge.board.viewing_agent_board())
+
+    def _can_toggle_board() -> bool:
+        bridge = ui.service("agent_bridge")
+        return bridge is not None and (_viewing_agent_board() or (controller.session_id or "") in bridge.sessions)
+
     board_actions = {
+        "toggle_board": _toggle_board,
         "context_items": _context_items,
         "frame_nodes": _frame_nodes,
         "set_aside_nodes": _set_aside_nodes,
@@ -2109,6 +2224,7 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
                            open_file=import_file, file_extensions=supported_file_extensions(ui),
                            board_actions=board_actions)
         service.panels.append(panel)
+        timer.start()  # the Agent board button's state
         return panel
 
     def dispose_panel(panel: QWidget) -> None:
@@ -2138,6 +2254,10 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
     def stop() -> None:
         """End the Agent panel's running session."""
         controller.stop()
+
+    def clear_message() -> bool:
+        """Empty the message being typed to the agent, without sending it or interrupting the agent."""
+        return controller.clear_message()
 
     def choose_folder() -> str:
         """Choose the project folder the next agent session runs in."""
@@ -2228,54 +2348,87 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
         session_id = ui.session.scene.get_node(section).attrs.get("agent_session")
         return bool(session_id) and not (controller.running and controller.session_id == session_id)
 
+    def open_board_name() -> str:
+        """What the prompt bar calls the open board ("" for an empty Untitled one)."""
+        bridge = ui.service("agent_bridge")
+        if bridge is not None and bridge.board.viewing_agent_board():
+            return "the agent board"
+        path = ui.session.scene_path
+        return Path(path).stem if path else "this board" if ui.session.scene.nodes else ""
+
+    # The prompt bar is a child of one canvas view's viewport, and Qt deletes it with that view: it moves
+    # to another view first (what was typed stays), or waits on this hidden shelf until there is one.
+    prompt_shelf = QWidget()
     canvas_prompt_box: list[CanvasPromptBar | None] = [None]
     prompt_resizer_box: list[tuple[Any, Any] | None] = [None]
 
-    def ensure_canvas_prompt() -> CanvasPromptBar | None:
-        view = ui.app.active_view() if hasattr(ui.app, "active_view") else getattr(ui.app, "view", None)
-        if view is None or not hasattr(view, "viewport") or view.viewport() is None:
-            return canvas_prompt_box[0]
-        vp = view.viewport()
+    def prompt_bar() -> CanvasPromptBar | None:
         bar = canvas_prompt_box[0]
+        return bar if bar is not None and isValid(bar) else None
+
+    class _KeepPromptCentered(QObject):
+        def eventFilter(self, _obj: Any, event: Any) -> bool:  # noqa: N802
+            if event.type() == QEvent.Resize and (bar := prompt_bar()) is not None:
+                bar.reposition()
+            return False
+
+    def release_resizer() -> None:
+        if prompt_resizer_box[0] is not None:
+            viewport, resizer = prompt_resizer_box[0]
+            prompt_resizer_box[0] = None
+            if isValid(viewport) and isValid(resizer):
+                viewport.removeEventFilter(resizer)
+                resizer.deleteLater()
+
+    def ensure_canvas_prompt() -> CanvasPromptBar | None:
+        """The prompt bar, on the active canvas view (made again if Qt deleted it)."""
+        view = ui.app.active_view() if hasattr(ui.app, "active_view") else getattr(ui.app, "view", None)
+        bar = prompt_bar()
+        if view is None or not isValid(view) or not hasattr(view, "viewport") or view.viewport() is None:
+            if bar is not None:
+                release_resizer()
+                bar.setParent(prompt_shelf)
+            return bar
+        vp = view.viewport()
         if bar is not None and bar.parentWidget() is vp:
             return bar
+        release_resizer()
         if bar is not None:
-            if prompt_resizer_box[0] is not None:
-                old_vp, old_flt = prompt_resizer_box[0]
-                try:
-                    old_vp.removeEventFilter(old_flt)
-                except RuntimeError:
-                    pass
             bar.setParent(vp)
         else:
             bar = CanvasPromptBar(
                 controller,
                 parent=vp,
                 selection_count=lambda: len([n for n in ui.session.selection.names if ui.session.scene.has(n)]),
-                return_focus=lambda: (ui.app.active_view() or view).setFocus(),
+                return_focus=lambda: (current.setFocus() if (current := ui.app.active_view()) is not None else None),
+                board_name=open_board_name,
             )
             canvas_prompt_box[0] = bar
             service.canvas_prompt = bar
-            ui.on("selection.changed", lambda _e: bar.refresh_selection() if canvas_prompt_box[0] else None)
-            ui.track(lambda: (
-                bar.disconnect_controller(),
-                bar.deleteLater(),
-            ))
-
-        class _KeepPromptCentered(QObject):
-            def eventFilter(self, _obj: Any, event: Any) -> bool:  # noqa: N802
-                if event.type() == QEvent.Resize and canvas_prompt_box[0] is not None:
-                    canvas_prompt_box[0].reposition()
-                return False
-
         resizer = _KeepPromptCentered(vp)
         vp.installEventFilter(resizer)
         prompt_resizer_box[0] = (vp, resizer)
-        ui.track(lambda target_vp=vp, flt=resizer: target_vp.removeEventFilter(flt))
         bar.refresh()
         return bar
 
+    def refresh_prompt(_event: Any = None) -> None:
+        if (bar := prompt_bar()) is not None:
+            bar.refresh_selection()
+
+    def drop_prompt() -> None:
+        release_resizer()
+        if (bar := prompt_bar()) is not None:
+            bar.disconnect_controller()
+            bar.deleteLater()
+        canvas_prompt_box[0] = service.canvas_prompt = None
+        prompt_shelf.deleteLater()
+
     ensure_canvas_prompt()
+    for event in ("selection.changed", "document.replaced", "scene.saved"):
+        ui.on(event, refresh_prompt)
+    for event in ("view.removed", "view.created"):  # removed: sent before the view's widget is deleted
+        ui.on_ui(event, lambda _e: ensure_canvas_prompt())
+    ui.track(drop_prompt)
     controller.session_started.connect(lambda _info: ensure_canvas_prompt())
 
     def ask_agent(prompt: str = "") -> bool:
@@ -2294,6 +2447,7 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
     ui.command("ask_agent", ask_agent, undoable=False, echo=False)
     ui.command("start", start, undoable=False, echo=False)
     ui.command("stop", stop, undoable=False, echo=False)
+    ui.command("clear_message", clear_message, undoable=False, echo=False)
     ui.command("choose_folder", choose_folder, undoable=False, echo=False)
     ui.command("set_agent", set_agent, undoable=False, echo=False)
     ui.command("backends", backends, undoable=False, echo=False)
@@ -2311,6 +2465,9 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
     ui.action("agent.stop", "agent_panel.stop", "Stop Agent Session", category="Agent",
               keywords="claude antigravity agy codex gemini ai assistant end exit quit",
               enabled=lambda: controller.running)
+    ui.action(CLEAR_ACTION, "agent_panel.clear_message", "Clear Agent Message", icon="eraser", category="Agent",
+              keywords="claude antigravity agent terminal prompt input empty erase delete paste",
+              enabled=lambda: controller.running)
     ui.action("agent.choose_folder", "agent_panel.choose_folder", "Choose Agent Project Folder…", icon="folder",
               category="Agent", keywords="claude antigravity agent project directory cwd")
     ui.action("agent.new_session", "agent_panel.new_session", "New Agent Session", category="Agent",
@@ -2322,6 +2479,11 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
               keywords="claude antigravity agent ai continue resume section conversation", enabled=can_resume)
     ui.action("agent.sessions", "agent_panel.sessions", "Agent Sessions…", category="Agent",
               keywords="claude antigravity agent ai history earlier previous past sessions conversations resume transcript")
+    ui.command("agent_board", _toggle_board, undoable=False, echo=False)
+    ui.action("agent.board", "agent_panel.agent_board", "Agent Board / Back to My Board", icon="note",
+              category="Agent", keywords="claude antigravity agent ai ideas plan context board switch return",
+              enabled=_can_toggle_board)
+    ui.menu("canvas", "agent.board", path="Agent", group="agent.session", order=-1, when=_can_toggle_board)
     ui.action("agent.ask_about_selection", "agent_panel.ask_agent", "Ask Agent about Selection…", category="Agent",
               keywords="claude antigravity agent prompt ask selection quick chat",
               enabled=lambda: controller.running)
@@ -2330,6 +2492,8 @@ def activate_agent_panel_ui(ui: Any) -> AgentPanelService:
     ui.menu("canvas", "agent.resume_section", path="Agent", group="agent.session", order=1, when=can_resume)
     if not ui.app.keymap.bindings_for_sequence(TOGGLE_KEY):
         ui.bind(TOGGLE_KEY, TOGGLE_ACTION)
+    if not ui.app.keymap.bindings_for_sequence(CLEAR_KEY):
+        ui.bind(CLEAR_KEY, CLEAR_ACTION)
     if not ui.app.keymap.bindings_for_sequence(ASK_KEY):
         ui.bind(ASK_KEY, "agent.ask_about_selection")
     return service

@@ -24,7 +24,7 @@ import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from PySide6.QtCore import QObject, QSocketNotifier, Qt, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSocketNotifier, Qt, QTimer, Signal
 
 if sys.platform.startswith("linux"):  # imported here, not in the child after fork (import locks)
     import fcntl
@@ -211,6 +211,7 @@ class _WinConPty:
         PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE = 0x00020016
         EXTENDED_STARTUPINFO_PRESENT = 0x00080000
         CREATE_UNICODE_ENVIRONMENT = 0x00000400
+        STARTF_USESTDHANDLES = 0x00000100
 
         self._hpc: ctypes.c_void_p | None = None
         self._in_write: Any = None
@@ -274,6 +275,9 @@ class _WinConPty:
             si = STARTUPINFOEXW()
             si.StartupInfo.cb = ctypes.sizeof(STARTUPINFOEXW)
             si.lpAttributeList = attr_list
+            # Explicitly no standard handles, so the program takes the pseudo-console's. Otherwise, when
+            # pixelRef itself runs with its output redirected, Windows hands it those and it has no terminal.
+            si.StartupInfo.dwFlags = STARTF_USESTDHANDLES
             pi = PROCESS_INFORMATION()
             cmdline_buf = ctypes.create_unicode_buffer(cmdline)
             env_buf = ctypes.create_string_buffer(_env_block_win32(env))
@@ -596,7 +600,7 @@ class PtyProcess(QObject):
             self._kill_timer.start(self.KILL_MS)
 
     def _send_sigkill(self) -> None:
-        self._signal(signal.SIGKILL)
+        self._signal(getattr(signal, "SIGKILL", signal.SIGTERM))  # Windows has only the one way
 
     def _stop_timers(self) -> None:
         self._poll.stop()
@@ -666,6 +670,8 @@ class PtyProcess(QObject):
             self._stop_timers()
             self._win.close()
             self._win = None
+            # The reader thread's last output is still queued: it comes before ``finished``.
+            QCoreApplication.sendPostedEvents(self, QEvent.MetaCall)
             self.finished.emit(int(code))
             return
         proc = self._proc

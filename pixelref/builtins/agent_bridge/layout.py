@@ -125,7 +125,13 @@ class LayoutOps:
 
     # ---- Reading the layout --------------------------------------------------------------------
 
-    def section_info(self, section: str) -> dict[str, Any]:
+    def section_info(self, section: str | None) -> dict[str, Any]:
+        if section is None:
+            names = [n for n in self.scene.children_of(None) if self.scene.get_node(n).node_type not in LINK_TYPES]
+            box = self.union(names) if names else [0.0, 0.0, 0.0, 0.0]
+            return {"id": "", "name": "", "title": "the user's board", "bounds": rounded(box),
+                    "content": rounded([box[0], box[1] + box[3] + (GAP if names else 0.0), max(box[2], 2400.0), 0.0]),
+                    "note": "The user's own board: bounds is everything on it, content starts the free space below."}
         node = self.scene.get_node(section)
         box = self.bounds(section)
         top = self.content_top(section)
@@ -149,7 +155,7 @@ class LayoutOps:
         attrs = self.scene.get_node(name).attrs
         return plain_title(str(attrs.get("title") or ""))
 
-    def item_entry(self, name: str, section: str) -> dict[str, Any]:
+    def item_entry(self, name: str, section: str | None) -> dict[str, Any]:
         node = self.scene.get_node(name)
         attrs = node.attrs
         entry: dict[str, Any] = {"id": node.id, "name": name, "type": node.node_type}
@@ -194,9 +200,10 @@ class LayoutOps:
             entry["routed"] = True
         return entry
 
-    def listing(self, section: str, nodes: Any = None, zones: bool = False) -> dict[str, Any]:
-        """Every item in the section (or just ``nodes``) with its world bounds, and every link
-        touching them."""
+    def listing(self, section: str | None, nodes: Any = None, zones: bool = False, offset: int = 0,
+                limit: int | None = None) -> dict[str, Any]:
+        """Every item in the section (None: on the whole board; or just ``nodes``) with its world
+        bounds, and every link touching them. ``offset`` / ``limit``: a part of a big board."""
         self.board.sync()
         zone_names = set(self.bridge.context.zones(section).values())
         if nodes:
@@ -210,16 +217,21 @@ class LayoutOps:
                 if inside_zone and not zones:
                     continue
                 names.append(name)
+        total, offset = len(names), max(0, offset)
+        if limit is not None:
+            names = names[offset:offset + limit]
         ids = {self.scene.get_node(n).id for n in names}
         links = [n.name for n in self.scene.iter_nodes() if n.node_type in LINK_TYPES
                  and (n.attrs.get("source") in ids or n.attrs.get("target") in ids)]
         items = [self.item_entry(n, section) for n in names if self.scene.get_node(n).node_type not in LINK_TYPES]
         result = {"section": self.section_info(section), "items": items, "links": [self.link_entry(n) for n in links]}
+        if offset + len(names) < total:
+            result["more"] = f"{total - offset - len(names)} more items: call again with offset {offset + len(names)}"
         if not zones and zone_names:
             result["note"] = "Cards inside the Context zones are left out (zones: true lists them)."
         return result
 
-    def walk(self, parent: str) -> list[str]:
+    def walk(self, parent: str | None) -> list[str]:
         found: list[str] = []
         for child in self.scene.children_of(parent):
             found.append(child)
@@ -517,6 +529,34 @@ class LayoutOps:
             if section:
                 self.fit_section(section)
 
+    def settle(self, section: str) -> None:
+        """Cards placed while the board wasn't on screen went by estimated sizes: with the real ones,
+        move the agent's cards that overlap something down, and refit the frames around them."""
+        self.board.sync()
+        zones = list(self.bridge.context.zones(section).values())
+        for zone in zones:
+            self.bridge.context.arrange(zone)
+        frames = [n for n in self.walk(section) if n not in zones and self.scene.get_node(n).node_type == "backdrop"
+                  and self.scene.get_node(n).attrs.get("agent_item")]
+        frames.sort(key=lambda n: -len(self.scene.ancestors(n)))  # innermost first
+        for parent in [*frames, section]:
+            children = [n for n in self.scene.children_of(parent) if self.scene.get_node(n).node_type not in LINK_TYPES]
+            mine = [n for n in children if self.scene.get_node(n).attrs.get("agent_item")]
+            placed = [self.bounds(n) for n in children if n not in mine]
+            for name in sorted(mine, key=lambda n: (self.bounds(n)[1], self.bounds(n)[0])):
+                box = self.bounds(name)
+                top = box[1]
+                while hits := [b for b in placed if box[0] < b[0] + b[2] and b[0] < box[0] + box[2]
+                               and top < b[1] + b[3] and b[1] < top + box[3]]:
+                    top = max(b[1] + b[3] for b in hits) + BACKDROP_PADDING
+                self.shift(name, 0.0, top - box[1])
+                placed.append([box[0], top, box[2], box[3]])
+            if parent != section:
+                self.fit_backdrop(parent)
+        self.board.sync()
+        self.reroute([section])
+        self.fit_section(section)
+
     def section_of(self, name: str) -> str | None:
         if self.scene.get_node(name).attrs.get("agent_section"):
             return name
@@ -577,9 +617,7 @@ class LayoutOps:
     def obstacles(self, link: str, ends: list[str]) -> list[list[float]]:
         """The cards a link should keep clear of: content in the same section, not its ends, not
         containers (backdrops, groups) and not anything holding an end."""
-        section = self.section_of(ends[0]) or self.section_of(ends[1])
-        if not section:
-            return []
+        section = self.section_of(ends[0]) or self.section_of(ends[1])  # None: the whole board
         skip = set(ends)
         for end in ends:
             skip.update(self.scene.ancestors(end))

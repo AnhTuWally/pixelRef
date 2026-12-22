@@ -200,6 +200,7 @@ the rest also work headless (batch mode, scripts).
 | `agent_bridge.context_rows(nodes: Any = None, expanded: Any = None)` |  | yes | Show every row of the selected "Agent read" / "Agent changed" lists (or of the lists the |
 | `agent_bridge.resolve_feedback(nodes: Any = None)` |  | yes | Mark the selected anchored feedback notes as resolved. |
 | `agent_bridge.save_to_project(path: str = '')` |  |  | Promote the open session board to a project file (so it can be kept or tracked in git). |
+| `agent_bridge.show_board(session_id: str = '', project_dir: str = '')` |  |  | Show the agent board of the running (or given) conversation; from an agent board, go back to |
 | `agent_bridge.status()` |  |  | Whether the bridge is listening, its socket, and the conversations it knows. |
 | `agent_bridge.suggestion_accept(nodes: Any = None)` |  | yes | Accept the agent's suggestion on the selected items (add them, or set them aside). |
 | `agent_bridge.suggestion_dismiss(nodes: Any = None)` |  | yes | Dismiss the agent's suggestion on the selected items. |
@@ -208,9 +209,11 @@ the rest also work headless (batch mode, scripts).
 
 | Command | Alias | Undo | Description |
 | --- | --- | --- | --- |
+| `agent_panel.agent_board()` |  |  | Show the agent board, or from there your own board again. |
 | `agent_panel.ask_agent(prompt: str = '')` |  |  | Focus the floating canvas prompt bar (or send ``prompt`` directly to the running agent). |
 | `agent_panel.backends()` |  |  | List registered terminal agent backends and whether they are currently selected/installed. |
 | `agent_panel.choose_folder()` |  |  | Choose the project folder the next agent session runs in. |
+| `agent_panel.clear_message()` |  |  | Empty the message being typed to the agent, without sending it or interrupting the agent. |
 | `agent_panel.import_file(target: str)` |  |  | Import a clicked document or supported file into the current pixelRef session. |
 | `agent_panel.new_session()` |  |  | End the agent session and start a fresh one that keeps your "You added" items. |
 | `agent_panel.rebuild()` |  |  | Ask the agent for a recap, then start a fresh session with it. |

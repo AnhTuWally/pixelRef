@@ -1030,6 +1030,9 @@ class App:
         if doc.attr(output, "primary"):
             path = self.session.scene_path
             name = path.name if path else "Untitled"
+            files = self.session.services.get("files")
+            if path and files is not None and files.unlisted(path):
+                name = "Agent board"  # its file is named after the session
             marker = " •" if self.session.unsaved else ""
             return f"pixelRef — {name}{marker}"
         workspace = doc.attr(output, "workspace")

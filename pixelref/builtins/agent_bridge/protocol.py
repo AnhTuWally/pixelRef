@@ -53,8 +53,39 @@ def pipe_path(address: str) -> str:
     return _PIPE_PREFIX + address
 
 
+_own_address = ""  # this process's bridge, when another pixelRef already had the usual address
+
+
+def use_address(address: str) -> None:
+    """What :func:`socket_path` returns in this process ("": the usual address again)."""
+    global _own_address
+    _own_address = address
+
+
+def is_listening(address: str) -> bool:
+    """Whether some process listens on ``address`` (nothing is sent to it)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if kernel32.WaitNamedPipeW(ctypes.c_wchar_p(pipe_path(address)), 1):
+            return True
+        return ctypes.get_last_error() != 2  # ERROR_FILE_NOT_FOUND: no such pipe (else: it is busy)
+    try:
+        with _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM) as sock:
+            sock.settimeout(0.5)
+            sock.connect(address)
+        return True
+    except _socket.timeout:
+        return True
+    except OSError:  # no socket file, or one left by a crashed pixelRef
+        return False
+
+
 def socket_path() -> str:
     """The bridge's socket for this user and copy of pixelRef (next to the single-instance socket)."""
+    if _own_address:
+        return _own_address
     if os.environ.get(SOCKET_ENV):
         return os.environ[SOCKET_ENV]
     from pixelref.ui.single_instance import server_name  # plain Python: no Qt import
@@ -78,9 +109,14 @@ def token_path(socket: str | None = None) -> str:
 
 
 def read_token(socket: str | None = None) -> str:
+    address = socket or socket_path()
     try:
-        return Path(token_path(socket)).read_text(encoding="utf-8").strip()
+        return Path(token_path(address)).read_text(encoding="utf-8").strip()
     except OSError as exc:
+        if is_listening(address):
+            raise BridgeUnavailable(
+                f"pixelRef is running, but its token file ({token_path(address)}) can't be read, so its board can't be "
+                "used. Ask the user to restart pixelRef, or to switch the Agent Board plugin off and on") from exc
         raise BridgeUnavailable("pixelRef isn't running with the Agent Board switched on") from exc
 
 
@@ -206,7 +242,7 @@ def request(op: str, args: dict[str, Any] | None = None, socket: str | None = No
 
     The reply is ``{"ok": True, "result": ...}`` or ``{"ok": False, "error": "..."}`` (an op that
     refused or failed). Raises :class:`BridgeUnavailable` when nothing answers within ``timeout``
-    seconds: pixelRef isn't running, the plugin is off, or the token file is missing.
+    seconds: pixelRef isn't running, the plugin is off, or the token file is missing (which it says).
     """
     path = socket or socket_path()
     token = read_token(path)

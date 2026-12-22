@@ -16,10 +16,13 @@ commands (``python -m pixelref agent-hook …``) that pixelRef attaches to ``cla
   (``session.seed``, ``session.recap``), resume an older one from its section, and propose items to
   add or set aside (``context.propose``), which the user accepts or dismisses.
 
-**One board per project**: a Board Library board "Agent – <project folder>", a labelled section
-(backdrop) per conversation. Items the agent made carry ``agent_item`` and a small badge; when you
+**Your board stays open.** The tools work on whatever board you have open. A conversation also has an
+**agent board** of its own (plans, ideas, what it read), made when first needed, kept in pixelRef's
+app data and shown only when you ask; it never appears among your files.
+Items the agent made carry ``agent_item`` and a small badge; when you
 move or edit one it becomes yours (the badge goes), and the agent can then change it only while you
-have it selected. Each agent change is one undo step named "Agent: …".
+have it selected; on your own boards it may change anything that isn't
+locked. Each agent change is one undo step named "Agent: …".
 
 Switch it on in *Window → Plugins…* (the Agent panel plugin needs it). ``pxcmd.agent_bridge.status()``
 says whether it is listening and which conversations it knows.
@@ -116,6 +119,7 @@ def activate(ctx: Any) -> None:
     ctx.extend_node_type("node", ATTRS)
     bridge = Bridge(session, ctx.settings)
     ctx.provide_service("agent_bridge", bridge)
+    ctx.track(bridge.background.close)
     ctx.track(session.commands.on_before(bridge.before_command))
     ctx.track(session.commands.on_tidy(bridge.tidy))
     ctx.on("document.replaced", bridge.reset_tracker)
@@ -148,6 +152,8 @@ def activate(ctx: Any) -> None:
     def clear_ideas(keep: int = 0, session_id: str = "") -> list[str]:
         """Clear old ideas from the Ideas zone (optionally keeping the newest ``keep`` items)."""
         record = bridge.sessions.get(session_id or bridge.current or "")
+        if record is not None:
+            bridge.locate(record)
         section = (record or {}).get("section")
         if not section:
             sections = bridge.board.sections()
@@ -256,7 +262,9 @@ def activate(ctx: Any) -> None:
     ctx.command("context_related", related, label="Select cards from the same file", undoable=False, echo=False)
 
     def _current_board_meta() -> tuple[str, str, str]:
-        meta = dict(session.scene.get_plugin_data("agent_bridge", {}) or {})
+        meta = bridge.board.meta()
+        if not (meta.get("session_id") or meta.get("project_dir")):
+            raise BoardError("Open the agent board first: this is a board of your own")
         sid = str(meta.get("session_id") or bridge.current or "")
         record = bridge.sessions.get(sid) or {}
         project = str(meta.get("project_dir") or record.get("project_dir") or "")
@@ -287,6 +295,15 @@ def activate(ctx: Any) -> None:
         sid, project, name = _current_board_meta()
         return bridge.board.add_to_library(sid, project, title=title or board_name(project, name))
 
+    def show_board(session_id: str = "", project_dir: str = "") -> bool:
+        """Show the agent board of the running (or given) conversation; from an agent board, go back to
+        your own board. True when the agent board is now the open one."""
+        if not session_id and bridge.board.viewing_agent_board():
+            bridge.board.leave_board()
+            return bridge.board.viewing_agent_board()
+        bridge.op_board_open({k: v for k, v in (("session", session_id), ("project_dir", project_dir)) if v})
+        return True
+
     def status() -> dict[str, Any]:
         """Whether the bridge is listening, its socket, and the conversations it knows."""
         listener = bridge.listener
@@ -297,6 +314,7 @@ def activate(ctx: Any) -> None:
 
     ctx.command("save_to_project", save_to_project, label="Save session board to project", undoable=False)
     ctx.command("add_to_library", add_to_library, label="Add session board to library", undoable=False)
+    ctx.command("show_board", show_board, label="Show the agent board or go back", undoable=False, echo=False)
     ctx.command("status", status, undoable=False, echo=False)
 
 

@@ -14,7 +14,7 @@ from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
 
 from pixelref.plugin_api.ui import theme
 
-from .board import BoardError, as_list
+from .board import BoardError, as_list, is_session_board_path
 from .context import LIST_STATES
 from .listener import Listener
 
@@ -394,6 +394,7 @@ def activate_agent_bridge_ui(ui: Any) -> None:
             ui.app.report_error("Agent Board", message)
 
     bridge.report_error = report_error
+    ui.contribute("file.unlisted", is_session_board_path)
 
     def forget_ui() -> None:
         for key in ("board.focus", "board.snapshot"):
@@ -478,8 +479,9 @@ def activate_agent_bridge_ui(ui: Any) -> None:
                    for n in session.selection.names)
 
     def has_ideas() -> bool:
-        return any(n.attrs.get("agent_context") == "idea" and not bridge.context.is_structural(n.name)
-                   for n in session.scene.iter_nodes())
+        return is_agent_board() and any(
+            n.attrs.get("agent_context") == "idea" and not bridge.context.is_structural(n.name)
+            for n in session.scene.iter_nodes())
 
     ui.action("agent.add_feedback", "agent_bridge.add_feedback", "Add Feedback Note",
               category="Agent", keywords="claude ai agent feedback note comment review anchor",

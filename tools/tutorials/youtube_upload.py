@@ -20,7 +20,17 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
-import requests
+try:
+    import requests
+except ImportError:  # only uploading needs it: the review page works without
+    class requests:  # type: ignore[no-redef]  # noqa: N801
+        """Stands in for the missing package: its calls say what to install."""
+
+        @staticmethod
+        def post(*_args: Any, **_kwargs: Any) -> Any:
+            raise RuntimeError("Uploading to YouTube needs the 'requests' package: pip install requests")
+
+        put = post
 
 from . import BUILD_DIR
 from .publish import publish_fields

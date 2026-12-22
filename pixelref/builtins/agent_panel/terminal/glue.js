@@ -32,7 +32,9 @@
     const locSuffix = "(?::\\d+(?::\\d+)?|#L\\d+(?:-L?\\d+)?)?";
     const quotedDouble = "\"([^\"\\r\\n]+\\.(?:" + extAlt + ")" + locSuffix + ")\"";
     const quotedSingle = "'([^'\\r\\n]+\\.(?:" + extAlt + ")" + locSuffix + ")'";
-    const unquoted = "((?:~\\/|\\/|\\.\\.?\\/|(?:[A-Za-z0-9_.+-]+\\/)*)[A-Za-z0-9_.+-]+\\.(?:"
+    // C:\, C:/, \\server\, ~/, ../, / or nothing, then folders, then the file name.
+    const unquoted = "((?:[A-Za-z]:[\\\\\\/]|\\\\\\\\|~[\\\\\\/]|\\.\\.?[\\\\\\/]|[\\\\\\/])?"
+      + "(?:[A-Za-z0-9_.+~-]+[\\\\\\/])*[A-Za-z0-9_.+-]+\\.(?:"
       + extAlt + ")" + locSuffix + ")(?![A-Za-z0-9_])";
     return new RegExp(schemePart + "|" + quotedDouble + "|" + quotedSingle + "|" + unquoted, "gi");
   }
@@ -159,6 +161,18 @@
     return !!text;
   }
 
+  function requestPaste() {
+    term.scrollToBottom();
+    bridge.requestPaste();
+  }
+
+  // The letter of a key on the user's layout, or the one at its place on a US keyboard when it has none.
+  // Not e.key: Qt WebEngine gives the control character there for Ctrl+letter ("\x16" for Ctrl+V).
+  function letterOf(e) {
+    if (e.keyCode >= 65 && e.keyCode <= 90) return String.fromCharCode(e.keyCode).toLowerCase();
+    return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : "";
+  }
+
   function create(cfg) {
     document.body.style.setProperty("--bg", cfg.theme.background);
     fileLinkRegex = buildFileLinkRegex(cfg.fileExtensions);
@@ -183,10 +197,28 @@
     term.registerLinkProvider({ provideLinks: provideFileLinks });
     term.open(document.getElementById("terminal"));
 
+    // Ctrl+C copies the selection and clears it, so the next Ctrl+C interrupts the program as usual;
+    // Ctrl+V pastes. With Shift they do the same, except that Ctrl+Shift+C never interrupts.
+    let copyHeld = false;  // the key that copied is still down: its repeats must not interrupt
     term.attachCustomKeyEventHandler(function (e) {
-      if (e.type === "keydown" && e.ctrlKey && e.shiftKey && !e.altKey) {
-        if (e.code === "KeyC") { e.preventDefault(); copySelection(); return false; }
-        if (e.code === "KeyV") { e.preventDefault(); bridge.requestPaste(); return false; }
+      const key = letterOf(e);
+      if (e.type === "keyup" && key === "c") copyHeld = false;
+      if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+      if (key === "c") {
+        if (!e.repeat) copyHeld = false;
+        if (copySelection()) {
+          term.clearSelection();
+          copyHeld = true;
+        } else if (!e.shiftKey && !copyHeld) {
+          return true;
+        }
+        e.preventDefault();
+        return false;
+      }
+      if (key === "v") {
+        e.preventDefault();  // no second paste from the browser itself
+        if (!e.repeat) requestPaste();
+        return false;
       }
       return true;
     });
@@ -204,10 +236,17 @@
     term.onBinary(function (data) { bridge.inputBinary(data); });
     term.onResize(function (size) { bridge.resize(size.cols, size.rows); });
 
+    // The browser's own paste (Shift+Insert) takes the same way as Ctrl+V.
+    document.addEventListener("paste", function (e) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      requestPaste();
+    }, true);
+
     // Right-click: copy the selection if there is one, else paste (like most terminals).
     document.addEventListener("contextmenu", function (e) {
       e.preventDefault();
-      if (!copySelection()) bridge.requestPaste();
+      if (!copySelection()) requestPaste();
       else term.clearSelection();
     });
 

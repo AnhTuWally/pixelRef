@@ -910,8 +910,9 @@ class ContextOps:
                 fb_state = str(note.attrs.get("agent_feedback") or "none")
                 if fb_state == "resolved" or note.attrs.get("agent_context") == "aside":
                     continue
-                if fb_state == "none" and note.attrs.get("agent_item"):
-                    continue  # only user-authored notes or explicit feedback notes
+                if fb_state == "none" and (note.attrs.get("agent_item") or not section):
+                    continue  # only user-authored notes or explicit feedback notes; on the user's own
+                    # board an arrow from a note is part of the board: only explicit ones count there
                 owner = self.section_of(note_name)
                 if owner is not None and section and owner != section:
                     continue
@@ -1037,7 +1038,11 @@ class ContextOps:
                     changed.append(f"- {display_path(path, project)}")
                 if now is not None:
                     mtimes[key] = now
-        record["known"] = current
+        # Kept in place (the agent board in the background shares it), with what was told about items
+        # on another board.
+        for node_id in [i for i in known if self.scene.name_of_id(i) is not None]:
+            del known[node_id]
+        known.update(current)
         feedback_sent: dict[str, str] = record.setdefault("feedback_sent", {})
         feedback: list[str] = []
         mark_sent: list[str] = []
@@ -1555,33 +1560,6 @@ class ContextOps:
             self.arrange(zone)
         return roots
 
-    def carry(self, old_section: str, new_section: str) -> list[str]:
-        """Copy the old section's "You added", "Decisions", and "Ideas" items into the new section's
-        matching zones (the originals stay). Set-aside items and read cards are not carried."""
-        old_zones = self.zones(old_section)
-        new_zones = self.ensure_zones(new_section)
-        project = self.project_for([old_section])
-        all_copies: list[str] = []
-        for state in CARRY_STATES:
-            old_zone = old_zones.get(state)
-            if not old_zone:
-                continue
-            names = [n for n in self.scene.children_of(old_zone)
-                     if self.scene.get_node(n).attrs.get("agent_context") == state and not self.is_structural(n)]
-            if not names:
-                continue
-            zone = new_zones[state]
-            copies = list(self.run("duplicate", names, offset=(0.0, 0.0)) or [])
-            for name in copies:
-                for attr in ("agent_stale", "agent_changed", "agent_suggest_add", "agent_suggest_aside"):
-                    if self.scene.get_node(name).attrs.get(attr):
-                        self.scene.set_attr(name, attr, False)
-                self.move_into(name, zone)
-                self.describe_state(name, state, project)
-            self.arrange(zone)
-            all_copies.extend(copies)
-        return all_copies
-
     def start_entries(self, record: dict[str, Any]) -> list[dict[str, Any]]:
         """The "You added" and "Decisions" items a new conversation starts with (name, summary,
         size); they count as told, so the first prompt doesn't repeat them. Parked "Ideas" stay on
@@ -1632,13 +1610,11 @@ class ContextOps:
         if not isinstance(refs, list) or not refs:
             raise BoardError("Give items: a list of {node}, {path} or {url}")
         section = record.get("section")
-        if not section or not self.scene.has(section):
-            raise BoardError("This conversation has no section on the board")
         suggestions: dict[str, dict[str, Any]] = record.setdefault("suggestions", {})
         prompts = int(record.get("prompts") or 0)
         proposed: list[dict[str, Any]] = []
         skipped: list[str] = []
-        zone = self.ensure_zones(section)["added"]
+        zone = self.ensure_zones(section)["added"] if section and self.scene.has(section) else None
         for ref in refs[:10]:
             if not isinstance(ref, dict):
                 skipped.append(repr(ref))
@@ -1657,6 +1633,10 @@ class ContextOps:
                     continue
                 self.scene.set_attr(name, "agent_suggest_add", True)
                 made = False
+            elif zone is None:
+                skipped.append(f"{ref.get('path') or ref.get('url') or ref} (not on the user's board: pass board "
+                               "\"agent\" to suggest it on the agent board, or add it with board_add)")
+                continue
             else:
                 name = self.suggestion_card(record, ref, reason, zone)
                 if name is None:
@@ -1666,7 +1646,7 @@ class ContextOps:
             node = self.scene.get_node(name)
             suggestions[node.id] = {"prompt": prompts, "action": action, "made": made, "name": name}
             proposed.append({"id": node.id, "name": name})
-        if any(s["made"] for s in suggestions.values()):
+        if zone and any(s["made"] for s in suggestions.values()):
             self.fit_zone(zone)
         return {"proposed": proposed, "skipped": skipped,
                 "note": "The user accepts or dismisses suggestions on the board; you hear which with a later prompt."}
@@ -1802,8 +1782,8 @@ class ContextOps:
 
     # ---- Compaction ----------------------------------------------------------------------------
 
-    def compaction_text(self, record: dict[str, Any]) -> str:
-        """Instructions for Claude Code's summary when it compacts the conversation."""
+    def compaction_items(self, record: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
+        """What a compaction's summary keeps (added, decisions) and drops (aside)."""
         project = str(record.get("project_dir") or "")
         added, decisions, aside = [], [], []
         for name in self.items(record):
@@ -1814,6 +1794,15 @@ class ContextOps:
                 decisions.append(f"  - {name}: {clip(self.entry(name, project)['summary'], 120)}")
             elif state == "aside":
                 aside.append(name)
+        return added, decisions, aside
+
+    def compaction_text(self, record: dict[str, Any], other: tuple[list[str], list[str], list[str]] | None = None
+                        ) -> str:
+        """Instructions for Claude Code's summary when it compacts the conversation. ``other``: the
+        :meth:`compaction_items` of the agent board, when that isn't the open board."""
+        added, decisions, aside = self.compaction_items(record)
+        if other is not None:
+            added, decisions, aside = added + other[0], decisions + other[1], aside + other[2]
         lines = ["Notes from pixelRef, the board beside this conversation, for the summary:"]
         if added:
             lines.append("- Keep the items the user added to the context on the board (names and what they are):")

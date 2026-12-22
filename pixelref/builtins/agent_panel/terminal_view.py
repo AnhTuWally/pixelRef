@@ -16,12 +16,13 @@ import base64
 import json
 import logging
 import re
+import sys
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlparse
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QDir, QEvent, QMimeData, QObject, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -32,6 +33,10 @@ FONT_FAMILY = '"JetBrains Mono", "Cascadia Mono", "DejaVu Sans Mono", "Noto Sans
 FONT_SIZE = 13
 SCROLLBACK = 10000
 MAX_PENDING = 4 * 1024 * 1024  # output kept for a page that isn't ready yet (the newest part)
+# What Claude Code and Gemini CLI listen for to attach the clipboard's picture: Alt+V on Windows
+# (where terminals keep Ctrl+V for text), Ctrl+V elsewhere.
+PASTE_IMAGE_KEY = b"\x1bv" if sys.platform == "win32" else b"\x16"
+TYPED_PASTE = sys.platform == "win32"  # see typed_paste
 
 DARK_ANSI = {
     "black": "#1b1d22", "red": "#e06c75", "green": "#98c379", "yellow": "#e5c07b", "blue": "#61afef",
@@ -136,6 +141,30 @@ def resolve_file_target(target: str, base_dirs: Sequence[str | Path] = ()) -> Pa
     return None
 
 
+def paste_text(mime: QMimeData | None) -> str:
+    """What pasting ``mime`` types: its text, or the paths of copied files (quoted when they have
+    spaces) rather than the ``file://`` addresses Qt gives as their text."""
+    if mime is None:
+        return ""
+    if not mime.hasFormat("text/plain"):
+        paths = [QDir.toNativeSeparators(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()]
+        if paths:
+            return " ".join(f'"{path}"' if " " in path else path for path in paths)
+    return mime.text()
+
+
+_CONTROL_RE = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f]")
+
+
+def typed_paste(text: str) -> bytes:
+    """``text`` as keys, for Windows. A paste is normally wrapped in markers that tell the program
+    its line breaks aren't Enter, but Windows 10's console drops the markers, so each pasted line was
+    sent as a message of its own. Ctrl+J (a bare line feed) starts a new line without sending. Tabs
+    become spaces (the Tab key isn't text), and other control characters are left out."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
+    return _CONTROL_RE.sub("", text).encode("utf-8", "replace")
+
+
 class TerminalBridge(QObject):
     """The Python side of the page (registered as ``bridge`` on the web channel)."""
 
@@ -231,9 +260,16 @@ class TerminalBridge(QObject):
 
     @Slot()
     def requestPaste(self) -> None:  # noqa: N802
-        text = QGuiApplication.clipboard().text()
-        if text:
+        """Paste text (or copied files, as paths). A picture has no text to paste: the program is sent
+        its own "paste image" key instead, and reads the clipboard itself."""
+        mime = QGuiApplication.clipboard().mimeData()
+        text = paste_text(mime)
+        if text and TYPED_PASTE:
+            self.typed.emit(typed_paste(text))
+        elif text:
             self.pasteText.emit(text)
+        elif mime is not None and mime.hasImage():
+            self.typed.emit(PASTE_IMAGE_KEY)
 
     @Slot(str)
     def openUrl(self, url: str) -> None:  # noqa: N802
@@ -265,7 +301,7 @@ class TerminalBridge(QObject):
 
 class KeyGuard(QObject):
     """Keeps pixelRef's shortcuts from taking keys while the terminal has focus: Ctrl+C, Esc,
-    Tab, letters… all go to the program. ``passthrough(event)`` names the keys that still act
+    Tab, letters… all go to the terminal page. ``passthrough(event)`` names the keys that still act
     as shortcuts (the one that hides the panel)."""
 
     def __init__(self, passthrough: Callable[[Any], bool] | None = None, parent: QObject | None = None) -> None:

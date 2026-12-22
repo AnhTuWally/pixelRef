@@ -4,6 +4,10 @@ Only the user who runs pixelRef can use it: the socket and its token file are ma
 user alone, and every request must carry the token written when the listener started. Requests are
 one line of JSON each (see :mod:`.protocol`); ``handler(op, args)`` runs on the GUI thread and its
 result (or the error it raised) is sent back as one line.
+
+One address has one listener. Windows would let a second pixelRef listen on the same pipe name, and its
+token would replace the first one's, so an address in use is never taken over: the second pixelRef gets
+an address of its own (:func:`.protocol.socket_path` then returns it, so its agents use that one).
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ class Listener:
         from PySide6.QtNetwork import QLocalServer
 
         self.handler = handler
+        self.fixed = socket is not None  # an address the caller chose: refused when in use
         self.address = socket or protocol.socket_path()
         self.token_file = Path(protocol.token_path(self.address))
         self.token = ""
@@ -40,6 +45,15 @@ class Listener:
     def start(self) -> bool:
         from PySide6.QtNetwork import QLocalServer
 
+        if protocol.is_listening(self.address):
+            if self.fixed:
+                logger.warning("Agent bridge: another pixelRef already listens on %s", self.address)
+                return False
+            root, suffix = os.path.splitext(self.address)
+            self.address = f"{root}-{os.getpid()}{suffix}"
+            self.token_file = Path(protocol.token_path(self.address))
+            protocol.use_address(self.address)
+            logger.info("Agent bridge: another pixelRef is running, so this one listens on %s", self.address)
         if sys.platform != "win32":
             QLocalServer.removeServer(self.address)  # a socket file left by a crashed pixelRef
         if not self.server.listen(self.address):
@@ -67,15 +81,26 @@ class Listener:
         for conn in list(self.closing):
             self.closing.discard(conn)
             try:
-                conn.disconnectFromServer()
+                conn.abort()  # at once: an open connection keeps the address in use
                 conn.deleteLater()
             except RuntimeError:
                 pass
+        if not self.token:  # it never listened: the address and the files there aren't ours
+            return
         try:
             self.server.close()
             self.server.deleteLater()
         except RuntimeError:  # the application already deleted it
             pass
+        try:
+            ours = self.token_file.read_text(encoding="utf-8").strip() == self.token
+        except OSError:
+            ours = False
+        self.token = ""
+        if protocol.socket_path() == self.address:
+            protocol.use_address("")
+        if not ours:  # another pixelRef's by now (an older version takes the address over)
+            return
         paths = (self.token_file,) if sys.platform == "win32" else (self.token_file, Path(self.address))
         for path in paths:
             try:

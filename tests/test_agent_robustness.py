@@ -1,0 +1,222 @@
+"""The Agent panel and bridge when things around them go: a closed canvas view, a second pixelRef on
+the same address, a terminal without mouse support, and full paths in the terminal."""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+from harness import APP, TMP, make
+from PySide6.QtCore import QEvent
+from shiboken6 import isValid
+
+from pixelref.builtins.agent_bridge import protocol
+from pixelref.builtins.agent_bridge.listener import Listener
+from pixelref.builtins.agent_panel import terminal_view
+from pixelref.builtins.agent_panel import ui as panel_ui
+
+
+# ---- The canvas prompt bar outlives the view it is on ------------------------------------------------
+
+
+def close_view_with_the_bar(h):  # noqa: ANN001, ANN201
+    """Split the canvas, put the bar with typed text on the new view, and close that view."""
+    first = h.app.active_view()
+    second = h.app.views[h.app.run_command("wm.split_view", "right")]
+    APP.processEvents()
+    service = h.service("agent_panel")
+    service.controller.session_started.emit({"session_id": "x"})  # puts the bar on the active view
+    bar = service.canvas_prompt
+    assert bar.parentWidget() is second.viewport() and second is not first
+    bar.input.setText("half a question")
+    h.app.run_command("wm.close_view", second.view_name)
+    APP.sendPostedEvents(None, QEvent.DeferredDelete)
+    APP.processEvents()
+    assert not isValid(second), "the view is gone"
+    return first
+
+
+def in_app(monkeypatch):  # noqa: ANN001, ANN201
+    from PySide6.QtWidgets import QWidget
+
+    monkeypatch.setattr(terminal_view, "make_web_view", lambda parent, _bridge: QWidget(parent))
+    h = make()
+    assert h.run("load_plugin", "agent_panel")
+    return h
+
+
+def leave(h) -> None:  # noqa: ANN001
+    for plugin in ("agent_panel", "agent_bridge"):
+        try:
+            h.run("unload_plugin", plugin)
+        except Exception:  # noqa: BLE001
+            pass
+    h.close()
+
+
+def test_closing_the_view_with_the_prompt_bar_keeps_the_board_working(monkeypatch):
+    h = in_app(monkeypatch)
+    try:
+        first = close_view_with_the_bar(h)
+        note = h.run("create_note", "still works", [0.0, 0.0])
+        assert h.has(note) and h.sel() == [note]
+        h.undo()
+        assert not h.has(note)
+        bar = h.service("agent_panel").canvas_prompt
+        assert isValid(bar) and bar.parentWidget() is first.viewport()
+        assert bar.input.text() == "half a question", "what was typed moved along"
+    finally:
+        leave(h)
+
+
+def test_agent_reads_are_laid_out_after_a_view_closed(monkeypatch):
+    h = in_app(monkeypatch)
+    try:
+        folder = TMP / "robust-reads"
+        folder.mkdir(exist_ok=True)
+        for name in ("a.py", "b.py", "c.py"):
+            (folder / name).write_text("x = 1\n" * 40, encoding="utf-8")
+        close_view_with_the_bar(h)
+        bridge = h.service("agent_bridge")
+        bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder)})
+        bridge.handle("board.open", {"session": "s1"})
+        for name in ("a.py", "b.py", "c.py"):
+            bridge.handle("hook.post_tool_use", {"session_id": "s1", "tool_name": "Read",
+                                                 "tool_input": {"file_path": str(folder / name)}})
+        h.refresh()
+        zone = bridge.context.zones(bridge.sessions["s1"]["section"])["read"]
+        rows = [n for n in h.scene.children_of(zone) if h.attr(n, "agent_kind") == "read"]
+        assert len(rows) == 3 and all(h.attr(n, "background_color") for n in rows), "styled, inside Agent read"
+        tops = sorted((b[1], b[1] + b[3]) for b in map(h.session.world_bounds, rows))
+        assert all(a[1] <= b[0] + 0.01 for a, b in zip(tops, tops[1:])), "not on top of each other"
+        assert not [n for n in h.scene.children_of(None) if h.type_of(n) == "annotation_text"], "no loose notes"
+    finally:
+        leave(h)
+
+
+# ---- Two pixelRefs, one address ----------------------------------------------------------------------
+
+
+def default_listener(monkeypatch, name: str) -> Listener:  # noqa: ANN001
+    monkeypatch.setenv(protocol.SOCKET_ENV, str(TMP / name))
+    return Listener(lambda op, args: {"op": op})
+
+
+def test_a_second_pixelref_leaves_the_first_ones_connection_alone(monkeypatch):
+    first = default_listener(monkeypatch, "two.sock")
+    assert first.start()
+    second = None
+    try:
+        token = Path(protocol.token_path(first.address)).read_text(encoding="utf-8")
+        second = default_listener(monkeypatch, "two.sock")
+        assert second.start(), "it gets an address of its own"
+        assert second.address != first.address and protocol.socket_path() == second.address
+        assert protocol.read_token(second.address) == second.token
+        assert protocol.read_token(first.address) == token == first.token
+        second.close()
+        assert protocol.read_token(first.address) == token, "and leaves the first one's token file on closing"
+        assert protocol.socket_path() == first.address
+    finally:
+        if second is not None:
+            second.close()
+        first.close()
+    assert not os.path.exists(protocol.token_path(first.address))
+
+
+def test_closing_keeps_a_token_file_someone_else_wrote():
+    listener = Listener(lambda op, args: None, socket=str(TMP / "taken.sock"))
+    assert listener.start()
+    listener.token_file.write_text("another pixelRef's", encoding="utf-8")
+    listener.close()
+    assert listener.token_file.read_text(encoding="utf-8") == "another pixelRef's"
+    listener.token_file.unlink()
+
+
+def test_switching_the_bridge_off_and_on_keeps_its_address(monkeypatch):
+    from test_agent_bridge import in_thread
+
+    for _ in range(3):
+        listener = default_listener(monkeypatch, "again.sock")
+        wanted = protocol.socket_path()
+        assert listener.start() and listener.address == wanted
+        assert in_thread(lambda: protocol.request("ping", socket=wanted))["ok"]
+        listener.close()
+
+
+def test_a_missing_token_is_not_reported_as_not_running():
+    listener = Listener(lambda op, args: None, socket=str(TMP / "lost.sock"))
+    assert listener.start()
+    try:
+        listener.token_file.unlink()
+        for socket, words in ((listener.address, "token file"), (str(TMP / "nobody.sock"), "isn't running")):
+            try:
+                protocol.request("ping", socket=socket, timeout=0.5)
+            except protocol.BridgeUnavailable as exc:
+                assert words in str(exc)
+            else:
+                raise AssertionError("BridgeUnavailable")
+    finally:
+        listener.close()
+
+
+def test_the_tests_never_use_the_real_address():
+    """Set by the harness for every test process: a pixelRef the user has open may be listening."""
+    from pixelref.ui.single_instance import server_name
+
+    assert server_name() not in os.environ[protocol.SOCKET_ENV]
+
+
+# ---- Scrolling ---------------------------------------------------------------------------------------
+
+
+def test_only_claude_on_windows_10_uses_the_classic_screen():
+    key = panel_ui.CLASSIC_SCREEN_ENV
+    assert key == "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN"
+    assert panel_ui.scrolling_env("claude", {}, windows_build=19045) == {key: "1"}
+    assert panel_ui.scrolling_env("claude", {key: "0"}, windows_build=19045) == {}, "the user's own choice stays"
+    assert panel_ui.scrolling_env("claude", {}, windows_build=22631) == {}
+    assert panel_ui.scrolling_env("claude", {}, windows_build=0) == {}, "not Windows"
+    assert panel_ui.scrolling_env("codex", {}, windows_build=19045) == {}
+
+
+# ---- Links to files in the terminal ------------------------------------------------------------------
+
+
+def file_links(text: str) -> list[str]:
+    """What the page's own link matcher (terminal/glue.js) finds in ``text``."""
+    from PySide6.QtQml import QJSEngine
+
+    source = Path(terminal_view.__file__).with_name("terminal").joinpath("glue.js").read_text(encoding="utf-8")
+    parts = [re.search(rf"^  function {name}\(.*?^  }}$", source, re.S | re.M).group(0)
+             for name in ("escapeRegex", "buildFileLinkRegex")]
+    engine = QJSEngine()
+    find = engine.evaluate("(function (text) {" + "\n".join(parts) + """
+        const regex = buildFileLinkRegex(["md", "py", "png"]);
+        const out = []; let m;
+        while ((m = regex.exec(text)) !== null) out.push(m[1] || m[2] || m[3] || m[4]);
+        return out.join("\\n"); })""")
+    assert not find.isError(), find.toString()
+    result = find.call([engine.toScriptValue(text)])
+    assert not result.isError(), result.toString()
+    return [line for line in result.toString().split("\n") if line]
+
+
+def test_whole_paths_are_links():
+    for path in (r"C:\Users\me\notes\plan.md", "C:/Users/me/plan.md", r"\\server\share\a.md", r"src\ui\a.py:3",
+                 "src/ui/a.py:3:7", "/home/u/a.md", "~/x/a.md", "../a.md", r"..\img\a.png", "./a.md", "a.md",
+                 r"C:\Users\ME~1\AppData\a.md"):
+        assert file_links(f"See {path} for more") == [path]
+        assert file_links(f"({path})") == [path]
+    assert file_links(r'"C:\My Docs\a.md"') == [r"C:\My Docs\a.md"]
+    assert file_links("file:///C:/x/a.md") == ["file:///C:/x/a.md"]
+    assert file_links("no files here, e.g. 3.14 or a.mdx") == []
+
+
+def test_a_long_line_is_matched_quickly():
+    import time
+
+    start = time.monotonic()
+    file_links("a.b-" * 512 + "/")
+    file_links("ab\\" * 700)
+    assert time.monotonic() - start < 2.0

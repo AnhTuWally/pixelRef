@@ -7,7 +7,7 @@ import os
 import sys
 import threading
 
-from harness import APP, TMP, make
+from harness import APP, TMP, agent_begin, make
 from PySide6.QtCore import QPoint
 
 # Never the real socket: a pixelRef the developer has open may be listening on it.
@@ -84,7 +84,10 @@ def test_board_ops_place_badge_and_keep_the_selection():
         # Through the socket, like the hooks and the MCP server.
         begun = in_thread(lambda: protocol.call("session.begin", {"session_id": "s1", "project_dir": str(folder),
                                                                    "name": "First chat"}, timeout=10))
-        assert begun["board_name"] == "Agent – proj – First chat" and begun["section"]["title"] == "First chat"
+        assert begun["board_name"] == "Agent – proj – First chat" and begun["section"] is None
+        assert h.session.scene_path is None, "the user's board stays open"
+        begun = agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder), "name": "First chat"})
+        assert begun["section"]["title"] == "First chat"
         assert not (folder / ".pixelref").exists(), "private session boards never touch the project repo"
         section = begun["section"]["name"]
         assert h.attr(section, "agent_section") and h.attr(section, "agent_session") == "s1"
@@ -178,15 +181,16 @@ def test_a_full_disk_is_named_and_shown_on_the_board(monkeypatch):
         def full(*_args, **_kwargs):  # noqa: ANN002, ANN003, ANN202
             raise OSError(errno.ENOSPC, "No space left on device")
 
-        monkeypatch.setattr(h.session, "save_file", full)
+        monkeypatch.setattr("pixelref.core.scene_file.SceneSnapshot.write", full)
         monkeypatch.setattr("pixelref.builtins.file.QMessageBox.critical",
                             lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("modal box")))
         try:
-            bridge.handle("session.begin", {"session_id": "full1", "project_dir": str(folder)})
+            bridge.handle("session.begin", {"session_id": "full1", "project_dir": str(folder)})  # needs no file
+            bridge.handle("board.open", {"session": "full1"})
         except Exception as exc:  # noqa: BLE001
             assert "the disk is full" in str(exc), str(exc)
         else:
-            raise AssertionError("the save failed: session.begin must say so")
+            raise AssertionError("the save failed: board.open must say so")
         view = h.app.active_view()
         assert view.notice_text() and "the disk is full" in view.notice_text()
         view.clear_notice()
@@ -213,7 +217,7 @@ def test_headless_ops_and_refusals():
                 assert words in str(exc), str(exc)
             else:
                 raise AssertionError(op)
-        bridge.handle("session.begin", {"session_id": "h1", "project_dir": str(folder)})
+        agent_begin(bridge, {"session_id": "h1", "project_dir": str(folder)})
         made = bridge.handle("board.add", {"items": [{"kind": "code", "code": "print(1)", "language": "py"}]})
         name = made["created"][0]["name"]
         assert session.scene.get_node(name).attrs["language"] == "python"
@@ -339,7 +343,7 @@ def test_emit_status_updates_tokens_and_model_across_turns():
         bridge = session.services.get("agent_bridge")
         emitted: list[dict] = []
         session.events.on("agent.status", lambda e: emitted.append(e.payload))
-        bridge.handle("session.begin", {"session_id": "agy1", "project_dir": str(folder),
+        agent_begin(bridge, {"session_id": "agy1", "project_dir": str(folder),
                                         "transcript_path": str(transcript)})
 
         # Turn 1: Gemini (1M context window)
@@ -392,7 +396,7 @@ def test_sync_ledger_emits_status_and_cleans_up_on_make_card_error(monkeypatch):
         bridge = session.services.get("agent_bridge")
         emitted: list[dict] = []
         session.events.on("agent.status", lambda e: emitted.append(e.payload))
-        bridge.handle("session.begin", {"session_id": "err1", "project_dir": str(folder),
+        agent_begin(bridge, {"session_id": "err1", "project_dir": str(folder),
                                         "transcript_path": str(transcript)})
 
         orig_run = bridge.context.run

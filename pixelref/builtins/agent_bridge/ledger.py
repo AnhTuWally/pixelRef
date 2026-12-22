@@ -298,7 +298,7 @@ def bash_reads(command: str, cwd: str) -> list[tuple[str, dict[str, Any]]]:
             if paths:
                 entry["path"] = paths[0].as_posix()
             elif cwd and check:
-                entry["path"] = cwd
+                entry["path"] = Path(cwd).as_posix()
             reads.append(("Grep", entry))
         elif program in ("find", "fd") and not piped:
             where = next((w for w in args if not w.startswith("-")), ".")

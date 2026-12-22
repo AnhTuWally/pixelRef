@@ -531,8 +531,8 @@ class PanelTab(QAbstractButton):
 
 
 class PanelRail(QFrame):
-    """The column of panel tabs on the window edge, beside the sidebar. When the window is too
-    short for every name, the closed panels' tabs show only their icon; past that the tabs scroll
+    """The column of panel tabs on the window edge, beside the sidebar. Closed panels' tabs show
+    only their icon, open ones also their name; if even that is too tall the tabs scroll
     (mouse wheel), so they never set the window's minimum height."""
 
     def __init__(self, manager: "PanelManager") -> None:
@@ -596,14 +596,10 @@ class PanelRail(QFrame):
         self.fit()
 
     def fit(self) -> None:
-        """Drop the names of closed panels' tabs when there isn't room for them all."""
-        tabs = list(self.tabs.values())
-        margins = self._layout.contentsMargins()
-        needed = (margins.top() + margins.bottom() + self._layout.spacing() * len(tabs)
-                  + sum(tab.full_height() for tab in tabs))
-        short = needed > self.height()
-        for tab in tabs:
-            tab.set_icon_only(short and not tab.isChecked())
+        """Closed panels' tabs show only their icon (the name is in the tooltip); open ones keep
+        their name. Not tied to the window height, so every platform and font gives the same rail."""
+        for tab in self.tabs.values():
+            tab.set_icon_only(not tab.isChecked())
 
     def resizeEvent(self, event) -> None:  # noqa: ANN001, N802
         super().resizeEvent(event)

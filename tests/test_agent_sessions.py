@@ -10,7 +10,7 @@ import json
 import os
 import time
 
-from harness import APP, TMP, make  # noqa: F401  (configures Qt for tests first)
+from harness import APP, TMP, agent_begin, make  # noqa: F401  (configures Qt for tests first)
 
 # Never the real socket: a pixelRef the developer has open may be listening on it.
 os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-sessions-test.sock")
@@ -53,7 +53,7 @@ def headless(folder, session_id="s1"):  # noqa: ANN001, ANN201
     session = Session(settings=MemorySettings(), make_current=False).start()
     session.run("load_plugin", "agent_bridge")
     bridge = session.services.get("agent_bridge")
-    begun = bridge.handle("session.begin", {"session_id": session_id, "project_dir": str(folder), "name": "Chat"})
+    begun = agent_begin(bridge, {"session_id": session_id, "project_dir": str(folder), "name": "Chat"})
     return session, bridge, begun["section"]["name"]
 
 
@@ -138,7 +138,7 @@ def test_new_session_carries_you_added_and_tells_the_agent():
                                              "tool_input": {"file_path": str(folder / "a.py")}})
         assert bridge.handle("session.seed", {"session_id": "s2", "from_session": "s1",
                                               "recap": "We chose plan B."}) == {"seeded": True}
-        begun = bridge.handle("session.begin", {"session_id": "s2", "project_dir": str(folder), "source": "startup"})
+        begun = agent_begin(bridge, {"session_id": "s2", "project_dir": str(folder), "source": "startup"})
         new = begun["section"]["name"]
         assert begun["board"]["path"] != old_board and begun["carried"] == 1 and begun["recap"] == "We chose plan B."
         zones = bridge.context.zones(new)
@@ -157,11 +157,10 @@ def test_new_session_carries_you_added_and_tells_the_agent():
         assert "Recap of the previous conversation" in text and "We chose plan B." in text
         # The first prompt doesn't repeat what the agent was told at the start.
         assert "keep this idea" not in prompt(bridge, "s2")["text"]
-        # The carry-over is one undo step with the new section.
-        assert session.undo.undo_label() == "Agent: new conversation"
+        assert not session.undo.undo_label(), "the board was made with them: nothing to undo on opening it"
 
         # Resuming s1 reopens its own board with both the original kept and dropped items intact.
-        bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder), "source": "resume"})
+        agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder), "source": "resume"})
         assert session.scene_path == old_board
         assert session.scene.has(kept) and session.scene.has(dropped)
     finally:
@@ -192,7 +191,7 @@ def test_rebuild_waits_for_the_recap_then_starts_fresh(monkeypatch):
         assert flow.new_session() and controller.running  # nothing ran before: no seed
         old = controller.session_id
         assert calls[-1]["session_id"] == old and old not in bridge.seeds
-        section = bridge.handle("session.begin", {"session_id": old, "project_dir": str(folder)})["section"]["name"]
+        section = agent_begin(bridge, {"session_id": old, "project_dir": str(folder)})["section"]["name"]
         note = into(session, bridge, section, "added", "the spec")
         changes: list[bool] = []
         flow.changed.connect(lambda: changes.append(flow.rebuilding is not None))
@@ -216,7 +215,7 @@ def test_rebuild_waits_for_the_recap_then_starts_fresh(monkeypatch):
         new = controller.session_id
         assert len(processes) == 2 and calls[-1]["session_id"] == new
         assert panel.new_button.isEnabled() and panel.rebuild_button.text() == "Rebuild"
-        begun = bridge.handle("session.begin", {"session_id": new, "project_dir": str(folder), "source": "startup"})
+        begun = agent_begin(bridge, {"session_id": new, "project_dir": str(folder), "source": "startup"})
         assert begun["recap"].startswith("## Recap") and begun["carried"] == 1
         assert attr(session, begun["added"][0]["name"], "text") == "the spec"
         assert session.scene.has(note)
@@ -295,7 +294,7 @@ def test_resume_reuses_the_section_and_the_mark_follows_the_running_one():
         first_board = session.scene_path
         title = lambda name: attr(session, name, "title")  # noqa: E731
         assert title(first).startswith(ACTIVE_MARK)
-        begun = bridge.handle("session.begin", {"session_id": "s2", "project_dir": str(folder)})
+        begun = agent_begin(bridge, {"session_id": "s2", "project_dir": str(folder)})
         second = begun["section"]["name"]
         second_board = session.scene_path
         assert second_board != first_board
@@ -304,7 +303,7 @@ def test_resume_reuses_the_section_and_the_mark_follows_the_running_one():
         bridge.handle("session.end", {"session_id": "s2"})
         assert not title(second).startswith(ACTIVE_MARK)
 
-        resumed = bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder), "source": "resume"})
+        resumed = agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder), "source": "resume"})
         assert session.scene_path == first_board
         assert resumed["section"]["name"] == first and len(bridge.board.sections()) == 1
         assert resumed["added"] == [], "a resumed conversation is told nothing new at its start"
@@ -333,9 +332,9 @@ def test_per_session_boards_stay_out_of_repo_and_support_promote():
         assert Path(promoted["path"]) == expected and expected.is_file()
 
         # Starting another session opens a fresh private board; resuming s1 reopens the promoted file.
-        s2 = bridge.handle("session.begin", {"session_id": "s2", "project_dir": str(folder)})
+        s2 = agent_begin(bridge, {"session_id": "s2", "project_dir": str(folder)})
         assert is_session_board_path(s2["board"]["path"])
-        resumed = bridge.handle("session.begin", {"session_id": "s1", "project_dir": str(folder), "source": "resume"})
+        resumed = agent_begin(bridge, {"session_id": "s1", "project_dir": str(folder), "source": "resume"})
         assert Path(resumed["board"]["path"]) == expected
         assert Path(session.scene_path).resolve() == expected
     finally:
@@ -512,7 +511,7 @@ def test_in_the_app_resume_from_a_section_and_marks(monkeypatch):
         asked: list[str] = []
         flow.confirm = lambda text: asked.append(text) or True
 
-        old = bridge.handle("session.begin", {"session_id": "old-1", "project_dir": str(folder)})["section"]["name"]
+        old = agent_begin(bridge, {"session_id": "old-1", "project_dir": str(folder)})["section"]["name"]
         note = into(h.session, bridge, old, "added", "a stale thought")
         assert controller.start()
         h.session.run("select", [old])
