@@ -612,7 +612,7 @@ def activate_files_panel_ui(ui: Any) -> None:
             service.panels.remove(panel)
 
     ui.panel(PanelType(id="files", title="Files", icon="files", color="#e8863c", factory=make_panel,
-                       dispose=dispose_panel, order=30, popup_keys=("Alt+F",), popup_size=(300, 420),
+                       dispose=dispose_panel, order=30, tab_group="browse", popup_keys=("Alt+F",), popup_size=(300, 420),
                        float_size=(300, 380), stretch=0, max_share=0.4,
                        keywords="recent files boards scenes open closed switch windows unsaved save all"))
 

@@ -9,6 +9,10 @@ a *mode*, chosen by the user and remembered:
   it, its corner to resize, collapse it to its title.
 * ``hidden``   — not on screen.
 
+Docked panels of the same ``tab_group`` (Outliner, Files, Library…) share one place in the
+sidebar: its title row shows a tab for each, and one of them is in front
+(``panels.set_tabs`` turns that off: every panel then has a section of its own).
+
 The **panel tabs** on the window's edge (next to the sidebar) show every panel:
 click one to show or hide it, right-click for its modes.
 
@@ -81,6 +85,7 @@ class PanelType:
     keywords: str = ""
     plugin: str | None = None
     max_share: float = 0.4  # with stretch=0: the most of the sidebar's height its content gets
+    tab_group: str = ""  # docked panels with the same group are tabs of one sidebar section
 
 
 def _tool_button(icon_name: str, tip: str, parent: QWidget) -> QToolButton:
@@ -122,12 +127,50 @@ class PanelHeader(QFrame):
         layout.addWidget(self.arrow)
         layout.addWidget(self.icon_label)
         layout.addWidget(self.title)
+        self.tabs: dict[str, QToolButton] = {}  # shown instead of the title when panels share the section
+        self._tab_row = QHBoxLayout()
+        self._tab_row.setSpacing(0)
+        layout.addLayout(self._tab_row)
         layout.addStretch(1)
         self.buttons = layout
         self.set_arrow(False)
 
     def set_arrow(self, collapsed: bool) -> None:
         self.arrow.setPixmap(icon_pixmap("chevron_right" if collapsed else "chevron_down", 12, "#8a93a3"))
+
+    def set_tabs(self, manager: "PanelManager", types: list[PanelType], front: str) -> None:
+        """A tab for each of ``types`` (two or more), ``front`` lit; with fewer, the plain title."""
+        ids = [t.id for t in types] if len(types) > 1 else []
+        if ids != list(self.tabs):
+            for button in self.tabs.values():
+                self._tab_row.removeWidget(button)
+                button.hide()
+                button.deleteLater()
+            self.tabs = {}
+            for ptype in types if ids else []:
+                button = QToolButton(self)
+                button.setObjectName("panelTab")
+                button.setCheckable(True)
+                button.setFocusPolicy(Qt.NoFocus)
+                button.setCursor(Qt.PointingHandCursor)
+                button.setIcon(icon(ptype.icon or "window", panel_color(ptype)))
+                button.setIconSize(QSize(14, 14))
+                button.setText(ptype.title)
+                button.setAccessibleName(ptype.title)
+                button.setToolTip(ptype.title)
+                button.clicked.connect(lambda _c=False, p=ptype.id: manager.tab_clicked(p))
+                button.setContextMenuPolicy(Qt.CustomContextMenu)
+                button.customContextMenuRequested.connect(
+                    lambda pos, p=ptype.id, b=button: manager.rail is not None and manager.rail.show_menu(p, b, pos))
+                self._tab_row.addWidget(button)
+                self.tabs[ptype.id] = button
+            self.icon_label.setVisible(not ids)
+            self.title.setVisible(not ids)
+        for panel_id, button in self.tabs.items():
+            button.setChecked(panel_id == front)
+            # Two names fit the narrowest sidebar; with more tabs only the one in front has its name.
+            named = len(ids) == 2 or panel_id == front
+            button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if named else Qt.ToolButtonIconOnly)
 
     def add_button(self, icon_name: str, tip: str, callback: Callable[[], None]) -> QToolButton:
         button = _tool_button(icon_name, tip, self)
@@ -167,6 +210,16 @@ class PanelSection(QFrame):
         if ptype.stretch == 0:  # follows its content: watch for it growing and shrinking
             self.body.installEventFilter(self)
         self.set_collapsed(ptype.id in manager.collapsed)
+
+    @property
+    def slot(self) -> str:
+        """What its height is remembered under: the tabs of a section share one height."""
+        return self.manager.slot(self.ptype.id)
+
+    @property
+    def stretch(self) -> int:
+        """Its share of the sidebar: the largest among its tabs, so changing tabs moves nothing."""
+        return max((t.stretch for t in self.manager.tab_members(self.ptype.id)), default=self.ptype.stretch)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
         if event.type() == QEvent.LayoutRequest and obj is self.body and self.widget is not None:
@@ -231,7 +284,7 @@ class Sidebar(QFrame):
             section.show()
         self.sections = {s.ptype.id: s for s in sections}
         for index, section in enumerate(sections):
-            self.splitter.setStretchFactor(index, section.ptype.stretch)
+            self.splitter.setStretchFactor(index, section.stretch)
         self.distribute()
         self.fit_collapsed()
 
@@ -253,14 +306,14 @@ class Sidebar(QFrame):
         if not sections or total < 100:
             return
         stored = self.manager.section_sizes()
-        sized = {s.ptype.id: self.content_height(s, total) for s in sections if s.ptype.stretch == 0}
-        others = [s for s in sections if s.ptype.stretch]
-        if stored and all(s.ptype.id in stored for s in others):
-            sized.update({s.ptype.id: int(stored[s.ptype.id]) for s in others})
+        sized = {s.ptype.id: self.content_height(s, total) for s in sections if s.stretch == 0}
+        others = [s for s in sections if s.stretch]
+        if stored and all(s.slot in stored for s in others):
+            sized.update({s.ptype.id: int(stored[s.slot]) for s in others})
         else:
             rest = max(0, total - sum(sized.values()))
-            weights = sum(s.ptype.stretch for s in others) or 1
-            sized.update({s.ptype.id: rest * s.ptype.stretch // weights for s in others})
+            weights = sum(s.stretch for s in others) or 1
+            sized.update({s.ptype.id: rest * s.stretch // weights for s in others})
         sizes = [sized[s.ptype.id] for s in sections]
         self.splitter.setSizes(sizes)
         self.reflow()
@@ -302,7 +355,7 @@ class Sidebar(QFrame):
                 fixed[index] = 0
             elif isinstance(widget, PanelSection) and widget.collapsed:
                 fixed[index] = widget.maximumHeight()
-            elif isinstance(widget, PanelSection) and widget.ptype.stretch == 0:
+            elif isinstance(widget, PanelSection) and widget.stretch == 0:
                 content[index] = self.content_height(widget, total)
         free = [i for i in range(len(widgets)) if i not in fixed and i not in content]
         if free:
@@ -314,7 +367,7 @@ class Sidebar(QFrame):
         spare = max(0, total - sum(fixed.values()))
         index = widgets.index(opened) if opened is not None and opened in widgets else -1
         if index in free and len(free) > 1:
-            stored = self.manager.section_sizes().get(opened.ptype.id)
+            stored = self.manager.section_sizes().get(opened.slot)
             want = int(stored) if stored else min(total // 3, opened.header.height() + (
                 opened.widget.sizeHint().height() if opened.widget is not None else 0))
             fixed[index] = max(opened.minimumSizeHint().height(), min(want, spare // 2))
@@ -616,6 +669,7 @@ class PanelRail(QFrame):
         other = "left" if self.manager.side == "right" else "right"
         menu.addAction(icon(f"dock_{other}"), f"Move the Panels to the {other.title()}",
                        lambda: self.manager.app.run_command("panels.set_side", other))
+        self.manager.add_tabs_action(menu)
         menu.exec(tab.mapToGlobal(pos))
 
 
@@ -698,6 +752,7 @@ class PanelManager:
         self.hidden_all = False
         self.window_allows = True
         self._modes: dict[str, str] = self._json("modes", {})
+        self._fronts: dict[str, str] = self._json("fronts", {})  # tab group -> its panel in front
         self.collapsed: set[str] = set(self._json("collapsed", []))
         self.collapsed_cards: set[str] = set(self._json("collapsed_cards", []))
         self._filter = _OutsideClickFilter(self)
@@ -745,7 +800,7 @@ class PanelManager:
         sizes = dict(self.section_sizes())
         for section in self.sidebar.sections.values():
             if not section.collapsed:
-                sizes[section.ptype.id] = section.height()
+                sizes[section.slot] = section.height()
         self._store("section_sizes", sizes)
         dragged = self.sidebar.dragged_sections()
         if dragged:
@@ -800,7 +855,7 @@ class PanelManager:
               keywords=f"{ptype.keywords} panel pop up show open", category="Window", plugin=ptype.plugin),
             a(f"panels.toggle.{ptype.id}", "panels.toggle", f"Show {ptype.title}", args=(ptype.id,),
               icon_name=ptype.icon, keywords=f"{ptype.keywords} panel hide show",
-              category="Window", checked=lambda p=ptype.id: self.mode(p) != "hidden", plugin=ptype.plugin),
+              category="Window", checked=lambda p=ptype.id: self.mode(p) != "hidden" and not self.is_behind(p), plugin=ptype.plugin),
         ]
         for mode, label in (("docked", "Docked in Sidebar"), ("floating", "Floating over Canvas"),
                             ("hidden", "Hidden (Pop-up Only)")):
@@ -865,17 +920,96 @@ class PanelManager:
         self._store("modes", self._modes)
         if mode != "hidden":
             self.hidden_all = False
+        if mode == "docked":
+            self._bring_to_front(panel_id)
         self.update()
         self.app.actions.refresh_states()
 
+    # ---- Tabs: docked panels sharing a section -----------------------------------------------------
+
+    @property
+    def tabbed(self) -> bool:
+        return bool(self._json("tabs", True))
+
+    def set_tabs(self, enabled: bool) -> None:
+        self._store("tabs", bool(enabled))
+        self.update()
+        self.app.actions.refresh_states()
+
+    def tab_members(self, panel_id: str) -> list[PanelType]:
+        """The docked panels sharing ``panel_id``'s sidebar section, itself included."""
+        ptype = self.types.get(panel_id)
+        if ptype is None:
+            return []
+        if not ptype.tab_group or not self.tabbed:
+            return [ptype]
+        return [t for t in self.ordered() if t.tab_group == ptype.tab_group and self.mode(t.id) == "docked"]
+
+    def slot(self, panel_id: str) -> str:
+        return f"tabs:{self.types[panel_id].tab_group}" if len(self.tab_members(panel_id)) > 1 else panel_id
+
+    def front(self, panel_id: str) -> str:
+        """The panel in front in ``panel_id``'s section (itself when it shares with none)."""
+        members = [t.id for t in self.tab_members(panel_id)]
+        if not members:
+            return panel_id
+        chosen = self._fronts.get(self.types[panel_id].tab_group, "")
+        return chosen if chosen in members else members[0]
+
+    def is_behind(self, panel_id: str) -> bool:
+        """Docked, but another tab of its section is in front of it."""
+        return self.mode(panel_id) == "docked" and self.front(panel_id) != panel_id
+
+    def _bring_to_front(self, panel_id: str) -> None:
+        members = self.tab_members(panel_id)
+        if len(members) < 2:
+            return
+        self._fronts[self.types[panel_id].tab_group] = panel_id
+        self._store("fronts", self._fronts)
+        for ptype in members:  # asked for: not just its title
+            self.collapsed.discard(ptype.id)
+            if ptype.id in self.sections:
+                self.sections[ptype.id].set_collapsed(False)
+        self._store("collapsed", sorted(self.collapsed))
+
+    def activate(self, panel_id: str) -> None:
+        """Bring a docked panel in front of the other tabs of its section."""
+        self._bring_to_front(panel_id)
+        self.update()
+        self.app.actions.refresh_states()
+
+    def raise_tab(self, panel_id: str) -> bool:
+        """Bring a panel forward if it is on screen but behind another tab. True if it was."""
+        if self.hidden_all or not self.window_allows or not self.is_behind(panel_id):
+            return False
+        self.activate(panel_id)
+        return True
+
+    def tab_clicked(self, panel_id: str) -> None:
+        """A tab in a section's title row: to the front; the one in front folds, like a plain title."""
+        section = self.sections.get(panel_id)
+        if self.is_behind(panel_id) or section is None:
+            self.activate(panel_id)
+            return
+        section.header.tabs[panel_id].setChecked(True)
+        self.set_collapsed(panel_id, not section.collapsed)
+
+    def add_tabs_action(self, menu: QMenu) -> None:
+        action = menu.addAction("Group Panels in Tabs",
+                                lambda: self.app.run_command("panels.set_tabs", not self.tabbed))
+        action.setCheckable(True)
+        action.setChecked(self.tabbed)
+
     def set_collapsed(self, panel_id: str, collapsed: bool) -> None:
         section = self.sections.get(panel_id)
-        if section is not None:
-            section.set_collapsed(collapsed)
+        shared = [t.id for t in self.tab_members(panel_id)] or [panel_id]
+        for member in shared:
+            if member in self.sections:
+                self.sections[member].set_collapsed(collapsed)
         if self.sidebar is not None:
             self.sidebar.fit_collapsed()
             self.sidebar.reflow(opened=None if collapsed else section)
-        (self.collapsed.add if collapsed else self.collapsed.discard)(panel_id)
+        (self.collapsed.update if collapsed else self.collapsed.difference_update)(shared)
         self._store("collapsed", sorted(self.collapsed))
 
     def toggle_all(self) -> bool:
@@ -901,7 +1035,7 @@ class PanelManager:
 
     def is_open(self, panel_id: str) -> bool:
         """Whether the panel is meant to be on screen (its tab is lit)."""
-        return self.mode(panel_id) != "hidden" and not self.hidden_all and self.window_allows
+        return self.mode(panel_id) != "hidden" and not self.is_behind(panel_id) and not self.hidden_all and self.window_allows
 
     def is_shown(self, panel_id: str) -> bool:
         """Whether the panel is visible in the main window (docked or floating)."""
@@ -1003,7 +1137,11 @@ class PanelManager:
                         section.hide()
                         self.sidebar.splitter.addWidget(section)
                 section.set_widget(widget)
-                docked.append(section)
+                if self.front(ptype.id) == ptype.id:
+                    section.header.set_tabs(self, self.tab_members(ptype.id), ptype.id)
+                    docked.append(section)
+                else:
+                    section.hide()
             elif mode == "floating":
                 if section is not None and section.widget is widget:
                     section.take_widget()
@@ -1023,6 +1161,11 @@ class PanelManager:
                 if card.isVisible():
                     card.raise_()
                     card.clamp()
+        if self.tabbed:  # a shared section stays in the place of its group's first panel, whichever is in front
+            places: dict[str, tuple[float, str]] = {}
+            for ptype in self.ordered():
+                places.setdefault(ptype.tab_group or ptype.id, (ptype.order, ptype.id))
+            docked.sort(key=lambda s: places[s.ptype.tab_group or s.ptype.id])
         sidebar = self.sidebar
         if sidebar is not None:
             for section in list(sidebar.sections.values()):
@@ -1161,6 +1304,7 @@ class PanelManager:
             "panels.set_side", "left" if self.side == "right" else "right"))
         right.setCheckable(True)
         right.setChecked(self.side == "right")
+        self.add_tabs_action(menu)
 
     def shutdown(self) -> None:
         QApplication.instance().removeEventFilter(self._filter)

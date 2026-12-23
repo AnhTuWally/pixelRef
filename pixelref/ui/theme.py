@@ -259,6 +259,12 @@ QTabBar::tab:selected { background: #1f2229; color: #d5e8ff; border-color: #2e32
 #workspaceButton:hover { color: #d5d8df; border-color: #2e3240; }
 #workspaceButton:checked { background-color: #1a3457; color: #d5e8ff; border-color: #3d8ef0; }
 #placeholderTile { color: #606878; }
+#panelTab {
+    background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0;
+    color: #7d8594; font-size: 11px; font-weight: bold; padding: 3px 6px 1px 6px;
+}
+#panelTab:hover { color: #d5d8df; }
+#panelTab:checked { color: #d5e8ff; border-bottom-color: #3d8ef0; }
 #panelSidebar { background-color: #17191d; }
 #panelSection { background-color: #17191d; border-bottom: 1px solid #22252c; }
 #floatCard { background-color: rgba(23, 25, 29, 236); border: 1px solid #2c313b; border-radius: 6px; }

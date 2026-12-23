@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from shiboken6 import isValid
 
 from pixelref.plugin_api import Attr, CommandError, SceneError
 from pixelref.plugin_api.contracts import InspectorSection, SelectionInfo
@@ -25,6 +26,7 @@ from .tags import TagsSection
 
 COLLAPSED_KEY = "collapsed"
 EXPANDED_KEY = "expanded"  # sections that start folded and the user opened
+MORE_KEY = "more"  # whether the "More" row is open
 
 
 class Inspector(QWidget):
@@ -87,6 +89,25 @@ class Inspector(QWidget):
         self.sections_layout = QVBoxLayout(self.sections_box)
         self.sections_layout.setContentsMargins(0, 0, 0, 0)
         self.sections_layout.setSpacing(2)
+        # Sections rarely needed and empty for this selection wait behind the "More" row.
+        self.more_open = str(ui.settings.value(MORE_KEY, "") or "") == "1"
+        self.more_row = QPushButton(self.sections_box)
+        self.more_row.setObjectName("sectionToggle")
+        self.more_row.setFocusPolicy(Qt.NoFocus)
+        self.more_row.setIconSize(QSize(12, 12))
+        self.more_row.setCursor(Qt.PointingHandCursor)
+        self.more_row.clicked.connect(lambda: self.set_more(not self.more_open))
+        self.more_row.hide()
+        self.more_layout = QVBoxLayout()
+        self.more_layout.setSpacing(2)
+        self._tucked: set[str] = set()  # the sections behind the row
+        self._tucked_for: list[str] | None = None  # the selection that was decided for
+        boxes = QVBoxLayout()
+        boxes.setSpacing(2)
+        self.sections_layout.addLayout(boxes)
+        self.sections_layout.addWidget(self.more_row)
+        self.sections_layout.addLayout(self.more_layout)
+        self.sections_layout = boxes
         self.layout_.addWidget(self.sections_box)
         self.empty_box = QWidget(self.box)
         self.empty_layout = QVBoxLayout(self.empty_box)
@@ -128,6 +149,7 @@ class Inspector(QWidget):
         self._specs = {spec.key: spec for spec in sorted(self.ui.contributions("inspector.sections"),
                                                          key=lambda s: s.order)}
         self._failed: set[str] = set()
+        self._tucked_for = None
         for panel_spec in sorted(self.ui.contributions("inspector.empty_panels"), key=lambda p: p.order):
             panel = panel_spec.build(self.empty_box, self)
             self.empty_layout.addWidget(panel)
@@ -135,7 +157,13 @@ class Inspector(QWidget):
         self.refresh()
 
     def section(self, key: str) -> Any:
+        """The section for ``key``, out in the open even if it was behind the "More" row."""
         section = self._section(key)
+        if section is not None and key in self._tucked:
+            self._tucked.discard(key)
+            self._place(key, section)
+            self._shown.discard(key)
+            self._refresh_more()
         if section is not None and key not in self._shown:
             self._show(key, section, self.info)
         return section
@@ -161,10 +189,8 @@ class Inspector(QWidget):
             section.set_expanded(key not in self.collapsed and (not spec.collapsed or key in self.expanded))
             self._auto.pop(key, None)
             section.toggled.connect(self._on_section_toggled)
-        order = list(self._specs)
-        index = sum(1 for built in self.sections if order.index(built) < order.index(key))
-        self.sections_layout.insertWidget(index, section)
         self.sections[key] = section
+        self._place(key, section)
         for rows in sorted(self.ui.contributions("inspector.rows"), key=lambda r: r.order):
             if rows.section == key:
                 widget = rows.build(section.body, self)
@@ -172,12 +198,62 @@ class Inspector(QWidget):
                 self.rows.setdefault(key, []).append(widget)
         return section
 
+    def _place(self, key: str, section: Any) -> None:
+        """Put a section in order among the ones above, or behind, the "More" row."""
+        layout = self.more_layout if key in self._tucked else self.sections_layout
+        if layout.indexOf(section) >= 0:
+            return
+        (self.sections_layout if key in self._tucked else self.more_layout).removeWidget(section)
+        order = list(self._specs)
+        index = sum(1 for other, built in self.sections.items()
+                    if order.index(other) < order.index(key) and layout.indexOf(built) >= 0)
+        layout.insertWidget(index, section)
+
+    def _is_spare(self, key: str, info: SelectionInfo) -> bool:
+        """Rarely needed (it starts folded), empty for this selection, and not kept open by the user."""
+        spec = self._specs[key]
+        if not spec.collapsed or key in self.expanded:
+            return False
+        try:
+            return spec.has_content is None or not spec.has_content(info)
+        except Exception:  # noqa: BLE001
+            return True
+
+    def _tuck(self, applying: list[str], info: SelectionInfo) -> None:
+        """Decide which sections wait behind the "More" row. While the same items stay selected none
+        goes away or moves under the cursor; one that gets content comes out if the row is closed."""
+        spare = {key for key in applying if self._is_spare(key, info)}
+        if self._tucked_for == info.names:
+            spare = (self._tucked & set(applying)) if self.more_open else (self._tucked & spare)
+        self._tucked, self._tucked_for = spare, list(info.names)
+
+    def _refresh_more(self) -> None:
+        titles = [spec.title for key, spec in self._specs.items() if key in self._tucked]
+        self.more_row.setVisible(bool(titles))
+        self.more_row.setText(f" MORE ({len(titles)})")
+        self.more_row.setIcon(icon("chevron_down" if self.more_open else "chevron_right", "#8a93a3"))
+        self.more_row.setToolTip(("Hide" if self.more_open else "Show") + " the sections this item doesn't use: "
+                                 + ", ".join(titles) + ".\nOpen one and it stays, for every item.")
+
+    def set_more(self, opened: bool) -> None:
+        self.more_open = opened
+        self.ui.settings.setValue(MORE_KEY, "1" if opened else "0")
+        self._tucked_for = None  # decide again: one opened there now has its own place
+        self.refresh()
+        if opened:
+            QTimer.singleShot(0, self._reveal_more)
+
+    def _reveal_more(self) -> None:
+        shown = [self.sections[key] for key in self._specs if key in self._tucked and key in self.sections]
+        if self.more_open and shown and isValid(self):
+            self.scroll.ensureWidgetVisible(shown[-1], 0, 8)
+
     def _show(self, key: str, section: Any, info: SelectionInfo | None) -> None:
         """Show ``section`` (and refresh it) if it applies to ``info``, else hide it."""
         visible = False
         if info is not None:
             try:
-                visible = bool(self._specs[key].applies(info))
+                visible = bool(self._specs[key].applies(info)) and (self.more_open or key not in self._tucked)
             except Exception:  # noqa: BLE001
                 visible = False
         self._shown.add(key)
@@ -243,16 +319,24 @@ class Inspector(QWidget):
         self.sections_box.setVisible(True)
         self.empty_box.setVisible(False)
         self._populate_header(info)
+        applying = []
         for key, spec in self._specs.items():
+            try:
+                if spec.applies(info):
+                    applying.append(key)
+            except Exception:  # noqa: BLE001
+                continue
+        self._tuck(applying, info)
+        for key in self._specs:
             section = self.sections.get(key)
             if section is None:
-                try:
-                    applies = bool(spec.applies(info))
-                except Exception:  # noqa: BLE001
-                    applies = False
-                if not applies or (section := self._section(key)) is None:
+                if key not in applying or (key in self._tucked and not self.more_open):
+                    continue  # built when it is first needed
+                if (section := self._section(key)) is None:
                     continue
+            self._place(key, section)
             self._show(key, section, info)
+        self._refresh_more()
 
     def on_item_changed(self, item: Any) -> None:
         selection = self.ui.session.selection
@@ -448,7 +532,7 @@ def activate_ui(ui: Any) -> None:
 
     ui.panel(PanelType(id="inspector", title="Attribute Editor", icon="inspector", color="#f0b35a",
                        factory=make_panel, dispose=dispose_panel, order=20, popup_keys=("Alt+A", "Alt+Return"),
-                       popup_anchor="selection", popup_size=(320, 520), float_size=(300, 460), stretch=3,
+                       popup_anchor="selection", popup_size=(320, 520), float_size=(300, 460), stretch=4,
                        keywords="inspector properties attributes edit"))
     ui.action("inspector.edit_attributes", "panels.popup", "Edit Attributes…", args=("inspector",),
               icon="inspector", keywords="properties attribute editor inspector pop up", category="Edit",

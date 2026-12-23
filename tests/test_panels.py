@@ -1295,6 +1295,110 @@ def test_rarely_used_sections_start_folded_and_open_when_filled():
         h.close()
 
 
+def test_docked_browsing_panels_share_a_section_as_tabs():
+    h = make()
+    try:
+        panels = h.app.panels
+        h.window.resize(1500, 1000)
+        QApplication.processEvents()
+        assert list(panels.sidebar.sections) == ["tool_palette", "outliner", "inspector"]
+        assert panels.is_shown("outliner") and panels.is_behind("files") and not panels.is_shown("files")
+        assert not panels.rail.tabs["files"].isChecked() and not h.app.actions.get("panels.toggle.files").isChecked()
+        height = panels.sections["outliner"].height()
+        # A tab, or the panel's button on the window edge, brings it forward in the same place.
+        QTest.mouseClick(panels.sections["outliner"].header.tabs["files"], Qt.LeftButton)
+        QApplication.processEvents()
+        assert list(panels.sidebar.sections) == ["tool_palette", "files", "inspector"]
+        assert panels.is_shown("files") and not panels.is_shown("outliner") and panels.mode("outliner") == "docked"
+        assert approx(panels.sections["files"].height(), height, 4), "changing tabs moves nothing"
+        QTest.mouseClick(panels.rail.tabs["outliner"], Qt.LeftButton)
+        assert panels.is_shown("outliner") and panels.mode("files") == "docked"
+        # The tab in front collapses the section; choosing another opens it again.
+        QTest.mouseClick(panels.sections["outliner"].header.tabs["outliner"], Qt.LeftButton)
+        assert panels.sections["outliner"].collapsed and panels.sections["files"].collapsed
+        h.run("panels.toggle", "files")
+        assert panels.is_shown("files") and not panels.sections["files"].collapsed
+        # Hiding the one in front shows the next; alone, it has a plain title.
+        h.run("panels.toggle", "files")
+        assert panels.mode("files") == "hidden" and panels.is_shown("outliner")
+        assert not panels.sections["outliner"].header.tabs
+        h.run("panels.toggle", "files")
+        assert panels.is_shown("files"), "asked for: in front"
+        h2 = make(fresh_panels=False)
+        try:
+            assert h2.app.panels.is_shown("files"), "the tab in front is remembered"
+        finally:
+            h2.close()
+        h.run("panels.set_tabs", False)
+        assert panels.is_shown("files") and panels.is_shown("outliner")
+        assert not panels.sections["files"].header.tabs
+    finally:
+        h.run("panels.set_tabs", True)
+        h.close()
+
+
+def test_find_comes_forward_from_behind_a_tab():
+    h = make()
+    try:
+        panels = h.app.panels
+        h.run("panels.set_mode", "find", "docked")
+        h.run("panels.toggle", "outliner")
+        assert panels.is_behind("find")
+        h.run("find.show")
+        assert panels.is_shown("find") and "find" not in panels.popups, "not a second copy"
+    finally:
+        h.close()
+
+
+def test_unused_sections_wait_behind_the_more_row():
+    h = make()
+    keys = ("collapsed", "expanded", "more")
+    inspector = h.inspector
+
+    def reset() -> None:
+        for key in keys:
+            h.app.settings.remove(f"plugins/inspector/{key}")
+
+    def shown(key: str) -> bool:
+        section = inspector.sections.get(key)
+        return section is not None and section.isVisibleTo(inspector)
+
+    reset()
+    inspector.collapsed, inspector.expanded = set(), set()
+    try:
+        inspector.set_more(False)
+        for index, name in enumerate(("Plain", "Noted", "Other")):
+            h.add_image(name, index * 200, 0)
+        h.run("set_attr", "Noted", "note", "check the sky")
+        h.select(["Plain"])
+        assert inspector.more_row.isVisibleTo(inspector) and shown("transform") and shown("tags")
+        assert not shown("note") and not shown("metadata") and "Note" in inspector.more_row.toolTip()
+        h.select(["Noted"])
+        assert shown("note") and inspector.sections["note"].expanded and not shown("metadata")
+        h.select(["Plain"])
+        h.run("set_attr", "Plain", "note", "new")
+        h.refresh()
+        assert shown("note"), "it got a note: never kept out of sight"
+        h.select(["Other"])
+        inspector.more_row.click()
+        assert shown("note") and shown("metadata") and not inspector.sections["metadata"].expanded
+        inspector.sections["metadata"].header.click()
+        h.refresh()
+        assert inspector.more_layout.indexOf(inspector.sections["metadata"]) >= 0, "stays under the cursor"
+        inspector.more_row.click()
+        assert shown("metadata") and not shown("note"), "the one opened stays"
+        h.select(["Plain"])
+        assert shown("metadata")
+        h.select([])
+        h.select(["Other"])
+        inspector.sections["metadata"].header.click()
+        h.select(["Plain"])
+        assert not shown("metadata"), "folded again: back behind the row"
+    finally:
+        reset()
+        h.close()
+
+
 def test_panel_tab_tooltips_are_readable():
     from PySide6.QtWidgets import QToolTip
 

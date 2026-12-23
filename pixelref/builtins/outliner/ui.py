@@ -624,7 +624,7 @@ def activate_outliner_ui(ui: Any) -> None:
             service.panels.remove(panel)
 
     ui.panel(PanelType(id="outliner", title="Outliner", icon="outliner", color="#4cc9a6", factory=make_panel,
-                       dispose=dispose_panel, order=10, popup_keys=("Alt+O",), popup_size=(300, 420), stretch=2,
+                       dispose=dispose_panel, order=10, tab_group="browse", popup_keys=("Alt+O",), popup_size=(300, 420), stretch=2,
                        keywords="scene tree hierarchy layers"))
 
     def refresh_all(_event: Any = None) -> None:
@@ -645,7 +645,8 @@ def activate_outliner_ui(ui: Any) -> None:
             return
         panel = service.panel()
         if panel is None or not panel.isVisible():
-            ui.app.run_command("panels.popup", "outliner")
+            if not ui.app.panels.raise_tab("outliner"):
+                ui.app.run_command("panels.popup", "outliner")
             panel = service.panel()
         if panel is not None and panel.isVisible():
             panel.edit_name(names[0])

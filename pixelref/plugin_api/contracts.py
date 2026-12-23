@@ -74,9 +74,10 @@ class InspectorSection:
     its type. ``generic`` sections (they apply to any type, e.g. Effects)
     don't: types without a section of their own keep the generated one.
 
-    ``collapsed`` sections start folded (for the ones rarely needed) until the
-    user opens or closes them, which is remembered. ``has_content(info)`` opens
-    such a section by itself for an item that has something in it.
+    ``collapsed`` sections (the ones rarely needed) wait, folded, behind the
+    "More" row until the user opens them, which is remembered.
+    ``has_content(info)`` brings such a section out, open, for an item that has
+    something in it.
     """
 
     key: str

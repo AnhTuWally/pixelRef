@@ -108,6 +108,7 @@ def test_inspector_section_lists_the_trail():
         h.refresh()
         from PySide6.QtWidgets import QLabel
 
+        h.section("edit_trail").set_expanded(True)  # behind the "More" row until opened
         texts = [label.text() for label in h.window.findChildren(QLabel) if "·" in label.text()]
         assert any("moved" in t for t in texts) and any("created" in t for t in texts), texts
     finally:

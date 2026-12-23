@@ -149,6 +149,12 @@ has a mode, remembered between sessions:
 | **Floating** | a card over the canvas: drag its title to move it, its corner to resize, double-click the title to collapse it. |
 | **Hidden** | not on screen; pop it up when you need it. |
 
+Outliner, Files, Library, Pages, Find and Snapshots share one section when more
+than one of them is docked: its title row has a **tab** for each. Click a tab to
+bring its panel forward, or the one in front to collapse the section. *Window ▸
+Panels ▸ Group Panels in Tabs* (also in a tab's right-click menu) turns this off,
+and every panel gets a section of its own.
+
 In any mode a panel **pops up on demand**:
 
 | Key | Pops up |
@@ -165,7 +171,7 @@ there).
 Each panel has a colour (Tools blue, Outliner green, Attribute Editor amber)
 shown on its header and on its **tab**: the tabs run down the window's outer
 edge, beside the sidebar (on the right by default). Click a tab to show or
-hide its panel (in a short window the closed ones show only their icon);
+hide its panel, or to bring it in front of the others in its section (in a short window the closed ones show only their icon);
 right-click it for the modes, the pop-up, or to move the
 panels to the other side.
 

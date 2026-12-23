@@ -879,9 +879,10 @@ attributes added with `pxcmd.add_attr` appear under *Extra attributes*. Drag a
 field's label to scrub its value.
 
 The sections rarely needed (*Backdrop*, *Click Action*,
-*Note*, *Metadata*, *Pose history*, *Edit trail*) start folded: click a title to
-open it, which is remembered. All but the last two open by themselves for an item
-that uses them.
+*Note*, *Metadata*, *Pose history*, *Edit trail*) wait behind the **More** row at
+the bottom. Click it to see them, and click a title to open one: from then on it
+stays among the others, until you fold it again. All but the last two come out by
+themselves for an item that uses them.
 
 Every node (one selected) also has a **Note** (free text, applied when you
 click away) and **Metadata** (your own key / value fields: *+ Add field*, type
@@ -917,7 +918,7 @@ plugin.
 
 The Tools, Outliner and Attribute Editor are **panels**: docked in the
 sidebar, floating over the canvas, or hidden and popped up on demand (`Alt+T`,
-`Alt+O`, `Alt+A`). See [Panels](window-manager.md#panels).
+`Alt+O`, `Alt+A`). Outliner and Files share a place in the sidebar, as tabs. See [Panels](window-manager.md#panels).
 
 ## Finding items
 

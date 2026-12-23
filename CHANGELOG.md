@@ -6,6 +6,8 @@ All notable changes to pixelRef are documented here.
 
 ### Changed
 
+- **A calmer sidebar.** Outliner and Files share one place as tabs, and so do Library, Pages, Find and Snapshots when docked, which leaves more room for the Attribute Editor. *Window ▸ Panels ▸ Group Panels in Tabs* turns it off.
+- **Attribute Editor: sections an item doesn't use wait behind a *More* row** (Backdrop, Click Action, Note, Metadata, Pose history and Edit trail). They come out for items that use them, and one you open stays.
 - **pixelRef starts faster**, by about a sixth, and a little more when started with `launch_pixelRef.py`. Parts that only some boards need, such as the scopes' maths and the update installer, load when they are first used.
 - **Smoother canvas on big boards.** Zooming, hovering and moving with many items selected take less work per frame. The minimap redraws a little at a time instead of stopping the canvas for a moment after each pan or zoom.
 - **Big boards open faster**: the colour button counts a board's images when you point at it, not for every view while the board opens.

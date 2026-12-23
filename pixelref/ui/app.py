@@ -439,9 +439,11 @@ class App:
             return mode
 
         def panel_toggle(panel: str) -> str:
-            """Hide a panel, or show it again where it was (docked or floating)."""
+            """Hide a panel, or show it where it was (docked or floating); one behind another tab comes forward."""
             pid = panel_id(panel)
             current = app.panels.mode(pid)
+            if app.panels.raise_tab(pid):  # it was behind another tab
+                return current
             if current != "hidden" and not app.panels.hidden_all and app.panels.window_allows:
                 app.settings.setValue(f"panels/last_mode/{pid}", current)
                 app.panels.set_mode(pid, "hidden")
@@ -471,6 +473,11 @@ class App:
             except ValueError as exc:
                 raise CommandError(str(exc)) from None
             return side
+
+        def panels_set_tabs(enabled: bool = True) -> bool:
+            """Group docked panels (Outliner, Files, Library…) in tabs, or give each its own section; remembered."""
+            app.panels.set_tabs(bool(enabled))
+            return bool(enabled)
 
         def panels_set_width(width: int) -> int:
             """Set the sidebar width in pixels (220–640); remembered."""
@@ -516,6 +523,7 @@ class App:
             ("panels.popup", panel_popup, {"undoable": False, "echo": False}),
             ("panels.toggle_all", panels_toggle_all, {"undoable": False}),
             ("panels.set_side", panels_set_side, {"undoable": False}),
+            ("panels.set_tabs", panels_set_tabs, {"undoable": False}),
             ("panels.set_width", panels_set_width, {"undoable": False}),
             ("panels.list", panels_list, {"undoable": False, "echo": False}),
             ("keymap.bind", bind_key, {"alias": "bind_key", "undoable": False}),
