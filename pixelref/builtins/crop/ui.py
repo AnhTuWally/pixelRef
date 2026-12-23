@@ -1437,7 +1437,7 @@ class CropRows(QWidget):
         layout.addStretch()
 
     def refresh(self, info: SelectionInfo) -> None:
-        self.reset_crop_btn.setEnabled(bool(info.attrs.get("crop")))
+        self.reset_crop_btn.setVisible(bool(info.attrs.get("crop")))  # nothing to reset: no button
 
 
 def activate_crop_ui(ui: Any) -> None:

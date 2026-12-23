@@ -429,7 +429,8 @@ when you switch views:
   Editing the file shows up after *Reload OCIO Config and LUTs*.
 - **Grades (ASC CDL):** an image's *Colour* section has a **Grade**: slope,
   offset and power per channel, and saturation (*Import…* reads them from a
-  `.cdl`, `.cc` or `.ccc` file; *Reset* removes the grade). Scene images are
+  `.cdl`, `.cc` or `.ccc` file; *Reset* removes the grade). The fields are folded
+  under *Grade* until you open them or the image has a grade. Scene images are
   graded in the config's *color_timing* space (ACEScct in the ACES configs,
   else scene linear) before the view; display images on their display
   colours. *Grade in* picks another space. `ocio.set_grade` /
@@ -661,8 +662,7 @@ a preference: it applies to every board.
 Three ways to make items match without editing each one.
 
 **Copy and paste attributes.** Select an item and choose **Copy Attributes**
-(`Ctrl+Alt+Shift+C`, right-click → *Attributes*, or the button in the
-Attribute Editor's Appearance section). Select the items to change and choose
+(`Ctrl+Alt+Shift+C`, or right-click → *More*). Select the items to change and choose
 **Paste Attributes…** (`Ctrl+Alt+Shift+V`). A window lists what was copied:
 
 - Attributes are in **groups** (Stroke, Fill, Text…). Each group has its own

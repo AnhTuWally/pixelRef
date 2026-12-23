@@ -213,7 +213,7 @@ def activate_snapshots_ui(ui: Any) -> None:
             panels.remove(panel)
 
     ui.panel(PanelType(id="snapshots", title="Snapshots", icon="history", color="#9fd39b", factory=make_panel,
-                       dispose=dispose_panel, order=62, tab_group="browse", default_mode="hidden", popup_size=(340, 460),
+                       dispose=dispose_panel, order=62, default_mode="hidden", on_edge=False, popup_size=(340, 460),
                        float_size=(320, 440), keywords="snapshot snapshots restore version save point backup"))
     ui.command("take_dialog", lambda: take_snapshot(ui), undoable=False, echo=False)
     ui.command("export_clean_dialog", lambda: export_clean(ui), undoable=False, echo=False)

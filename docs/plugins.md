@@ -625,7 +625,9 @@ ui.panel(PanelType(
     popup_closes_on=("tool.changed",),          # UI events that close the pop-up
     stretch=1,                                  # share of the sidebar height (0: its content's sizeHint)
     max_share=0.4,                              # with stretch=0: the most of the sidebar it takes
-    tab_group="browse",                         # share a sidebar section, as tabs, with Outliner, Files, Library…
+    tab_group="browse",                         # optional: starts out as a tab beside the panels of this group
+    on_edge=False,                              # its icon is on the window edge only while it's open (else behind ⋯)
+    listed=True,                                # False: never on the window edge (it is opened from the board)
 ))
 ```
 

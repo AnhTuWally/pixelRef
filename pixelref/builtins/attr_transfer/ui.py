@@ -1,5 +1,5 @@
 """Copy attributes: actions and menus, the Paste Attributes pop-up, the Attribute Editor's
-section for several selected items, and a Copy / Paste row in Appearance."""
+section for several selected items."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QWidget
 
 from pixelref.core import transfer
 from pixelref.plugin_api import CommandError
-from pixelref.plugin_api.contracts import InspectorRows, InspectorSection, SelectionInfo
+from pixelref.plugin_api.contracts import InspectorSection, SelectionInfo
 from pixelref.plugin_api.ui import widgets as w
 
 from .dialog import ask_paste
@@ -238,32 +238,6 @@ class SharedSection(w.InspectorSection):
         ]
 
 
-class CopyPasteRow(QWidget):
-    """Copy / Paste attribute buttons in the Appearance section."""
-
-    def __init__(self, ui: Any, parent: Any, service: Any) -> None:
-        super().__init__(parent)
-        self.service = service
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
-        self.copy_btn = w.make_tool_button("Copy attributes", "Copy this item's attributes (Ctrl+Alt+Shift+C)",
-                                           width=110, parent=self)
-        self.paste_btn = w.make_tool_button("Paste attributes…", "", width=120, parent=self)
-        self.copy_btn.clicked.connect(lambda: ui.app.trigger("attr_transfer.copy"))
-        self.paste_btn.clicked.connect(lambda: ui.app.trigger("attr_transfer.paste_dialog"))
-        layout.addWidget(self.copy_btn)
-        layout.addWidget(self.paste_btn)
-        layout.addStretch()
-
-    def refresh(self, info: SelectionInfo) -> None:
-        snap = self.service.clipboard
-        self.paste_btn.setEnabled(snap is not None and any(n != snap.source for n in info.names))
-        self.paste_btn.setToolTip(
-            "Paste attributes onto the selection (copy some first)" if snap is None else
-            f"Choose which attributes copied from {snap.source} to paste onto the selection (Ctrl+Alt+Shift+V)")
-
-
 def activate_attr_transfer_ui(ui: Any) -> None:
     session = ui.session
     scene = session.scene
@@ -337,8 +311,6 @@ def activate_attr_transfer_ui(ui: Any) -> None:
     ui.contribute("inspector.sections", InspectorSection(
         key="shared", title="Shared attributes", order=85, applies=shared_applies, generic=True,
         build=lambda parent, _inspector: SharedSection(ui, parent)))
-    ui.contribute("inspector.rows", InspectorRows(
-        section="appearance", order=50, build=lambda parent, _inspector: CopyPasteRow(ui, parent, service)))
 
     def refresh_panels() -> None:
         inspector = ui.service("inspector")

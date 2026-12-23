@@ -190,7 +190,7 @@ def activate_ui(ui: Any) -> None:
         return mode
 
     ui.panel(PanelType(id=PANEL_ID, title="Scopes", icon="channels", color="#e07bd0", factory=make_panel,
-                       dispose=dispose_panel, order=45, default_mode="hidden", popup_size=(380, 340),
+                       dispose=dispose_panel, order=45, default_mode="hidden", listed=False, popup_size=(380, 340),
                        float_size=(380, 340), stretch=2,
                        keywords="colour color scopes histogram waveform parade vectorscope grading hue "
                                 "saturation luma levels palette analyse analyze"))

@@ -57,8 +57,8 @@ the rest also work headless (batch mode, scripts).
 | `panels.popup(panel: str)` |  |  | Pop a panel up next to the cursor (the Attribute Editor: next to the selection). |
 | `panels.set_mode(panel: str, mode: str)` |  |  | Show a panel docked in the sidebar, floating over the canvas, or hidden (pop-up only). |
 | `panels.set_side(side: str)` |  |  | Put the sidebar on the "left" or "right" of the main window; remembered. |
-| `panels.set_tabs(enabled: bool = True)` |  |  | Group docked panels (Outliner, Files, Library…) in tabs, or give each its own section; remembered. |
 | `panels.set_width(width: int)` |  |  | Set the sidebar width in pixels (220–640); remembered. |
+| `panels.tab_with(panel: str, target: str \| None = None)` |  |  | Dock a panel as a tab in ``target``'s sidebar section (none: in a section of its own); remembered. |
 | `panels.toggle(panel: str)` |  |  | Hide a panel, or show it where it was (docked or floating); one behind another tab comes forward. |
 | `panels.toggle_all()` |  |  | Hide or show the sidebar and floating panels (Tab on the canvas). True when shown. |
 | `parent(nodes: Any = None, parent: str \| None = None, index: int \| None = None, preserve_transform: bool = True)` |  | yes | Parent nodes under ``parent`` (None = scene root), keeping them in place on the canvas. |

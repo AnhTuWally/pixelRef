@@ -52,6 +52,9 @@ class TransformSection(w.InspectorSection):
         self.rotate_ccw_btn = w.make_tool_button("⟲", "Rotate 90° counter-clockwise (Ctrl+Shift+R)", width=26, parent=body)
         self.rotate_cw_btn = w.make_tool_button("⟳", "Rotate 90° clockwise (Ctrl+R)", width=26, parent=body)
         self.reset_xform_btn = w.make_tool_button("Reset", "Reset scale, rotation and flips", width=44, parent=body)
+        policy = self.reset_xform_btn.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # shown only with something to reset; nothing beside it moves
+        self.reset_xform_btn.setSizePolicy(policy)
         for button, action in ((self.flip_h_btn, "transform.flip_h"), (self.flip_v_btn, "transform.flip_v"),
                                (self.rotate_ccw_btn, "transform.rotate_ccw"),
                                (self.rotate_cw_btn, "transform.rotate_cw"),
@@ -122,6 +125,7 @@ class TransformSection(w.InspectorSection):
             )
             self.flip_h_btn.setChecked(sx < 0)
             self.flip_v_btn.setChecked(sy < 0)
+            self.reset_xform_btn.setVisible(max(abs(sx - 1.0), abs(sy - 1.0), abs(rotation)) > 1e-6)
         finally:
             self._updating = False
 

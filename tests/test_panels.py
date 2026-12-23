@@ -1329,11 +1329,79 @@ def test_docked_browsing_panels_share_a_section_as_tabs():
             assert h2.app.panels.is_shown("files"), "the tab in front is remembered"
         finally:
             h2.close()
-        h.run("panels.set_tabs", False)
-        assert panels.is_shown("files") and panels.is_shown("outliner")
-        assert not panels.sections["files"].header.tabs
     finally:
-        h.run("panels.set_tabs", True)
+        h.close()
+
+
+def _drag(source, target: QPoint) -> None:
+    start = source.rect().center()
+    end = source.mapFromGlobal(target)
+    QTest.mousePress(source, Qt.LeftButton, Qt.NoModifier, start)
+    QTest.mouseMove(source, start + QPoint(0, 30))
+    QTest.mouseMove(source, end)
+    QTest.mouseRelease(source, Qt.LeftButton, Qt.NoModifier, end)
+    QApplication.processEvents()
+
+
+def test_only_the_user_puts_panels_together():
+    h = make()
+    try:
+        panels = h.app.panels
+        h.window.resize(1500, 1000)
+        for panel_id in ("library", "find"):
+            h.run("panels.set_mode", panel_id, "docked")
+        QApplication.processEvents()
+        assert panels.is_shown("library") and panels.is_shown("find") and panels.is_shown("outliner"), \
+            "docking a panel never hides it in another's tabs"
+        # Dragging a title onto a section makes it a tab there.
+        library, outliner = panels.sections["library"], panels.sections["outliner"]
+        _drag(library.header, outliner.mapToGlobal(outliner.rect().center()))
+        assert [t.id for t in panels.tab_members("outliner")] == ["outliner", "files", "library"]
+        assert panels.is_shown("library") and not library.collapsed and panels.is_shown("find")
+        tabs = library.header.tabs
+        assert all(t.toolButtonStyle() != Qt.ToolButtonIconOnly for t in tabs.values()), "their names stay readable"
+        assert "Outliner" in panels.rail.tabs["library"].toolTip()
+        # Dropped on its own title row: nothing. Below it: a section of its own.
+        _drag(tabs["library"], library.header.mapToGlobal(QPoint(8, 8)))
+        assert len(panels.tab_members("library")) == 3
+        _drag(tabs["library"], library.mapToGlobal(library.rect().center()))
+        assert len(panels.tab_members("library")) == 1 and panels.is_shown("library") and panels.is_shown("outliner")
+        # Any two can share, also from the menu's command, and it is remembered.
+        h.run("panels.tab_with", "find", "inspector")
+        assert panels.is_shown("find") and panels.is_behind("inspector")
+        h2 = make(fresh_panels=False)
+        try:
+            assert [t.id for t in h2.app.panels.tab_members("find")] == ["inspector", "find"]
+        finally:
+            h2.close()
+        assert h.run("panels.tab_with", "find") == "find"
+        assert not panels.is_behind("inspector") and not panels.is_behind("find")
+        # A plain click on a title still collapses.
+        QTest.mouseClick(panels.sections["find"].header, Qt.LeftButton)
+        assert panels.sections["find"].collapsed
+    finally:
+        h.close()
+
+
+def test_rarely_used_panels_are_off_the_edge_until_open():
+    h = make()
+    try:
+        panels, rail = h.app.panels, h.app.panels.rail
+        assert rail.put_away() == ["pages", "snapshots"]
+        assert rail.more.isVisible() and not rail.tabs["snapshots"].isVisible() and rail.tabs["library"].isVisible()
+        next(a for a in rail.more_menu().actions() if a.text() == "Snapshots").trigger()
+        assert panels.is_shown("snapshots") and rail.tabs["snapshots"].isVisible()
+        h.run("panels.toggle", "snapshots")
+        assert not rail.tabs["snapshots"].isVisible()
+        panels.set_on_edge("snapshots", True)
+        assert rail.tabs["snapshots"].isVisible()
+        # Opened from the board: never listed on the edge, open or not.
+        for panel_id in ("scopes", "markdown_editor"):
+            assert not rail.tabs[panel_id].isVisible()
+            h.run("panels.toggle", panel_id)
+            assert panels.is_shown(panel_id) and not rail.tabs[panel_id].isVisible()
+            h.run("panels.toggle", panel_id)
+    finally:
         h.close()
 
 
@@ -1341,7 +1409,7 @@ def test_find_comes_forward_from_behind_a_tab():
     h = make()
     try:
         panels = h.app.panels
-        h.run("panels.set_mode", "find", "docked")
+        h.run("panels.tab_with", "find", "outliner")
         h.run("panels.toggle", "outliner")
         assert panels.is_behind("find")
         h.run("find.show")
@@ -1396,6 +1464,29 @@ def test_unused_sections_wait_behind_the_more_row():
         assert not shown("metadata"), "folded again: back behind the row"
     finally:
         reset()
+        h.close()
+
+
+def test_reset_buttons_show_only_with_something_to_reset():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0)
+        h.select(["Img"])
+        h.refresh()
+        transform = h.section("transform")
+        crop = next(r for r in h.inspector.rows["image"] if hasattr(r, "reset_crop_btn"))
+        assert not transform.reset_xform_btn.isVisibleTo(h.inspector) and not crop.reset_crop_btn.isVisibleTo(h.inspector)
+        left = transform.rotate_cw_btn.x()
+        h.run("set_attrs", "Img", {"rotate": 30.0, "crop": [5.0, 5.0, 20.0, 20.0]})
+        h.refresh()
+        assert transform.reset_xform_btn.isVisibleTo(h.inspector) and crop.reset_crop_btn.isVisibleTo(h.inspector)
+        QApplication.processEvents()
+        assert transform.rotate_cw_btn.x() == left, "the buttons beside it stay put"
+        transform.reset_xform_btn.click()
+        crop.reset_crop_btn.click()
+        h.refresh()
+        assert not transform.reset_xform_btn.isVisibleTo(h.inspector) and not crop.reset_crop_btn.isVisibleTo(h.inspector)
+    finally:
         h.close()
 
 

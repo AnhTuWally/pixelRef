@@ -1732,7 +1732,7 @@ def activate_library_ui(ui: Any, api: Any) -> LibraryUi:
             lib.panels.remove(panel)
 
     ui.panel(PanelType(id="library", title="Library", icon="folder", color="#c9a86a", factory=make_panel,
-                       dispose=dispose_panel, order=34, tab_group="browse", default_mode="hidden", popup_keys=("Alt+B",),
+                       dispose=dispose_panel, order=34, default_mode="hidden", popup_keys=("Alt+B",),
                        popup_size=(340, 520), float_size=(320, 500), stretch=2,
                        keywords="library board boards bins unsorted inbox favourites missing organise"))
     ui.on("library.changed", lib.changed)

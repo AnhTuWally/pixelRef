@@ -6,8 +6,10 @@ All notable changes to pixelRef are documented here.
 
 ### Changed
 
-- **A calmer sidebar.** Outliner and Files share one place as tabs, and so do Library, Pages, Find and Snapshots when docked, which leaves more room for the Attribute Editor. *Window ▸ Panels ▸ Group Panels in Tabs* turns it off.
+- **A calmer sidebar.** Outliner and Files share one section as tabs, which leaves more room for the Attribute Editor. Drag a panel's title onto another section to put them together, or drag a tab below its title row to give it a section of its own (also in the right-click menu).
+- **Fewer icons on the window edge.** Pages and Snapshots are behind a **⋯** button until you open them. Scopes and the Markdown Editor are opened from the board (right-click, `Ctrl+Shift+H` and `Alt+E`), so they are no longer listed there. Right-click an icon and use *Keep on the Window Edge* to choose which stay.
 - **Attribute Editor: sections an item doesn't use wait behind a *More* row** (Backdrop, Click Action, Note, Metadata, Pose history and Edit trail). They come out for items that use them, and one you open stays.
+- **Attribute Editor: less to scroll.** An image's grade fields are folded under *Grade* unless it has a grade or you open them; the *Reset* buttons for the crop and the transform show only when there is something to reset. *Copy Attributes* and *Paste Attributes…* are in the right-click *More* menu (`Ctrl+Alt+Shift+C` / `V`), no longer in the editor too.
 - **pixelRef starts faster**, by about a sixth, and a little more when started with `launch_pixelRef.py`. Parts that only some boards need, such as the scopes' maths and the update installer, load when they are first used.
 - **Smoother canvas on big boards.** Zooming, hovering and moving with many items selected take less work per frame. The minimap redraws a little at a time instead of stopping the canvas for a moment after each pan or zoom.
 - **Big boards open faster**: the colour button counts a board's images when you point at it, not for every view while the board opens.

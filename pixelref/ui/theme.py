@@ -183,6 +183,8 @@ QSplitter::handle:hover { background-color: #3d8ef0; }
 #sectionToggle:hover { color: #d5d8df; }
 /* Plain buttons in the Attribute Editor (named ones have their own rules): as tall as its fields */
 #inspector QPushButton[objectName=""] { padding: 4px 7px; }
+#foldToggle { background: transparent; border: none; color: #c8cdd8; padding: 4px 4px 4px 0; }
+#foldToggle:hover { color: #ffffff; }
 #scrubLabel { color: #8a93a3; }
 #compactSpin { padding: 2px 6px; }
 #compactSpin::up-button, #compactSpin::down-button { width: 0px; border: none; }
@@ -265,6 +267,10 @@ QTabBar::tab:selected { background: #1f2229; color: #d5e8ff; border-color: #2e32
 }
 #panelTab:hover { color: #d5d8df; }
 #panelTab:checked { color: #d5e8ff; border-bottom-color: #3d8ef0; }
+#panelDropHint {
+    background-color: rgba(26, 52, 87, 215); border: 2px solid #3d8ef0; color: #d5e8ff;
+    font-size: 12px; font-weight: bold;
+}
 #panelSidebar { background-color: #17191d; }
 #panelSection { background-color: #17191d; border-bottom: 1px solid #22252c; }
 #floatCard { background-color: rgba(23, 25, 29, 236); border: 1px solid #2c313b; border-radius: 6px; }

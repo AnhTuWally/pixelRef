@@ -790,6 +790,49 @@ def test_lut_effect_reads_luts_as_board_luts_do():
         assert "not found" in str(exc)
 
 
+def test_grade_fields_are_folded_until_wanted():
+    if not HAVE_OCIO:
+        skip("needs PyOpenColorIO, OpenEXR and numpy")
+    h = make()
+    try:
+        _fresh(h)
+        h.add_image("Plain", 0, 0)
+        h.add_image("Graded", 300, 0)
+        h.run("ocio.set_grade", ["Graded"], slope=[1.2, 1.0, 1.0])
+        h.select(["Plain"])
+        rows = h.section("image_color").grade
+        rows.ui.settings.remove("grade_open")
+
+        def open_() -> bool:
+            return all(rows.form.isRowVisible(row) for row in rows.rows)
+
+        h.select([])
+        h.select(["Plain"])
+        assert rows.form.isRowVisible(rows.heading) and not open_()
+        h.select(["Graded"])
+        assert open_(), "it has a grade: show it"
+        rows.heading.click()
+        assert not open_() and "on" in rows.heading.text(), "folded, but it says there is one"
+        h.select(["Plain"])
+        assert not open_()
+        h.run("ocio.set_grade", ["Plain"], sat=0.5)
+        h.refresh()
+        assert open_(), "it got a grade"
+        h.run("ocio.clear_grade", ["Plain"])
+        h.refresh()
+        assert open_(), "never folds under the cursor"
+        h.select(["Graded"])
+        h.select(["Plain"])
+        assert not open_()
+        rows.heading.click()
+        h.select(["Graded"])
+        h.select(["Plain"])
+        assert open_(), "the user's choice stays"
+    finally:
+        h.section("image_color").grade.ui.settings.remove("grade_open")
+        h.close()
+
+
 def test_colour_button_lut_effect_and_tags():
     if not HAVE_OCIO:
         skip("needs PyOpenColorIO, OpenEXR and numpy")

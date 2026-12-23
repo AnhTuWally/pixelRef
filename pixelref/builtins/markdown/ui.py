@@ -453,6 +453,7 @@ def activate_markdown_ui(ui: Any) -> None:
         dispose=dispose_panel,
         order=36,
         default_mode="hidden",
+        listed=False,
         popup_keys=("Alt+E",),
         popup_size=(560, 560),
         float_size=(540, 520),

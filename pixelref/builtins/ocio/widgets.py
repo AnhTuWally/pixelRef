@@ -6,9 +6,9 @@ from __future__ import annotations
 import os
 from typing import Any, Iterable
 
-from PySide6.QtCore import QStringListModel, Qt, Signal
+from PySide6.QtCore import QSize, QStringListModel, Qt, Signal
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QComboBox, QCompleter, QFileDialog, QWidget
+from PySide6.QtWidgets import QComboBox, QCompleter, QFileDialog, QToolButton, QWidget
 
 from . import config as cfg
 
@@ -163,7 +163,10 @@ GRADE_ROWS = (("slope", "Slope", 1.0, (0.0, 4.0)), ("offset", "Offset", 0.0, (-0
 
 class GradeRows:
     """The *Grade* rows of a form (slope, offset and power per channel, saturation, Import… and
-    Reset) for one node at a time; each finished edit runs ``ocio.set_grade`` on it (one undo step)."""
+    Reset) for one node at a time; each finished edit runs ``ocio.set_grade`` on it (one undo step).
+
+    The rows are folded under a *Grade* title unless the node has a grade or the user opened them
+    (remembered). They never fold by themselves while the same node is shown."""
 
     def __init__(self, ui: Any, form: Any, parent: QWidget, label: str = "Grade") -> None:
         from pixelref.plugin_api.ui import widgets as w
@@ -171,6 +174,10 @@ class GradeRows:
         self.ui = ui
         self.form = form
         self.name: str | None = None
+        self.opened = False
+        self.graded = False
+        self._shown_for: str | None = None
+        self.label = label
         self.fields: dict[str, list[Any]] = {}
         self.rows: list[QWidget] = []
         for key, text, default, soft in GRADE_ROWS:
@@ -198,20 +205,48 @@ class GradeRows:
         row = w.hrow(parent, self.sat, None, load, reset)
         form.addRow("Saturation", row)
         self.rows.append(row)
-        self.heading = QWidget(parent)  # a gap above the rows, so they read as one group
-        self.heading.setFixedHeight(4)
-        form.insertRow(form.rowCount() - len(self.rows), label, self.heading)
+        self.heading = QToolButton(parent)
+        self.heading.setObjectName("foldToggle")
+        self.heading.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.heading.setIconSize(QSize(12, 12))
+        self.heading.setFocusPolicy(Qt.NoFocus)
+        self.heading.setCursor(Qt.PointingHandCursor)
+        self.heading.clicked.connect(self._toggle)
+        form.insertRow(form.rowCount() - len(self.rows), self.heading)
 
     def show(self, name: str | None, value: Any) -> None:
         """Show ``value`` (a node's ``cdl`` attribute) for node ``name``; None hides the rows."""
         self.name = name
-        for row in [self.heading, *self.rows]:
-            self.form.setRowVisible(row, name is not None)
-        grade = cfg.cdl_from(value) or cfg.Cdl()
+        found = cfg.cdl_from(value)
+        newly_graded = found is not None and not self.graded
+        self.graded = found is not None
+        if name != self._shown_for:
+            self._shown_for = name
+            self.opened = self.graded or str(self.ui.settings.value("grade_open", "") or "") == "1"
+        elif newly_graded:
+            self.opened = True
+        self._fold()
+        grade = found or cfg.Cdl()
         for key, spins in self.fields.items():
             for spin, number in zip(spins, getattr(grade, key)):
                 spin.write(number)
         self.sat.write(grade.sat)
+
+    def _fold(self) -> None:
+        from pixelref.plugin_api.ui import icon
+
+        self.form.setRowVisible(self.heading, self.name is not None)
+        for row in self.rows:
+            self.form.setRowVisible(row, self.name is not None and self.opened)
+        self.heading.setIcon(icon("chevron_down" if self.opened else "chevron_right", "#8a93a3"))
+        self.heading.setText(self.label + (" (on)" if self.graded and not self.opened else ""))
+        self.heading.setToolTip("Slope, offset, power and saturation (ASC CDL), or a grade from a file")
+
+    def _toggle(self) -> None:
+        self.opened = not self.opened
+        if not self.graded:  # a graded image's opens anyway: folding it is for this one
+            self.ui.settings.setValue("grade_open", "1" if self.opened else "0")
+        self._fold()
 
     def _commit(self, key: str) -> None:
         if key == "sat":

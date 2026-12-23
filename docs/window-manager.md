@@ -149,11 +149,16 @@ has a mode, remembered between sessions:
 | **Floating** | a card over the canvas: drag its title to move it, its corner to resize, double-click the title to collapse it. |
 | **Hidden** | not on screen; pop it up when you need it. |
 
-Outliner, Files, Library, Pages, Find and Snapshots share one section when more
-than one of them is docked: its title row has a **tab** for each. Click a tab to
-bring its panel forward, or the one in front to collapse the section. *Window ▸
-Panels ▸ Group Panels in Tabs* (also in a tab's right-click menu) turns this off,
-and every panel gets a section of its own.
+Docked panels can **share a section as tabs**. Outliner and Files start out that
+way; the rest is up to you. Drag a panel's title (or its tab) onto another
+section: a blue label says which panels will share it. To give a tab a section of
+its own again, drag it just below its title row. The right-click menu has both,
+as *Share a Section With* and *Give It a Section of Its Own*. Click a tab to bring
+its panel forward, or the one in front to collapse the section.
+
+Scopes and the Markdown Editor are opened from the board, so they have no tab on
+the window edge: right-click the board for *View ▸ Overlays ▸ Colour Scopes*
+(`Ctrl+Shift+H`), or a Markdown note for *Open Markdown Editor…* (`Alt+E`).
 
 In any mode a panel **pops up on demand**:
 
@@ -172,7 +177,8 @@ Each panel has a colour (Tools blue, Outliner green, Attribute Editor amber)
 shown on its header and on its **tab**: the tabs run down the window's outer
 edge, beside the sidebar (on the right by default). Click a tab to show or
 hide its panel, or to bring it in front of the others in its section (in a short window the closed ones show only their icon);
-right-click it for the modes, the pop-up, or to move the
+Pages and Snapshots are behind the **⋯** button until you open them, and *Keep on the Window Edge* in the right-click
+menu changes which; right-click a tab for the modes, the pop-up, or to move the
 panels to the other side.
 
 Change modes with the buttons in each panel's title (float, dock, hide), the

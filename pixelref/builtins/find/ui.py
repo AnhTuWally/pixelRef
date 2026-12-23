@@ -353,7 +353,7 @@ def activate_find_ui(ui: Any) -> None:
             finder.panels.remove(panel)
 
     ui.panel(PanelType(id="find", title="Find", icon="search", color="#6ebeff", factory=make_panel,
-                       dispose=dispose_panel, order=40, tab_group="browse", default_mode="hidden", popup_size=(340, 460),
+                       dispose=dispose_panel, order=40, default_mode="hidden", popup_size=(340, 460),
                        float_size=(320, 420), stretch=2,
                        keywords="find search filter locate go to tag tags note metadata name"))
     ui.action("find.show", "find.show", "Find…", icon="search", category="Edit",

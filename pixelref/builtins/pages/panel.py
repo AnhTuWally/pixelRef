@@ -165,7 +165,7 @@ def activate_pages_panel(ui: Any, frame_items: Callable[[], list[Any]], go_to: C
             panels.remove(panel)
 
     ui.panel(PanelType(id="pages", title="Pages", icon="frame", color="#ffaa3c", factory=make_panel,
-                       dispose=dispose_panel, order=35, tab_group="browse", default_mode="hidden", popup_size=(280, 460),
+                       dispose=dispose_panel, order=35, default_mode="hidden", on_edge=False, popup_size=(280, 460),
                        float_size=(260, 420), stretch=2, keywords="pages pdf export print order slides"))
     ui.on_ui("canvas.refreshed", lambda _e: [p.schedule() for p in list(panels)])
     ui.on("selection.changed", lambda _e: [p.sync_selection() for p in list(panels)])
