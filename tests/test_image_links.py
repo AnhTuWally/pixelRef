@@ -377,7 +377,7 @@ def test_attribute_editor_and_overlay():
         h.refresh()
         row = h.inspector.findChild(LinkRows)
         assert row is not None and not row.isHidden() and "3 images" in row.label.text()
-        assert linked_marks(h.session, h.service("image_links")) == [([names[0]], names[1:])]
+        assert linked_marks(h.session, h.service("image_links").sets()) == [([names[0]], names[1:])]
         h.view.grab()
         row.select_btn.click()
         APP.processEvents()

@@ -794,7 +794,8 @@ def test_colour_button_lut_effect_and_tags():
     if not HAVE_OCIO:
         skip("needs PyOpenColorIO, OpenEXR and numpy")
     import numpy as np
-    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtCore import QEvent, QPoint
+    from PySide6.QtGui import QColor, QHelpEvent, QImage
     from PySide6.QtWidgets import QToolButton
 
     from pixelref.builtins.ocio import LUT_EFFECT, cube
@@ -809,10 +810,15 @@ def test_colour_button_lut_effect_and_tags():
         assert buttons[0].maximumWidth() <= 170, "it never widens the tile header"
         h.run("ocio.preset_apply", "Raw")
         assert buttons[0].text() == "Raw"
-        assert "View: Raw" in buttons[0].toolTip()
+
+        def tip() -> str:  # worked out when it is about to show
+            APP.sendEvent(buttons[0], QHelpEvent(QEvent.ToolTip, QPoint(2, 2), QPoint(2, 2)))
+            return buttons[0].toolTip()
+
+        assert "View: Raw" in tip()
         warm = _write_cube("button_warm.cube", _warm)
         h.run("ocio.set", lut=str(warm))
-        assert "+LUT" in buttons[0].text() and "LUT: button_warm.cube" in buttons[0].toolTip()
+        assert "+LUT" in buttons[0].text() and "LUT: button_warm.cube" in tip()
         buttons[0].menu().aboutToShow.emit()
         titles = [a.text() for a in buttons[0].menu().actions()]
         assert "Raw" in titles and "Colour Settings…" in titles

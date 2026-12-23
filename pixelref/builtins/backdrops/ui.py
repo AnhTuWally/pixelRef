@@ -603,7 +603,7 @@ def activate_backdrops_ui(ui: Any) -> None:
 
     def toggle_text() -> str:
         names = session.selection.names
-        acting = bool(names) and all(session.scene.has(n) and engine.mode(n) != "off" for n in names)
+        acting = bool(names) and all(mode != "off" for mode in engine.modes(names))
         return "Stop Acting as Backdrop" if acting else "Act as Backdrop"
 
     ui.action("backdrops.toggle", "backdrops.toggle", "Act as Backdrop", keywords="frame host stack tray contain",
@@ -667,7 +667,7 @@ def activate_backdrops_ui(ui: Any) -> None:
 
         def refresh(self, info: Any) -> None:
             self.names = list(info.names)
-            modes = [engine.mode(n) for n in self.names if session.scene.has(n)]
+            modes = engine.modes(self.names)
             acting = bool(modes) and all(m != "off" for m in modes)
             self.check.blockSignals(True)
             self.check.setChecked(acting)
@@ -689,7 +689,7 @@ def activate_backdrops_ui(ui: Any) -> None:
 
     ui.contribute("inspector.sections", InspectorSection(
         key="backdrop", title="Backdrop", order=45, generic=True, collapsed=True,
-        has_content=lambda info: any(session.scene.has(n) and engine.mode(n) != "off" for n in info.names),
+        has_content=lambda info: any(mode != "off" for mode in engine.modes(info.names)),
         applies=lambda info: bool(info.nodes) and all(engine.policy(n.get("type", "")) is not None
                                                       for n in info.nodes),
         build=lambda parent, _inspector: BackdropSection(parent)))

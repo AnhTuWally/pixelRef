@@ -206,8 +206,8 @@ class MarkdownFoldButtons(FoldButtons):
     def collapsed(self) -> list[str]:
         return [
             item.node_name
-            for item in self.ui.canvas.items.values()
-            if isinstance(item, MarkdownItem) and item.collapsed and item.isVisible()
+            for item in self.ui.canvas.items_of(MarkdownItem)
+            if item.collapsed and item.isVisible()
         ]
 
     def count(self, name: str) -> int:

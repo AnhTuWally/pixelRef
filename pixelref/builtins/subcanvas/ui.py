@@ -663,6 +663,10 @@ class DropOnCard:
         """The card the dragged ``names`` are over: their middle is on it, or they cover its middle."""
         view = view or self.ui.app.active_view()
         canvas, scene = self.ui.canvas, self.ui.session.scene
+        cards = [item for item in canvas.items_of(SubcanvasItem)
+                 if item.node_type == SUBCANVAS and item.isVisible() and not item.ghosted]
+        if not cards:  # asked on every frame of a drag: most boards have none
+            return None
         moving = [n for n in scene.top_level(names) if canvas.item(n) is not None]
         if not moving:
             return None
@@ -670,8 +674,9 @@ class DropOnCard:
         for name in moving:
             bounds = bounds.united(canvas.item(name).scene_content_rect())
         dragged = set(moving)
-        for name, item in canvas.items.items():
-            if item.node_type != SUBCANVAS or not item.isVisible() or item.ghosted or name in dragged:
+        for item in cards:
+            name = item.node_name
+            if name in dragged:
                 continue
             if view is not None and not view.display.shows(name):
                 continue

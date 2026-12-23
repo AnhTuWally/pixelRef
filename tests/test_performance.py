@@ -242,3 +242,169 @@ def test_background_autosave_lands_unless_cleared_first():
     finally:
         h.close()
         wait_for_images()
+
+
+def test_items_by_class_follow_every_change_to_the_board():
+    """Per-frame code asks for one kind of item (canvas.items_of): never a stale answer."""
+    from pixelref.ui.canvas.document import ItemTable
+
+    table = ItemTable()
+    assert table.of(int) == ()
+    table["a"], table["b"], table["c"] = 1, "x", 2
+    assert table.of(int) == (1, 2) and table.of(str) == ("x",)
+    changes = (lambda: table.update(d=3), lambda: table.pop("a"), lambda: table.__delitem__("c"),
+               lambda: table.setdefault("e", 5), lambda: table.__ior__({"f": 6}), table.popitem, table.clear)
+    for change in changes:
+        table.of(int)
+        change()
+        assert table.of(int) == tuple(v for v in table.values() if isinstance(v, int))
+
+    h = make()
+    try:
+        from pixelref.builtins.image.items import PixmapItem
+
+        canvas = h.app.canvas
+        assert canvas.items_of(PixmapItem) == ()
+        name = h.run("import_image", str(make_png("by_class.png", 20, 20)))
+        h.refresh()
+        assert canvas.items_of(PixmapItem) == (h.item(name),)
+        h.run("delete", [name])
+        h.refresh()
+        assert canvas.items_of(PixmapItem) == ()
+        h.undo()
+        h.refresh()
+        assert canvas.items_of(PixmapItem) == (h.item(name),)
+    finally:
+        h.close()
+
+
+def test_cached_scene_survives_a_drag_but_not_an_edit():
+    h = make()
+    try:
+        name = h.run("import_image", str(make_png("cached_scene.png", 20, 20)))
+        h.refresh()
+        canvas, calls = h.app.canvas, []
+        ask = lambda: canvas.cached_scene("test", lambda: calls.append(1) or len(calls))  # noqa: E731
+        assert ask() == ask() == 1
+        h.item(name).setPos(50.0, 50.0)  # moved on the canvas, not (yet) in the document
+        canvas.touch()
+        assert ask() == 1
+        h.run("set_attrs", name, {"opacity": 0.5})
+        assert ask() == 2
+    finally:
+        h.close()
+
+
+def test_type_lookups_follow_plugins_coming_and_going():
+    from pixelref.core.nodetypes import NodeType, NodeTypeRegistry
+
+    types = NodeTypeRegistry()
+    assert not types.inherits("late", "late") and not types.has_capability("late", "cap")
+    base = types.register(NodeType(name="base", inherits=None, capabilities=frozenset({"cap"})))
+    late = types.register(NodeType(name="late", inherits="base"))
+    assert types.inherits("late", "base") and types.has_capability("late", "cap")
+    late.dispose()
+    assert not types.inherits("late", "base") and not types.has_capability("late", "cap")
+    base.dispose()
+
+
+def test_the_minimap_drawn_in_slices_is_the_whole_picture():
+    import time
+
+    from PySide6.QtCore import QRectF
+
+    h = make()
+    try:
+        for index in range(6):
+            h.run("import_image", str(make_png(f"map_{index}.png", 200, 150)), [index * 400 - 1000, index * 250 - 700])
+        h.refresh()
+        wait_for_images()
+        mini = h.service("minimaps")["Main"]
+        assert mini.isVisible()
+
+        def drawn():
+            mini.render_board()
+            end = time.monotonic() + 10.0
+            while mini._job is not None and time.monotonic() < end:
+                APP.processEvents()
+            assert mini._job is None, "the map was finished"
+            return mini.image
+
+        drawn()  # images decode at the size the map needs
+        wait_for_images()
+        image = drawn()
+        scale, offset = mini._scale()
+        whole = QImage(image.size(), image.format())
+        whole.setDevicePixelRatio(image.devicePixelRatio())
+        whole.fill(QColor(*h.view.background_spec().color))
+        painter = QPainter(whole)
+        painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        h.app.canvas.scene.render(painter, QRectF(offset.x(), offset.y(), mini.world.width() * scale,
+                                                  mini.world.height() * scale), mini.world)
+        painter.end()
+        assert image == whole
+    finally:
+        h.close()
+
+
+def test_starting_does_not_load_what_only_some_boards_need():
+    """numpy (the scopes) and the update installer are imported on first use: ~130 ms of every start."""
+    import os
+    import subprocess
+    import sys
+
+    from harness import ROOT
+
+    code = ("import os, sys; import harness; from pixelref.ui import create_app; app = create_app(['x']); "
+            "print([m for m in ('numpy', 'pixelref.core.updates.flow') if m in sys.modules]); "
+            "sys.stdout.flush(); os._exit(0)")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join((str(ROOT), str(ROOT / "tests")))}
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env=env)
+    assert done.stdout.strip().endswith("[]"), (done.stdout, done.stderr[-2000:])
+
+
+def test_read_only_uri_is_what_pathlib_writes():
+    from pathlib import Path
+
+    from pixelref.builtins.library.store import read_only_uri
+
+    for name in ("plain.sqlite", "a b/ü#?%.sqlite", "it's&=+,;@$!.db"):
+        path = Path.cwd() / name
+        assert read_only_uri(path).lower() == (path.resolve().as_uri() + "?mode=ro").lower()
+
+
+def test_the_launcher_trusts_only_a_complete_install_for_its_own_python(monkeypatch):
+    import importlib.util
+    import sys
+    import tempfile
+    from pathlib import Path
+
+    from harness import ROOT
+
+    if sys.platform == "win32":
+        return  # the venv has one site-packages folder there, whatever the Python
+    spec = importlib.util.spec_from_file_location("launcher_under_test", Path(ROOT) / "launch_pixelRef.py")
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    with tempfile.TemporaryDirectory() as folder:
+        venv = Path(folder)
+        monkeypatch.setattr(launcher, "VENV_DIR", venv)
+        python = venv / "python3.15"
+        python.write_text("")
+
+        def install(version: str, record: bool) -> None:
+            site = venv / "lib" / version / "site-packages"
+            for package, dist in (("PySide6", "pyside6_essentials"), ("shiboken6", "shiboken6")):
+                (site / package).mkdir(parents=True, exist_ok=True)
+                (site / package / "__init__.py").write_text("")
+                (site / f"{dist}-6.12.0.dist-info").mkdir(exist_ok=True)
+                if record:
+                    (site / f"{dist}-6.12.0.dist-info" / "RECORD").write_text("")
+
+        assert not launcher.deps_installed(python)
+        install("python3.14", record=True)
+        assert not launcher.deps_installed(python), "packages of the Python before an upgrade"
+        install("python3.15", record=False)
+        assert not launcher.deps_installed(python), "an interrupted install"
+        install("python3.15", record=True)
+        assert launcher.deps_installed(python)

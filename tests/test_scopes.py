@@ -373,11 +373,11 @@ def test_scopes_see_the_effects_drawn_on_an_image():
 def test_chromaticity_of_xyz_plots_colours_outside_srgb():
     _need_numpy()
     from pixelref.builtins.scopes import analysis as an
-    from pixelref.builtins.scopes.source import LINEAR_709_TO_XYZ
+    from pixelref.builtins.scopes.source import linear_709_to_xyz
     from pixelref.builtins.scopes.widgets import Samples, chromaticity
 
     # Rec.2020 green, as linear Rec.709: a negative red and blue, which 8-bit pixels can't hold.
-    green = np.array([[-0.5876, 1.1329, -0.1006]]) @ LINEAR_709_TO_XYZ.T
+    green = np.array([[-0.5876, 1.1329, -0.1006]]) @ linear_709_to_xyz().T
     x, y, mask = an.xy_of_xyz(green)
     assert mask[0] and abs(x[0] - 0.170) < 2e-3 and abs(y[0] - 0.797) < 2e-3
     samples = Samples(images=[_solid(0, 255, 0, size=2), _solid(0, 255, 0, size=2)], names=["Hdr", "Png"],

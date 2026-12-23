@@ -471,8 +471,8 @@ class CompareWipeGrabber(InputHandler):
         self.dragging: dict[str, Any] | None = None
 
     def _target_item_at(self, view: Any, e: PointerEvent) -> tuple[CompareViewerItem | None, QPointF | None]:
-        for item in list(self.ui.canvas.items.values()):
-            if isinstance(item, CompareViewerItem) and item.isVisible() and item.attrs.get("mode") == "wipe":
+        for item in self.ui.canvas.items_of(CompareViewerItem):
+            if item.isVisible() and item.attrs.get("mode") == "wipe":
                 rect = item.content_rect()
                 wipe_pos = max(0.0, min(1.0, float(item.attrs.get("wipe_pos", 0.5))))
                 wipe_angle = float(item.attrs.get("wipe_angle", 0.0))
@@ -488,8 +488,8 @@ class CompareWipeGrabber(InputHandler):
 
     def _pill_target_at(self, e: PointerEvent) -> tuple[CompareViewerItem | None, str]:
         """Detect click on [ A | B ] toggle pill only when in toggle mode."""
-        for item in list(self.ui.canvas.items.values()):
-            if isinstance(item, CompareViewerItem) and item.isVisible() and item.attrs.get("mode") == "toggle":
+        for item in self.ui.canvas.items_of(CompareViewerItem):
+            if item.isVisible() and item.attrs.get("mode") == "toggle":
                 local_pos = item.mapFromScene(e.scene_pos)
                 pill = item.pill_rect()
                 if pill.contains(local_pos):
@@ -499,8 +499,8 @@ class CompareWipeGrabber(InputHandler):
 
     def _align_target_at(self, e: PointerEvent) -> CompareViewerItem | None:
         """The topmost overlay viewer under the pointer (where Alt+drag lines B up on A)."""
-        hits = [item for item in self.ui.canvas.items.values()
-                if isinstance(item, CompareViewerItem) and item.isVisible()
+        hits = [item for item in self.ui.canvas.items_of(CompareViewerItem)
+                if item.isVisible()
                 and item.attrs.get("mode") == "overlay"
                 and item.content_rect().contains(item.mapFromScene(e.scene_pos))]
         return max(hits, key=lambda item: item.zValue(), default=None)
@@ -592,8 +592,8 @@ class CompareWipeGrabber(InputHandler):
                 return HANDLED
 
             # 4. If in toggle mode, clicking inside viewer flips between A and B
-            for cand in self.ui.canvas.items.values():
-                if isinstance(cand, CompareViewerItem) and cand.attrs.get("mode") == "toggle":
+            for cand in self.ui.canvas.items_of(CompareViewerItem):
+                if cand.attrs.get("mode") == "toggle":
                     local_pos = cand.mapFromScene(e.scene_pos)
                     if cand.content_rect().contains(local_pos):
                         cur = cand.attrs.get("active_input", "a")

@@ -11,7 +11,6 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
@@ -31,6 +30,7 @@ from PySide6.QtWidgets import (
 from pixelref.plugin_api.ui import theme, widgets
 
 from . import analysis as an
+from .lazy_numpy import np
 
 MODES = (("histogram", "Histogram"), ("waveform", "Waveform"), ("vector", "Vector"), ("hue", "Hue"),
          ("chromaticity", "CIE xy"))

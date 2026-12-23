@@ -142,6 +142,7 @@ class ColorApi:
         self.prefs = settings  # ctx.settings (plugins/ocio/…)
         self._prefs: dict[str, str] | None = None  # cached: read on every image lookup
         self._memo: tuple[tuple, Any, str] | None = None  # (settings, Display | None, error)
+        self._counts: tuple[int, Any, dict[str, int]] | None = None  # (scene revision, display, role_counts)
         self._available: bool | None = None
         self.error = ""  # why the OCIO display couldn't be made ("" when fine)
         self.reload_hooks: list[Any] = []  # run by ocio.reload (e.g. redrawing the LUT effects)
@@ -497,11 +498,16 @@ class ColorApi:
     def role_counts(self) -> dict[str, int]:
         """How many images (and sequences) of the board are scene and display images."""
         counts = {cfg.SCENE: 0, cfg.DISPLAY: 0}
-        if self.display() is None:
+        display = self.display()
+        if display is None:
             return counts
+        revision = self.session.scene.revision
+        if self._counts is not None and self._counts[0] == revision and self._counts[1] is display:
+            return dict(self._counts[2])
         for node in self.session.scene.nodes.values():
             if node.node_type in COLOR_TYPES:
                 counts[self.describe_image(node)["role"]] += 1
+        self._counts = (revision, display, dict(counts))
         return counts
 
     def describe_image(self, node: Any) -> dict[str, Any]:
@@ -650,6 +656,7 @@ class ColorApi:
 
     def changed(self) -> None:
         self._memo = None
+        self._counts = None
         self._preset_memo = None
         self.session.events.emit(CHANGED, {})
 

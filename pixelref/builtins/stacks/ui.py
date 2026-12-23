@@ -545,8 +545,8 @@ class StackFoldButtons(FoldButtons):
     def collapsed(self) -> list[str]:
         return [
             item.node_name
-            for item in self.ui.canvas.items.values()
-            if isinstance(item, StackItem) and item._collapsed and item.isVisible()
+            for item in self.ui.canvas.items_of(StackItem)
+            if item._collapsed and item.isVisible()
         ]
 
     def count(self, name: str) -> int:

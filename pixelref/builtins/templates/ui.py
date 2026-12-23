@@ -1586,7 +1586,7 @@ def paint_low_res(ui: Any, view: Any, painter: QPainter) -> None:
     font.setPixelSize(11)
     font.setBold(True)
     painter.setFont(font)
-    for name, (shown, out) in canvas.cached("templates.low_res", flagged):
+    for name, (shown, out) in canvas.cached_scene("templates.low_res", flagged):
         item = canvas.items.get(name)
         if item is None or not item.isVisible() or not view.display.shows(name):
             continue
@@ -1654,7 +1654,7 @@ def paint_fields(ui: Any, view: Any, painter: QPainter) -> None:
     if not view.display.show_overlays or not ui.settings.value(SHOW_FIELDS_KEY, True, type=bool):
         return
     canvas, scene = ui.canvas, ui.session.scene
-    marks = canvas.cached("templates.markers", lambda: field_markers(scene, query(ui, "templates.fields")))
+    marks = canvas.cached_scene("templates.markers", lambda: field_markers(scene, query(ui, "templates.fields")))
     if not any(marks.values()):
         return
     font = QFont()
@@ -1756,7 +1756,7 @@ def activate_templates_ui(ui: Any) -> None:
         return None
 
     def has_fields() -> bool:
-        return bool(ui.canvas.cached("templates.has_fields", lambda: any(
+        return bool(ui.canvas.cached_scene("templates.has_fields", lambda: any(
             n.attrs.get("tpl_field") or n.attrs.get("tpl_text") for n in scene.nodes.values())))
 
     def make_dialog(area: str | None = None) -> None:

@@ -57,7 +57,7 @@ from pixelref.plugin_api import CommandError
 from . import backup as bk
 from . import query as q
 from .cache import LibraryCache, reindex_files, revision_of
-from .store import AmbiguousIdError, LibraryError, LibraryStore, NotFoundError, export_connection
+from .store import AmbiguousIdError, LibraryError, LibraryStore, NotFoundError, export_connection, read_only_uri
 
 log = logging.getLogger(__name__)
 
@@ -1230,7 +1230,7 @@ class LibraryApi:
             raise CommandError(f"The backup {source.path.name} fails its check; choose another")
         store = self.store
         before = bk.backup(store, folder, prune_old=False)
-        conn = sqlite3.connect(source.path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn = sqlite3.connect(read_only_uri(source.path), uri=True)
         try:
             tables = export_connection(conn)
         finally:

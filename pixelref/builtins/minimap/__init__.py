@@ -12,6 +12,8 @@ canvas header or View ▸ Minimap. Each view remembers its own minimap.
 
 from __future__ import annotations
 
+import math
+import time
 from typing import Any
 
 CORNERS = ("tl", "tr", "bl", "br")
@@ -21,6 +23,9 @@ ASPECT = 0.68
 MARGIN = 16  # clear of the tile's corner split grips
 BAR = 20
 DEFAULT_KEY = "minimap/default_visible"
+STRIP = 8  # device rows of the map rendered at a time
+SLICE_S = 0.006  # time spent on the map before the event loop (and the canvas) gets its turn
+BUSY_MS = 40  # how long to wait for a moving camera before going on with the map
 
 
 def activate_ui(ui: Any) -> None:
@@ -91,6 +96,10 @@ def activate_ui(ui: Any) -> None:
             self._timer = QTimer(self)
             self._timer.setSingleShot(True)
             self._timer.timeout.connect(self.render_board)
+            self._job: dict[str, Any] | None = None  # the picture being rendered (see render_board)
+            self._slices = QTimer(self)
+            self._slices.setSingleShot(True)
+            self._slices.timeout.connect(self._render_slice)
             view.installEventFilter(self)
             self.apply_state()
 
@@ -180,18 +189,14 @@ def activate_ui(ui: Any) -> None:
             margin = max(rect.width(), rect.height()) * 0.05
             return rect.adjusted(-margin, -margin, margin, margin)
 
-        def _scale(self) -> tuple[float, QPointF]:
-            world = self.world if not self.world.isNull() else self.board_rect()
+        def _scale(self, world: QRectF | None = None) -> tuple[float, QPointF]:
+            if world is None:
+                world = self.world if not self.world.isNull() else self.board_rect()
             area = self.map_rect()
             scale = min(area.width() / max(world.width(), 1e-6), area.height() / max(world.height(), 1e-6))
             offset = QPointF(area.left() + (area.width() - world.width() * scale) / 2,
                              area.top() + (area.height() - world.height() * scale) / 2)
             return scale, offset
-
-        def to_widget(self, point: QPointF) -> QPointF:
-            scale, offset = self._scale()
-            return QPointF((point.x() - self.world.left()) * scale + offset.x(),
-                           (point.y() - self.world.top()) * scale + offset.y())
 
         def to_world(self, point: QPointF) -> QPointF:
             scale, offset = self._scale()
@@ -205,21 +210,56 @@ def activate_ui(ui: Any) -> None:
                 self._timer.start(120)
 
         def render_board(self) -> None:
+            """Draw the board's picture again, a few rows at a time: every item is painted, and doing
+            that in one go stopped the canvas for a tenth of a second and more on boards of thousands.
+            The map shows the previous picture until the new one is complete."""
+            self._job = None
+            self._slices.stop()
             if self.width() < 2 or self.height() < 2 or not self.isVisible():
                 return
-            self.content = content_bounds()
-            self.world = self.board_rect(self.content)
-            scale, offset = self._scale()
+            content = content_bounds()
+            world = self.board_rect(content)
+            scale, offset = self._scale(world)
             ratio = self.devicePixelRatioF()
             image = QImage(int(self.width() * ratio), int(self.height() * ratio), QImage.Format_ARGB32_Premultiplied)
             image.setDevicePixelRatio(ratio)
             image.fill(QColor(*self.view.background_spec().color))
+            target = QRectF(offset.x(), offset.y(), world.width() * scale, world.height() * scale)
+            self._job = {"image": image, "content": content, "world": world, "scale": scale, "target": target,
+                         "row": max(0, math.floor(target.top() * ratio)),
+                         "end": min(image.height(), math.ceil(target.bottom() * ratio))}
+            self._render_slice()
+
+        def _render_slice(self) -> None:
+            job = self._job
+            if job is None or not self.isVisible():
+                self._job = None
+                return
+            if self.image is not None and not self.view.camera_idle():
+                self._slices.start(BUSY_MS)  # the frames of a pan or zoom come first
+                return
+            image, world, target, scale = job["image"], job["world"], job["target"], job["scale"]
+            ratio = image.devicePixelRatio()
+            deadline = time.perf_counter() + SLICE_S
             painter = QPainter(image)
             painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
-            target = QRectF(offset.x(), offset.y(), self.world.width() * scale, self.world.height() * scale)
-            canvas.scene.render(painter, target, self.world)
+            while job["row"] < job["end"]:
+                top = max(target.top(), job["row"] / ratio)
+                bottom = min(target.bottom(), (job["row"] + STRIP) / ratio)
+                job["row"] += STRIP
+                if bottom > top:
+                    strip = QRectF(target.left(), top, target.width(), bottom - top)
+                    source = QRectF(world.left(), world.top() + (top - target.top()) / scale,
+                                    world.width(), (bottom - top) / scale)
+                    canvas.scene.render(painter, strip, source, Qt.IgnoreAspectRatio)
+                if time.perf_counter() > deadline:
+                    break
             painter.end()
-            self.image = image
+            if job["row"] < job["end"]:
+                self._slices.start(0)
+                return
+            self._job = None
+            self.content, self.world, self.image = job["content"], world, image
             self.update()
 
         def bar_rect(self) -> QRectF:
@@ -240,9 +280,11 @@ def activate_ui(ui: Any) -> None:
             painter.fillRect(self.rect(), QColor("#16181d"))
             if self.image is not None:
                 painter.drawImage(0, 0, self.image)
+            scale, offset = self._scale()  # once: this is painted on every frame of a pan
+            left, top = offset.x() - self.world.left() * scale, offset.y() - self.world.top() * scale
             for view in app.views.values():
                 polygon = view.to_scene_polygon(QRectF(view.viewport().rect()))
-                mapped = [self.to_widget(QPointF(p)) for p in polygon]
+                mapped = [QPointF(p.x() * scale + left, p.y() * scale + top) for p in polygon]
                 own = view is self.view
                 painter.setPen(QPen(QColor(theme.ACCENT) if own else QColor(200, 205, 216, 140), 2 if own else 1))
                 painter.setBrush(Qt.NoBrush)

@@ -224,12 +224,10 @@ def activate_grouping_ui(ui: Any) -> None:
             except RuntimeError:
                 continue
         # Picked groups: the tag, and each member outlined so you can see what moves with it.
-        selected = session.selection.names
-        for name in selected:
-            item = canvas.item(name)
-            if not isinstance(item, GroupItem) or item.editing or not item.isVisible():
-                continue
-            if not view.display.shows(name):
+        selected = session.selection.name_set
+        for item in canvas.cached("grouping.selected", lambda: [
+                found for name in session.selection.names if isinstance(found := canvas.item(name), GroupItem)]):
+            if item.editing or not item.isVisible() or not view.display.shows(item.node_name):
                 continue
             try:
                 painter.setPen(dashed)

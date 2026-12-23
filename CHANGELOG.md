@@ -4,6 +4,12 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- **pixelRef starts faster**, by about a sixth, and a little more when started with `launch_pixelRef.py`. Parts that only some boards need, such as the scopes' maths and the update installer, load when they are first used.
+- **Smoother canvas on big boards.** Zooming, hovering and moving with many items selected take less work per frame. The minimap redraws a little at a time instead of stopping the canvas for a moment after each pan or zoom.
+- **Big boards open faster**: the colour button counts a board's images when you point at it, not for every view while the board opens.
+
 ## [1.8.3] - 2026-12-23
 
 ### Fixed

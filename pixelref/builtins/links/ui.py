@@ -1108,8 +1108,8 @@ class EndGrabber(InputHandler):
     def end_at(self, view: Any, pos: QPointF) -> tuple[Any, str] | None:
         """The unselected link end nearest ``pos`` (selected links have the gizmo's handles)."""
         best = None
-        for item in list(self.ui.canvas.items.values()):
-            if (not isinstance(item, LinkItem) or item.isSelected() or item.locked or not item.isVisible()
+        for item in self.ui.canvas.items_of(LinkItem):
+            if (item.isSelected() or item.locked or not item.isVisible()
                     or not view.display.shows(item.node_name)):
                 continue
             points = item.route_points()
@@ -1432,12 +1432,11 @@ def activate_links_ui(ui: Any) -> None:
     def follow(_regions: Any = None) -> None:
         """Links follow their ends live (drags, nudges, animations). Re-routing only
         happens when something moved, so this settles after one round."""
-        for item in list(canvas.items.values()):
-            if isinstance(item, LinkItem):
-                try:
-                    item.update_route()
-                except RuntimeError:
-                    continue
+        for item in canvas.items_of(LinkItem):
+            try:
+                item.update_route()
+            except RuntimeError:
+                continue
 
     canvas.scene.changed.connect(follow)
     ui.headless.track(lambda: canvas.scene.changed.disconnect(follow))

@@ -43,13 +43,15 @@ class LinkRows(QWidget):
         self.setVisible(count > 1)
 
 
-def linked_marks(session: Any, links: Any) -> list[tuple[list[str], list[str]]]:
-    """(the selected images, the others) of each set with an image selected."""
+def linked_marks(session: Any, sets: dict[str, list[str]]) -> list[tuple[list[str], list[str]]]:
+    """(the selected images, the others) of each of ``sets`` (``ImageLinks.sets``) with an image selected."""
+    if not sets:
+        return []
     selected = session.selection.name_set
     if not any(session.scene.has(n) and session.scene.get_node(n).node_type == "image" for n in selected):
         return []
     out = []
-    for names in links.sets().values():
+    for names in sets.values():
         picked = [n for n in names if n in selected]
         if picked and len(names) > 1:
             out.append((picked, [n for n in names if n not in selected]))
@@ -62,7 +64,8 @@ def paint_links(ui: Any, links: Any, view: Any, painter: QPainter) -> None:
     if not view.display.show_overlays:
         return
     canvas = ui.canvas
-    marks = canvas.cached("image_links.marks", lambda: linked_marks(ui.session, links))
+    marks = canvas.cached("image_links.marks", lambda: linked_marks(
+        ui.session, canvas.cached_scene("image_links.sets", links.sets)))
     if not marks:
         return
 

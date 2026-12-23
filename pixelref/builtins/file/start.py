@@ -587,7 +587,10 @@ def activate_start_ui(ui: Any) -> None:
             # panels never count as visible, yet must still be shown or hidden.
             show = wanted(view)
             if show and panel.isHidden():
-                panel.reload()
+                if view.isVisible():
+                    panel.reload()
+                # else: _ResizeWatcher fills it when the view comes into sight. Every view of every
+                # workspace is made at startup; reading the recent boards' pictures for each took a while.
                 panel.show()
                 panel.raise_()
             elif not show and not panel.isHidden():

@@ -91,6 +91,10 @@ class NodeTypeRegistry:
         self._extensions: list[TypeExtension] = []
         self._attr_cache: dict[str, dict[str, Attr]] = {}
         self._sparse_cache: dict[str, frozenset[str]] = {}
+        # Asked per node, for every node, by panels and overlays: the names in a type's lineage, and
+        # the capabilities found in it.
+        self._ancestry_cache: dict[str, frozenset[str]] = {}
+        self._capability_cache: dict[str, frozenset[str]] = {}
         self._listeners: list[Callable[[str], None]] = []
         self.generation = 0  # bumped whenever the registered types change
 
@@ -152,6 +156,8 @@ class NodeTypeRegistry:
         self.generation += 1
         self._attr_cache.clear()
         self._sparse_cache.clear()
+        self._ancestry_cache.clear()
+        self._capability_cache.clear()
 
     def watch(self, callback: Callable[[str], None]) -> Disposable:
         self._listeners.append(callback)
@@ -184,7 +190,12 @@ class NodeTypeRegistry:
         return chain
 
     def inherits(self, name: str, base: str) -> bool:
-        return any(t.name == base for t in self.lineage(name))
+        names = self._ancestry_cache.get(name)
+        if names is None:
+            names = frozenset(t.name for t in self.lineage(name))
+            if names:  # unknown names aren't kept: they could be anything
+                self._ancestry_cache[name] = names
+        return base in names
 
     def attrs(self, name: str) -> dict[str, Attr]:
         """All attributes of a type (inherited first, overridden by subtypes),
@@ -238,7 +249,13 @@ class NodeTypeRegistry:
         return ""
 
     def has_capability(self, name: str, capability: str) -> bool:
-        return any(capability in t.capabilities for t in self.lineage(name))
+        found = self._capability_cache.get(name)
+        if found is None:
+            lineage = self.lineage(name)
+            found = frozenset().union(*(t.capabilities for t in lineage))
+            if lineage:
+                self._capability_cache[name] = found
+        return capability in found
 
     def compute_fn(self, type_name: str, attr_name: str) -> ComputeFn | None:
         for node_type in self.lineage(type_name):

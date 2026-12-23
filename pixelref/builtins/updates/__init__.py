@@ -20,15 +20,16 @@ import json
 import os
 import time
 from datetime import datetime
+from functools import cached_property
 from html import escape
 from typing import Any, Callable
 
 from pixelref.core.updates import (Channel, DiscoveryResult, UpdatePreferences, UpdateState, Version, application_root,
                                    check_for_updates, current_platform, default_fetch, detect_install_mode, InstallMode)
-from pixelref.core.updates import flow, install, recovery
-from pixelref.core.updates.staging import Cancelled, default_opener
-from pixelref.core.updates.verification import RELEASE_TRUST
 from pixelref.plugin_api import APP_VERSION
+
+# pixelref.core.updates.flow, install, recovery, staging and verification are imported where they are used:
+# they bring in cryptography and more (~30 ms), and only a standalone copy ever installs an update.
 
 STARTUP_DELAY_MS = 8000
 ACK_DELAY_MS = 2000
@@ -97,6 +98,9 @@ def activate_ui(ui: Any) -> None:
             self.service, self.result = service, result
 
         def run(self) -> None:
+            from pixelref.core.updates import flow
+            from pixelref.core.updates.staging import Cancelled
+
             s = self.service
             try:
                 staged = flow.prepare_update(
@@ -123,14 +127,11 @@ def activate_ui(ui: Any) -> None:
             self.simulated = os.environ.get(FAKE_UPDATE_ENV, "").strip()
             self.fetch: Callable = fake_fetch(self.simulated) if self.simulated else default_fetch
             self.manual = False
-            # Everything below can be replaced by tests.
-            self.opener: Callable = default_opener
-            self.trust = RELEASE_TRUST
+            # Everything below (and opener, trust and launch) can be replaced by tests.
             self.mode = mode
             self.root = application_root()
             self.platform = current_platform()
             self.bundle = None
-            self.launch: Callable = flow.launch_helper
             self.request_close: Callable[[], bool] = lambda: _close_to_restart(app)
             self.quit: Callable[[], None] = lambda: QApplication.quit()
             self.confirm: Callable[[str, str], bool] = lambda title, text: QMessageBox.question(
@@ -142,6 +143,24 @@ def activate_ui(ui: Any) -> None:
             self.cancel_flag = False
             self.done.connect(self._finish, Qt.QueuedConnection)
             self.prepared.connect(self._prepared, Qt.QueuedConnection)
+
+        @cached_property
+        def opener(self) -> Callable:
+            from pixelref.core.updates.staging import default_opener
+
+            return default_opener
+
+        @cached_property
+        def trust(self) -> Any:
+            from pixelref.core.updates.verification import RELEASE_TRUST
+
+            return RELEASE_TRUST
+
+        @cached_property
+        def launch(self) -> Callable:
+            from pixelref.core.updates.flow import launch_helper
+
+            return launch_helper
 
         # ---- discovery ----
 
@@ -208,6 +227,8 @@ def activate_ui(ui: Any) -> None:
         # ---- installing (only when assist() says so) ----
 
         def assist(self) -> tuple[bool, str]:
+            from pixelref.core.updates import flow
+
             return flow.assist_status(self.mode, self.root, self.trust, self.platform, bundle=self.bundle)
 
         def can_offer_install(self) -> bool:
@@ -238,6 +259,8 @@ def activate_ui(ui: Any) -> None:
         def restart_into_update(self) -> bool:
             """Update & Restart: re-check, start the helper (it only waits), then run the normal close flow.
             If the user cancels the unsaved-board prompt, the helper is stopped and nothing has changed."""
+            from pixelref.core.updates import install
+
             staged = self.staged
             if self.prep_state != "ready" or staged is None:
                 return False
@@ -260,6 +283,8 @@ def activate_ui(ui: Any) -> None:
 
         def roll_back(self) -> bool:
             """Restore the previous version from the backup the last update kept (the user's decision)."""
+            from pixelref.core.updates import install, recovery
+
             ok, why = self.assist()
             if not ok:
                 self.warn("Roll back", why)
@@ -290,8 +315,12 @@ def activate_ui(ui: Any) -> None:
 
         def acknowledge_startup(self) -> bool | None:
             """Tell the helper this version really started (commits the update). None: nothing to do."""
+            if self.root is None:  # not a standalone copy: no helper started this
+                return None
+            from pixelref.core.updates import flow, recovery
+
             token = os.environ.pop(flow.STARTUP_TOKEN_ENV, "")  # not inherited by anything we launch
-            if not token or self.root is None:
+            if not token:
                 return None
             return recovery.acknowledge_health(self.root, token)
 
@@ -299,6 +328,8 @@ def activate_ui(ui: Any) -> None:
             """One message about what happened to the last update, and about recovery that needs a person."""
             if self.root is None:
                 return
+            from pixelref.core.updates import flow, recovery
+
             state = flow.STARTUP.get("state")
             if state in (recovery.MANUAL, recovery.RECOVER):
                 self.warn("pixelRef update", "An update did not finish and pixelRef could not restore the previous "

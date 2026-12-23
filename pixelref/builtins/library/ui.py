@@ -54,7 +54,7 @@ from pixelref.ui.icons import icon
 from .model import (COUNT_ROLE, LIBRARY_MIME, PLACE_ROLE, PLACE_TEXT, LibraryModel, Node, is_smart, library_items,
                     place_pixmap)
 from .query import COLORS
-from .store import LibraryError
+from .store import LibraryError, read_only_uri
 
 log = logging.getLogger(__name__)
 
@@ -101,7 +101,7 @@ def check_missing(db_path: Path | str, unroot: Callable[[str], Path | None],
     file exists and, once stamped, still holds its id. Folders are checked side by side, each with
     ``timeout`` seconds; a folder that doesn't answer (an offline network share) counts as missing.
     """
-    conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    conn = sqlite3.connect(read_only_uri(db_path), uri=True, timeout=5)
     try:
         rows = conn.execute("SELECT id, path, stamped, missing FROM boards").fetchall()
     finally:

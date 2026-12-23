@@ -10,9 +10,10 @@ the other scopes only need the colours (N×3), so pixels from several images can
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 from typing import Any
 
-import numpy as np
+from .lazy_numpy import np
 
 REC709 = (0.2126, 0.7152, 0.0722)
 # Y'CbCr scale factors for the vectorscope (Rec.709): Cb, Cr in -0.5..0.5.
@@ -153,16 +154,18 @@ def tone_split(rgb: np.ndarray, coefs: tuple[float, float, float] = REC709) -> d
             "saturation": float(sat.mean()) if len(sat) else 0.0}
 
 
-_SRGB_TO_XYZ = np.array([[0.4124564, 0.3575761, 0.1804375],
-                         [0.2126729, 0.7151522, 0.0721750],
-                         [0.0193339, 0.1191920, 0.9503041]])
+@lru_cache(maxsize=None)  # a function, not a constant: numpy isn't imported until it is needed
+def _srgb_to_xyz_matrix() -> np.ndarray:
+    return np.array([[0.4124564, 0.3575761, 0.1804375],
+                     [0.2126729, 0.7151522, 0.0721750],
+                     [0.0193339, 0.1191920, 0.9503041]])
 
 
 def srgb_to_xyz(rgb: np.ndarray) -> np.ndarray:
     """CIE XYZ (D65, Y of white = 1) of N×3 sRGB colours in 0..1."""
     rgb = np.asarray(rgb, dtype=np.float64)
     lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    return lin @ _SRGB_TO_XYZ.T
+    return lin @ _srgb_to_xyz_matrix().T
 
 
 def srgb_to_lab(rgb: np.ndarray) -> np.ndarray:
@@ -262,7 +265,7 @@ def xy(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def xyz_colours(xyz: np.ndarray) -> np.ndarray:
     """N×3 sRGB colours (0..1) to draw XYZ colours with: their hue and saturation within sRGB,
     at full brightness (a colour outside sRGB shows as the nearest one inside)."""
-    lin = np.asarray(xyz, dtype=np.float64) @ np.linalg.inv(_SRGB_TO_XYZ).T
+    lin = np.asarray(xyz, dtype=np.float64) @ np.linalg.inv(_srgb_to_xyz_matrix()).T
     lin = np.clip(lin, 0.0, None)
     lin = lin / np.maximum(lin.max(axis=-1, keepdims=True), 1e-9)
     return np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(lin, 1.0 / 2.4) - 0.055)
@@ -306,7 +309,7 @@ def xy_field(width: int = 160, brightness: float = 0.32) -> np.ndarray:
     xs, ys = np.meshgrid(x, y)
     ys = np.maximum(ys, 1e-4)
     xyz = np.stack([xs / ys, np.ones_like(xs), (1.0 - xs - ys) / ys], axis=-1)
-    lin = xyz @ np.linalg.inv(_SRGB_TO_XYZ).T
+    lin = xyz @ np.linalg.inv(_srgb_to_xyz_matrix()).T
     lin = np.clip(lin, 0.0, None)
     lin = lin / np.maximum(lin.max(axis=-1, keepdims=True), 1e-6)
     srgb = np.where(lin <= 0.0031308, lin * 12.92, 1.055 * np.power(lin, 1 / 2.4) - 0.055)

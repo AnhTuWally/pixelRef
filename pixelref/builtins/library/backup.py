@@ -43,7 +43,7 @@ from typing import Any
 
 from pixelref.builtins.library.store import (
     SCHEMA_VERSION, TABLES, DamagedError, LibraryError, LibraryStore, MigrationError, SchemaTooNewError,
-    acquire_writer, canonical_id, export_connection,
+    acquire_writer, canonical_id, export_connection, read_only_uri,
 )
 
 log = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ class BackupInfo:
 # ---- Taking backups -----------------------------------------------------------------------------
 
 def _connect_ro(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
+    return sqlite3.connect(read_only_uri(path), uri=True)
 
 
 def check_file(path: Path) -> bool:

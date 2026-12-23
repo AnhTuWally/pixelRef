@@ -14,6 +14,7 @@ result is written back to the document with one command when the drag ends
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 from contextlib import contextmanager
@@ -62,6 +63,44 @@ PLACEMENT_ATTRS = frozenset({"translate", "rotate", "scale", "pivot", "opacity",
 _MISSING = object()
 
 
+class ItemTable(dict):
+    """``{node name: item}`` that also lists its items by class.
+
+    Hit tests and overlays run on every mouse move and every frame, and most of them only care about
+    one kind of item (links, stacks, compare viewers…) of which a board has few or none. ``of`` finds
+    those once; the lists are dropped by any change to the table, so they can never be out of date.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._by_class: dict[type, tuple[Any, ...]] = {}
+
+    def of(self, cls: type) -> tuple[Any, ...]:
+        """The items that are instances of ``cls``, in table order."""
+        found = self._by_class.get(cls)
+        if found is None:
+            found = self._by_class[cls] = tuple(item for item in self.values() if isinstance(item, cls))
+        return found
+
+    def _changes(method: Callable[..., Any]) -> Callable[..., Any]:  # noqa: N805  (a decorator)
+        @functools.wraps(method)
+        def change(self: "ItemTable", *args: Any, **kwargs: Any) -> Any:
+            self._by_class.clear()
+            return method(self, *args, **kwargs)
+
+        return change
+
+    __setitem__ = _changes(dict.__setitem__)
+    __delitem__ = _changes(dict.__delitem__)
+    __ior__ = _changes(dict.__ior__)
+    clear = _changes(dict.clear)
+    pop = _changes(dict.pop)
+    popitem = _changes(dict.popitem)
+    setdefault = _changes(dict.setdefault)
+    update = _changes(dict.update)
+    del _changes
+
+
 class CanvasDocument:
     COALESCE_MS = 600
 
@@ -69,7 +108,7 @@ class CanvasDocument:
         self.app = app
         self.session = app.session
         self.scene = CanvasScene(None)
-        self.items: dict[str, Any] = {}
+        self.items = ItemTable()
         self.nodes: dict[str, dict[str, Any]] = {}
         self.node_uis: dict[str, NodeTypeUI] = {}
         # canvas.item_hooks contributions: hook(item, node) after every item is (re)built
@@ -87,6 +126,8 @@ class CanvasDocument:
         self.geometry_serial = 0
         self._cache: dict[Any, Any] = {}
         self._cache_key: tuple[int, int] | None = None
+        self._scene_cache: dict[Any, Any] = {}  # see cached_scene
+        self._scene_cache_key = -1
         # Scene revisions the items were last synced at (None: never): a refresh after
         # attribute edits only looks at the nodes changed since (SceneGraph.node_revisions).
         self._synced_revision: int | None = None
@@ -147,6 +188,23 @@ class CanvasDocument:
             return self._cache[key]
         except KeyError:
             value = self._cache[key] = compute()
+            return value
+
+    def cached_scene(self, key: Any, compute: Callable[[], Any]) -> Any:
+        """``compute()``, remembered until the document changes.
+
+        For what follows from the nodes alone (their types, attributes and hierarchy), not from the
+        items, where they are on the canvas right now or the selection: unlike ``cached`` it stays valid
+        while items are dragged or an animated image plays. Do not modify the returned value.
+        """
+        revision = self.session.scene.revision
+        if revision != self._scene_cache_key:
+            self._scene_cache_key = revision
+            self._scene_cache = {}
+        try:
+            return self._scene_cache[key]
+        except KeyError:
+            value = self._scene_cache[key] = compute()
             return value
 
     def shutdown(self) -> None:
@@ -671,6 +729,11 @@ class CanvasDocument:
 
     def item(self, name: str) -> Any:
         return self.items.get(name)
+
+    def items_of(self, cls: type) -> tuple[Any, ...]:
+        """Every item that is an instance of ``cls`` (shown or not), without looking at the others:
+        use it for whatever runs per mouse move or per frame."""
+        return self.items.of(cls)
 
     def content_items(self) -> list[Any]:
         return [item for item in self.items.values() if item.is_content]

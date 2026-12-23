@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -174,9 +175,13 @@ def activate_name_labels_ui(ui: Any) -> None:
     service = session.services.get("name_labels")
 
     # Place labels from the size the canvas will draw, not a guess. The scratch item never joins a scene.
-    probe = TextItem("__name_label_probe__")
+    # (Made for the first label: the first text item of a process takes ~30 ms, which every start would pay.)
+    @functools.cache
+    def probe_item() -> TextItem:
+        return TextItem("__name_label_probe__")
 
     def measure(attrs: dict[str, Any]) -> list[float]:
+        probe = probe_item()
         probe.apply_attrs(attrs)
         rect = probe.content_rect()
         return [rect.x(), rect.y(), rect.width(), rect.height()]

@@ -913,9 +913,9 @@ def activate_model3d_ui(ui: Any) -> None:
 
     ui.contribute("quick_edit.sections", QuickSection(
         key="model3d", title="3D Controls", order=11,
-        applies=lambda names: any(
-            session.scene.has(n) and session.scene.get_node(n).node_type == TYPE for n in names
-        ),
+        applies=lambda names: ui.canvas.cached(  # asked on every camera change
+            ("model3d.applies", len(names), names[0] if names else None),
+            lambda: any(session.scene.has(n) and session.scene.get_node(n).node_type == TYPE for n in names)),
         build=lambda parent: Model3DQuickControls(ui, service, parent),
     ))
     ui.contribute("inspector.sections", InspectorSection(

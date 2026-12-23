@@ -38,8 +38,24 @@ from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 log = logging.getLogger(__name__)
+
+
+def read_only_uri(path: Path | str) -> str:
+    """The SQLite URI that opens the database at ``path`` read-only.
+
+    Ordinary absolute paths are written here: from Python 3.14 on ``Path.as_uri`` imports urllib.request
+    (http.client, ssl…), ~30 ms the check of the library's boards would take from every start.
+    """
+    path = Path(path).resolve()
+    text = path.as_posix()
+    drive = text[:2] if text[1:3] == ":/" else ""
+    if drive or (text.startswith("/") and not text.startswith("//")):
+        return f"file://{'/' if drive else ''}{drive}{quote(os.fsencode(text[len(drive):]))}?mode=ro"
+    return path.as_uri() + "?mode=ro"
+
 
 UNDO_LIMIT = 50
 TRASH_DAYS = 30
@@ -219,7 +235,7 @@ class LibraryStore:
         return len(self._migrations)
 
     def _uri(self) -> str:
-        return self.path.resolve().as_uri() + "?mode=ro"
+        return read_only_uri(self.path)
 
     def _peek_version(self) -> int:
         """``user_version`` straight from the file header (offset 60), without opening a connection,

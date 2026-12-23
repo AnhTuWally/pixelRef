@@ -8,18 +8,54 @@ plugins that provide every feature.
 
 from __future__ import annotations
 
+import contextlib
+import gc
 import os
 import shutil
 import sys
 from collections import deque
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .. import __version__ as APP_VERSION
 from ..core import paths
 from ..core.scene_file import SCENE_EXTS
 
 MODAL_POLL_MS = 200  # how often files waiting for a dialog to close look again
+
+
+@contextlib.contextmanager
+def _quiet_start() -> Iterator[None]:
+    """No garbage collection while the app is built, and none of what was built afterwards.
+
+    Starting makes a few hundred thousand objects that stay for the whole run (modules, plugins, actions,
+    widgets). Collecting while they are made finds next to nothing, and later every full collection would
+    walk all of them again: a pause in the middle of a pan. ``gc.freeze`` leaves them out of that. Boards
+    are opened after this, so what they use is collected as usual.
+    """
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+        gc.freeze()
+    finally:
+        if was_enabled:
+            gc.enable()
+
+
+def _skip_feature_scan() -> None:
+    """Keep PySide from reading the source of every module imported after it (~90 ms of a start).
+
+    Its import hook looks for the word "PySide6" in each module's source, to decide whether the module may
+    use ``from __feature__ import …`` (snake_case methods). Without sources, as in the standalone pixelRef,
+    it takes every module as one that may; answer that here too. pixelRef doesn't use those features.
+    """
+    try:
+        from shibokensupport import feature
+    except ImportError:  # moved in another PySide version: starting just takes a little longer
+        return
+    if hasattr(feature, "_mod_uses_pyside"):
+        feature._mod_uses_pyside = lambda _module: True
 
 
 def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugin_paths: tuple = (),
@@ -30,6 +66,7 @@ def create_app(argv: list[str] | None = None, persist_layout: bool = True, plugi
     that shows no window (see ``App.interactive``)."""
     from PySide6.QtWidgets import QApplication
 
+    _skip_feature_scan()
     from ..core.session import Session
     from .app import App
     from .icons import app_icon
@@ -152,8 +189,9 @@ def run(argv: list[str] | None = None) -> int:
             continue
         elif arg and (Path(arg).suffix or Path(arg).is_dir()):  # checked once the plugins are loaded
             file_args.append(arg)
-    app = create_app(argv, plugin_paths=tuple(p for p in plugin_paths if p),
-                     trusted_plugin_paths=tuple(p for p in trusted_paths if p))
+    with _quiet_start():
+        app = create_app(argv, plugin_paths=tuple(p for p in plugin_paths if p),
+                         trusted_plugin_paths=tuple(p for p in trusted_paths if p))
     restored = False
     recovery = app.session.services.get("recovery")
     if recovery is not None:

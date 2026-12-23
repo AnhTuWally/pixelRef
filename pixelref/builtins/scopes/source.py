@@ -20,11 +20,13 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
+from functools import lru_cache
 from typing import Any
 
-import numpy as np
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QImage, QPixmap
+
+from .lazy_numpy import np
 
 MAX_SIDE = 512
 CACHE_SIZE = 24
@@ -254,10 +256,12 @@ def _playing(item: Any) -> bool:
 
 # ---- Scene colours (CIE XYZ of HDR images) --------------------------------------------------------
 
-# Linear Rec.709 / sRGB primaries, D65 white, to CIE XYZ (Y of white = 1).
-LINEAR_709_TO_XYZ = np.array([[0.4124564, 0.3575761, 0.1804375],
-                              [0.2126729, 0.7151522, 0.0721750],
-                              [0.0193339, 0.1191920, 0.9503041]])
+@lru_cache(maxsize=None)  # a function, not a constant: numpy isn't imported until it is needed
+def linear_709_to_xyz() -> np.ndarray:
+    """Linear Rec.709 / sRGB primaries, D65 white, to CIE XYZ (Y of white = 1)."""
+    return np.array([[0.4124564, 0.3575761, 0.1804375],
+                     [0.2126729, 0.7151522, 0.0721750],
+                     [0.0193339, 0.1191920, 0.9503041]])
 
 
 def _to_linear_709(display: Any, input_space: str, cdl: Any) -> Any:
@@ -334,7 +338,7 @@ def _layer_xyz(array: Any, crop: tuple[float, float, float, float], exposure: fl
         rgba = np.ascontiguousarray(rgba.reshape(1, -1, 4))
         proc.applyRGBA(rgba)
         rgb = rgba.reshape(-1, 4)[:, :3]
-    return np.asarray(rgb, dtype=np.float64) @ LINEAR_709_TO_XYZ.T
+    return np.asarray(rgb, dtype=np.float64) @ linear_709_to_xyz().T
 
 
 # ---- Video frames ---------------------------------------------------------------------------------

@@ -7,7 +7,7 @@ import logging
 import os
 from typing import Any
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter
 from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
                                QLabel, QMenu, QToolButton, QVBoxLayout, QWidget)
@@ -30,6 +30,21 @@ LOAD_LUT = "\0load"  # the LUT combo's "Load LUT…"
 CUSTOM_PRESET = "\0custom"  # the preset combo when no preset matches
 PRESET_KEY = "Ctrl+Alt+L"
 BUTTON_WIDTH = 170  # px at most: the tile header must not push the sidebar narrower
+
+
+class HeaderColorButton(QToolButton):
+    """The viewer's colour button. Its tooltip describes the whole display chain and counts the board's
+    images by role, which takes a moment on a big board: it is worked out when the tooltip is about to
+    show, not for every view each time a board opens."""
+
+    def __init__(self, api: Any) -> None:
+        super().__init__()
+        self._api = api
+
+    def event(self, event: QEvent) -> bool:
+        if event.type() == QEvent.ToolTip:
+            self.setToolTip(f"{chain_text(self._api)}\n\n{PRESET_KEY}: next colour preset")
+        return super().event(event)
 
 
 def chain_text(api: Any) -> str:
@@ -705,7 +720,7 @@ def activate_ocio_ui(ui: Any) -> None:
         menu.addAction("Colour Settings…", lambda: app.trigger("ocio.show_settings"))
 
     def header_color_button(_view: Any) -> QToolButton:
-        button = QToolButton()
+        button = HeaderColorButton(api)
         button.setObjectName("headerMenuButton")
         button.setFocusPolicy(Qt.NoFocus)
         button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -722,7 +737,6 @@ def activate_ocio_ui(ui: Any) -> None:
                 text = button_text(api)
                 room = BUTTON_WIDTH - button.iconSize().width() - 34  # icon, padding, menu arrow
                 button.setText(button.fontMetrics().elidedText(text, Qt.ElideMiddle, room))
-                button.setToolTip(f"{chain_text(api)}\n\n{PRESET_KEY}: next colour preset")
             except RuntimeError:  # deleted with its tile
                 pass
 

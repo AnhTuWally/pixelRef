@@ -31,7 +31,24 @@ def venv_python() -> Path:
     return VENV_PYTHON
 
 
+def deps_installed(python: Path) -> bool:
+    """Whether PySide6 is completely installed for the Python the venv runs (False: not sure).
+
+    A system upgrade can leave the venv's packages in the folder of the Python before it. pip writes
+    a package's RECORD last, so an interrupted install has none."""
+    if sys.platform == "win32":
+        site = VENV_DIR / "Lib" / "site-packages"
+    else:
+        site = VENV_DIR / "lib" / python.resolve().name / "site-packages"  # e.g. python3.14
+    return python.exists() and all(
+        (site / package / "__init__.py").is_file() and any(site.glob(f"{dist}-*.dist-info/RECORD"))
+        for package, dist in (("PySide6", "[Pp]y[Ss]ide6_[Ee]ssentials"), ("shiboken6", "shiboken6")))
+
+
 def deps_satisfied(python: Path) -> bool:
+    # Looking for the files takes no time; starting a second Python to import them delayed every launch.
+    if deps_installed(python):
+        return True
     result = subprocess.run(
         [str(python), "-c", "import PySide6"],
         stdout=subprocess.DEVNULL,

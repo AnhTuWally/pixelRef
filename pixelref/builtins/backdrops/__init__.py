@@ -163,6 +163,11 @@ class Backdrops:
             return "off"
         return policy.free_mode if (self.free if free is None else free) else policy.strict_mode
 
+    def modes(self, names: list[str]) -> list[str]:
+        """``mode`` of each of ``names`` (those that exist), reading the settings once for all of them."""
+        free, contributed = self.free, self.ctx.contributions("backdrop.policies")
+        return [self.mode(n, free, contributed) for n in names if self.scene.has(n)]
+
     def board_of(self, name: str) -> str | None:
         """The sub-canvas whose board a node sits on (None: the root board). Backdrops only take in
         what shares their board: a sub-canvas's contents live on a board of their own."""

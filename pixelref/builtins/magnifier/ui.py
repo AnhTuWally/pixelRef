@@ -853,7 +853,7 @@ class MagnifierController:
         self._flush_scheduled = False
 
     def _outputs(self) -> list[MagnifierOutputItem]:
-        return [it for it in self.canvas.items.values() if isinstance(it, MagnifierOutputItem)]
+        return list(self.canvas.items_of(MagnifierOutputItem))
 
     def sync_connectors(self) -> None:
         alive = {it.node_name for it in self._outputs()}
@@ -992,7 +992,7 @@ class CoveredInputs:
 
     def _covered(self, view: Any) -> list[MagnifierInputItem]:
         found = []
-        for item in self.canvas.items.values():
+        for item in self.canvas.items_of(MagnifierInputItem):
             if not self._usable(item, view):
                 continue
             edge = self._band(item.mapToScene(item.shape()), 1.0)
