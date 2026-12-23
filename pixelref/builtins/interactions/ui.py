@@ -342,8 +342,8 @@ class ClickController(InputHandler):
         if self.ui.app.run_command("interactions.connect", source, target, verb) is not None:
             self.session.selection.set([source])
             self.ui.app.run_command("select", [source])
-            self.ui.toast(f"{source} → {self.api.describe_step(self.api.steps(source)[-1])}. Try it with Run in the "
-                          "bar under it; lock it to make a plain click run it.", GREEN)
+            self.ui.status(f"{source} → {self.api.describe_step(self.api.steps(source)[-1])}. Try it with Run in the "
+                          "bar under it; lock it to make a plain click run it.")
 
     def cancel(self) -> bool:
         if self.picking is not None or self.wire is not None:

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import theme
+from ..focus import EdgeBar, WhileNear
 from ..icons import app_icon, icon
 
 if TYPE_CHECKING:
@@ -91,15 +92,33 @@ class TileHeader(QFrame):
         self.title_edit.installEventFilter(self)
         self.title_edit.returnPressed.connect(lambda: self._finish_title_edit(True))
         self.title_edit.editingFinished.connect(lambda: self._finish_title_edit(True))
+        # Everything but the name shows only while the mouse is on the bar. Its room is kept, so
+        # neither the name nor the view's smallest width changes when it comes and goes.
+        self.tools = QWidget(self)
+        policy = self.tools.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.tools.setSizePolicy(policy)
+        tools = QHBoxLayout(self.tools)
+        tools.setContentsMargins(0, 0, 0, 0)
+        tools.setSpacing(4)
+        for widget in (self.extra, self.split_right_button, self.split_down_button, self.menu_button,
+                       self.close_button):
+            tools.addWidget(widget)
+        self.tools.hide()
+        self._near = WhileNear(self, [self], self.tools.hide)
         layout.addWidget(self.icon_label)
         layout.addWidget(self.title_label)
         layout.addWidget(self.title_edit)
         layout.addStretch(1)
-        layout.addWidget(self.extra)
-        layout.addWidget(self.split_right_button)
-        layout.addWidget(self.split_down_button)
-        layout.addWidget(self.menu_button)
-        layout.addWidget(self.close_button)
+        layout.addWidget(self.tools)
+
+    def enterEvent(self, event: QEvent) -> None:  # noqa: N802
+        self.show_tools()
+        super().enterEvent(event)
+
+    def show_tools(self) -> None:
+        self.tools.show()
+        self._near.start()
 
     def edit_title(self, current: str) -> None:
         """Rename in place: Enter or clicking away keeps the new name, Esc cancels."""
@@ -239,6 +258,7 @@ class TileFrame(QFrame):
         self.header.menu_button.clicked.connect(lambda: manager.show_tile_menu(self.name, self.header.menu_button))
         self.header.split_right_button.clicked.connect(lambda: manager.run("wm.split_view", "right", self.name))
         self.header.split_down_button.clicked.connect(lambda: manager.run("wm.split_view", "down", self.name))
+        self.header_edge = EdgeBar(self, self.header, "top", lambda: layout.insertWidget(0, self.header))
         self.grips = [CornerGrip(self, corner) for corner in CORNERS]
         self.split_enabled = True
         if view_type is not None:
@@ -261,7 +281,11 @@ class TileFrame(QFrame):
         self.header.title_label.setText(title)
 
     def set_header_visible(self, visible: bool) -> None:
-        self.header.setVisible(visible)
+        self.header_edge.set_wanted(visible)
+        self._place_grips()
+
+    def set_focus_mode(self, on: bool) -> None:
+        self.header_edge.set_floating(on)
         self._place_grips()
 
     def set_split_enabled(self, enabled: bool) -> None:
@@ -272,8 +296,8 @@ class TileFrame(QFrame):
         self._place_grips()
 
     def _place_grips(self) -> None:
-        show = self.split_enabled and not self.header.isHidden()
-        top = self.header.height() if not self.header.isHidden() else 0
+        show = self.split_enabled and self.header_edge.wanted and not self.header_edge.floating
+        top = self.header.height() if show else 0
         size = CornerGrip.SIZE
         right, bottom = self.width() - size - 1, self.height() - size - 1
         spots = {"tl": (1, top), "tr": (right, top), "bl": (1, bottom), "br": (right, bottom)}
@@ -644,6 +668,7 @@ class OutputWindow(QWidget):
         row.addWidget(self.body, 1)
         layout.addWidget(self.middle, 1)
         layout.addWidget(self.bar)
+        self.bar_edge = EdgeBar(self, self.bar, "bottom", lambda: layout.addWidget(self.bar))
         self.resizer = _FramelessResizer(self)
         self.content: QWidget | None = None
         self.style_applied: dict[str, Any] | None = None

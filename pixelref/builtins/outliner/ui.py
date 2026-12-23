@@ -28,6 +28,7 @@ from pixelref.plugin_api.ui import widgets as w
 from . import lock_owners
 
 TYPE_ROLE = Qt.UserRole + 1
+LATER_ROWS = 500  # a new board with this many rows is painted before they are made
 
 # Collections of node types offered in the Types menu: (label, type pattern).
 TYPE_COLLECTIONS = (("Annotations", "annotation_*"),)
@@ -627,9 +628,25 @@ def activate_outliner_ui(ui: Any) -> None:
                        dispose=dispose_panel, order=10, tab_group="browse", popup_keys=("Alt+O",), popup_size=(300, 420), stretch=2,
                        keywords="scene tree hierarchy layers"))
 
-    def refresh_all(_event: Any = None) -> None:
+    def refresh_now() -> None:
+        later.stop()
         for panel in list(service.panels):
             panel.refresh()
+
+    # Another big board: its rows take a good part of a second, so the board is painted first.
+    later = QTimer()
+    later.setSingleShot(True)
+    later.setInterval(0)
+    later.timeout.connect(refresh_now)
+    ui.track(later.stop)
+
+    def refresh_all(_event: Any = None) -> None:
+        nodes = ui.canvas.nodes
+        if len(nodes) >= LATER_ROWS and any(
+                len(panel.tree_items_by_name.keys() & nodes.keys()) < len(nodes) // 2 for panel in service.panels):
+            later.start()
+        else:
+            refresh_now()
 
     def sync_selection(_event: Any = None) -> None:
         for panel in list(service.panels):

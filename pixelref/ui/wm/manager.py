@@ -538,6 +538,7 @@ class WindowManager:
         for tile, frame in self.frames.items():
             frame.set_title(str(doc.attr(tile, "title") or tile))
             frame.set_header_visible(bool(doc.attr(tile, "header", 1)))
+            frame.set_focus_mode(self.app.focus_mode)
 
         # 3. Outputs.
         for output in list(self.windows):
@@ -650,11 +651,19 @@ class WindowManager:
             window.resizer.set_active(frameless)
             window.show()
             refresh_after_native_change(window)  # else the canvas shows black until resized
-        window.bar.setVisible(not (style and style.get("bar") is False))
+        window.bar_edge.set_wanted(not (style and style.get("bar") is False))
+        window.bar_edge.set_floating(self.app.focus_mode)
         if doc.attr(output, "primary"):
             self.app.panels.set_window_allows(not (style and style.get("panels") is False))
         window.setWindowOpacity(float(doc.attr(output, "opacity", 1.0) or 1.0))
         window.setWindowTitle(self.app.window_title(output))
+
+    def apply_focus_mode(self) -> None:
+        """Give or take back the room of every header and bottom bar (see App.set_focus_mode)."""
+        for window in self.windows.values():
+            window.bar_edge.set_floating(self.app.focus_mode)
+        for frame in self.frames.values():
+            frame.set_focus_mode(self.app.focus_mode)
 
     def _show_floating(self, tile: str, owner: QWidget | None, center: bool = False) -> None:
         frame = self.frames.get(tile)

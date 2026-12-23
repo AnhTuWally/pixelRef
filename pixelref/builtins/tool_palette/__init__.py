@@ -454,18 +454,18 @@ class ToolPalette(QWidget):
     def save_defaults(self) -> None:
         tool = self.ui.tools.active
         if tool is not None and self.ui.app.run_command("tools.save_defaults", tool.id) is not None:
-            self.ui.toast(f"{tool.title}: these options are now your default")
+            self.ui.status(f"{tool.title}: these options are now your default")
 
     def reset_options(self, factory: bool) -> None:
         tool = self.ui.tools.active
         if tool is not None and self.ui.app.run_command("tools.reset_options", tool.id, factory=factory) is not None:
-            self.ui.toast(f"{tool.title}: options reset to {'the factory' if factory else 'your'} defaults")
+            self.ui.status(f"{tool.title}: options reset to {'the factory' if factory else 'your'} defaults")
 
     def forget_defaults(self) -> None:
         tool = self.ui.tools.active
         if tool is not None:
             self.ui.app.run_command("tools.clear_defaults", tool.id)
-            self.ui.toast(f"{tool.title}: your defaults are forgotten (Reset uses the factory ones)")
+            self.ui.status(f"{tool.title}: your defaults are forgotten (Reset uses the factory ones)")
 
 
 class PaletteService:

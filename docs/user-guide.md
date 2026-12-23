@@ -1039,7 +1039,7 @@ Any number of canvas views can show the same board, each with its own camera,
 **display preset** (all, value check, images only, annotations only, clean),
 isolation (`Shift+I`), value check (`Alt+V`), framing guides and **camera
 bookmarks** saved with the scene (`Ctrl+1`…`Ctrl+9`). Views can be linked so
-they pan and zoom together. Each canvas has a minimap.
+they pan and zoom together. Each canvas has a minimap, shown while you pan or zoom.
 
 Views are tiles in an i3-style tiling layout with splits, tabs, workspaces, a
 scratchpad and tear-off windows, driven by the leader key `Ctrl+W`.
@@ -1943,6 +1943,7 @@ See [collab.md](collab.md) for how it works.
 
 | Key | Does |
 | --- | --- |
+| `F10` | Focus mode: only the board on screen; the mouse at an edge shows the bar that belongs there |
 | `Ctrl+T` | keep the window on top of other applications |
 | `F11` | frameless: drag an edge to resize, the bar or a view header to move |
 | `Ctrl+G` | ghost mode: a translucent window to trace over other applications |

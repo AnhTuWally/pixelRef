@@ -9,7 +9,8 @@ def activate_style_vary_ui(ui: Any) -> None:
     service = ui.service("style_vary")
 
     def can_vary() -> bool:
-        return bool(service and service["can_vary"]())
+        # Asked by two actions and two menu entries, after every change of the board or the selection.
+        return ui.canvas.cached("style_vary.can", lambda: bool(service and service["can_vary"]()))
 
     ui.context_key("style_vary.selected", can_vary)
     ui.action("style_vary.vary", "style_vary.vary", "Vary Style",

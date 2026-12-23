@@ -672,7 +672,7 @@ class DropOnCard:
             return None
         bounds = QRectF()
         for name in moving:
-            bounds = bounds.united(canvas.item(name).scene_content_rect())
+            bounds = bounds.united(canvas.item(name).scene_content_rect().translated(canvas.lift_offset(name)))
         dragged = set(moving)
         for item in cards:
             name = item.node_name
@@ -770,10 +770,10 @@ def activate_subcanvas_ui(ui: Any) -> None:
 
     breadcrumb = Breadcrumb(ui, levels)
     ui.input_handler(breadcrumb, 900)
-    ui.overlay(breadcrumb.paint, order=95)
+    ui.overlay(breadcrumb.paint, order=95, during_lift=True)
 
     drop = DropOnCard(ui)
-    ui.overlay(drop.paint, order=42.5)
+    ui.overlay(drop.paint, order=42.5, during_lift=True)
     ui.track(canvas.add_interaction_handler(drop.after_edit))
 
     # ---- Commands -----------------------------------------------------------------------------------

@@ -71,6 +71,21 @@ def parent_scene_transform(item: QGraphicsItem) -> QTransform:
     return parent.sceneTransform() if parent is not None else QTransform()
 
 
+# While a big selection is dragged as one picture (see .lift), views draw the board without the lifted
+# items; inside ``lifted_pass`` they draw only those.
+_lifted_pass = False
+
+
+@contextmanager
+def lifted_pass() -> Iterator[None]:
+    global _lifted_pass
+    _lifted_pass = True
+    try:
+        yield
+    finally:
+        _lifted_pass = False
+
+
 # Views rendering offscreen (tile caches): scene.render paints with no widget,
 # so items look the view up here to apply its display filters.
 _rendering_views: list[Any] = []
@@ -98,6 +113,11 @@ def unselected_option(option: QStyleOptionGraphicsItem) -> QStyleOptionGraphicsI
     opt = QStyleOptionGraphicsItem(option)
     opt.state = opt.state & ~QStyle.StateFlag.State_Selected & ~QStyle.StateFlag.State_HasFocus
     return opt
+
+
+# Looked up once: itemChange runs a dozen times for every item made.
+_MOVING, _TRANSFORMING = QGraphicsItem.ItemPositionChange, QGraphicsItem.ItemTransformChange
+_PICKED = QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemIsSelectable
 
 
 # ---- Base behaviour ----------------------------------------------------------------------------
@@ -131,6 +151,7 @@ class NodeItemMixin:
     _py = 0.0
     _locked = False
     ghosted = False
+    lifted = False  # drawn in the picture that follows a drag, not on the board (see .lift)
 
     def _init_node(self, node_name: str, node_type: str, listener: GeometryListener | None) -> None:
         self.node_name = node_name
@@ -165,6 +186,10 @@ class NodeItemMixin:
     @property
     def blocks_transform(self) -> bool:
         """True while the item must not be moved by the gizmo (e.g. text being edited)."""
+        return False
+
+    def carried_by(self, items: set[Any]) -> bool:
+        """Whether it goes along, unchanged in shape, when ``items`` are moved (a link between two of them)."""
         return False
 
     # ---- Transform ------------------------------------------------------------------
@@ -231,8 +256,10 @@ class NodeItemMixin:
     def set_locked(self, locked: bool) -> None:
         self._locked = locked
         movable = not locked and self.is_content
-        self.setFlag(QGraphicsItem.ItemIsMovable, movable)  # type: ignore[attr-defined]
-        self.setFlag(QGraphicsItem.ItemIsSelectable, movable)  # type: ignore[attr-defined]
+        flags = self.flags()  # type: ignore[attr-defined]
+        wanted = flags | _PICKED if movable else flags & ~_PICKED
+        if wanted != flags:
+            self.setFlags(wanted)  # type: ignore[attr-defined]
 
     def _notify_moved(self) -> None:
         parent = self.parentItem()  # type: ignore[attr-defined]
@@ -256,7 +283,7 @@ class NodeItemMixin:
         scene.update(self.mapRectToScene(children))  # type: ignore[attr-defined]
 
     def itemChange(self, change: Any, value: Any) -> Any:  # noqa: N802
-        if change in (QGraphicsItem.ItemPositionChange, QGraphicsItem.ItemTransformChange):
+        if change == _MOVING or change == _TRANSFORMING:
             self._invalidate_children_area()
         return super().itemChange(change, value)  # type: ignore[misc]
 
@@ -265,7 +292,7 @@ class NodeItemMixin:
         if self.ghosted:
             return False
         view = view_for(widget)
-        return view is None or view.display.shows(self.node_name)
+        return view is None or (self.lifted is _lifted_pass and view.display.shows(self.node_name))
 
     # ---- Painting ------------------------------------------------------------------
     #

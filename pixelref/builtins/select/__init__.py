@@ -57,6 +57,7 @@ class SelectTool(Tool):
         return False
 
     def deactivate(self) -> None:
+        self.ui.canvas.land_lift()  # another tool mid-drag: the selection stays where it got to
         self.op = None
         self._stop_timer()
         self.zone.release()
@@ -110,6 +111,9 @@ class SelectTool(Tool):
                     op["taken"] = False
                     # Where the selection was, drawn as a ghost until you let go (a copy: the cache changes).
                     op["ghost"] = QPainterPath(_outline_paths(self.ui, e.view)[0])
+                    if op["own"] is not None and canvas.can_lift(len(op["own"]["targets"])):
+                        op["taken"] = True
+                        canvas.lift_items([target[0] for target in op["own"]["targets"]])
                 if op["own"] is None:
                     return HANDLED if op["grabbed"] else DEFAULT
                 if not op["taken"]:
@@ -282,6 +286,9 @@ class SelectTool(Tool):
 
     def _place(self, state: dict[str, Any], dx: float, dy: float) -> None:
         """Show the selection moved by (dx, dy) from where the drag started."""
+        if self.ui.canvas.lift is not None:
+            self.ui.canvas.move_lift(dx, dy)
+            return
         shift = QTransform.fromTranslate(dx, dy)
         for item, s0, parent_inv in state["targets"]:
             try:
@@ -486,10 +493,12 @@ def paint_outlines(ui: Any, view: Any, painter: QPainter) -> None:
     painter.setWorldTransform(view.viewportTransform(), True)
     painter.setBrush(Qt.NoBrush)
     if not free.isEmpty():
+        lift = ui.canvas.lift
+        path = free if lift is None else free.translated(lift.offset)
         pen = QPen(theme.ACCENT, 1.0)
         pen.setCosmetic(True)
         painter.setPen(pen)
-        painter.drawPath(free)
+        painter.drawPath(path)
     if not locked.isEmpty():
         pen = QPen(theme.MUTED, 1.0, Qt.DashLine)
         pen.setCosmetic(True)
@@ -500,7 +509,7 @@ def paint_outlines(ui: Any, view: Any, painter: QPainter) -> None:
 
 def activate_ui(ui: Any) -> None:
     ui.register_tool(SelectTool(ui))
-    ui.overlay(lambda view, painter: paint_outlines(ui, view, painter), order=40)
+    ui.overlay(lambda view, painter: paint_outlines(ui, view, painter), order=40, during_lift=True)
     canvas = ui.canvas
 
     def selectable_items() -> list[Any]:

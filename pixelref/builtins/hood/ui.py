@@ -742,7 +742,7 @@ class NodeEditor(QWidget):
         self.wire_style = styles[(styles.index(self.wire_style) + 1) % len(styles)]
         for wire in self.wires:
             wire.update_path()
-        self.app.toast(f"Wires: {self.wire_style}")
+        self.app.set_status(f"Wires: {self.wire_style}")
 
     # ---- Bookmarks --------------------------------------------------------------------------
 

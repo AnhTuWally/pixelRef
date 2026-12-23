@@ -50,6 +50,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from ..core.extensions import Disposable
+from .focus import EdgeBar
 from .icons import ICON_COLOR, icon, icon_pixmap, toggle_icon
 
 if TYPE_CHECKING:
@@ -888,6 +889,8 @@ class PanelManager:
         self.window: Any = None  # the main OutputWindow
         self.sidebar: Sidebar | None = None
         self.rail: PanelRail | None = None
+        self.rail_edge: EdgeBar | None = None
+        self._hidden_before: bool | None = None  # hidden_all when Focus mode began
         self.hidden_all = False
         self.window_allows = True
         self._modes: dict[str, str] = self._json("modes", {})
@@ -1231,6 +1234,8 @@ class PanelManager:
         self.sidebar.hide()
         window.body.insertWidget(0 if self.side == "left" else window.body.count(), self.sidebar)
         self.rail = PanelRail(self)
+        self.rail.setParent(window.middle)
+        self.rail_edge = EdgeBar(window.middle, self.rail, self.side, self.update)
         window.body.splitterMoved.connect(lambda *_a: self._on_body_splitter_moved())
         area_filter = self._area_filter()
         window.area.installEventFilter(area_filter)
@@ -1267,6 +1272,7 @@ class PanelManager:
             self.rail.deleteLater()
         self.sidebar = None
         self.rail = None
+        self.rail_edge = None
         self.window = None
         self._width_applied = False
 
@@ -1274,6 +1280,17 @@ class PanelManager:
         if allowed != self.window_allows:
             self.window_allows = allowed
             self.update()
+
+    def set_focus_mode(self, on: bool) -> None:
+        """Focus mode puts every panel away; leaving it brings back what was on screen, whatever
+        Tab or a panel's key did meanwhile."""
+        if on:
+            self._hidden_before, self.hidden_all = self.hidden_all, True
+        elif self._hidden_before is not None:
+            self.hidden_all, self._hidden_before = self._hidden_before, None
+        if self.rail_edge is not None:
+            self.rail_edge.set_floating(on)
+        self.update()
 
     def _main_widget(self, ptype: PanelType) -> QWidget:
         widget = self.mains.get(ptype.id)
@@ -1355,12 +1372,14 @@ class PanelManager:
             self._apply_width()
         rail = self.rail
         if rail is not None:  # the tabs sit on the window's outer edge, beyond the sidebar
-            row = window.middle.layout()
-            if row.indexOf(rail) >= 0:
-                row.removeWidget(rail)
-            row.insertWidget(0 if self.side == "left" else row.count(), rail)
+            if not self.rail_edge.floating:
+                row = window.middle.layout()
+                if row.indexOf(rail) >= 0:
+                    row.removeWidget(rail)
+                row.insertWidget(0 if self.side == "left" else row.count(), rail)
             rail.set_side(self.side)
-            rail.setVisible(self.window_allows)
+            self.rail_edge.set_side(self.side)
+            self.rail_edge.set_wanted(self.window_allows)
             rail.refresh()
 
     def _apply_width(self) -> None:

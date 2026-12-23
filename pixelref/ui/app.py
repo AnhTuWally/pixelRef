@@ -121,6 +121,8 @@ class App:
         # nothing starts that only a person at a window needs (the agent's connection, its terminal).
         self.interactive = interactive
         self._status_text = "Ready"
+        self.lift_overlays: set[Any] = set()  # overlay painters that know about lifted items (UI.overlay)
+        self.focus_mode = False  # only the board on screen (set_focus_mode)
         self._disposables: list[Disposable] = []
         self._view_keymaps: dict[str, Disposable] = {}
 
@@ -442,6 +444,9 @@ class App:
             """Hide a panel, or show it where it was (docked or floating); one behind another tab comes forward."""
             pid = panel_id(panel)
             current = app.panels.mode(pid)
+            if app.focus_mode and app.panels.hidden_all:  # a look at it, leaving the layout as it was
+                app.panels.popup(pid)
+                return current
             if app.panels.raise_tab(pid):  # it was behind another tab
                 return current
             if current != "hidden" and not app.panels.hidden_all and app.panels.window_allows:
@@ -463,6 +468,11 @@ class App:
         def panels_toggle_all() -> bool:
             """Hide or show the sidebar and floating panels (Tab on the canvas). True when shown."""
             return app.panels.toggle_all()
+
+        def focus_mode(on: bool | None = None) -> bool:
+            """Focus mode: only the board on screen (F10). The mouse at an edge shows the bar that
+            belongs there. The same key brings everything back as it was. No ``on`` toggles."""
+            return app.set_focus_mode(not app.focus_mode if on is None else bool(on))
 
         def panels_set_side(side: str) -> str:
             """Put the sidebar on the "left" or "right" of the main window; remembered."""
@@ -527,6 +537,7 @@ class App:
             ("panels.toggle", panel_toggle, {"undoable": False}),
             ("panels.popup", panel_popup, {"undoable": False, "echo": False}),
             ("panels.toggle_all", panels_toggle_all, {"undoable": False}),
+            ("ui.focus_mode", focus_mode, {"undoable": False}),
             ("panels.set_side", panels_set_side, {"undoable": False}),
             ("panels.tab_with", panel_tab_with, {"undoable": False}),
             ("panels.set_width", panels_set_width, {"undoable": False}),
@@ -562,6 +573,9 @@ class App:
             a("panels.toggle_all", "panels.toggle_all", "Hide / Show Panels",
               keywords="sidebar panel tools outliner attribute editor inspector hide show",
               category="View", icon_name="eye_off"),
+            a("ui.focus_mode", "ui.focus_mode", "Focus Mode",
+              keywords="zen distraction free clean only board hide everything interface",
+              category="View", icon_name="eye", checked=lambda: self.focus_mode),
             a("wm.new_view", "wm.new_view_menu", "New View…", keywords="open panel tile window", category="Window",
               icon_name="plus"),
             a("wm.reset_layout", "wm.reset_layout", "Reset Layout", keywords="default workspaces", category="Window",
@@ -601,7 +615,7 @@ class App:
         self._disposables += [
             b("Ctrl+Z", "undo"), b("Ctrl+Y", "redo"), b("Ctrl+Shift+Z", "redo"),
             b("Esc", "escape"), b("Ctrl+K", "command_search"),
-            b("Tab", "panels.toggle_all", scope="canvas"),
+            b("Tab", "panels.toggle_all", scope="canvas"), b("F10", "ui.focus_mode"),
             b("Ctrl+Alt+Left", "wm.focus.left"), b("Ctrl+Alt+Right", "wm.focus.right"),
             b("Ctrl+Alt+Up", "wm.focus.up"), b("Ctrl+Alt+Down", "wm.focus.down"),
         ]
@@ -614,6 +628,7 @@ class App:
             self.menus.place_submenu("canvas", "More", "state", 10, icon="more"),
             m("canvas", builder=self.panels.fill_menu, path="Window/Panels", group="window.panels", order=0),
             self.menus.place_submenu("canvas", "Window/Panels", "window.panels", 0, icon="dock_left"),
+            m("canvas", "ui.focus_mode", path="View", group="view.focus", order=0),
             m("canvas", "wm.new_view", path="Window", group="window", order=0),
             m("canvas", builder=self._workspace_menu, path="Window", text="Workspaces", icon="split_right",
               group="window", order=1),
@@ -833,7 +848,10 @@ class App:
     # ---- Overlays & background ------------------------------------------------------------------
 
     def overlay_painters(self) -> list[tuple[float, Callable[..., None]]]:
-        return sorted(self.session.extensions.contributions("canvas.overlays"), key=lambda e: e[0])
+        painters = sorted(self.session.extensions.contributions("canvas.overlays"), key=lambda e: e[0])
+        if self.canvas.lift is not None:
+            return [entry for entry in painters if entry[1] in self.lift_overlays]
+        return painters
 
     def background_spec(self) -> BackgroundSpec:
         for provider in self.session.extensions.contributions("canvas.background"):
@@ -967,8 +985,8 @@ class App:
         if event in ("undo", "redo"):
             word = "Undo" if event == "undo" else "Redo"
             self.set_status(f"{word} {label}".strip())
-            self.toast(f"{word} · {label}" if label else word, duration_ms=1400)
-        self.actions.refresh_states()
+        if not self.canvas.refresh_pending:  # else on_canvas_refreshed does it, in a moment
+            self.actions.refresh_states()
 
     # ---- Commands & feedback ---------------------------------------------------------------------
 
@@ -996,6 +1014,18 @@ class App:
             self.toast(message, QColor("#d27b7b"))
             self.events.emit("command.error", {"command": name, "error": exc})
             return None
+
+    def set_focus_mode(self, on: bool) -> bool:
+        """Only the board on screen; not remembered, so pixelRef never starts without its bars."""
+        if on != self.focus_mode:
+            self.focus_mode = on
+            self.wm.apply_focus_mode()
+            self.panels.set_focus_mode(on)
+            self.actions.refresh_states()
+            if on:  # the bars that would say it are away
+                key = self.actions.shortcut_label("ui.focus_mode")
+                self.toast("Focus mode" + (f" · {key} brings everything back" if key else ""))
+        return on
 
     def set_status(self, text: str) -> None:
         self._status_text = text
@@ -1299,7 +1329,14 @@ class UIContext:
         view_type.plugin = self.plugin_id
         return self.track(self.app.wm.register_view_type(view_type))
 
-    def overlay(self, painter: Callable[[CanvasView, Any], None], order: float = 50.0) -> Disposable:
+    def overlay(self, painter: Callable[[CanvasView, Any], None], order: float = 50.0,
+                during_lift: bool = False) -> Disposable:
+        """``painter(view, painter)`` paints over every canvas view. ``during_lift``: also while a big
+        selection is dragged as one picture; its items are then drawn ``canvas.lift_offset(name)`` away
+        from where they are, so marks drawn at items would be left behind."""
+        if during_lift:
+            self.app.lift_overlays.add(painter)
+            self.track(lambda: self.app.lift_overlays.discard(painter))
         return self.contribute("canvas.overlays", (order, painter))
 
     def input_handler(self, handler: InputHandler, priority: float) -> Disposable:

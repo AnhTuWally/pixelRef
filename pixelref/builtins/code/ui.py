@@ -396,7 +396,7 @@ def activate_code_ui(ui: Any) -> None:
         text = session.run("code.get_code", names or selected_blocks())
         QApplication.clipboard().setText(text)
         ui.status(f"Copied {len(text)} character(s) of code")
-        ui.toast("Code copied")
+        ui.status("Code copied")
         return text
 
     ui.command("edit", edit_code, undoable=False, echo=False)

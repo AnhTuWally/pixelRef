@@ -367,7 +367,7 @@ class AttributeEditor(w.InspectorSection):
                 except Exception as exc:  # noqa: BLE001
                     self.ui.toast(str(exc))
                     return
-                self.ui.toast(f"New {tool.title} drawings: {spec.nice_name.lower()} saved as your default")
+                self.ui.status(f"New {tool.title} drawings: {spec.nice_name.lower()} saved as your default")
 
             entries.append((f"Set as my default for new {tool.title}", save))
         return entries

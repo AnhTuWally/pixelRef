@@ -252,7 +252,7 @@ def activate_ghost_ui(ui: Any) -> None:
         points = stroke["points"] if len(stroke["points"]) > 1 else stroke["points"] * 2
         app.run_command("pen.add_stroke", points, None, [color.red(), color.green(), color.blue()],
                         stroke["width"], 0.5)
-        ui.toast("Kept the ghost stroke as a pen stroke")
+        ui.status("Kept the ghost stroke as a pen stroke")
         app.update_views()
         return True
 

@@ -1535,7 +1535,7 @@ class LibraryUi:
         self.ui.toast(text, RED, 6000)
 
     def info(self, text: str) -> None:
-        self.ui.toast(text)
+        self.ui.status(text)
 
     def thumbnail(self, board_id: str, file: str | None) -> bytes | None:
         if file is None:

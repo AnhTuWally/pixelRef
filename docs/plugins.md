@@ -279,11 +279,11 @@ removed when the plugin is disabled.
 | `ui.bind(key, action_or_command, when=None, scope="window", mode=None)` | a default key binding (`scope="canvas"`: only while a canvas has focus) |
 | `ui.menu("canvas", action, path="View/Background", group=…, order=…, when=…)` / `ui.menu("canvas", builder=fn)` / `ui.place_submenu("canvas", "Arrange", group, order, icon="grid", when=…)` | context-menu entries; a sub-menu's place and icon (a `when` placement wins while it holds) |
 | `ui.input_handler(handler, priority)` | raw canvas input (higher priority sees events first) |
-| `ui.overlay(painter, order)` | paint over every canvas view |
+| `ui.overlay(painter, order, during_lift=False)` | paint over every canvas view. While a big selection is dragged as one picture, only painters with `during_lift=True` run; the dragged items are then drawn `ui.canvas.lift_offset(name)` away from where they are |
 | `ui.escape_handler(fn, order)` | something `Esc` should cancel first |
 | `ui.bar_block(factory, order)` | a widget in each window's bar |
 | `ui.workspace(WorkspacePreset(...))` | a built-in workspace |
-| `ui.command(...)`, `ui.contribute(...)`, `ui.provide_service(...)`, `ui.on(...)`, `ui.on_ui(event, cb)`, `ui.context_key(...)`, `ui.settings`, `ui.status(text)`, `ui.toast(text)` | as on `ctx`, plus UI events (`canvas.refreshed`, `tool.changed`, `camera.changed`, `view.created`, `focus.changed`, `command.error`…) |
+| `ui.command(...)`, `ui.contribute(...)`, `ui.provide_service(...)`, `ui.on(...)`, `ui.on_ui(event, cb)`, `ui.context_key(...)`, `ui.settings`, `ui.status(text)` (confirmations: the status bar), `ui.toast(text)` (errors and what the user can act on: over the board) | as on `ctx`, plus UI events (`canvas.refreshed`, `tool.changed`, `camera.changed`, `view.created`, `focus.changed`, `command.error`…) |
 
 The context menu goes from what was clicked to app-wide sub-menus; pick the
 `group` that matches (separators fall between groups, `order` sorts within one):

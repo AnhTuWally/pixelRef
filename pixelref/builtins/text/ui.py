@@ -170,7 +170,7 @@ class PresetManagerDialog(QDialog):
             return
         self.ui.app.run_command("text.save_preset", entry[0], notes[0])
         self.service.presets_changed()
-        self.ui.toast(f"Updated preset “{entry[0]}”")
+        self.ui.status(f"Updated preset “{entry[0]}”")
         self._rebuild_list()
 
     def _toggle_pin(self) -> None:
@@ -203,7 +203,7 @@ class PresetManagerDialog(QDialog):
             return
         self.ui.app.run_command("text.delete_preset", entry[0])
         self.service.presets_changed()
-        self.ui.toast(f"Deleted preset “{entry[0]}”")
+        self.ui.status(f"Deleted preset “{entry[0]}”")
         self._rebuild_list()
 
 
@@ -405,11 +405,11 @@ class TextSection(w.InspectorSection):
 
     def _save_default_style(self) -> None:
         if self._names and self.ui.app.run_command("text.save_default_style", self._names[0]) is not None:
-            self.ui.toast("New notes now use this note's style")
+            self.ui.status("New notes now use this note's style")
 
     def _clear_default_style(self) -> None:
         self.ui.app.run_command("text.clear_default_style")
-        self.ui.toast("New notes use the plain style")
+        self.ui.status("New notes use the plain style")
 
     def _on_font_size_edited(self) -> None:
         if self._updating:
@@ -816,7 +816,7 @@ def activate_text_ui(ui: Any) -> None:
             float(current), 0.0, 20000.0, 0)
         if ok:
             ui.app.run_command("text.set_default_width", width)
-            ui.toast(f"Pasted text wraps at {width:g}" if width else "Pasted text no longer wraps")
+            ui.status(f"Pasted text wraps at {width:g}" if width else "Pasted text no longer wraps")
 
     ui.command("choose_default_width", choose_default_width, undoable=False, echo=False)
     ui.action("text.default_width", "text.choose_default_width", "Pasted Text Width…",
@@ -995,7 +995,7 @@ def activate_note_extras(ui: Any, service: TextService) -> None:
             return None
         app.run_command("text.save_preset", clean, names[0])
         service.presets_changed()
-        ui.toast(f"Saved preset “{clean}”")
+        ui.status(f"Saved preset “{clean}”")
         return clean
 
     ui.command("save_preset_dialog", save_preset_dialog, undoable=False, echo=False)

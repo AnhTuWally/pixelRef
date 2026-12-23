@@ -141,7 +141,7 @@ class SnapshotsPanel(QWidget):
                 "Restore Snapshot"):
             return
         result = self.ui.run("snapshots.restore", snapshot)
-        self.ui.toast(f"Restored '{result['label'] or 'snapshot'}' ({result['changes']} changes)")
+        self.ui.status(f"Restored '{result['label'] or 'snapshot'}' ({result['changes']} changes)")
 
     def rename(self) -> None:
         snapshot = self.selected_id()
@@ -166,7 +166,7 @@ def take_snapshot(ui: Any) -> None:
     if label is None:
         return
     ui.run("snapshots.take", label)
-    ui.toast(f"Snapshot taken{': ' + label if label else ''}")
+    ui.status(f"Snapshot taken{': ' + label if label else ''}")
 
 
 def export_clean(ui: Any) -> None:
@@ -181,7 +181,7 @@ def export_clean(ui: Any) -> None:
         "Snapshots are left out of the copy.\n\nKeep the edit trail (who edited each item) in it?",
         QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
     out = ui.run("snapshots.export_clean", path, keep_trail)
-    ui.toast(f"Clean copy saved: {out}")
+    ui.status(f"Clean copy saved: {out}")
 
 
 def activate_snapshots_ui(ui: Any) -> None:

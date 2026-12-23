@@ -183,7 +183,7 @@ class FileWatcher:
         if ok:
             self.sync()
             self.ui.status(f"Reloaded: {path.name}")
-            self.ui.toast(f"Reloaded {path.name}", duration_ms=1500)
+            self.ui.status(f"Reloaded {path.name}")
         elif not manual:
             # Probably caught mid-write: leave the disk state un-announced so the next change retries.
             self.announced = "none"

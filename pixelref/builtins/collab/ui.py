@@ -34,7 +34,6 @@ def activate_collab_ui(ui: Any) -> None:
     def wire(board: Any) -> None:
         board.noticed.connect(lambda text: ui.toast(text) if text else None)
         board.saved.connect(lambda who: ui.status(f"Saved by {who}"))
-        board.saved.connect(lambda who: ui.toast(f"Saved by {who}"))
         board.hold_refused.connect(on_refused)
         board.manager_lost.connect(on_manager_lost)
         board.ended.connect(lambda reason: (ui.toast(f"Left the shared board: {reason}") if reason != "left"
@@ -161,7 +160,7 @@ def activate_collab_ui(ui: Any) -> None:
 
         def done(ok: bool, reason: str) -> None:
             if ok:
-                ui.toast(f"Joined {who}'s board")
+                ui.status(f"Joined {who}'s board")
             else:
                 ui.toast(f"Couldn't reach {who}'s app ({reason}). Your copy stays read-only: "
                          "Save As keeps your changes.", duration_ms=8000)
@@ -323,7 +322,7 @@ def activate_collab_ui(ui: Any) -> None:
 
         def done(success: bool, reason: str) -> None:
             if success:
-                ui.toast("Joined the shared board")
+                ui.status("Joined the shared board")
             else:
                 QMessageBox.warning(parent(), "Couldn't join", reason)
 
@@ -349,7 +348,7 @@ def activate_collab_ui(ui: Any) -> None:
     def become_manager() -> None:
         try:
             if session.run("collab.become_manager"):
-                ui.toast("You are now the manager of this board")
+                ui.status("You are now the manager of this board")
             else:
                 ui.toast("Someone else was quicker: they manage the board now")
         except Exception as exc:  # noqa: BLE001

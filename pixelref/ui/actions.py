@@ -789,7 +789,7 @@ GROUP_ORDER = {
     "scripts.list": 66.1, "scripts.record": 66.2, "scripts.manage": 66.3,
     "effects.add": 66.4, "effects.stack": 66.5, "effects.show": 66.6, "effects.cache": 66.7,
     # View: getting around, zoom, flip, how things look, what is drawn on top, how the canvas behaves.
-    "view.frame": 71, "view.zoom": 72, "view.history": 72.5, "view.flip": 73, "view.display": 74,
+    "view.focus": 70.5, "view.frame": 71, "view.zoom": 72, "view.history": 72.5, "view.flip": 73, "view.display": 74,
     "view.overlays": 74.3, "view.behaviour": 74.6, "view.background": 75,
     # File: the document (new, open, save), Import/Export/Files & Paths, then Preferences.
     "file": 75.0, "file.save": 75.1, "file.io": 75.2, "file.close": 75.3, "file.snapshots": 75.35,

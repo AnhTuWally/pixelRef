@@ -201,6 +201,12 @@ def prune_frame_cache(used: set[Any]) -> None:
             del _FRAME_CACHE[key]
 
 
+# Annotations parented to an image keep their own opacity.
+_FLAGS = (QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemSendsGeometryChanges
+          | QGraphicsItem.ItemDoesntPropagateOpacityToChildren)
+_MOVED, _SHOWN = QGraphicsItem.ItemPositionHasChanged, QGraphicsItem.ItemVisibleHasChanged  # looked up once
+
+
 class PixmapItem(NodeItemMixin, QGraphicsItem):
     """An image: pixels from an ``ImageHandle`` (decoded at the level drawn, see .source),
     or a whole pixmap (animations, placeholders)."""
@@ -224,11 +230,7 @@ class PixmapItem(NodeItemMixin, QGraphicsItem):
         self._suspended = False  # playing, but the movie is paused while the item is hidden
         self._filmstrip_cache: tuple[int, int, list[QPixmap]] | None = None  # (count, frame count, thumbnails)
         self.cache_key: Any = None
-        self.setFlag(QGraphicsItem.ItemIsSelectable, True)
-        self.setFlag(QGraphicsItem.ItemIsMovable, True)
-        self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
-        # Annotations parented to an image keep their own opacity.
-        self.setFlag(QGraphicsItem.ItemDoesntPropagateOpacityToChildren, True)
+        self.setFlags(_FLAGS)  # all at once: Qt reports every change of them to itemChange, twice
         if handle is None:
             MIPS.prepare(self._pixmap, self)  # ready before the first zoom out
 
@@ -516,9 +518,9 @@ class PixmapItem(NodeItemMixin, QGraphicsItem):
         return self.crop_rect()
 
     def itemChange(self, change, value):  # noqa: ANN001
-        if change == QGraphicsItem.ItemPositionHasChanged:
+        if change == _MOVED:
             self._notify_moved()
-        elif change == QGraphicsItem.ItemVisibleHasChanged and self._movie is not None:
+        elif change == _SHOWN and self._movie is not None:
             if not self.isVisible():
                 self._suspend_if_hidden()
             elif self._suspended:

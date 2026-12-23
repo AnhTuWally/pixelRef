@@ -537,6 +537,10 @@ class LinkItem(NodeItemMixin, QGraphicsItem):
             return None, None, anchor, spot
         return polygon, item.node_name, anchor, spot
 
+    def carried_by(self, items: set[Any]) -> bool:
+        ends = [self._resolve(str(self._attrs.get(end) or "")) for end in ("source", "target")]
+        return not self._attrs.get("waypoints") and all(end is not None and end in items for end in ends)
+
     ROUTE_STATE = ("_points", "_segments", "_path", "_caps", "_label_rect", "_ends", "_stood_in", "_route_key")
 
     def _save_state(self) -> dict[str, Any]:

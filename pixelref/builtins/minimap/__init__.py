@@ -4,6 +4,9 @@ The board is drawn small, with an outline for what each canvas view shows
 (this view's outline is highlighted). Click or drag on the map to move this
 view there; the wheel zooms it.
 
+It is on screen only while you navigate: it comes when the view pans or zooms and
+goes a moment after, unless the mouse is on it.
+
 Hover the minimap to show its title bar: drag the bar to move the minimap to
 another corner (it snaps to the nearest one), the size button cycles small /
 medium / large and ``×`` hides it. Show it again with the map button in the
@@ -25,6 +28,7 @@ BAR = 20
 DEFAULT_KEY = "minimap/default_visible"
 STRIP = 8  # device rows of the map rendered at a time
 SLICE_S = 0.006  # time spent on the map before the event loop (and the canvas) gets its turn
+LINGER_MS = 1500  # how long the map stays after the view stopped moving
 BUSY_MS = 40  # how long to wait for a moving camera before going on with the map
 
 
@@ -100,6 +104,12 @@ def activate_ui(ui: Any) -> None:
             self._slices = QTimer(self)
             self._slices.setSingleShot(True)
             self._slices.timeout.connect(self._render_slice)
+            self.awake = False  # on screen because the view moved, not long ago
+            self._stale = True  # the board changed since the picture was drawn
+            self._sleep = QTimer(self)
+            self._sleep.setSingleShot(True)
+            self._sleep.setInterval(LINGER_MS)
+            self._sleep.timeout.connect(self._fall_asleep)
             view.installEventFilter(self)
             self.apply_state()
 
@@ -128,9 +138,23 @@ def activate_ui(ui: Any) -> None:
             viewport = self.view.viewport().geometry()
             return viewport.width() >= 320 and viewport.height() >= 240
 
+        def wake(self) -> None:
+            """The view moved: show the map, for a while."""
+            self._sleep.start()
+            if not self.awake:
+                self.awake = True
+                self.apply_state()
+
+        def _fall_asleep(self) -> None:
+            if self.underMouse() or self._mode is not None:
+                self._sleep.start()
+                return
+            self.awake = False
+            self.apply_state()
+
         def apply_state(self, animate: bool = False) -> None:
             state = self.state()
-            show = state["visible"] and self.available()
+            show = state["visible"] and self.awake and self.available()
             width = min(SIZES[state["size"]], int(self.view.viewport().width() * 0.45))
             self.resize(max(120, width), max(80, int(max(120, width) * ASPECT)))
             target = self.corner_pos(state["corner"])
@@ -149,7 +173,9 @@ def activate_ui(ui: Any) -> None:
             self.setVisible(show)
             if show:
                 self.raise_()
-                self.schedule()
+                size = self.size() * self.devicePixelRatioF()
+                if self._stale or self.image is None or self.image.size() != size:
+                    self.schedule()
             for button in self.buttons:
                 try:
                     button.setChecked(state["visible"])
@@ -206,7 +232,8 @@ def activate_ui(ui: Any) -> None:
         # ---- Painting ------------------------------------------------------------------------
 
         def schedule(self) -> None:
-            if self.isVisible() or self.state()["visible"]:
+            self._stale = True  # off screen, it is drawn when it next comes up
+            if self.isVisible():
                 self._timer.start(120)
 
         def render_board(self) -> None:
@@ -260,6 +287,7 @@ def activate_ui(ui: Any) -> None:
                 return
             self._job = None
             self.content, self.world, self.image = job["content"], world, image
+            self._stale = self._timer.isActive()
             self.update()
 
         def bar_rect(self) -> QRectF:
@@ -457,7 +485,10 @@ def activate_ui(ui: Any) -> None:
 
     repaint_pending = [False]
 
-    def repaint(_event: Any) -> None:
+    def repaint(event: Any) -> None:
+        widget = maps.get(event.payload.get("view"))
+        if widget is not None and isValid(widget):
+            widget.wake()
         # A pan of linked views reports one camera change per view: update the maps once per pass
         # of the event loop (the paint they cause is deferred anyway).
         if not repaint_pending[0]:
@@ -477,6 +508,7 @@ def activate_ui(ui: Any) -> None:
 
     def display_changed(_event: Any) -> None:
         for widget in live_maps():
+            widget._stale = True
             widget.apply_state()
 
     ui.on_ui("canvas.refreshed", rerender)
@@ -499,8 +531,10 @@ def activate_ui(ui: Any) -> None:
         target = ensure(view_of(view))
         state = (not target.state()["visible"]) if visible is None else bool(visible)
         target.set_state(visible=state)
+        if state:
+            target.wake()
         app.settings.setValue(DEFAULT_KEY, state)
-        ui.status("Minimap shown" if state else "Minimap hidden · the map button in the header brings it back")
+        ui.status("Minimap on · it shows while you pan and zoom" if state else "Minimap hidden · the map button in the header brings it back")
         return state
 
     def place(corner: str | None = None, size: str | None = None, view: str | None = None) -> dict[str, Any]:
@@ -509,7 +543,10 @@ def activate_ui(ui: Any) -> None:
             raise CommandError("corner must be tl, tr, bl or br")
         if size is not None and size not in SIZES:
             raise CommandError("size must be small, medium or large")
-        return ensure(view_of(view)).set_state(corner=corner, size=size)
+        target = ensure(view_of(view))
+        state = target.set_state(corner=corner, size=size)
+        target.wake()
+        return state
 
     ui.command("toggle", toggle, alias="toggle_minimap", undoable=False)
     ui.command("place", place, alias="place_minimap", undoable=False)
@@ -529,7 +566,7 @@ def activate_ui(ui: Any) -> None:
         button.setIcon(icon("map"))
         button.setCheckable(True)
         button.setFocusPolicy(Qt.NoFocus)
-        button.setToolTip("Show / hide the minimap")
+        button.setToolTip("Minimap while you pan and zoom: on / off")
         widget = ensure(view)
         widget.buttons.append(button)
         button.setChecked(widget.state()["visible"])

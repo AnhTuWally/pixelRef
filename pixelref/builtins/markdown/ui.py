@@ -688,7 +688,7 @@ def activate_markdown_ui(ui: Any) -> None:
         text = session.run("markdown.get_markdown", names or selected_notes())
         QApplication.clipboard().setText(text)
         ui.status(f"Copied {len(text)} character(s) of Markdown")
-        ui.toast("Markdown copied")
+        ui.status("Markdown copied")
         return text
 
     def import_dialog() -> str | None:
@@ -704,7 +704,7 @@ def activate_markdown_ui(ui: Any) -> None:
         name = app.run_command("markdown.import_file", path, [pos.x(), pos.y()])
         if name:
             canvas.refresh(force=True)
-            ui.toast(f"Imported {Path(path).name}")
+            ui.status(f"Imported {Path(path).name}")
         return name
 
     def link_source_dialog(name: str | None = None) -> str | None:
@@ -721,7 +721,7 @@ def activate_markdown_ui(ui: Any) -> None:
             return None
         stored = app.run_command("markdown.set_source", target, path)
         ui_service.refresh_panels()
-        ui.toast(f"Linked {Path(path).name}")
+        ui.status(f"Linked {Path(path).name}")
         return stored
 
     def pull_ui(nodes: Any = None) -> list[str]:
@@ -743,7 +743,7 @@ def activate_markdown_ui(ui: Any) -> None:
                 return []
         pulled = app.run_command("markdown.pull_from_file", names) or []
         ui_service.refresh_panels()
-        ui.toast("Pulled from .md file" if pulled else "Already up to date with .md file")
+        ui.status("Pulled from .md file" if pulled else "Already up to date with .md file")
         return pulled
 
     def push_ui(name: str | None = None) -> str | None:
@@ -780,7 +780,7 @@ def activate_markdown_ui(ui: Any) -> None:
         written = app.run_command("markdown.push_to_file", target, dest_path)
         ui_service.refresh_panels()
         if written:
-            ui.toast(f"Pushed to {Path(written).name}")
+            ui.status(f"Pushed to {Path(written).name}")
         return written
 
     ui.command("add", add_markdown, undoable=False, echo=False)

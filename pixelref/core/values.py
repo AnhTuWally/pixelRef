@@ -39,6 +39,8 @@ def is_json(value: Any) -> bool:
 
 def differs(a: Any, b: Any, tolerance: float = 1e-6) -> bool:
     """True when two attribute values differ (numbers compared with a tolerance)."""
+    if a == b:
+        return False
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) != len(b) or any(differs(x, y, tolerance) for x, y in zip(a, b))
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):

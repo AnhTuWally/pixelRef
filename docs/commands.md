@@ -125,6 +125,7 @@ the rest also work headless (batch mode, scripts).
 | `tools.set_options(tool: str \| None = None, **values: Any)` |  |  | Set several of a tool's options (``set_tool_options("rect", thickness=6, corner_radius=8)``). |
 | `ui.active_view()` | `active_view` |  | The name of the canvas view that commands act on (the focused or last-used one). |
 | `ui.confirm_dialog(message: str, title: str = 'pixelRef')` | `confirm_dialog` |  | Ask a yes/no question; returns True for yes. |
+| `ui.focus_mode(on: bool \| None = None)` |  |  | Focus mode: only the board on screen (F10). The mouse at an edge shows the bar that belongs there. The same key brings everything back as it was. No ``on`` toggles. |
 | `ui.in_view_message(text: str, color: str \| None = None)` | `in_view_message` |  | Show a short message over the active canvas view. |
 | `ui.plugins(query: str = '', show: str = 'all')` |  |  | Open the plugin manager, searching for ``query``, showing only ``show`` (active, off, attention…). |
 | `ui.prompt_dialog(message: str, title: str = 'pixelRef', text: str = '')` | `prompt_dialog` |  | Ask for a line of text; returns None when cancelled. |

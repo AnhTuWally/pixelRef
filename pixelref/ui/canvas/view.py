@@ -345,6 +345,8 @@ class CanvasView(QGraphicsView):
     def _on_scene_changed(self, rects: list[QRectF]) -> None:
         self._bounds_stale = True
         self._invalidate_gray_cache()
+        if self.app.canvas.lift is not None:
+            self.app.canvas.lift.touch()
         if not self.isVisible():
             # A view nobody sees (another workspace, a hidden tab) keeps no tiles up to date: finding
             # the tiles under thousands of changed rects, per hidden view, is wasted on every frame
@@ -1004,6 +1006,8 @@ class CanvasView(QGraphicsView):
         else:
             super().paintEvent(event)
             painter = QPainter(self.viewport())
+        if self.app.canvas.lift is not None and not self._rendering_gray:
+            self.app.canvas.lift.paint(self, painter)
         if self._hide_overlay or self._rendering_gray:
             painter.end()
             return

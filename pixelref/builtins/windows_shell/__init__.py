@@ -52,7 +52,7 @@ def activate_ui(ui: Any) -> None:
             QMessageBox.warning(parent, "pixelRef — Windows Integration",
                                 f"pixelRef was set up, with problems:\n\n{exc}")
             return False
-        ui.toast(state.describe().split("\n")[0])
+        ui.status(state.describe().split("\n")[0])
         refresh_start_panels()
         return True
 
@@ -78,7 +78,7 @@ def activate_ui(ui: Any) -> None:
 
     def remove(dialog: Any) -> None:
         winshell.unregister()
-        ui.toast("Removed pixelRef's file association and shortcuts.")
+        ui.status("Removed pixelRef's file association and shortcuts.")
         refresh_start_panels()
         dialog.close()
 

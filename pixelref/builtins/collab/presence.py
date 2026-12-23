@@ -32,7 +32,7 @@ class Presence:
         self.timer.setInterval(SEND_MS)
         self.timer.timeout.connect(self.tick)
         ui.track(self.timer.stop)
-        ui.overlay(self.paint, order=60)  # above the gizmo: people's cursors are on top
+        ui.overlay(self.paint, order=60, during_lift=True)  # above the gizmo: people's cursors are on top
         service.listeners.append(self.attach)
         if service.live is not None:
             self.attach(service.live)

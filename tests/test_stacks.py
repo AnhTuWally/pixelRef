@@ -372,7 +372,7 @@ def test_drag_into_and_out_of_a_stack_says_what_happens():
             return controller.describe_drop(intent)[0] if intent else None
 
         def toast() -> str:
-            return h.view._toast["text"] if h.view._toast else ""
+            return h.app.status_text()
 
         def at(point: QPointF):
             return h.vp(point.x(), point.y())

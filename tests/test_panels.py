@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from harness import APP, QTest, approx, make, tmp_dir
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QCursor, QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 
@@ -272,7 +272,9 @@ def test_welcome_hint_drop_hint_and_toasts():
         h.select(["Img"])
         h.trigger("outliner.lock")
         h.undo()
-        assert h.view._toast is not None and h.view._toast["text"] == "Undo · Toggle lock", h.view._toast
+        assert h.view._toast is None and h.app.status_text() == "Undo Toggle lock", "a plain confirmation: status bar"
+        h.app.run_command("set_attr", "Img.nothing_like_this", 1)
+        assert h.view._toast is not None, "an error is shown on the board"
     finally:
         h.close()
 
@@ -633,7 +635,7 @@ def test_wm_split_buttons_rotate_swap_and_join():
         h.app.run_command("wm.workspace", "Board")
         h.app.view.set_camera([120.0, -40.0], 2.0, 0.0, animate=False)
         frame = wm.frames["Main"]
-        assert frame.header.split_right_button.isVisibleTo(frame) and frame.grips[0].isVisibleTo(frame)
+        assert frame.header.split_right_button.isVisibleTo(frame.header.tools) and frame.grips[0].isVisibleTo(frame)
         frame.header.split_right_button.click()
         right = wm.focused
         split = wm.doc.parent(right)
@@ -665,10 +667,10 @@ def test_wm_split_buttons_rotate_swap_and_join():
         assert wm.doc.attr("Main", "view_type") == "canvas"
         # Fullscreen / floating views can't be split, so their grips and buttons hide.
         h.app.run_command("wm.fullscreen", "Main", on=True)
-        assert not frame.header.split_right_button.isVisibleTo(frame)
+        assert not frame.header.split_right_button.isVisibleTo(frame.header.tools)
         assert not any(g.isVisibleTo(frame) for g in frame.grips)
         h.app.run_command("wm.fullscreen", "Main", on=False)
-        assert frame.header.split_right_button.isVisibleTo(frame)
+        assert frame.header.split_right_button.isVisibleTo(frame.header.tools)
     finally:
         h.close()
 
@@ -744,7 +746,12 @@ def test_minimap_overlay_corners_toggle_and_persistence():
         APP.processEvents()
         view = h.app.views["Main"]
         mini = h.service("minimaps")["Main"]
-        assert mini.parent() is view and mini.isVisible(), "shown by default, inside the canvas"
+        view.zoom_by(1.1, around_cursor=False)
+        assert mini.parent() is view and mini.isVisible(), "on by default, inside the canvas, once the view moves"
+        mini._fall_asleep()
+        assert not mini.isVisible() and mini.state()["visible"], "gone a moment after, and still on"
+        view.pan_by(QPointF(20.0, 0.0))
+        assert mini.isVisible() and mini._sleep.isActive()
         area = view.viewport().geometry()
         assert mini.geometry().right() > area.center().x() and mini.geometry().bottom() > area.center().y(),             "bottom-right by default"
         # Drag the title bar towards the top-left: it snaps to that corner.
@@ -942,6 +949,7 @@ def test_frameless_window_resizes_from_its_edges():
         header = h.app.wm.frames["Main"].header
         at = header.title_label.mapTo(window, header.title_label.rect().center())
         assert resizer.move_handle_at(at.x(), at.y()) is header
+        header.show_tools()
         at = header.close_button.mapTo(window, header.close_button.rect().center())
         assert resizer.move_handle_at(at.x(), at.y()) is None
         app.run_command("window_modes.toggle_frameless")
@@ -1566,5 +1574,115 @@ def test_metadata_rejects_bad_keys():
         except Exception:  # noqa: BLE001
             return
         raise AssertionError("empty key accepted")
+    finally:
+        h.close()
+
+
+# ---- Out of the way: the title bar's tools, Focus mode ---------------------------------------------
+
+
+def _mouse_on_the_board(h) -> None:
+    """The offscreen mouse starts in the window's corner: on the title bar."""
+    QCursor.setPos(h.view.viewport().mapToGlobal(h.view.viewport().rect().center()))
+    APP.processEvents()
+    header = h.app.wm.frames["Main"].header
+    _leave(header, header._near)
+
+
+def _enter(widget) -> None:
+    from PySide6.QtGui import QEnterEvent
+
+    at = QPointF(1, 1)
+    APP.sendEvent(widget, QEnterEvent(at, at, QPointF(widget.mapToGlobal(QPoint(1, 1)))))
+
+
+def _leave(widget, near) -> None:
+    from pixelref.ui.focus import MISSES
+
+    APP.sendEvent(widget, QEvent(QEvent.Leave))
+    for _ in range(MISSES):
+        near.check()
+
+
+def test_a_title_bar_shows_its_buttons_only_under_the_mouse():
+    h = make()
+    try:
+        _mouse_on_the_board(h)
+        header = h.app.wm.frames["Main"].header
+        assert header.title_label.isVisible() and not header.tools.isVisible()
+        width, title = header.minimumSizeHint().width(), header.title_label.geometry()
+        _enter(header)
+        assert header.tools.isVisible() and header.close_button.isVisible()
+        assert header.minimumSizeHint().width() == width and header.title_label.geometry() == title, "nothing shifts"
+        header._near.check()
+        assert header.tools.isVisible(), "the mouse is still there"
+        _leave(header, header._near)
+        assert not header.tools.isVisible()
+    finally:
+        h.close()
+
+
+def test_focus_mode_leaves_only_the_board_and_gives_everything_back():
+    h = make()
+    try:
+        window, panels = h.window, h.app.panels
+        frame = h.app.wm.frames["Main"]
+        h.add_image("Img", 0, 0)
+        _mouse_on_the_board(h)
+
+        def layout():
+            APP.processEvents()
+            return (frame.header.isVisible(), window.bar.isVisible(), panels.rail.isVisible(),
+                    panels.sidebar.isVisible(), h.view.viewport().size(),
+                    {p: panels.mode(p) for p in panels.types})
+
+        before = layout()
+        assert before[:4] == (True, True, True, True)
+        h.key(Qt.Key_F10)
+        assert h.app.focus_mode and layout()[:4] == (False, False, False, False)
+        board = h.view.viewport().size()
+        assert board.width() >= window.width() - 4 and board.height() >= window.height() - 4, "the board has it all"
+
+        # Each edge brings up its own bar, over the board: the view keeps its size.
+        for edge, bar in ((frame.header_edge, frame.header), (window.bar_edge, window.bar),
+                          (panels.rail_edge, panels.rail)):
+            _enter(edge.strip)
+            assert bar.isVisible() and h.view.viewport().size() == board
+            _leave(edge.strip, edge._near)
+            assert not bar.isVisible()
+        assert frame.header.geometry().top() == 0
+        assert window.bar.geometry().bottom() == window.rect().bottom()
+
+        # Tools and keys work; a layout change doesn't bring the bars back.
+        h.key(Qt.Key_P)
+        assert h.tool() == "pen"
+        h.app.run_command("wm.split_view", "right", "Main")
+        APP.processEvents()
+        assert not any(f.header.isVisible() for f in h.app.wm.frames.values()) and not window.bar.isVisible()
+        h.app.run_command("wm.close_view", next(n for n in h.app.wm.frames if n != "Main" and h.app.wm.frames[n].isVisible()))
+        h.key(Qt.Key_Tab)
+        assert panels.sidebar.isVisible(), "Tab still shows the panels"
+
+        h.key(Qt.Key_F10)
+        assert not h.app.focus_mode and layout() == before, "as it was"
+        assert not frame.header_edge.strip.isVisible()
+    finally:
+        h.close()
+
+
+def test_focus_mode_keeps_hidden_what_was_hidden():
+    h = make()
+    try:
+        frame, panels = h.app.wm.frames["Main"], h.app.panels
+        h.run("wm.set_attr", "Main", "header", 0)
+        h.run("panels.toggle_all")
+        h.run("ui.focus_mode", True)
+        _enter(frame.header_edge.strip)
+        assert not frame.header.isVisible(), "a view without a header has none at its edge either"
+        h.run("panels.toggle", "outliner")
+        assert panels.hidden_all, "a look at a panel leaves the layout alone"
+        h.run("ui.focus_mode", False)
+        APP.processEvents()
+        assert not frame.header.isVisible() and not panels.sidebar.isVisible() and panels.rail.isVisible()
     finally:
         h.close()

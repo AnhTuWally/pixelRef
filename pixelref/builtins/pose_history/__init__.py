@@ -36,6 +36,8 @@ def same_pose(a: dict[str, Any], b: dict[str, Any]) -> bool:
 
 def _rounded(pose: dict[str, Any]) -> dict[str, Any]:
     def r(v: Any) -> Any:
+        if type(v) is float:
+            return round(v, 4) + 0.0
         if isinstance(v, (list, tuple)):
             return [r(x) for x in v]
         return round(float(v), 4) + 0.0 if isinstance(v, (int, float)) and not isinstance(v, bool) else v

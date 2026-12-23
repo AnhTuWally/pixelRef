@@ -828,7 +828,7 @@ def option_menu(tool: Any, name: str) -> MenuEntries:
 
     def save() -> None:
         options.set_default(name, options.get(name))
-        tool.ui.toast(f"{options.spec(name).nice_name}: saved as your default for {title}")
+        tool.ui.status(f"{options.spec(name).nice_name}: saved as your default for {title}")
 
     return [
         ("Set as my default", save),

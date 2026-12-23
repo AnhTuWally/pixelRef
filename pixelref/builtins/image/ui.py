@@ -316,11 +316,13 @@ class PixmapCache:
         self.infos[key] = info
         return info
 
-    def color_key(self, attrs: dict[str, Any], key: tuple | None = None) -> tuple:
+    def color_key(self, attrs: dict[str, Any], key: tuple | None = None, qt_reads: bool | None = None) -> tuple:
         """What colour management does to an image Qt reads (``()``: nothing)."""
         color = self.color()
         key = key if key is not None else self.source_key(attrs)
-        if color is None or key is None or self.decoder_for(attrs) is not None or self.kind(attrs):
+        if qt_reads is None:
+            qt_reads = self.decoder_for(attrs) is None
+        if color is None or key is None or not qt_reads or self.kind(attrs):
             return ()
         try:
             return tuple(color.key(attrs, self.color_info(attrs, key)))
@@ -336,7 +338,7 @@ class PixmapCache:
         if decoder is not None:
             key = key + tuple(decoder.view_key(attrs))  # each view (exposure, layer…) decodes separately
         else:
-            color = self.color_key(attrs, key)
+            color = self.color_key(attrs, key, qt_reads=True)
             if color:
                 key = key + ("color",) + color  # each colour view decodes separately
         return key, decoder

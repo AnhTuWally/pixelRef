@@ -219,7 +219,7 @@ class SharedSection(w.InspectorSection):
         result = self.ui.app.run_command("attr_transfer.apply_attr", key, self._ref, targets)
         if result is not None:
             cannot = len(result["skipped"].get(key, []))
-            self.ui.toast(f"{row.spec.nice_name}: {_plural(result['items'], 'item')} changed"
+            self.ui.status(f"{row.spec.nice_name}: {_plural(result['items'], 'item')} changed"
                           + (f", {_plural(cannot, 'item')} can't take it" if cannot else ""))
 
     def _menu(self, key: str) -> list[tuple[Any, Any]]:
@@ -268,14 +268,14 @@ def activate_attr_transfer_ui(ui: Any) -> None:
             return None
         result = ui.app.run_command("attr_transfer.paste", names, targets)
         if result is not None:
-            ui.toast(f"Pasted {_plural(len(names), 'attribute')} onto {_plural(result['items'], 'item')}")
+            ui.status(f"Pasted {_plural(len(names), 'attribute')} onto {_plural(result['items'], 'item')}")
         return result
 
     def paste_style() -> Any:
         """Paste every style attribute without asking."""
         result = ui.app.run_command("attr_transfer.paste")
         if result is not None:
-            ui.toast(f"Pasted style onto {_plural(result['items'], 'item')}")
+            ui.status(f"Pasted style onto {_plural(result['items'], 'item')}")
         return result
 
     ui.command("copy_selected", copy_selected, undoable=False, echo=False)

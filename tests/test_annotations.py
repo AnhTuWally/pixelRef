@@ -1198,7 +1198,7 @@ def test_pick_from_pen_returns_to_pen_with_the_color():
         brush = h.service("brush")
         assert brush.color.name() == "#c04040"
         assert h.tool_panel("pen").brush_row.hex_label.text() == "#C04040"
-        assert h.view._toast is not None and "#C04040" in h.view._toast["text"]
+        assert h.view._toast is None and "#C04040" in h.app.status_text()
         assert brush.recent[0] == "#C04040"
         h.scribble(-200, 60)
         assert len(h.nodes_of("annotation_drawing")) == 1, "picking mid-drawing keeps the same drawing"

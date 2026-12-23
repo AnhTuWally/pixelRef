@@ -170,7 +170,6 @@ def activate_views_ui(ui: Any) -> None:
                           animate=animate, flip_x=bool(attrs.get("flip_x", 0)),
                           flip_y=bool(attrs.get("flip_y", 0)))
         ui.status(f"View marker: {name}")
-        target.show_toast(f"View marker · {name}", marker_color(name), duration_ms=1500)
 
     def bookmark(number: int, view: str | None = None) -> None:
         """Look through the n-th view marker (Ctrl+1 to Ctrl+9)."""

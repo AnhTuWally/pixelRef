@@ -1051,12 +1051,12 @@ class StackDropController(InputHandler):
         if after == before:
             return
         if after is None:
-            self.ui.toast("Taken out of the stack")
+            self.ui.status("Taken out of the stack")
             return
         self._start_flash(after)
         count = self._count(after)
         what = "Made a new stack" if new else f"Added to {self._title(after)}"
-        self.ui.toast(f"{what} \u00b7 {count} items \u00b7 Undo to take it back out")
+        self.ui.status(f"{what} \u00b7 {count} items \u00b7 Undo to take it back out")
 
     def _sync_qt_stack_items(self) -> None:
         scene = self.session.scene
@@ -1594,7 +1594,7 @@ def activate_ui(ui: Any) -> None:
         sname = app.run_command("stacks.import_markdown", path, [pos.x(), pos.y()], True, "seamless", DEFAULT_WIDTH)
         if sname:
             canvas.refresh(force=True)
-            ui.toast(f"Imported {Path(path).stem} stack")
+            ui.status(f"Imported {Path(path).stem} stack")
         return sname
 
     def export_dialog(stack_name: str | None = None) -> str | None:
@@ -1615,7 +1615,7 @@ def activate_ui(ui: Any) -> None:
             return None
         written = app.run_command("stacks.export_markdown", target, path, True)
         if written:
-            ui.toast(f"Exported {Path(written).name}")
+            ui.status(f"Exported {Path(written).name}")
         return written
 
     def create_pages_ui(stack_name: str | None = None) -> list[str]:
@@ -1627,7 +1627,7 @@ def activate_ui(ui: Any) -> None:
         created = app.run_command("stacks.create_pages", target)
         if created:
             canvas.refresh(force=True)
-            ui.toast(f"Created {len(created)} print page{'s' if len(created) != 1 else ''}")
+            ui.status(f"Created {len(created)} print page{'s' if len(created) != 1 else ''}")
         return created
 
     ui.command("add", add_stack, undoable=False, echo=False)

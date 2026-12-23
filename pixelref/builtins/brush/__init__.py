@@ -132,7 +132,7 @@ class BrushService(QObject):
         color = QColor(hex_value)
         self.set_color(color)
         QApplication.clipboard().setText(hex_value)
-        self.ui.toast(f"Brush color {hex_value} (copied)", color)
+        self.ui.status(f"Brush color {hex_value} (copied)")
 
     def pick_color(self, parent: QWidget | None = None) -> None:
         color = QColorDialog.getColor(self.color, parent, "Brush color")
@@ -394,7 +394,7 @@ class StrokeSection(w.InspectorSection):
         if tool is None:
             return
         if self.ui.app.run_command("tools.save_defaults_from", self._names[0], tool.id) is not None:
-            self.ui.toast(f"New {tool.title} drawings now use this style")
+            self.ui.status(f"New {tool.title} drawings now use this style")
 
     def on_item_changed(self, item: Any) -> None:
         corner_radius = getattr(item, "corner_radius", None)

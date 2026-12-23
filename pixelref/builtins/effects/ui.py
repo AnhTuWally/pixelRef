@@ -132,7 +132,7 @@ class EffectRow(QFrame):
 
     def save_default(self) -> None:
         if self.section.run("effects.save_default", self.effect_id) is not None:
-            self.section.ui.toast(f"New {self.effect_type.nice_name} effects start like this one")
+            self.section.ui.status(f"New {self.effect_type.nice_name} effects start like this one")
 
     def save_one(self, name: str) -> None:
         """Make one parameter's value (or the mix) your default, keeping the rest of your defaults."""
@@ -144,12 +144,12 @@ class EffectRow(QFrame):
         else:
             params[name] = self.editors[name][1].read()
         api.save_user_defaults(self.effect_type.name, params, mix)
-        self.section.ui.toast(f"{self.effect_type.nice_name}: saved as your default")
+        self.section.ui.status(f"{self.effect_type.nice_name}: saved as your default")
 
     def forget_default(self) -> None:
         if self.effect_type is not None:
             self.section.ui.app.run_command("effects.clear_default", self.effect_type.name)
-            self.section.ui.toast(f"{self.effect_type.nice_name}: new effects use the factory defaults")
+            self.section.ui.status(f"{self.effect_type.nice_name}: new effects use the factory defaults")
 
     def update_values(self, entry: dict[str, Any]) -> None:
         resolved = self.effect_type.resolved(entry.get("params") or {}) if self.effect_type is not None else {}

@@ -44,9 +44,8 @@ class RectItem(NodeItemMixin, QGraphicsItem):
         self._fill_style = "solid"
         self._corner_radius = 0.0
         self._ellipse = False
-        self.setFlag(QGraphicsItem.ItemIsSelectable, True)
-        self.setFlag(QGraphicsItem.ItemIsMovable, True)
-        self.setFlag(QGraphicsItem.ItemSendsGeometryChanges, True)
+        self.setFlags(QGraphicsItem.ItemIsSelectable | QGraphicsItem.ItemIsMovable
+                      | QGraphicsItem.ItemSendsGeometryChanges)
 
     def apply_attrs(self, attrs: dict[str, Any]) -> None:
         self.prepareGeometryChange()

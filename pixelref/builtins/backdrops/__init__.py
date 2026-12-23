@@ -276,6 +276,8 @@ class Backdrops:
         changed: list[str] = []
         parents: set[str | None] = set()
         for name in dict.fromkeys(candidates):
+            if not infos and self.scene.has(name) and self.scene.get_node(name).parent is None:
+                continue  # loose, and there is nothing to join
             if not self.scene.has(name) or not self.eligible(name):
                 continue
             if self.session.compute(name, "world_locked"):

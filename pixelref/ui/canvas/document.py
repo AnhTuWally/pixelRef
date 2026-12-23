@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QTransform
 from PySide6.QtWidgets import QGraphicsItem
 
@@ -29,6 +29,7 @@ from ...core import perf
 from ...core.extensions import Disposable
 from ...core.values import differs
 from .items import ContainerItem, NodeItemMixin, PlaceholderItem
+from .lift import LIFT_MIN, Lift
 from .view import CanvasScene
 
 if TYPE_CHECKING:
@@ -132,6 +133,7 @@ class CanvasDocument:
         # attribute edits only looks at the nodes changed since (SceneGraph.node_revisions).
         self._synced_revision: int | None = None
         self._synced_structure = -1
+        self._written: dict[str, int] = {}  # nodes commit_dirty wrote since: name -> revision
         self.syncing = False
         self._syncing_selection = False
         self._dirty: set[str] = set()
@@ -144,6 +146,8 @@ class CanvasDocument:
         # Who will act on the drop when the drag in progress ends (e.g. "swap"): the other
         # drop-onto behaviours (into a card, onto a backdrop) stand aside. None between drags.
         self.drop_claim: str | None = None
+        self._landing = False
+        self.lift: Lift | None = None  # the selection being dragged as one picture
         self._vetoed = False
         self._coalesce_label: str | None = None
         self._coalesce_command: str | None = None
@@ -305,12 +309,17 @@ class CanvasDocument:
         self.refresh()
 
     def _on_replaced(self) -> None:
+        self.drop_lift()
         self._dirty.clear()
         self._interaction = False
         self._coalesce_label = None
         self._coalesce_timer.stop()
         self._refresh_timer.stop()
         self.refresh()
+
+    @property
+    def refresh_pending(self) -> bool:
+        return self._pending_refresh or self._refresh_timer.isActive()
 
     def _flush_refresh(self) -> None:
         if self._guard_depth > 0 or self._batch_depth > 0:
@@ -340,13 +349,16 @@ class CanvasDocument:
         self._refresh_timer.start(0)
 
     def _do_refresh(self, force: bool = False) -> None:
+        self.land_lift()  # items may be made anew
         scene = self.session.scene
         incremental = (not force and not self._force_full and self.items and self._synced_revision is not None
                        and scene.structure_revision == self._synced_structure)
         with perf.span("canvas.snapshot"):
             if incremental:
                 since = self._synced_revision
-                touched = [name for name, revision in scene.node_revisions.items() if revision > since]
+                written = self._written  # by commit_dirty, with their items showing it already
+                touched = [name for name, revision in scene.node_revisions.items()
+                           if revision > since and written.get(name) != revision]
                 for name in touched:
                     node = scene.nodes.get(name)
                     if node is not None:
@@ -365,6 +377,7 @@ class CanvasDocument:
             self.syncing = False
         self._synced_revision = scene.revision
         self._synced_structure = scene.structure_revision
+        self._written = {}
         self._dirty.clear()
         self.epoch += 1
         self.geometry_serial += 1
@@ -854,7 +867,58 @@ class CanvasDocument:
         if self.syncing:
             return
         self._dirty.add(item.node_name)
-        self.app.on_item_geometry_changed(item)
+        if not self._landing:  # what listens to single items hears of the refresh that follows
+            self.app.on_item_geometry_changed(item)
+
+    def can_lift(self, count: int) -> bool:
+        """Whether dragging ``count`` items is worth lifting them (a greyscale view draws its own picture)."""
+        return count >= LIFT_MIN and not any(view.display.grayscale and view.isVisible()
+                                             for view in self.app.views.values())
+
+    def lift_items(self, items: list[Any]) -> None:
+        """Drag ``items`` (none inside another) as one picture, until ``land_lift``."""
+        self.drop_lift()
+        moving = set(items)
+        followers = [item for item in self.items.values() if item not in moving and item.carried_by(moving)]
+        self.lift = Lift(items, followers)
+        self._repaint_all()
+
+    def lift_offset(self, name: str) -> QPointF:
+        """How far the item is drawn from where it is: not zero only while a big selection is dragged."""
+        if self.lift is not None and self.items.get(name) in self.lift.items:
+            return QPointF(self.lift.offset)
+        return QPointF()
+
+    def move_lift(self, dx: float, dy: float) -> None:
+        if self.lift is not None:
+            self.lift.offset = QPointF(dx, dy)
+            self.app.update_views()
+
+    def land_lift(self) -> None:
+        """Move the lifted items to where they are drawn. Called before anything commits or replaces them."""
+        lift = self.drop_lift(repaint=False)
+        if lift is None:
+            return
+        self._landing = True
+        try:
+            with self.scene.unchanged_pixels():  # one report for all of them, below
+                lift.place()
+        finally:
+            self._landing = False
+        self._repaint_all()
+
+    def drop_lift(self, repaint: bool = True) -> Lift | None:
+        """Forget the drag: the items are drawn where they were lifted."""
+        lift, self.lift = self.lift, None
+        if lift is not None:
+            lift.release()
+            if repaint:
+                self._repaint_all()
+        return lift
+
+    def _repaint_all(self) -> None:
+        self.scene.content_changed.emit([self.scene.extent_rect()])
+        self.app.update_views()
 
     def mark_dirty(self, item: Any) -> None:
         self.epoch += 1
@@ -862,6 +926,7 @@ class CanvasDocument:
 
     def commit_dirty(self) -> list[str]:
         """Write the edited items' values to the document; returns the nodes that changed."""
+        self.land_lift()
         dirty, self._dirty = self._dirty, set()
         if not dirty:
             return []
@@ -888,6 +953,7 @@ class CanvasDocument:
                 node = scene.get_node(name).to_dict()
                 self.nodes[name] = node
                 self._signatures[name] = self._signature(node)
+                self._written[name] = scene.node_revisions.get(name, -1)
         return committed
 
     def begin_interaction(self) -> None:
@@ -933,6 +999,7 @@ class CanvasDocument:
             return
         self._interaction = False
         self.drop_claim = None
+        self.drop_lift()
         self._dirty.clear()
         self.session.undo.cancel()
         self._tell_interaction("cancel")

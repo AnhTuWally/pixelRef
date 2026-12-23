@@ -110,7 +110,7 @@ def activate_ui(ui: Any) -> None:
 
     from pixelref.plugin_api.ui import widgets
 
-    from .ui import RED, MacroBlock, SaveMacroDialog, paint_recording
+    from .ui import MacroBlock, SaveMacroDialog, paint_recording
 
     from pixelref.core.commands import CommandError
     from pixelref.core.extensions import Disposable
@@ -338,7 +338,6 @@ def activate_ui(ui: Any) -> None:
         hooks[:] = [session.commands.on_echo(on_echo), session.commands.on_after(on_after)]
         changed()
         ui.status("Recording a macro: work as usual · Save in the bar's REC pill (or Ctrl+Alt+R) when done")
-        ui.toast("Recording macro", QColor(RED))
 
     def ask_to_save(lines: list[str]) -> tuple[str, list[str], bool] | str | None:
         """The save dialog: (name, lines, wants a key), "keep" to go on recording, None to discard."""
@@ -386,7 +385,6 @@ def activate_ui(ui: Any) -> None:
         key = next((k for k in keys if scripts[k][0] == Path(path)), None)
         ui.status(f"Saved macro '{name}' ({len(lines)} steps) · Scripts menu, Ctrl+K, or give it a key in "
                   "Keyboard Shortcuts (F1)")
-        ui.toast(f"Saved macro '{name}'")
         if wants_key and key is not None:
             widgets.capture_shortcut(app, key, app.main_window(), label=name)
         return key
@@ -438,7 +436,8 @@ def activate_ui(ui: Any) -> None:
         return block
 
     ui.bar_block(make_block, order=80)
-    ui.overlay(lambda view, painter: paint_recording(view, painter, current()), order=95)
+    ui.overlay(lambda view, painter: paint_recording(view, painter, current()), order=95,
+               during_lift=True)
 
     # ---- Commands, actions, menu ---------------------------------------------------------------------
 

@@ -368,11 +368,11 @@ class DragPreview:
         result = []
         try:
             infos = self.engine.host_infos()
-            for name in names:
+            for name in names if infos or any(session.scene.get_node(n).parent for n in names) else ():
                 if not self.engine.eligible(name) or session.compute(name, "world_locked"):
                     continue
                 item = canvas.items[name]
-                box = item.scene_content_rect()
+                box = item.scene_content_rect().translated(canvas.lift_offset(name))
                 rect = [box.x(), box.y(), box.width(), box.height()]
                 target = self.engine.decide(name, rect, margin, infos)
                 parent = session.scene.get_node(name).parent
@@ -579,7 +579,7 @@ def activate_backdrops_ui(ui: Any) -> None:
     ui.track(canvas.add_interaction_handler(settle_after_edit))
 
     preview = DragPreview(ui, engine)
-    ui.overlay(preview.paint, order=42)
+    ui.overlay(preview.paint, order=42, during_lift=True)
     ui.overlay(lambda view, painter: paint_contents_outline(ui, view, painter), order=41.5)
 
     # ---- K: wrap the selection, or draw a backdrop -----------------------------------------------

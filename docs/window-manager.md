@@ -9,18 +9,20 @@ views as you like, all showing the same document.
 ## The minimap
 
 Every canvas view has its own **minimap**, an overview of the whole board
-floating in one of the view's corners. It isn't a tile.
+floating in one of the view's corners. It isn't a tile. It shows only while
+you navigate: it comes when the view pans or zooms, and goes a moment after
+the view stops, unless the mouse is on it.
 
 | To… | Do this |
 | --- | --- |
 | **Move around the board** | click or drag on the minimap; the wheel zooms the view |
 | **Put it in another corner** | hover it, then drag its title bar: the four corners light up and it snaps to the nearest one |
 | **Make it bigger or smaller** | the `S` / `M` / `L` button in its title bar cycles small, medium and large |
-| **Hide it** | the `×` in its title bar, or the map button in the canvas header |
-| **Show it again** | the map button in the canvas header, or *View ▸ Minimap* in the canvas menu |
+| **Turn it off** | the `×` in its title bar, or the map button in the canvas header |
+| **Turn it on again** | the map button in the canvas header, or *View ▸ Minimap* in the canvas menu |
 
-Each view remembers its own minimap (corner, size, shown or hidden) with the
-layout, and a split copies it. New views follow your last show/hide choice.
+Each view remembers its own minimap (corner, size, on or off) with the
+layout, and a split copies it. New views follow your last on/off choice.
 Views using the *Clean* display preset (Present) start without one,
 and very small views hide it automatically. Scripts:
 `pxcmd.minimap.toggle()`, `pxcmd.minimap.place("tl", "large")`.
@@ -126,9 +128,19 @@ so does a couple of seconds without a key.
 | `1`–`9` / `Shift+1`–`9` | show workspace *n* / move the focused view there |
 
 Outside window mode: `Ctrl+Alt+arrows` move focus, and `Tab` on a canvas hides
-or shows the panels. Each tile's header has split buttons and a `⋯` menu
+or shows the panels. A tile's header shows its name; with the mouse on it,
+it also has split buttons and a `⋯` menu
 (split, rotate, change view, float, fullscreen, mark, close…). Canvas headers also have the camera
 and display-preset menus.
+
+**Focus mode** (`F10`, or *View ▸ Focus Mode*) leaves only the board on
+screen. Tools and shortcuts work as always. Move the mouse to an edge for the
+bar that belongs there: a view's header at its top, the bar with the
+workspaces and the status at the bottom, the panel tabs at the side (a click
+on one pops its panel up). They lie over the board, which never changes size,
+and go when the mouse leaves. `Tab` shows the panels. `F10` again brings
+everything back as it was; pixelRef never starts in Focus mode.
+Script: `pxcmd.ui.focus_mode(True)`.
 
 **Focus follows the mouse** by default: hovering a view focuses it, so keys
 and commands act on the view under the cursor. Turn it off with

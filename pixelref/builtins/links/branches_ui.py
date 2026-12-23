@@ -97,8 +97,9 @@ def activate_branches_ui(ui: Any) -> None:
     BranchButtons(ui).install(ui, 780, 47)  # below the backdrop fold buttons (785), above the gizmo (600)
 
     def chosen() -> list[str]:
-        return [n for n in session.selection.names
-                if session.scene.has(n) and (branches.has_branch(n) or branches.is_collapsed(n))]
+        return list(ui.canvas.cached("links.branches", lambda: [
+            n for n in session.selection.names
+            if session.scene.has(n) and (branches.has_branch(n) or branches.is_collapsed(n))]))
 
     def toggle_text() -> str:
         names = chosen()

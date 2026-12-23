@@ -296,6 +296,8 @@ QTabBar::tab:selected { background: #1f2229; color: #d5e8ff; border-color: #2e32
 #headerMenuButton:hover { background-color: #23262d; border-color: #2e3240; color: #d5e8ff; }
 #headerMenuButton:checked { background-color: #1a3457; border-color: #3d8ef0; color: #d5e8ff; }
 #tileHeaderButton:checked { color: #d5e8ff; }
+/* What brings a bar up in Focus mode: nothing to see */
+#edgeStrip { background: transparent; }
 /* Panel tabs on the window edge */
 #panelRail { background-color: #13151a; }
 #panelRail[side="right"] { border-left: 1px solid #1d1f25; }

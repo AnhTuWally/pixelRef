@@ -272,7 +272,6 @@ class PickTool(Tool):
             target = brush.tool()
             owner = f"{target.title}'s color" if target is not None else "the brush color"
             message = f"Picked {hex_value} · copied · now {owner}"
-        self.ui.toast(message, color)
         self.ui.status(f"{message}  ·  {rgb_text(color)}  ·  {hsv_text(color)}"
                        + (f"  ·  stored {source}" if source else ""))
 
@@ -396,11 +395,11 @@ class PickTool(Tool):
                 raise CommandError("Pick an image pixel first (its stored value is what Float copies)")
             text = ", ".join(f"{v:.6g}" for v in self.picked_sample["value"][:3])
             QApplication.clipboard().setText(text)
-            self.ui.toast(f"Copied {text} ({self.picked_sample['space']})", color)
+            self.ui.status(f"Copied {text} ({self.picked_sample['space']})")
             return text
         text = COLOR_FORMATS[fmt](color)
         QApplication.clipboard().setText(text)
-        self.ui.toast(f"Copied {text}", color)
+        self.ui.status(f"Copied {text}")
         return text
 
     def apply_to_selection(self) -> None:
@@ -409,7 +408,7 @@ class PickTool(Tool):
         if not names:
             return
         if self.app.run_command("color_picker.apply_color", brush.rgb(), names) is not None:
-            self.ui.toast(f"Applied {brush.color.name().upper()} to {len(names)} item(s)", brush.color)
+            self.ui.status(f"Applied {brush.color.name().upper()} to {len(names)} item(s)")
 
 
 def activate_picker_ui(ui: Any) -> None:

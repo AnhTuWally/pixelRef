@@ -17,6 +17,8 @@ from pixelref.plugin_api import CommandError
 
 from . import PackagePlan, status_text, verify_text
 
+MISSING_MS = 300  # looking for every linked file waits until the opened board is on screen
+
 
 class _JobSignals(QObject):
     progress = Signal(str)
@@ -268,13 +270,19 @@ def activate_package_ui(ui: Any) -> None:
     ui.menu("canvas", "package.find_missing", path="File/Files && Paths", group="file.location", order=4)
     ui.menu("canvas", "package.roots", path="File/Preferences", group="file.storage", order=9)
 
-    def hint_missing(_event: Any) -> None:
-        def show() -> None:
-            count = len(api.missing_links())
-            if count:
-                ui.status(f"{count} linked file(s) missing · File ▸ Find Missing Files… can relink them")
+    def show_missing() -> None:
+        count = len(api.missing_links())
+        if count:
+            ui.status(f"{count} linked file(s) missing · File ▸ Find Missing Files… can relink them")
 
-        QTimer.singleShot(0, show)
+    missing_timer = QTimer()
+    missing_timer.setSingleShot(True)
+    missing_timer.setInterval(MISSING_MS)
+    missing_timer.timeout.connect(show_missing)
+    ui.track(missing_timer.stop)
+
+    def hint_missing(_event: Any) -> None:
+        missing_timer.start()
 
     ui.on("scene.opened", hint_missing)
 

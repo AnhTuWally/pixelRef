@@ -320,10 +320,12 @@ def test_the_minimap_drawn_in_slices_is_the_whole_picture():
         h.refresh()
         wait_for_images()
         mini = h.service("minimaps")["Main"]
+        mini.wake()
         assert mini.isVisible()
 
         def drawn():
             mini.render_board()
+            mini._sleep.stop()  # it stays for the test
             end = time.monotonic() + 10.0
             while mini._job is not None and time.monotonic() < end:
                 APP.processEvents()
