@@ -49,10 +49,8 @@ jobs:
       - name: Update system tests
         if: matrix.gate
         run: python tests/run_tests.py test_update test_workflows
-      # The rest of the suite reports but does not block: a failure here shows only in this step's log, and
-      # the run stays green. Remove continue-on-error once a run has passed on both systems.
+      # Failed tests are also listed on the run's page (run_tests.py).
       - name: Full test suite
-        continue-on-error: true
         # One process per CPU, each with its own temporary, home and Qt folders.
         env:
           SHARD: ${{ matrix.shard }}
