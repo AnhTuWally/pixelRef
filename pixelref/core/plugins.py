@@ -384,17 +384,20 @@ class PluginContext:
         node_type.plugin = self.plugin_id
         return self.track(self.session.types.register(node_type))
 
-    def extend_node_type(self, type_name: str, attrs: Any) -> Disposable:
+    def extend_node_type(self, type_name: str, attrs: Any, *, yields: bool = False) -> Disposable:
         """Add attributes to a node type this plugin doesn't own (and its subtypes).
 
         ``ctx.extend_node_type("canvas_node", (Attr("effects", "any", [], hidden=True),))``.
         The attributes are sparse (stored only once set, so unused scenes don't
-        change); values in files survive while the plugin is off.
+        change); values in files survive while the plugin is off. With ``yields=True``
+        a subtype that declares an attribute of the same name keeps its own; otherwise
+        that is an error.
         """
         from .nodetypes import TypeExtension
 
         attrs = (attrs,) if isinstance(attrs, Attr) else tuple(attrs)
-        return self.track(self.session.types.extend(TypeExtension(type_name, attrs, plugin=self.plugin_id)))
+        return self.track(self.session.types.extend(TypeExtension(type_name, attrs, plugin=self.plugin_id,
+                                                             yields=yields)))
 
     def register_attr_symbols(self, symbols: dict[str, str]) -> Disposable:
         """Symbols for the Attribute Editor: ``{"bevel": "◣", "my_node.depth": "⇕", "type:float2": "⌖"}``.

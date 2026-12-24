@@ -76,11 +76,16 @@ class TypeExtension:
     don't store them until they are set, so files and undo snapshots of scenes
     that never use them don't change; reading an unset one gives its default.
     The target type doesn't have to be registered yet.
+
+    ``yields``: a subtype that declares an attribute of the same name itself
+    keeps its own, and the extension doesn't reach it. Without it such a
+    subtype is a clash.
     """
 
     type_name: str
     attrs: tuple[Attr, ...]
     plugin: str | None = None
+    yields: bool = False
 
 
 class NodeTypeRegistry:
@@ -129,7 +134,9 @@ class NodeTypeRegistry:
         for type_name in list(self._types) + [extension.type_name]:
             if type_name != extension.type_name and not self.inherits(type_name, extension.type_name):
                 continue
-            taken = self.attrs(type_name)
+            taken = set(self.attrs(type_name))
+            if extension.yields:
+                taken -= self._declared_below(type_name, extension.type_name)
             for name in new:
                 if name in taken:
                     raise SceneError(f"'{type_name}' already has an attribute '{name}'")
@@ -148,6 +155,15 @@ class NodeTypeRegistry:
                 self._notify(extension.type_name)
 
         return Disposable(remove)
+
+    def _declared_below(self, name: str, base: str) -> set[str]:
+        """Attributes ``name`` gets from its own declaration or from a type between it and ``base``."""
+        found: set[str] = set()
+        for node_type in self.lineage(name):
+            if node_type.name == base:
+                break
+            found.update(attr.name for attr in node_type.attrs)
+        return found
 
     def extensions(self, type_name: str | None = None) -> list[TypeExtension]:
         return [e for e in self._extensions if type_name is None or e.type_name == type_name]

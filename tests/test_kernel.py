@@ -563,6 +563,79 @@ def test_reenabling_a_plugin_brings_back_its_dependents():
         session.settings.remove("plugins/enabled")
 
 
+def test_frame_notes_come_back_beside_the_3d_objects_own_frame():
+    """Both ``frames`` (on every canvas node) and ``model3d`` declare an attribute called ``frame``."""
+    session = headless()
+    pxcmd = session.commands.proxy()
+
+    def check(when: str) -> None:
+        types = session.types
+        assert session.plugins.get("frames").active, f"{when}: {session.plugins.get('frames').error}"
+        assert types.attrs("model3d")["frame"].type == "float" and "frame" not in types.sparse_attrs("model3d"), when
+        assert types.attrs("annotation_rect")["frame"].type == "int", when
+        assert "frame" in types.sparse_attrs("annotation_rect"), when
+
+    try:
+        check("at startup")
+        pxcmd.create_node("model3d", "Cube", primitive="cube", frame=2.5)
+        pxcmd.create_node("model3d", "Still", primitive="cube")
+        pxcmd.create_node("annotation_rect", "Note", frame=3)
+        pxcmd.create_node("annotation_rect", "Plain")
+        saved = session.dumps()
+        for plugin in ("frames", "playback", "image", "model3d"):
+            session.plugins.set_enabled(plugin, False)
+            assert plugin == "model3d" or not session.plugins.get("frames").active
+            session.plugins.set_enabled(plugin, True)
+            check(f"after {plugin} went off and on")
+            session.load_text(saved)
+            values = {n: session.scene.nodes[n].attrs.get("frame") for n in ("Cube", "Still", "Note", "Plain")}
+            assert values == {"Cube": 2.5, "Still": 1.0, "Note": 3, "Plain": None}, (plugin, values)
+            assert json.loads(session.dumps())["nodes"] == json.loads(saved)["nodes"], plugin
+    finally:
+        session.settings.remove("plugins/disabled")
+        session.settings.remove("plugins/enabled")
+
+
+def test_saved_boards_keep_both_kinds_of_frame():
+    """A board file from before the two ``frame`` attributes were told apart opens and saves unchanged."""
+    session = headless()
+    pxcmd = session.commands.proxy()
+    folder = tmp_dir()
+    board, again = folder / "old.pxref", folder / "again.pxref"
+    wanted = {"Cube": 7.25, "Still": 1.0, "Note": 3, "Plain": None}
+
+    def frames(path) -> dict:
+        nodes = json.loads(path.read_text(encoding="utf-8"))["nodes"]
+        assert not any("frame" in n.get("dynamic", {}) for n in nodes)
+        return {n["name"]: n["attrs"].get("frame") for n in nodes}
+
+    try:
+        pxcmd.save_scene(str(board))
+        data = json.loads(board.read_text(encoding="utf-8"))
+        data["nodes"] = [  # written out by hand, as the file format has always stored them
+            {"id": f"00000000-0000-4000-8000-00000000000{i}", "name": name, "type": kind, "parent": None, "attrs": attrs}
+            for i, (name, kind, attrs) in enumerate((
+                ("Cube", "model3d", {"primitive": "cube", "frame": 7.25, "fps": 12.0}),
+                ("Still", "model3d", {"primitive": "cube", "frame": 1.0}),
+                ("Note", "annotation_rect", {"size": [10, 5], "frame": 3}),
+                ("Plain", "annotation_rect", {"size": [10, 5]})))]
+        board.write_text(json.dumps(data), encoding="utf-8")
+        for toggled in (None, "frames", "playback", "image"):
+            if toggled:
+                session.plugins.set_enabled(toggled, False)
+                session.plugins.set_enabled(toggled, True)
+            pxcmd.open_scene(str(board))
+            loaded = {n: session.scene.nodes[n].attrs.get("frame") for n in wanted}
+            assert loaded == wanted and isinstance(loaded["Cube"], float), (toggled, loaded)
+            assert session.scene.get_attr("Plain", "frame") == 0, "an unset one reads as every frame"
+            assert session.scene.get_attr("Cube", "fps") == 12.0
+            pxcmd.save_scene(str(again))
+            assert frames(again) == wanted, toggled
+    finally:
+        session.settings.remove("plugins/disabled")
+        session.settings.remove("plugins/enabled")
+
+
 def test_import_scene_keeps_node_ids_and_save_leaves_no_temp_file():
     from pixelref import pxcmd
 

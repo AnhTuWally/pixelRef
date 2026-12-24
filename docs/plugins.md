@@ -395,7 +395,8 @@ ctx.extend_node_type("canvas_node", (
   reading an unset one gives the default. Scenes that never use your feature
   are saved byte for byte as before.
 - Names can't clash with an attribute of the type, of its ancestors, of its
-  subtypes, or of another extension.
+  subtypes, or of another extension. With `yields=True`, a subtype that
+  declares an attribute of the same name keeps its own instead.
 - While your plugin is off, values in files are kept, and saved as dynamic
   attributes. When it's on again, its spec takes over.
 - Pass `hidden=True` and give the attribute its own `inspector.sections` UI,

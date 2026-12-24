@@ -174,6 +174,42 @@ def test_extension_attr_names_cannot_clash():
         close(session)
 
 
+def test_a_yielding_extension_leaves_a_subtypes_own_attribute_alone():
+    from pixelref.core.attributes import Attr
+    from pixelref.core.errors import SceneError
+    from pixelref.core.nodetypes import NodeType, TypeExtension
+
+    session = headless()
+    try:
+        types = session.types
+        glow = TypeExtension("canvas_node", (Attr("glow", "int", 0),), yields=True)
+        types.register(NodeType("lamp", inherits="canvas_node", attrs=(Attr("glow", "float", 1.0),)))
+        types.register(NodeType("small_lamp", inherits="lamp"))
+
+        def check() -> None:
+            for name in ("lamp", "small_lamp"):
+                assert types.attrs(name)["glow"].type == "float" and "glow" not in types.sparse_attrs(name)
+                assert types.defaults(name)["glow"] == 1.0
+            assert types.attrs("image")["glow"].type == "int" and "glow" in types.sparse_attrs("image")
+
+        added = types.extend(glow)
+        check()
+        added.dispose()
+        assert "glow" not in types.attrs("image") and types.attrs("lamp")["glow"].type == "float"
+        types.extend(glow)
+        check()
+
+        types.extend(TypeExtension("image", (Attr("shine", "int", 0),)))
+        for name in ("opacity", "tags", "shine"):  # the type's own, an ancestor's, another extension's
+            try:
+                types.extend(TypeExtension("canvas_node", (Attr(name, "int", 0),), yields=True))
+            except SceneError:
+                continue
+            raise AssertionError(f"yielding is only to a subtype's own attributes, not {name}")
+    finally:
+        close(session)
+
+
 # ---- Paint filters and item hooks --------------------------------------------------------------------
 
 

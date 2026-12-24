@@ -71,7 +71,10 @@ LINK_FRAMES = (_link_frame("source"), _link_frame("target"))
 
 
 def activate(ctx: Any) -> None:
-    ctx.extend_node_type("canvas_node", (FRAME, GHOST))
+    # A 3D object has a ``frame`` of its own (the Alembic cache's), which saved boards hold: it keeps it,
+    # whichever of the two plugins starts first.
+    ctx.extend_node_type("canvas_node", (FRAME,), yields=True)
+    ctx.extend_node_type("canvas_node", (GHOST,))
     ctx.extend_node_type("link", LINK_FRAMES)  # sparse: old files and the links plugin are untouched
 
 
