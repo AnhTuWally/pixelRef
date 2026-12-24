@@ -300,10 +300,12 @@ def test_the_missing_check_uses_its_own_connection_and_marks_deleted_boards():
         assert checker.run_now() == {board_id: True}
         assert store.get_board(board_id)["missing"] == 1 and store.get_board(kept_id)["missing"] == 0
         assert store.undo_label() != "Missing check", "book-keeping isn't undoable"
-        answer = threading.Event()
+        answer, answered = threading.Event(), []
         # A folder that doesn't answer in time (an offline share) counts as missing, without waiting.
-        with mock.patch("pixelref.builtins.library.ui.read_board_id", side_effect=lambda p: answer.wait(30)):
+        with mock.patch("pixelref.builtins.library.ui.read_board_id",
+                        side_effect=lambda p: answered.append(answer.wait(30))):
             assert find_missing(store.path, unroot_with({}), timeout=0.2) == {kept_id: True}
+            assert not answered, "it waited for the folder"
             answer.set()
         # Back again: the flag clears.
         path.write_text(kept.read_text(encoding="utf-8").replace(kept_id, board_id), encoding="utf-8")

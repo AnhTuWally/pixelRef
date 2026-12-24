@@ -149,13 +149,15 @@ def blocked(root, tx, text="", **kw):
 
 
 def test_the_disk_confirms_a_journal_before_it_replaces_the_old_one(monkeypatch):
-    done, fsync, replace = [], os.fsync, os.replace
-    monkeypatch.setattr(os, "fsync", lambda fd: (done.append("fsync"), fsync(fd)))
+    done, synced, fsync, replace = [], set(), os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (done.append("fsync"), synced.add(os.fstat(fd).st_ino), fsync(fd)))
     monkeypatch.setattr(os, "replace", lambda a, b: (done.append("replace"), replace(a, b)))
     root = make_install()
     with real_disk_sync():
         tx = stage(root)
-        assert "fsync" in done, "the downloaded package and files too"
+        assert done[0] == "fsync", "the downloaded package, before it gets its name"
+        unpacked = st.staging_root(root) / tx / "extracted" / st.TOP_LEVEL
+        assert all((unpacked / name).stat().st_ino in synced for name in NEW), "every unpacked file"
         done.clear()
         assert run(root, tx).state == "PENDING_HEALTH_CHECK"
     writes = [i for i, what in enumerate(done) if what == "replace"]
