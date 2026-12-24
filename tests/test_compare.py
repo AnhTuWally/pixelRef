@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF
-from harness import make
+from harness import make, raises
 
 
 def test_compare_viewer_creation_and_attributes():
@@ -100,7 +100,7 @@ def test_compare_different_sizes_and_painting():
     try:
         # Create two images of different dimensions
         img_a = h.add_image("A", 0, 0)
-        img_b = h.add_image("B", 300, 0)
+        img_b = h.add_image("B", 300, 0, w=80, h=160)
         h.refresh()
 
         # Connect them to a compare viewer
@@ -284,14 +284,13 @@ def test_compare_again_on_a_viewer_cycles_its_mode():
 
 
 def test_compare_selected_needs_two_images():
-    import pytest
     from pixelref.plugin_api import CommandError
 
     h = make()
     try:
         h.add_image("Only", 0, 0)
         h.session.selection.set(["Only"])
-        with pytest.raises(CommandError):
+        with raises(CommandError):
             h.run("compare.compare_selected")
     finally:
         h.close()

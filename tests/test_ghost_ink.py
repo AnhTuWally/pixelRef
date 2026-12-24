@@ -40,7 +40,7 @@ def test_drawing_with_the_ghost_pen_makes_no_node_no_undo_step_and_reaches_other
         received = []
         tom.relayed.connect(lambda channel, who, data: received.append((channel, data.get("kind"))))
         nodes, revision = set(h.scene.nodes), h.session.revision
-        can_undo = h.session.undo.can_undo()
+        can_undo, trail = h.session.undo.can_undo(), h.run("edit_trail.get", "Img")
 
         h.set_tool("ghost_pen")
         h.drag(h.vp(200, 200), h.vp(300, 260), steps=8)
@@ -50,7 +50,7 @@ def test_drawing_with_the_ghost_pen_makes_no_node_no_undo_step_and_reaches_other
         assert h.session.undo.can_undo() == can_undo
         assert pump(lambda: ("ghost", "end") in received)
         assert ("ghost", "begin") in received and ("ghost", "points") in received
-        assert h.run("edit_trail.get", "Img") == [] or all(e["kind"] != "ghost" for e in h.run("edit_trail.get", "Img"))
+        assert h.run("edit_trail.get", "Img") == trail
 
         # Right-click keeps it as a real stroke (a normal, shared edit).
         h.mouse("press", h.vp(250, 230), button=Qt.RightButton)

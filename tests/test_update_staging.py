@@ -192,13 +192,9 @@ def test_malicious_archives_are_rejected():
         "empty": ({}, (), "empty"),
     }
     for label, (entries, extra, text) in cases.items():
-        try:
-            data = make_zip(entries, extra)
-        except Exception:  # noqa: BLE001  (zipfile refuses some names itself)
-            continue
-        result, install, root = stage(data)
+        result, install, root = stage(make_zip(entries, extra))
         assert_rejected(result, install, root, text)
-    assert not (Path(st.staging_root(live_install())).parent.parent / "evil.txt").exists()
+        assert not [p for p in install.parent.rglob("*evil*")], label
 
 
 def test_duplicate_entries_rejected():

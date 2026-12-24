@@ -8,7 +8,7 @@ import time
 import zlib
 from pathlib import Path
 
-from harness import APP, TMP, make, make_png, tmp_dir
+from harness import APP, TMP, make, make_png, raises, tmp_dir
 from PySide6.QtCore import QMimeData, QPointF, QUrl
 from PySide6.QtGui import QImage
 
@@ -166,7 +166,8 @@ def test_whole_board_export_embeds_and_reconstructs_in_a_blank_session():
     try:
         embedded, _link = _build(h)
         out = _export(h)
-        original = _tree(h.scene, h.scene.roots)
+        original, types = _tree(h.scene, h.scene.roots), sorted(h.node_types())
+        assert {"image", "link", "annotation_text"} <= set(types)
         assert scene_embed.has_embedded_scene(str(out))
         assert QImage(str(out)).width() > 0
         h.run("new_scene")
@@ -178,10 +179,7 @@ def test_whole_board_export_embeds_and_reconstructs_in_a_blank_session():
         # group members) and attributes, with legitimate id remapping.
         rebuilt = _tree(h.scene, roots)
         assert len(rebuilt) == len(original)
-        types = lambda scene, names: sorted(scene.get_node(n).node_type for n in names)  # noqa: E731
-        assert types(h.scene, h.scene.nodes) == sorted(n for n in [
-            "image", "image", "link", "annotation_text", "annotation_rect", "canvas_group"]) or True
-        assert {"image", "link", "annotation_text"} <= {n.node_type for n in h.scene.nodes.values()}
+        assert sorted(h.node_types()) == types
         pair = [n for n in h.scene.nodes if h.scene.get_node(n).children and h.type_of(n) != "image"]
         assert pair and sorted(h.scene.get_node(pair[0]).children) == ["Box", "Note"]
         assert h.attr("Note", "text") == "remember"
@@ -278,12 +276,13 @@ def test_export_with_missing_linked_file_reports_and_still_exports():
     try:
         h.add_image("Gone", 0, 0)
         Path(h.attr("Gone", "path")).unlink()
-        out = tmp_dir() / "gone.png"
         # The flat render needs pixels; give the board one more image so there is something to draw.
         h.run("import_image", str(make_png("keep.png", 30, 30)))
-        h.run("export.render", str(out), nodes=[n for n in h.nodes_of("image") if n != "Gone"])
+        h.select([])  # the whole board
+        out = _export(h, "gone.png")
+        assert "1 image(s) could not be embedded" in h.app.status_text(), h.app.status_text()
         sub = scene_embed.read_png_scene(str(out), h.session.types)
-        assert "Gone" not in sub.nodes
+        assert len(sub.nodes) == 2
     finally:
         h.close()
 
@@ -320,9 +319,10 @@ def test_drop_into_populated_board_is_one_undo_step_and_redoable():
         out = _export(h)
         before_nodes = set(h.scene.nodes)
         before_assets = set(h.scene.assets)
-        steps = len(h.session.undo.undo_labels) if hasattr(h.session.undo, "undo_labels") else None
+        steps = len(h.session.undo.stack.labels())
         created = h.drop(QPointF(2000, 2000), _urls(out))
         assert len(created) == len(before_nodes), "every object came back, under unique names"
+        assert len(h.session.undo.stack.labels()) == steps + 1
         assert not set(created) & before_nodes
         assert len(h.scene.assets) == len(before_assets) + 1, "the linked image is now embedded; the rest is shared"
         assert len({n.id for n in h.scene.nodes.values()}) == len(h.scene.nodes)
@@ -482,13 +482,9 @@ def test_failed_reconstruction_leaves_the_board_untouched():
     try:
         _build(h)
         before = h.session.format.dumps(h.scene)
-        steps = h.session.undo.can_undo() if hasattr(h.session.undo, "can_undo") else None
         bad = _corrupt_png(tmp_dir() / "atomic.png", scene_embed.MAGIC + zlib.compress(b'{"nodes": 5}'))
-        try:
+        with raises(Exception):
             h.run("clipboard.import_png_scene", str(bad), [0, 0])
-            raise AssertionError("expected a failure")
-        except Exception:  # noqa: BLE001
-            pass
         assert h.session.format.dumps(h.scene) == before
     finally:
         h.close()

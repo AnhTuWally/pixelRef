@@ -63,7 +63,7 @@ def _file_mime(path) -> QMimeData:
     return mime
 
 
-def _wait_until(predicate, attempts: int = 200, interval_ms: int = 10) -> bool:
+def _wait_until(predicate, attempts: int = 2000, interval_ms: int = 10) -> bool:
     """Pump the event loop until ``predicate()`` is true (Qt Multimedia decodes async)."""
     import time
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 import importlib.util
 import os
 
-from harness import APP, TMP, make, skip
+from harness import APP, TMP, make, raises, skip
 from test_exr import _red, _wait_decoded, _write_exr
 
 HAVE_OCIO = all(importlib.util.find_spec(m) is not None for m in ("PyOpenColorIO", "numpy", "OpenEXR"))
@@ -387,11 +387,8 @@ def test_board_lut_commands_reload_and_old_boards():
         for kwargs, words in (({"lut": str(TMP / "luts" / "gone.cube")}, "not found"),
                               ({"lut_mode": "replace_view"}, "colour space"),
                               ({"lut_mode": "sideways"}, "lut_mode")):
-            try:
+            with raises(Exception, words):
                 h.run("ocio.set", **kwargs)
-                raise AssertionError(f"{kwargs} should be refused")
-            except Exception as exc:  # noqa: BLE001
-                assert words in str(exc), exc
         try:
             h.run("exr.set_view", [name], lut=str(TMP / "luts" / "gone.cube"))
             raise AssertionError("a missing LUT file should be refused")
@@ -445,11 +442,8 @@ def test_colour_presets():
         assert api.settings()["lut"] == "", "an OCIO preset without a LUT turns it off"
         h.run("ocio.preset_apply", "Warm review")
         assert api.settings()["lut"] == str(warm) and api.display().view == other
-        try:
+        with raises(Exception, "can't be deleted"):  # built in
             h.run("ocio.preset_delete", "Raw")
-            raise AssertionError("a built-in preset can't be deleted")
-        except Exception as exc:  # noqa: BLE001
-            assert "can't be deleted" in str(exc)
         h.run("ocio.preset_delete", "Warm review")
         assert "Warm review" not in [p["name"] for p in h.run("ocio.presets")]
         studio = TMP / "studio_presets.json"
@@ -1827,11 +1821,8 @@ def test_context_variables_resolve_per_shot_luts():
         # Removing variables; refusing images; a missing shot LUT is reported, not fatal.
         h.run("ocio.set_context", {}, nodes=[inner])
         assert "ocio_context" not in h.session.scene.get_node(inner).attrs
-        try:
+        with raises(Exception, "backdrops"):  # where context variables go
             h.run("ocio.set_context", nodes=[e2], SHOT="030")
-            raise AssertionError("context variables go on backdrops")
-        except Exception as exc:  # noqa: BLE001
-            assert "backdrops" in str(exc)
         h.run("ocio.set_context", SHOT="999")
         assert "lut_999.cube" in h.service("color").error and h.run("ocio.image_color", e2)["lut"] == ""
         assert os.path.basename(h.run("ocio.image_color", e)["lut"]) == "lut_020.cube", "inside: still 020"

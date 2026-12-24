@@ -1,7 +1,7 @@
 """Run every test without pytest: ``python tests/run_tests.py [-j N] [--shard K/N] [--exclude NAMES] [name-filter ...]``.
 
-``-j N`` runs the test files in N processes side by side (each with its own temporary home, see
-``harness.py``); ``-j 0`` uses one per CPU. Windows always runs them one at a time.
+``-j N`` runs the test files in N processes side by side (each with its own temporary, home and Qt
+folders, see ``harness.py``); ``-j 0`` uses one per CPU.
 ``--shard 2/4`` runs the second of four parts of the files, for CI machines that share the suite.
 ``--exclude a,b`` leaves out the files whose names start with ``a`` or ``b``.
 (``python -m pytest tests`` works too.)
@@ -63,12 +63,10 @@ class _MonkeyPatch:
         os.environ[name] = str(value)
 
     def delenv(self, name: str, raising: bool = True) -> None:
-        if name not in os.environ:
-            if raising:
-                raise KeyError(name)
-            return
-        self._env.append((name, os.environ.get(name)))
-        del os.environ[name]
+        if name not in os.environ and raising:
+            raise KeyError(name)
+        self._env.append((name, os.environ.get(name)))  # also when absent: the test may lead to it being set
+        os.environ.pop(name, None)
 
     def undo(self) -> None:
         for target, name, old in reversed(self._attrs):
@@ -97,8 +95,6 @@ def _jobs(argv: list[str]) -> tuple[int, list[str]]:
             rest.append(arg)
     if jobs <= 0:
         jobs = os.cpu_count() or 1
-    if os.name != "posix":  # Qt's test folders are shared there: processes would see each other's files
-        jobs = 1
     return jobs, rest
 
 
@@ -134,11 +130,15 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
     passed = total = skipped = 0
     failed: list[str] = []
     began = time.perf_counter()
+    scratch = tempfile.mkdtemp(prefix="pixelref_run_")  # everything goes with it, also what a killed file left
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    if sys.platform != "darwin":  # its temp paths are already nearly as long as a socket's may be
+        env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch)
 
     def start(path: Path) -> None:
         log = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
         args = [sys.executable, str(Path(__file__).resolve()), "--files", path.stem, *filters]
-        running.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT), log, path.stem))
+        running.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env), log, path.stem))
 
     while queue or running:
         while queue and len(running) < jobs:
@@ -161,6 +161,7 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
                 failed.append(f"{stem} (stopped after {FILE_TIMEOUT_S}s; the stacks are printed above)")
             elif process.returncode not in (0, 1):
                 failed.append(f"{stem} (its process exited with code {process.returncode})")
+    shutil.rmtree(scratch, ignore_errors=True)
     print(f"\n{passed}/{total} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
     for label in failed:
         print(f"  failed: {label}")
@@ -190,11 +191,13 @@ def main(argv: list[str]) -> int:
     # run doesn't import, or depend on the imports of, every other test file.
     files = [f for f in files if not filters or any(flt in f.stem or flt in f.read_text(encoding="utf-8")
                                                     for flt in filters)]
+    if not files:
+        print("No test matches " + " ".join(filters or argv))
+        return 1
     if jobs > 1 and only is None:
         return _parallel(min(jobs, len(files)) or 1, filters, files)
     if only is not None:  # one file of a parallel run: never hang it (stacks go to its log)
         faulthandler.dump_traceback_later(FILE_TIMEOUT_S, exit=True)
-    start_dir = os.getcwd()
     tests = []
     failed = []
     for path in files:
@@ -229,7 +232,8 @@ def main(argv: list[str]) -> int:
             if "monkeypatch" in params and params["monkeypatch"].default is inspect.Parameter.empty:
                 patcher = _MonkeyPatch()
                 kwargs["monkeypatch"] = patcher
-            fn(**kwargs)
+            with harness.isolated():
+                fn(**kwargs)
             print(f"PASS  {label}  ({time.perf_counter() - t0:.2f}s)", flush=True)
         except unittest.SkipTest as reason:
             skipped += 1
@@ -243,8 +247,6 @@ def main(argv: list[str]) -> int:
                 faulthandler.cancel_dump_traceback_later()
             if patcher is not None:
                 patcher.undo()
-            harness.flush_deleted()  # also what tests closed without the harness
-            os.chdir(start_dir)
             if scratch is not None:
                 shutil.rmtree(scratch, ignore_errors=True)
     ran = len(tests) - skipped + sum(1 for label in failed if label.endswith("(could not be imported)"))

@@ -115,12 +115,12 @@ def _file_mime(path: Path) -> QMimeData:
 
 
 def _non_transparent_pixels(image) -> int:
-    count = 0
-    for y in range(0, image.height(), 2):
-        for x in range(0, image.width(), 2):
-            if image.pixelColor(x, y).alpha() > 0:
-                count += 1
-    return count
+    from PySide6.QtGui import QImage
+
+    alpha = image.convertToFormat(QImage.Format_Alpha8)
+    data, stride = bytes(alpha.constBits()), alpha.bytesPerLine()
+    return sum(alpha.width() // 2 + alpha.width() % 2 - data[y * stride:y * stride + alpha.width():2].count(0)
+               for y in range(0, alpha.height(), 2))
 
 
 def test_parsers_load_obj_stl_ply_and_glb():
@@ -498,27 +498,21 @@ def test_paint_light_gizmo():
 
     img = QImage(240, 240, QImage.Format_ARGB32_Premultiplied)
     img.fill(QColor("#1e1e1e"))
-    p = QPainter(img)
-    try:
-        # Small rect returns early
-        paint_light_gizmo(p, QRectF(0, 0, 80, 80), 45.0, 35.0)
+    plain = img.copy()
 
-        # Front-facing light (coming toward object)
-        paint_light_gizmo(p, QRectF(0, 0, 200, 200), 45.0, 35.0)
+    def painted(side, azimuth, elevation):
+        shown = plain.copy()
+        p = QPainter(shown)
+        try:
+            paint_light_gizmo(p, QRectF(0, 0, side, side), azimuth, elevation)
+        finally:
+            p.end()
+        return shown
 
-        # Back-facing light (going away / behind object)
-        paint_light_gizmo(p, QRectF(0, 0, 200, 200), 135.0, 35.0)
-
-        # Straight-on front light (lz = 1.0)
-        paint_light_gizmo(p, QRectF(0, 0, 200, 200), 0.0, 0.0)
-
-        # Straight-on back light (lz = -1.0)
-        paint_light_gizmo(p, QRectF(0, 0, 200, 200), 180.0, 0.0)
-    finally:
-        p.end()
-
-    # Confirm pixels were painted
-    assert img.pixelColor(180, 180).alpha() > 0
+    assert painted(80, 45.0, 35.0) == plain, "no room for it"
+    # Toward the object, behind it, and straight on from the front and the back (lz = 1.0 and -1.0).
+    shown = [painted(200, *angles) for angles in ((45.0, 35.0), (135.0, 35.0), (0.0, 0.0), (180.0, 0.0))]
+    assert plain not in shown and all(a != b for a, b in zip(shown, shown[1:]))
 
 
 def test_embedded_texture_survives_save_and_reload():

@@ -17,10 +17,11 @@ EXTS = (".pxref",)
 
 
 def _clear(*harnesses):
+    settings = QSettings()  # one object: each temporary one writes the file again
     for key in ("session_resume", "session_resume_state", "last_session_had_content",
                 "workspace_manifest", "file_colors"):
-        QSettings().remove(f"plugins/file/{key}")
-    QSettings().setValue("plugins/file/workspace_restore", "empty")  # the baseline: restoring is off
+        settings.remove(f"plugins/file/{key}")
+    settings.setValue("plugins/file/workspace_restore", "empty")  # the baseline: restoring is off
     for h in harnesses:
         if h is not None and not h.app.closed:
             h.service("recovery").purge_all()
@@ -170,7 +171,9 @@ def test_a_closed_window_with_no_files_does_not_repopulate_from_recent_files():
         _clear(h)
         h.service("recovery").resume_enabled = True
         h.service("files").restore_workspace()
-        assert h.app.request_close()
+        _board(h, tmp_dir(), "seen")
+        h.run("file.close_all")
+        assert h.service("files").recent_files() and h.app.request_close()
         h2 = make()
         try:
             h2.service("recovery").resume_enabled = True
@@ -212,9 +215,12 @@ def test_empty_mode_restores_nothing_even_with_a_saved_manifest():
     h = make()
     try:
         _clear(h)
+        h.service("recovery").restore_mode = ws.MODE_LIST
         h.service("files").restore_workspace()
         _board(h, tmp_dir(), "a")
-        assert _manifest()["files"]
+        assert h.app.request_close()
+        QSettings().setValue("plugins/file/workspace_restore", ws.MODE_EMPTY)
+        assert _manifest()["files"], "there is something it could restore"
         h2 = make()
         try:
             assert h2.service("recovery").restore_mode == ws.MODE_EMPTY

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from harness import APP, QTest, make
-from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent
+from PySide6.QtCore import QEvent, QPointF, QRect, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication
 
 # ---- Click-through -------------------------------------------------------------------------------
@@ -69,16 +69,22 @@ def test_color_readouts_and_copy_formats():
         h.close()
 
 
-def test_split_desktop_cuts_one_picture_per_screen():
-    from pixelref.builtins.color_picker.screen import split_desktop
+def test_split_desktop_cuts_one_picture_per_screen(monkeypatch):
+    from types import SimpleNamespace
 
-    screen = QGuiApplication.primaryScreen()
-    g = screen.geometry()
-    desktop = QImage(g.width() * 2, g.height() * 2, QImage.Format_RGB32)  # a 2x scaled desktop
+    from pixelref.builtins.color_picker import screen as module
+
+    left, right = (SimpleNamespace(geometry=lambda r=r: r) for r in (QRect(-80, 0, 80, 50), QRect(0, 0, 100, 60)))
+    monkeypatch.setattr(module, "QGuiApplication", SimpleNamespace(screens=lambda: [left, right]))
+    desktop = QImage(360, 120, QImage.Format_RGB32)  # a 2x scaled desktop
     desktop.fill(QColor("#204060"))
-    parts = split_desktop(desktop)
-    assert len(parts) == len(QGuiApplication.screens())
-    assert parts[0][0] is screen and parts[0][1].size() == desktop.size()
+    with QPainter(desktop) as painter:
+        painter.fillRect(160, 0, 200, 120, QColor("#a08060"))
+    parts = module.split_desktop(desktop)
+    assert [(s, p.width(), p.height()) for s, p in parts] == [(left, 160, 100), (right, 200, 120)]
+    for (_screen, picture), color in zip(parts, ("#204060", "#a08060")):
+        assert {picture.pixelColor(x, y).name() for x in (0, picture.width() - 1) for y in (0, picture.height() - 1)} \
+            == {color}
 
 
 def test_pick_from_frozen_screen_sets_brush_color():

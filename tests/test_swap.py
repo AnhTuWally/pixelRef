@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from PySide6.QtCore import QPointF, Qt
 
-from harness import APP, approx, make
+from harness import APP, approx, make, raises
 from pixelref.plugin_api import CommandError
 
 
@@ -67,9 +66,9 @@ def test_swap_command_trades_centres_and_keeps_each_items_shape():
         h.undo()
         assert _close(_centre(h, "A"), a) and _close(_centre(h, "B"), b), "one undo step puts both back"
         h.add_image("C", 0, 400)
-        with pytest.raises(CommandError):
+        with raises(CommandError):
             h.run("arrange.swap", ["A", "B", "C"])
-        with pytest.raises(CommandError):
+        with raises(CommandError):
             h.run("arrange.swap", ["A"])
     finally:
         h.close()

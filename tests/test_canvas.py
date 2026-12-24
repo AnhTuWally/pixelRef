@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 from harness import APP, QTest, approx, corners_close, make
-from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt
+from PySide6.QtCore import QAbstractAnimation, QMimeData, QPoint, QPointF, Qt
 from PySide6.QtWidgets import QAbstractItemView
 
 
@@ -1070,7 +1070,8 @@ def test_direct_camera_change_stops_camera_animation():
         view.set_camera([500.0, 500.0], 2.0, 0.0, animate=True)
         APP.processEvents()
         view.set_camera([0.0, 0.0], 1.0, 0.0)
-        QTest.qWait(400)
+        assert view._animation is None or view._animation.state() == QAbstractAnimation.Stopped
+        APP.processEvents()
         camera = view.camera()
         assert camera["center"] == [0.0, 0.0] and camera["zoom"] == 1.0, camera
     finally:

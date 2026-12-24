@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows runs its test files one at a time (tests/run_tests.py), so machines share them instead.
+        # Windows takes longest, so four machines share its test files.
         include:
           - {os: ubuntu-latest, shard: 1/1, gate: true}
           - {os: windows-latest, shard: 1/4, gate: true}
@@ -48,12 +48,11 @@ jobs:
       - name: Update system tests
         if: matrix.gate
         run: python tests/run_tests.py test_update test_workflows
-      # The rest of the suite. Four tests already failed before the update work (test_effects x2,
-      # test_plugin_security activity monitor, test_docs MCP scene tools which needs pytest's tmp_path),
-      # so this step reports but does not block until they are fixed. Remove continue-on-error then.
+      # The rest of the suite reports but does not block: a failure here shows only in this step's log, and
+      # the run stays green. Remove continue-on-error once a run has passed on both systems.
       - name: Full test suite
         continue-on-error: true
-        # One process per CPU on Linux (each with its own home folder); Windows runs them one at a time.
+        # One process per CPU, each with its own temporary, home and Qt folders.
         env:
           SHARD: ${{ matrix.shard }}
         shell: bash

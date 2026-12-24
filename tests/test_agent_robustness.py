@@ -226,7 +226,7 @@ def test_a_long_line_is_matched_quickly():
     start = time.monotonic()
     file_links("a.b-" * 512 + "/")
     file_links("ab\\" * 700)
-    assert time.monotonic() - start < 2.0
+    assert time.monotonic() - start < 20.0  # a pattern that backtracks takes minutes
 
 
 # ---- The docs and render commands, and agents in another checkout --------------------------------------

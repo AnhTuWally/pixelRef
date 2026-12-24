@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from harness import Harness, tmp_dir  # noqa: E402
+from harness import Harness, skip, tmp_dir  # noqa: E402
 from tools.tutorials.board_builder import build_episode_boards  # noqa: E402
 from tools.tutorials.editor import clip_to_gif, edit_episode  # noqa: E402
 from tools.tutorials.recorder import TutorialRecorder  # noqa: E402
@@ -25,6 +25,11 @@ from tools.tutorials.schema import (  # noqa: E402
     validate_episode,
 )
 from tools.tutorials.tts import get_engine, normalize_for_tts, synthesize_episode  # noqa: E402
+
+
+def _need_ffmpeg() -> None:
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        skip("ffmpeg/ffprobe not installed")
 
 
 def test_manifest_and_episode01_valid_against_live_keymap() -> None:
@@ -102,10 +107,7 @@ def test_ep01_boards_build_and_open_cleanly() -> None:
 
 
 def test_recorder_and_editor_smoke_mp4() -> None:
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        from harness import skip
-
-        skip("ffmpeg/ffprobe not installed")
+    _need_ffmpeg()
 
     out_root = tmp_dir()
     ep_full = load_episode("ep01")
@@ -214,9 +216,10 @@ def test_gemini_tts_engine_registration_and_cache_key() -> None:
     assert styled.cache_key("Hello Pixel Ref!") != k1
 
 
-def test_wf01_aov_pack_boards_and_storyboard_html() -> None:
+def test_wf01_aov_pack_boards_and_storyboard_html(monkeypatch) -> None:
     from pixelref.builtins.exr.decode import layer_table
     from pixelref.core.imagesize import file_exr_info
+    from tools.tutorials import board_builder
     from tools.tutorials.exr_art import ensure_aov_pack
     from tools.tutorials.storyboard import render_gh_pages_html, render_storyboard_html
 
@@ -229,6 +232,8 @@ def test_wf01_aov_pack_boards_and_storyboard_html() -> None:
         assert info is not None and info.size == (1024, 576)
         assert list(layer_table(info).keys()) == ["", "diffuse", "normal", "specular", "Z"]
 
+    # The boards use this pack: by default the builder writes the committed one's lists again.
+    monkeypatch.setattr(board_builder, "ensure_aov_pack", lambda force=False: pack)
     boards_dir = tmp_dir()
     built = build_episode_boards("wf01", out_dir=boards_dir)
     assert len(built) == 4
@@ -291,12 +296,13 @@ def test_wf01_aov_pack_boards_and_storyboard_html() -> None:
     assert "Video Storyboard" in gh_text
 
 
-def test_chunk_review_workflow_state_draft_mux_and_range_server() -> None:
+def test_chunk_review_workflow_state_draft_mux_and_range_server(monkeypatch) -> None:
     import threading
     import urllib.request
     from http.server import ThreadingHTTPServer
 
     from tools.tutorials.editor import mux_beats
+    from tools.tutorials import recorder
     from tools.tutorials.recorder import record_episode
     from tools.tutorials.review_server import (
         load_review,
@@ -333,6 +339,7 @@ def test_chunk_review_workflow_state_draft_mux_and_range_server() -> None:
     assert review_path_for(ep_tmp).exists()
     assert unapproved_beats(ep_tmp) == ["b02_search_render_area"]
 
+    _need_ffmpeg()
     # Selective draft recording + fast single-beat muxing in isolated out_root
     out_root = tmp_dir()
     mini = EpisodeSpec(
@@ -350,6 +357,8 @@ def test_chunk_review_workflow_state_draft_mux_and_range_server() -> None:
         path=work / "ep01_episode.yaml",
     )
     synthesize_episode(mini, engine_name="dry-run", force=True, out_root=out_root)
+    # ep01 needs no AOV pack, and the default writes the committed one's lists again.
+    monkeypatch.setattr(recorder, "ensure_aov_pack", dict)
     rec = record_episode("ep01", beats=["b01_welcome"], draft=True, out_root=out_root)
     assert rec["recorded_beats"] == ["b01_welcome"]
     assert rec["beat_quality"]["b01_welcome"] == "draft"
@@ -855,8 +864,10 @@ def test_script_storyboard_stage_and_helpers() -> None:
 
     ep = _tmp_episode()
     # Script cues parse from > [On screen: ...] lines in script.md
-    cues = parse_script_cues(ep.path.parent / "script.md")
-    assert isinstance(cues, dict)
+    script = tmp_dir() / "script.md"
+    assert parse_script_cues(script) == {}, "no script yet"
+    script.write_text("## b01\nHello.\n> [On screen: The board]\n> Zooms in\n## b02\nBye.\n", encoding="utf-8")
+    assert parse_script_cues(script) == {"b01": "The board Zooms in"}
 
     beat = BeatSpec(
         id="b02_demo",

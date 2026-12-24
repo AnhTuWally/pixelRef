@@ -11,12 +11,16 @@ import atexit
 import contextlib
 import json
 import os
+import sqlite3
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 from typing import Any
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+if os.name == "nt":  # the offscreen platform finds no fonts there by itself: every letter is a wide box
+    os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -34,12 +38,23 @@ TMP = Path(_TMP.name)
 # Never the real Agent Board address, which a pixelRef the developer has open may be listening on (and
 # which tests run from its Agent panel inherit). Set here so that no test file can forget it.
 os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent.sock")
-for _var in ("PIXELREF_AGENT_PROJECT", "PIXELREF_AGENT_SESSION"):
+# Nor the developer's own agent boards, transcripts and studio colour setup.
+os.environ["PIXELREF_AGENT_BOARDS_DIR"] = str(TMP / "agent-boards")
+os.environ["CLAUDE_CONFIG_DIR"] = str(TMP / "claude")
+os.environ["ANTIGRAVITY_CONFIG_DIR"] = str(TMP / "antigravity")
+for _var in ("PIXELREF_AGENT_PROJECT", "PIXELREF_AGENT_SESSION", "OCIO", "PIXELREF_COLOR_PRESETS"):
     os.environ.pop(_var, None)
+# The app shares some folders in the system's temp folder between its windows (agent snapshots, sockets):
+# tests, and the programs they start, get their own. (Not on macOS: its temp paths are already nearly as
+# long as a socket's may be.)
+if sys.platform != "darwin":
+    tempfile.tempdir = str(TMP)
+    for _var in ("TEMP", "TMP", "TMPDIR"):
+        os.environ[_var] = str(TMP)
 # Qt's test-mode folders (recovery snapshots, app data) live under $HOME/.qttest on Linux and macOS:
 # give each test process its own home, so test runs side by side (run_tests.py -j) never see each
 # other's files and none are left in the user's real home. Fonts and other caches keep their real
-# folders. (On Windows Qt asks the system for those folders, so runs there stay one at a time.)
+# folders. (Windows: see _own_standard_paths.)
 if os.name == "posix" and not os.environ.get("PIXELREF_TEST_REAL_HOME"):
     _REAL_HOME = Path.home()
     for _var, _sub in (("XDG_CACHE_HOME", ".cache"), ("XDG_CONFIG_HOME", ".config"), ("XDG_DATA_HOME", ".local/share")):
@@ -51,17 +66,69 @@ os.environ["PIXELREF_PACKAGES_DIR"] = str(TMP / "python")
 os.environ["PIXELREF_DISABLE_UPDATE_CHECK"] = "1"  # no automatic network check in tests
 os.environ["PIXELREF_DISABLE_AUTO_SHARE"] = "1"  # opening a board in tests never starts sharing it
 QStandardPaths.setTestModeEnabled(True)  # recovery files etc. go to a test location
+
+
+def _own_standard_paths() -> None:
+    """Windows: Qt asks the system for its folders, so $HOME can't move them, and its test-mode ones
+    (%LOCALAPPDATA%/qttest) are shared by every test process and never emptied. Put them in TMP."""
+    real = QStandardPaths.writableLocation
+
+    def writable(kind: Any) -> str:
+        path = real(kind)
+        _, found, rest = path.partition("/qttest")
+        return f"{TMP.as_posix()}/qttest/{kind.name}{rest}" if found else path
+
+    QStandardPaths.writableLocation = staticmethod(writable)
+
+
+if os.name == "nt":
+    _own_standard_paths()
+
+
+class _FastConnection(sqlite3.Connection):
+    def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
+        if not _REAL_SYNC and sql.lower().startswith("pragma synchronous="):
+            sql = "PRAGMA synchronous=OFF"
+        return super().execute(sql, *args)
+
+
+# The app makes the disk confirm its important writes, so that a power cut can't lose them. No test can cut
+# the power, and on a hard disk that waiting was most of the suite's time: tests skip it, except inside
+# real_disk_sync(), where they check that the app asks for it.
+_REAL_SYNC: list[bool] = []
+_fsync, _sqlite_connect = os.fsync, sqlite3.connect
+os.fsync = lambda fd: _fsync(fd) if _REAL_SYNC else None
+sqlite3.connect = lambda *args, **kwargs: _sqlite_connect(*args, **{"factory": _FastConnection, **kwargs})
+
+
+@contextlib.contextmanager
+def real_disk_sync():
+    _REAL_SYNC.append(True)
+    try:
+        yield
+    finally:
+        _REAL_SYNC.pop()
+
+
 QSettings.setDefaultFormat(QSettings.IniFormat)
 QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, str(TMP / "settings"))
 APP = QApplication.instance() or QApplication([])
 APP.setApplicationName("pixelRef")
 APP.setOrganizationName("pixelRef")
-# Restoring the workspace is on for a profile that never chose; the tests that are not about it run
-# as if the user had turned it off (the ones that are about it set or clear this themselves).
-QSettings().setValue("plugins/file/workspace_restore", "empty")
-# The magnet is on for a profile that never chose; drags in tests that are not about it move freely
-# (the magnet's own tests turn it on, and one checks the default with the setting cleared).
-QSettings().setValue("plugins/magnet/enabled", False)
+# What every test starts from. Restoring the workspace and the magnet are on for a profile that never chose;
+# the tests that are not about them run as if the user had turned them off (the ones that are about them set
+# or clear these themselves).
+_BASE_SETTINGS = {"plugins/file/workspace_restore": "empty", "plugins/magnet/enabled": False}
+
+
+def reset_settings() -> None:
+    settings = QSettings()  # one object: each temporary one writes the file again
+    settings.clear()
+    for key, value in _BASE_SETTINGS.items():
+        settings.setValue(key, value)
+
+
+reset_settings()
 # The offscreen platform's clipboard crashes Qt at interpreter exit if it still holds data
 # (a PySide/Qt issue, not pixelRef's: the windows platform is fine), so empty it first.
 atexit.register(lambda: QApplication.clipboard().clear())
@@ -151,12 +218,14 @@ def make_gif(name: str, w: int, h: int, colors: list[tuple[int, int, int]], dela
 
 
 @contextlib.contextmanager
-def raises(exc_type: type[BaseException]):
-    """``with raises(CommandError): ...``: fails unless the block raises ``exc_type``. Like
-    ``pytest.raises``, for tests that must run without pytest (run_tests.py, CI)."""
+def raises(exc_type: type[BaseException], text: str = ""):
+    """``with raises(CommandError, "locked"): ...``: fails unless the block raises ``exc_type`` with
+    ``text`` in its message. Like ``pytest.raises``, for tests that must run without pytest
+    (run_tests.py, CI)."""
     try:
         yield
-    except exc_type:
+    except exc_type as exc:
+        assert text in str(exc), f"{text!r} is not in {exc!r}"
         return
     raise AssertionError(f"{exc_type.__name__} was not raised")
 
@@ -164,9 +233,28 @@ def raises(exc_type: type[BaseException]):
 def skip(reason: str) -> None:
     """Skip the running test (an optional dependency is missing): reported as SKIP, not as a pass.
     ``unittest.SkipTest`` is what both run_tests.py and pytest understand."""
-    import unittest
-
     raise unittest.SkipTest(reason)
+
+
+def needs(condition: Any, reason: str):
+    """``@needs(pty_proc.available(), "...")``: skip the test unless ``condition`` holds."""
+    return lambda test: test if condition else unittest.skip(reason)(test)
+
+
+@contextlib.contextmanager
+def isolated():
+    """Around every test (run_tests.py and conftest.py): what it changed in the settings, the environment
+    and the current folder, or left for Qt to delete, never reaches the next one."""
+    folder, environment = os.getcwd(), dict(os.environ)
+    try:
+        yield
+    finally:
+        flush_deleted()  # also what tests closed without the harness
+        os.chdir(folder)
+        if dict(os.environ) != environment:
+            os.environ.clear()
+            os.environ.update(environment)
+        reset_settings()
 
 
 def tmp_dir() -> Path:
@@ -190,7 +278,9 @@ class Harness:
         from pixelref.ui import create_app
 
         if fresh_panels:  # every test starts with the default panel layout
-            QSettings().remove("panels")
+            settings = QSettings()
+            if "panels" in settings.childGroups():  # removing nothing still writes the file
+                settings.remove("panels")
         work = tmp_dir()
         os.chdir(work)
         self.work = work

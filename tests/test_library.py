@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -188,8 +189,12 @@ def test_the_same_file_through_a_symlink_is_not_a_duplicate():
         link = folder / "link"
         try:
             link.symlink_to(folder / "real", target_is_directory=True)
-        except (OSError, NotImplementedError):  # no symlinks here (Windows without the right)
-            return
+        except (OSError, NotImplementedError):
+            if sys.platform != "win32":
+                raise
+            import _winapi  # without the right to make symlinks: a junction is the same to the library
+
+            _winapi.CreateJunction(str(folder / "real"), str(link))
         session.new_document()
         session.open_file(link / "board.pxref")
         assert not duplicates and not api.duplicates

@@ -11,9 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-import pytest
-
-from harness import APP, flush_deleted, make, tmp_dir  # noqa: F401  (configures Qt for tests first)
+from harness import APP, flush_deleted, make, needs, raises, tmp_dir  # noqa: F401  (configures Qt for tests first)
 
 from PySide6.QtCore import QEvent, QMimeData, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QImage, QKeyEvent, QKeySequence
@@ -27,7 +25,7 @@ from pixelref.builtins.agent_panel.ui import (CLAUDE_MISSING, ENDED_TEXT, AgentP
                                               UsageBar, session_name)
 from pixelref.core.settings import MemorySettings
 
-needs_pty = pytest.mark.skipif(not pty_proc.available(), reason="no pseudo-terminal on this system")
+needs_pty = needs(pty_proc.available(), "no pseudo-terminal on this system")
 WINDOWS = sys.platform == "win32"
 # How a program ended by us exits: Windows has no signals, TerminateProcess gives code 1.
 TERMINATED, KILLED = (1, 1) if WINDOWS else (-15, -9)
@@ -173,7 +171,7 @@ def test_kill_now_ends_the_program_before_returning() -> None:
 def test_a_program_that_cannot_start_raises_and_leaks_nothing() -> None:
     before = open_fds()
     proc = PtyProcess()
-    with pytest.raises(OSError):
+    with raises(OSError):
         proc.start(["/no/such/program-pixelref"])
     assert not proc.running
     assert open_fds() <= before + SYSTEM_LEAK

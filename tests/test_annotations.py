@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from harness import QTest, approx, make, tmp_dir
+from harness import QTest, approx, make, raises, tmp_dir
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QApplication, QPushButton, QWidget
@@ -1303,11 +1303,8 @@ def test_custom_text_style_presets_round_trip():
 
         assert h.run("text.delete_preset", "Renamed Card") is True
         assert "Renamed Card" not in h.run("text.custom_presets")
-        try:
+        with raises(Exception, "Sticky note"):  # built in
             h.run("text.delete_preset", "Sticky note")
-            raise AssertionError("Expected deleting built-in preset to fail")
-        except Exception:
-            pass
     finally:
         for name in ("My Cozy Card", "Renamed Card"):
             if name in (h.run("text.custom_presets") or {}):

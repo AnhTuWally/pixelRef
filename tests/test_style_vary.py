@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import itertools
 import random
 
 from harness import make
@@ -81,13 +82,16 @@ def test_colour_blind_collision_forces_another_shape():
     assert palette.cvd_distance(red, green) < palette.CVD_DISTINCT * 2
     one_hue = StyleProfile("marker", colors=("fill",), choices={"shape": ("circle", "rounded", "square")})
     rng = random.Random(0)
-    avoid = [{"fill": [200, 60, 50], "shape": "circle"}]
-    # Whatever colour comes out: if a colour-blind viewer can't tell it from the avoided
-    # one, the shape must differ.
-    for _ in range(30):
+    # So many circles that no colour is left which a colour-blind viewer can tell from all of them: the shape
+    # must differ.
+    avoid = [{"fill": list(c), "shape": "circle"} for c in itertools.product((40, 100, 160, 220), repeat=3)]
+    collided = 0
+    for _ in range(5):
         style = suggest_styles(one_hue, 1, avoid, DARK, rng)[0]
-        if palette.cvd_distance(style["fill"], avoid[0]["fill"]) < palette.CVD_DISTINCT:
+        if any(palette.cvd_distance(style["fill"], a["fill"]) < palette.CVD_DISTINCT for a in avoid):
+            collided += 1
             assert style["shape"] != "circle"
+    assert collided
 
 
 def test_many_styles_stay_unique_combinations():

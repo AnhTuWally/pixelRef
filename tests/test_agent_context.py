@@ -9,9 +9,6 @@ import time
 
 from harness import TMP, agent_begin, make
 
-# Never the real socket: a pixelRef the developer has open may be listening on it.
-os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-context-test.sock")
-
 from pixelref.builtins.agent_bridge import context as agent_context  # noqa: E402
 
 

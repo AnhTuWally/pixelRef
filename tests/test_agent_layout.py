@@ -7,8 +7,6 @@ import os
 
 from harness import TMP, agent_begin, make
 
-os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-layout-test.sock")
-
 from pixelref.builtins.agent_bridge.layout import route_points, segment_hits  # noqa: E402
 
 
@@ -59,10 +57,8 @@ def test_names_list_and_deletes():
         assert {"Overview", "Core", "long.py:1-20"} <= set(by_name)
         assert all(by_name[n]["owner"] == "agent" for n in names)
         assert by_name["Overview"]["bounds"][1] >= content[1] - 0.5, "below the Context row"
-        assert listing["links"] == [{"id": link["id"], "name": "Link", "source": "Overview", "target": "Core",
-                                     "label": "explains", **{k: listing["links"][0][k] for k in
-                                                              ("color", "routing", "owner")}}] \
-            or listing["links"][0]["label"] == "explains"
+        assert [{k: found[k] for k in ("id", "name", "source", "target", "label")} for found in listing["links"]] == [
+            {"id": link["id"], "name": "Link", "source": "Overview", "target": "Core", "label": "explains"}]
         zones = [i for i in listing["items"] if i.get("role", "").startswith("context zone")]
         assert len(zones) == 6
 

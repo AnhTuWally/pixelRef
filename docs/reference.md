@@ -1051,12 +1051,21 @@ session.run("my_tidy.snap_rotation")
 For tests of the UI, `tests/harness.py` starts the whole app offscreen
 (`Harness(plugin_paths=…)`, with helpers such as `add_image`, `drag`, `key`
 and `grab`). `tests/test_kernel.py::test_external_plugin_example_ellipse` is a
-worked example. Run the tests with `python tests/run_tests.py [name]`.
+worked example. Run the tests with `python tests/run_tests.py [name]`, or all of
+them with `python tests/run_tests.py -j 0` (one process per CPU).
 
-The harness defaults to `QT_QPA_PLATFORM=offscreen`, which has no fonts: text
-paints as tofu boxes of unrelated width. Anything whose layout depends on text
-width can differ from a real desktop, so write such tests without assuming a
-position. Known case: the Pick loupe's readout pill is measured too wide to fit
+Every test starts from the same settings, environment and current folder
+(`harness.isolated()`), and all its files go to a temporary folder. Tests must run
+without pytest: use `raises`, `skip` and `needs` from the harness. Only pytest's
+`tmp_path` and `monkeypatch` are available as parameters. `os.fsync` and SQLite's
+disk sync do nothing in tests; check that the app asks for them inside
+`harness.real_disk_sync()`.
+
+The harness defaults to `QT_QPA_PLATFORM=offscreen`. On Windows that platform
+finds no fonts by itself, so the harness points it at the Windows ones; on a
+machine without fonts, text paints as tofu boxes of unrelated width. Anything
+whose layout depends on text width can differ from a real desktop, so write such
+tests without assuming a position. Known case: the Pick loupe's readout pill is measured too wide to fit
 beside the cursor, so the loupe is flipped and clamped to the left edge of the
 viewport. `paint_loupe` clamps the panel so it can never leave the viewport, and
 `test_annotations.test_pick_mode_shows_loupe_and_live_color` accepts either

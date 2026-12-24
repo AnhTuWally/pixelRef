@@ -87,8 +87,13 @@ def test_prune_deletes_files_by_the_rule():
     folder = tmp_dir()
     lib, _, _, _ = filled(folder / "library.sqlite")
     now = datetime(2026, 12, 15, 12, 0)
-    for day in range(30):
-        bk.backup(lib, folder / "b", now=now - timedelta(days=day), prune_old=False)
+    bk.backup(lib, folder / "b", now=now, prune_old=False)
+    real = bk.list_backups(folder / "b")[0]
+    stamp = real.path.stem.replace(now.strftime("%Y%m%d"), "{0}").replace(now.strftime("%Y-%m-%d"), "{1}")
+    for day in range(1, 30):  # only their names matter
+        then = now - timedelta(days=day)
+        for source in (real.path, real.json_path):
+            (folder / "b" / (stamp.format(then.strftime("%Y%m%d"), then.strftime("%Y-%m-%d")) + source.suffix)).touch()
     assert len(bk.list_backups(folder / "b")) == 30
     deleted = bk.prune(folder / "b", now)
     left = bk.list_backups(folder / "b")

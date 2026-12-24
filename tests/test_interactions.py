@@ -186,7 +186,7 @@ def test_templates_tabs_reveal_and_before_after():
     assert (_vis(s, "One"), _vis(s, "Two")) == (1, 0)
 
 
-def test_unused_scenes_are_unchanged_and_actions_survive_saving(tmp_path=None):
+def test_unused_scenes_are_unchanged_and_actions_survive_saving():
     s = headless()
     run = s.run
     run("create_node", "annotation_rect", "Box")
@@ -257,7 +257,7 @@ def test_demonstrate_records_a_gif_frame_and_the_view():
         h.run("interactions.click", button)
         assert h.run("playback.info", "Anim")["frame"] == 3
         h.run("interactions.click", button)
-        assert h.run("playback.info", "Anim")["playing"] is False or h.run("playback.info", "Anim")["frame"] == 1
+        assert h.run("playback.info", "Anim")["frame"] == 1
     finally:
         h.close()
 

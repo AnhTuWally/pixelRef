@@ -604,7 +604,10 @@ def test_a_monitor_bug_never_breaks_what_it_watches():
     session = headless(trusted=[folder])
     monitor = session.plugins.monitor
 
+    asked = []
+
     def broken(*_args):
+        asked.append(1)
         raise RuntimeError("monitor bug")
 
     original = monitor._classify
@@ -612,7 +615,7 @@ def test_a_monitor_bug_never_breaks_what_it_watches():
     target = tmp_dir() / "out.txt"
     try:
         session.run("fragile.write", str(target))
-        assert target.read_text() == "x"
+        assert target.read_text() == "x" and asked
     finally:
         monitor._classify = original
         session.shutdown()

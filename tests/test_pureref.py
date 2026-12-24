@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 from typing import Any
 
-from harness import APP, approx, make, make_png, tmp_dir
+from harness import APP, approx, make, make_png, skip, tmp_dir
 from PySide6.QtCore import QBuffer, QIODevice, QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 
@@ -657,6 +657,8 @@ def test_pureref_real_boards_open_cleanly():
 
     folder = os.environ.get("PIXELREF_PUR_CORPUS")
     boards = sorted(Path(folder).rglob("*.pur")) if folder and Path(folder).is_dir() else []
+    if not boards:
+        skip("PIXELREF_PUR_CORPUS names no folder with .pur files")
     for board in boards:
         session = headless()
         session.run("pureref.open", str(board))

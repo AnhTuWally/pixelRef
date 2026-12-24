@@ -596,9 +596,9 @@ def test_panel_follows_a_selected_sequence_and_movie():
         h.select([clip])
         assert _wait_until(lambda: panel.samples.names == [clip]), "the panel shows the movie"
         assert panel.status.text().startswith("1 image")
-        before = id(panel.samples.images[0])
+        before = panel.samples.images[0]
         h.run("playback.go_to_frame", 4)
-        assert _wait_until(lambda: id(panel.samples.images[0]) != before), "the panel follows the frame"
+        assert _wait_until(lambda: panel.samples.images[0] is not before), "the panel follows the frame"
     finally:
         h.close()
 

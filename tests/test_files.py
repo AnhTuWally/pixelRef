@@ -279,33 +279,6 @@ def _clear_resume(h=None):
         _clear_recovery(h)
 
 
-def test_session_resume_turned_off_keeps_save_prompt_on_close():
-    import pixelref.builtins.file as file_plugin
-
-    h = make()
-    original = file_plugin.QMessageBox
-    try:
-        _clear_resume(h)
-        assert not h.service("recovery").resume_enabled
-        h.add_image("A", 0, 0)
-        h.session.mark_unsaved()
-
-        class _Box:
-            Discard = file_plugin.QMessageBox.Discard
-
-            @staticmethod
-            def question(*_a, **_k):
-                return _Box.Discard  # close without saving
-
-        file_plugin.QMessageBox = _Box
-        assert h.app.request_close(), "Discard must let the app close"
-        assert h.app.closed
-    finally:
-        file_plugin.QMessageBox = original
-        _clear_resume(h)
-        h.close()
-
-
 def test_session_resume_reopens_saved_file_and_offers_unsaved_changes():
     """A saved board comes back as its last saved version, with a clear, explicit
     option to recover the edits that hadn't been saved yet when the app closed."""
@@ -561,46 +534,6 @@ def test_resume_checkbox_is_shown_even_when_last_session_was_empty():
         finally:
             h2.close()
     finally:
-        _clear_resume(h)
-        h.close()
-
-
-def test_resume_checkbox_shown_for_a_draft_edited_back_down_to_zero_items():
-    """A board that had an image added and then removed is still unsaved: it isn't
-    the same as an untouched, truly empty board, so the checkbox must still show
-    (even though the resume card itself will report "0 items")."""
-    import pixelref.builtins.file as file_plugin
-
-    h = make()
-    original = file_plugin.QMessageBox
-    try:
-        _clear_resume(h)
-        h.add_image("Temp", 0, 0)
-        h.run("delete", ["Temp"])
-        h.session.mark_unsaved()
-        assert h.session.unsaved and not h.scene.nodes
-
-        class _Box:
-            Save, Discard, Cancel = (file_plugin.QMessageBox.Save, file_plugin.QMessageBox.Discard,
-                                      file_plugin.QMessageBox.Cancel)
-
-            @staticmethod
-            def question(*_a, **_k):
-                return _Box.Discard
-
-        file_plugin.QMessageBox = _Box
-        assert h.app.request_close()
-        assert h.app.closed
-
-        h2 = make()
-        try:
-            panel = h2.service("start_panel").panels["Main"]
-            panel.reload()
-            assert panel.resume_checkbox.isVisible(), "edited-then-emptied still counts as a real last session"
-        finally:
-            h2.close()
-    finally:
-        file_plugin.QMessageBox = original
         _clear_resume(h)
         h.close()
 

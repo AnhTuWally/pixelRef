@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 from pathlib import Path
 
-import pytest
-
-from harness import APP, TMP, agent_begin, tmp_dir  # noqa: F401  (configures Qt for tests first)
+from harness import APP, TMP, agent_begin, needs, tmp_dir  # noqa: F401  (configures Qt for tests first)
 
 from PySide6.QtWidgets import QWidget
 
@@ -24,7 +21,7 @@ from pixelref.builtins.agent_panel.terminal_view import TerminalBridge
 from pixelref.builtins.agent_panel.ui import AgentPanel, AgentPanelController
 from pixelref.core.settings import MemorySettings
 
-needs_pty = pytest.mark.skipif(not pty_proc.available(), reason="no pseudo-terminal on this system")
+needs_pty = needs(pty_proc.available(), "no pseudo-terminal on this system")
 
 
 def pump(condition, timeout=5.0):

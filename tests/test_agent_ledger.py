@@ -5,12 +5,9 @@ compactions, zone titles, card actions and /clear."""
 from __future__ import annotations
 
 import json
-import os
 from datetime import datetime, timezone
 
 from harness import APP, TMP, agent_begin  # noqa: F401  (configures Qt for tests first)
-
-os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-ledger-test.sock")
 
 from pixelref.builtins.agent_bridge import ledger as agent_ledger  # noqa: E402
 from pixelref.builtins.agent_bridge.ledger import Ledger, bash_reads  # noqa: E402
@@ -222,8 +219,7 @@ def test_transcript_activity_on_the_board():
         assert "Read a.py" in names and "Read notes.md" in names and "MCP read_file" in names
         assert not any("big" in n for n in names), "Claude Code's own saved output gets no card"
         a_card = "Read a.py"
-        assert attr(session, a_card, "agent_live") == 2_000 // 2 * 2 or attr(session, a_card, "agent_live") > 900
-        assert attr(session, a_card, "agent_live") > 0 and attr(session, a_card, "text").split()[2].endswith("k")
+        assert attr(session, a_card, "agent_live") > 900 and attr(session, a_card, "text").split()[2].endswith("k")
         outside = next(n for n in names if "elsewhere" in n)
         assert attr(session, outside, "border_style") == "dash"
         assert "outside the project" in attr(session, outside, "agent_summary")

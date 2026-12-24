@@ -224,8 +224,11 @@ def test_paste_dialog_multi_row_selection_and_differences():
             dialog.tree.setSelectedState(Qt.Checked)  # the Tick button
             assert all(leaf.checkState(0) == Qt.Checked for leaf in (thickness, color, style))
             # Rows no item can take are greyed out and never pasted.
-            assert _dialog(h, a, [h.run("arrow.create", 0, 300, 10, 300, "Arr2")]).ticked() == [
-                "thickness", "stroke_style"] or True
+            arrow = _dialog(h, a, [h.run("arrow.create", 0, 300, 10, 300, "Arr2")])
+            try:
+                assert "fill_color" not in arrow.ticked() and "thickness" in arrow.ticked(), arrow.ticked()
+            finally:
+                arrow.reject()
         finally:
             dialog.reject()
     finally:

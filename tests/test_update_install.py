@@ -14,7 +14,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from harness import ROOT, tmp_dir
+from harness import ROOT, raises, real_disk_sync, tmp_dir
 from pixelref.core.updates import Platform, Version
 from pixelref.core.updates import install as ins
 from pixelref.core.updates import journal as jr
@@ -148,6 +148,20 @@ def blocked(root, tx, text="", **kw):
     assert jr.read_journal(st.update_directory(root)) is None
 
 
+def test_the_disk_confirms_a_journal_before_it_replaces_the_old_one(monkeypatch):
+    done, fsync, replace = [], os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (done.append("fsync"), fsync(fd)))
+    monkeypatch.setattr(os, "replace", lambda a, b: (done.append("replace"), replace(a, b)))
+    root = make_install()
+    with real_disk_sync():
+        tx = stage(root)
+        assert "fsync" in done, "the downloaded package and files too"
+        done.clear()
+        assert run(root, tx).state == "PENDING_HEALTH_CHECK"
+    writes = [i for i, what in enumerate(done) if what == "replace"]
+    assert len(writes) > 5 and all(done[i - 1] == "fsync" for i in writes), done
+
+
 def test_disabled_flag_and_helper_refuses():
     root = make_install()
     tx = stage(root)
@@ -239,6 +253,8 @@ def test_power_loss_at_every_point_loses_nothing_and_can_be_rolled_back_repeated
             run(root, tx, fault=fault)
         except PowerLoss:
             pass
+        else:
+            raise AssertionError(f"{point} was never reached")
         assert all_content(root) == content, f"file lost at {point}"
         journal = jr.read_journal(st.update_directory(root))
         assert journal.state in ("ACTIVATING", "PENDING_HEALTH_CHECK"), point
@@ -332,13 +348,15 @@ def test_lock_and_waiting_for_the_app():
 
 def test_unfinished_earlier_transaction_blocks_a_new_one():
     root = make_install()
-    run(root, stage(root))  # leaves PENDING_HEALTH_CHECK
-    try:
-        run(root, stage(root, sequence=6))
-    except ins.InstallError as exc:
-        assert "unfinished" in str(exc) or "cannot be installed" in str(exc) or "blocked" in str(exc)
-    else:
-        raise AssertionError
+    first, second = stage(root), stage(root, sequence=6)
+    plan = ins.plan_activation(root, second, trust=TRUST, platform=WIN, now=NOW)
+    run(root, first)  # leaves PENDING_HEALTH_CHECK
+    before = tree(root)
+    with raises(ins.InstallError, "unfinished"):
+        ins.activate(plan, enabled=True)
+    assert tree(root) == before
+    with raises(ins.InstallError):  # planned afterwards it is refused as well: that version is installed already
+        run(root, second)
 
 
 def test_journal_is_strict_and_cannot_name_paths():

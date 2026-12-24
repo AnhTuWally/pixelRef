@@ -12,6 +12,7 @@ from pathlib import Path
 
 import test_update_install as ti
 import test_update_recovery as tr
+from harness import needs
 from pixelref.core.updates import flow
 from pixelref.core.updates import install as ins
 from pixelref.core.updates import journal as jr
@@ -83,9 +84,8 @@ def install_with_cli():
     return ti.make_install(old={**ti.OLD, "pixelref-cli.exe": shell.read_bytes()})
 
 
+@needs(WINDOWS, "Windows only")
 def test_windows_update_names_an_outside_server_and_works_once_it_is_closed():
-    if not WINDOWS:
-        return
     root = install_with_cli()
     tx, before = ti.stage(root), ti.tree(root)
     with server(root, "mcp") as child:
@@ -110,9 +110,8 @@ def test_windows_update_names_an_outside_server_and_works_once_it_is_closed():
     assert flow.last_update_result(root) is None  # the old failure is forgotten
 
 
+@needs(WINDOWS, "Windows only")
 def test_windows_scripts_are_found_but_never_ended():
-    if not WINDOWS:
-        return
     root = install_with_cli()
     with server(root, "--batch", "my script.py") as child:
         found = ps.blocking(root, own_pid=0)
@@ -120,9 +119,8 @@ def test_windows_scripts_are_found_but_never_ended():
         assert not ps.close(found[0]) and child.poll() is None
 
 
+@needs(WINDOWS, "Windows only")
 def test_windows_a_file_in_use_is_waited_for_then_explained():
-    if not WINDOWS:
-        return
     root = ti.make_install()
     tx = ti.stage(root)
     handle = open(root / "_internal" / "base.dll", "rb")

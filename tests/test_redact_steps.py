@@ -84,7 +84,9 @@ def test_blur_softens_what_is_below_and_nothing_else():
         # A region over nothing renders nothing (and doesn't fail).
         empty = h.run("redact.blur", 500, 500, 50, 50)
         h.refresh()
-        assert _render(h, [empty]) is not None
+        nothing = _render(h, [empty])
+        assert {nothing.pixelColor(x, y).rgba() for x in range(0, nothing.width(), 5)
+                for y in range(0, nothing.height(), 5)} == {nothing.pixelColor(0, 0).rgba()}
     finally:
         h.close()
 

@@ -7,11 +7,8 @@ import os
 import sys
 import threading
 
-from harness import APP, TMP, agent_begin, make
+from harness import APP, TMP, agent_begin, make, tmp_dir
 from PySide6.QtCore import QPoint
-
-# Never the real socket: a pixelRef the developer has open may be listening on it.
-os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-test.sock")
 
 from pixelref.builtins.agent_bridge import launch, protocol  # noqa: E402
 from pixelref.builtins.agent_bridge.listener import Listener  # noqa: E402

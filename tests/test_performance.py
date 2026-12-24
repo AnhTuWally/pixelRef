@@ -381,10 +381,10 @@ def test_the_launcher_trusts_only_a_complete_install_for_its_own_python(monkeypa
     import tempfile
     from pathlib import Path
 
-    from harness import ROOT
+    from harness import ROOT, skip
 
     if sys.platform == "win32":
-        return  # the venv has one site-packages folder there, whatever the Python
+        skip("the venv has one site-packages folder on Windows, whatever the Python")
     spec = importlib.util.spec_from_file_location("launcher_under_test", Path(ROOT) / "launch_pixelRef.py")
     launcher = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(launcher)

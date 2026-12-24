@@ -280,6 +280,7 @@ def test_the_colour_view_never_touches_the_matte():
     try:
         if h.service("color") is None or not h.run("ocio.info")["available"]:
             skip("needs OpenColorIO")
+        assert h.run("ocio.info")["mode"] == "ocio"
         path = _write_matte_exr("ocio_matte.exr", 64, 32)
         name = h.run("image.import_image", path.as_posix(), [0.0, 0.0], embed=False)
         h.run("exr.set_matte", [name], layer="matte_backdrop", invert=True)

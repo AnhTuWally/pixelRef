@@ -75,11 +75,11 @@ def test_double_click_goes_inside_and_u_comes_back_out():
         h.drag(h.vp(350, 50), h.vp(380, 70))
         h.refresh()
         assert h.parent_of("B") == card and h.corners("B")[0] == (330.0, 20.0)
-        # A click where the card is (now ghosted) picks nothing.
+        # A click where the card is (now ghosted) picks what lies there inside, never the card.
         h.select([])
         h.click(_card_point(h, card))
         APP.processEvents()
-        assert h.sel() == [] or card not in h.sel()
+        assert h.sel() == ["A"]
         h.key(Qt.Key_U)
         assert levels.level is None
         assert h.sel() == [card], "going up selects the card you came out of"

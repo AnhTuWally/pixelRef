@@ -380,17 +380,13 @@ def _far(h):
 
 
 def _settle(h):
-    """Let the camera glide finish (280 ms once it starts). The first paint of a big image can hold
-    the event loop for a few hundred ms before the glide even begins, so a fixed wait isn't enough:
-    keep waiting until the view stops moving."""
-    import time
+    """Take the camera glide straight to its end."""
+    from PySide6.QtCore import QAbstractAnimation
 
-    from PySide6.QtTest import QTest
-
-    QTest.qWait(400)
-    deadline = time.monotonic() + 5.0
-    while h.view.zooming() and time.monotonic() < deadline:
-        QTest.qWait(20)
+    APP.processEvents()
+    glide = h.view._animation
+    if glide is not None and glide.state() == QAbstractAnimation.Running:
+        glide.setCurrentTime(glide.duration())
     APP.processEvents()
 
 

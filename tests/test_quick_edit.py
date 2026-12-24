@@ -110,7 +110,7 @@ def test_user_override_reset_and_toggle():
         h.close()
 
 
-def test_hidden_while_dragging_the_selection():
+def test_hidden_while_dragging_the_selection(monkeypatch):
     h = fresh()
     try:
         h.add_image("Img", 0, 0, w=200, h=100)
@@ -119,12 +119,14 @@ def test_hidden_while_dragging_the_selection():
         qb = _controller_bar(h)
         assert qb.isVisible()
         start = h.vp(100, 50)
+        held = [Qt.LeftButton]  # sent events don't reach the system's own idea of the buttons
+        monkeypatch.setattr("pixelref.builtins.quick_edit.ui.QApplication.mouseButtons", staticmethod(lambda: held[0]))
         h.mouse("press", start)
         h.mouse("move", h.vp(140, 60), buttons=Qt.LeftButton)
         h.mouse("move", h.vp(160, 70), buttons=Qt.LeftButton)
         settle()
-        if APP.mouseButtons() != Qt.NoButton:  # offscreen may not track buttons
-            assert not qb.isVisible()
+        assert not qb.isVisible()
+        held[0] = Qt.NoButton
         h.mouse("release", h.vp(160, 70))
         settle()
         assert qb.isVisible()

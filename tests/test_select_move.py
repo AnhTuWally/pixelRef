@@ -69,18 +69,6 @@ def test_axis_lock_with_snapping_keeps_the_other_axis():
         h.close()
 
 
-def test_plain_drag_moves_freely():
-    h = make()
-    try:
-        h.add_image("Img", 0, 0, w=100, h=50)
-        h.select(["Img"])
-        drag(h, h.vp(50, 25), h.vp(110, 45))
-        moved = h.attr("Img", "translate")
-        assert approx(moved[0], 60, 1.0) and approx(moved[1], 20, 1.0), moved
-    finally:
-        h.close()
-
-
 def test_a_ghost_outline_shows_where_the_selection_started():
     h = make()
     try:

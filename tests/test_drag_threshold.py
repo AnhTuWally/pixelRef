@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
-from harness import approx, make
+from harness import approx, make, raises
 from PySide6.QtCore import QPoint, Qt
 
+from pixelref.plugin_api import CommandError
 from pixelref.plugin_api.ui import DRAG_THRESHOLD_SETTING, drag_threshold
 
 
@@ -49,7 +49,7 @@ def test_the_threshold_preference():
         assert h.attr("Img", "translate") == [0, 0], h.attr("Img", "translate")
         h.run("select.set_drag_threshold", 0)  # back to the system's drag distance
         assert h.app.settings.value(DRAG_THRESHOLD_SETTING, 0) in (0, "0")
-        with pytest.raises(Exception):
+        with raises(CommandError):
             h.run("select.set_drag_threshold", -1)
     finally:
         h.app.settings.setValue(DRAG_THRESHOLD_SETTING, 0)

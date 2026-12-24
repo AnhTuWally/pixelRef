@@ -867,7 +867,7 @@ def test_files_are_handed_over_under_the_name_they_were_given():
     try:
         link.symlink_to(folder / "abc123")
     except OSError:
-        return  # Windows without the right to make links
+        skip("no right to make symbolic links on this Windows")
     sent = []
     names = ("_send_unix", "_send_pipe")
     real = [getattr(single_instance, n) for n in names]

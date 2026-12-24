@@ -4,14 +4,10 @@ it, and the agent's private board stays out of the Files list, Recent Files and 
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 from harness import TMP, make, raises
 from PySide6.QtCore import QSettings
-
-# Never the real socket: a pixelRef the developer has open may be listening on it.
-os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-boards-test.sock")
 
 from pixelref.builtins.agent_bridge.board import BoardError, session_board_path  # noqa: E402
 
@@ -202,7 +198,8 @@ def test_the_agent_hears_when_another_board_is_opened():
 def test_a_big_board_is_listed_in_parts():
     with App("boards-big") as app:
         for i in range(230):
-            app.h.create("annotation_text", f"T{i}", translate=[300.0 * i, 500.0])
+            app.h.run("create_node", "annotation_text", f"T{i}", attrs={"translate": [300.0 * i, 500.0]})
+        app.h.refresh()
         app.begin()
         first = app.call("board.list")
         assert len(first["items"]) == 200 and "offset 200" in first["more"]
@@ -214,7 +211,7 @@ def test_your_own_board_cannot_be_promoted_as_the_agent_board():
     with App("boards-promote") as app:
         app.begin()
         for command in ("agent_bridge.save_to_project", "agent_bridge.add_to_library"):
-            with raises(Exception):
+            with raises(Exception, "this is a board of your own"):
                 app.h.run(command)
         assert app.on(app.path)
 

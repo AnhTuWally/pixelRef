@@ -143,7 +143,7 @@ def test_sequence_plays_with_the_clock():
     h = make()
     try:
         folder = tmp_dir()
-        _frames(folder, list(range(1, 11)))
+        _frames(folder, list(range(1, 41)))
         name = h.run("sequence.import_sequence", str(folder / "shot.####.png"), [0.0, 0.0])
         h.run("set_attr", name, "fps", 50.0)
         h.refresh()
@@ -151,7 +151,7 @@ def test_sequence_plays_with_the_clock():
         h.select([name])
         h.run("playback.play")
         assert item.is_playing()
-        deadline = time.monotonic() + 1.0
+        deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline and item.current_frame() < 4:
             APP.processEvents()
             DECODER.wait()
@@ -180,7 +180,7 @@ def test_sequence_filmstrip_arrives_in_the_background():
         first = item.filmstrip(6)
         DECODER.wait()
         APP.processEvents()
-        assert len(item.filmstrip(6)) == 6 and len(first) <= 6
+        assert len(item.filmstrip(6)) == 6 and len(first) < 6 and heard, "told when the rest arrived"
     finally:
         h.close()
 

@@ -131,13 +131,9 @@ Install layout: `<root>/.pixelref-update/{staging,backup,helper}/<transaction-id
 
 ## 6. Things to know
 
-1. **Four tests already failed before this work** (and still do), plus one flaky: `test_effects`
-   (`test_heavy_effects_run_in_the_background_and_are_kept_on_disk`,
-   `test_processed_effects_are_saved_in_the_scene_and_reused`, `test_slider_drags_process_only_the_last_value`: flaky),
-   `test_plugin_security.test_the_activity_monitor_reports_undeclared_activity`, and
-   `test_docs.test_mcp_scene_tools_read_a_board_without_running_it` (needs pytest's `tmp_path`; the custom runner
-   doesn't provide it). CI runs the full suite as non-blocking for this reason (`ci.yml`); remove
-   `continue-on-error` once fixed. Full suite last run: 581/586 (before step 4), ~11 minutes.
+1. **The full suite passes locally** (Windows, 2026-12-24: 1688 passed, 3 skipped, about 7 minutes with `-j 6`),
+   including the four tests that failed when this work started. CI still runs it as non-blocking (`ci.yml`), and a
+   failure there shows only in the step's log: remove `continue-on-error` once a run has passed on GitHub.
 2. **CRLF mix-up, fixed but visible in history.** Seven pre-existing files use CRLF (`ui/app.py`, `ui/__init__.py`,
    `builtins/file/__init__.py`, `builtins/effects/ui.py`, `packaging/build_exe.py`, `packaging/pixelref.spec`,
    `docs/packaging.md`). My edit scripts converted them to LF inside commits `89dd00e`, `868fb5d`, `b652088`;

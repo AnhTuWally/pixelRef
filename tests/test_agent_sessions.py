@@ -10,10 +10,7 @@ import json
 import os
 import time
 
-from harness import APP, TMP, agent_begin, make  # noqa: F401  (configures Qt for tests first)
-
-# Never the real socket: a pixelRef the developer has open may be listening on it.
-os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent-sessions-test.sock")
+from harness import APP, TMP, agent_begin, make, raises  # noqa: F401  (configures Qt for tests first)
 
 from PySide6.QtCore import QObject, QTimer, Signal  # noqa: E402
 from PySide6.QtWidgets import QWidget  # noqa: E402
@@ -520,11 +517,8 @@ def test_in_the_app_resume_from_a_section_and_marks(monkeypatch):
         assert asked and "resume" in asked[0].lower()
         assert pump(lambda: controller.running and controller.session_id == "old-1")
         h.session.run("select", [note])
-        try:
+        with raises(Exception, "section"):  # a note isn't one
             h.run("agent_panel.resume_section")
-            raise AssertionError("a note isn't a section")
-        except Exception as exc:  # noqa: BLE001
-            assert "section" in str(exc)
 
         # The marks overlay finds stale, changed and suggested items, and paints.
         h.session.scene.set_attrs(note, {"agent_stale": True, "agent_changed": True, "agent_suggest_aside": True})

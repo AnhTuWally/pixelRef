@@ -26,6 +26,7 @@ class FakeBridge:
         self.replies = replies
         self.requests: list[tuple[str, dict]] = []
         self._closed = False
+        self._listening = threading.Event()
         Path(protocol.token_path(self.path)).write_text("secret", encoding="utf-8")
         if sys.platform == "win32":
             self.server = None
@@ -34,8 +35,10 @@ class FakeBridge:
             self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             self.server.bind(self.path)
             self.server.listen(8)
+            self._listening.set()
             self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
+        assert self._listening.wait(10), "a client that comes at once must find somebody listening"
 
     def _reply_bytes(self, data: bytes) -> bytes:
         message = json.loads(data)
@@ -89,6 +92,7 @@ class FakeBridge:
                                         8, 65536, 65536, 0, None)
 
         waiting = listen()
+        self._listening.set()
         while not self._closed:
             h = waiting
             if h == INVALID_HANDLE_VALUE:
@@ -302,7 +306,7 @@ def test_mcp_retries_a_timeout_once_with_the_same_request_id():
     def slow_once(args):  # noqa: ANN001, ANN202
         calls.append(args["request_id"])
         if len(calls) == 1:
-            time.sleep(0.6)
+            time.sleep(0.45)  # past the client's 0.3 s, and done well before its second try gives up
         return {"moved": [], "args": args}
 
     bridge = FakeBridge(folder, {"board.move": slow_once, "board.arrange": lambda args: time.sleep(0.6) or {}})

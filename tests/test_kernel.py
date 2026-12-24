@@ -358,7 +358,8 @@ def test_batch_mode_runs_a_script_headless():
     script = TMP / "batch_script.py"
     out = TMP / "batch_out.pxref"
     script.write_text("pxcmd.create_node('annotation_rect', 'Box', size=[10, 20])\n", encoding="utf-8")
-    result = subprocess.run([sys.executable, "-m", "pixelref", "--batch", str(script), "--save", str(out)],
+    result = subprocess.run([sys.executable, "-m", "pixelref", "--batch", str(script), "--save", str(out),
+                             "--no-user"],
                             cwd=str(ROOT), capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
     data = json.loads(out.read_text(encoding="utf-8"))
