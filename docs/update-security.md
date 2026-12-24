@@ -149,6 +149,13 @@ manual upgrade/rollback demonstration pass on the target platform.
 - **Never closes the app.** The helper only waits for the app's process ids to exit. If they don't
   exit in time it changes nothing. (The app's own close flow, with its unsaved-board prompts, is
   what asks the user; that UI is a later PR.)
+- **Other programs in the folder.** Every standalone pixelRef process keeps `_internal/base_library.zip` open, and
+  Windows then refuses to rename `_internal` (error 5; loaded DLLs alone don't prevent it). An AI app's
+  `pixelref-cli.exe mcp`, a `--batch` script and other windows are not the app's process, so waiting for its id
+  is not enough. The app lists them before it closes; the helper looks again, waits up to 10 seconds, and then
+  stops with their names, changing nothing. It never ends them. A rename refused as *in use* is retried for 5
+  seconds. The reason of a failure is kept in the journal (`failure_reason`), or in
+  `.pixelref-update/failure.json` when there was no journal yet, and is shown at the next start.
 - **Ownership.** `release-inventory.json` (written by `build_exe.py`) lists the files of the installed
   release. A top-level entry may be replaced or removed only if every file in it is listed *and* still has
   its listed hash. An unknown file inside such a folder, a modified or missing installed file, a link, or

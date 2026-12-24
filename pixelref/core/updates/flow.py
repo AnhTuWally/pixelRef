@@ -186,6 +186,10 @@ def startup_gate(root: Path | None = None, *, pid: int | None = None, platform: 
 
 def last_update_result(root: Path) -> dict[str, str] | None:
     """The outcome of the most recent finished transaction, for a one-time message in the UI."""
+    failure = install.read_failure(update_directory(root))
+    if failure is not None:  # it stopped before it touched anything
+        return {"transaction": failure["transaction"], "state": "NOT_INSTALLED",
+                "text": f"The update was not installed, and nothing was changed.\n\nReason: {failure['reason']}"}
     try:
         journal = read_journal(update_directory(root))
     except JournalError:

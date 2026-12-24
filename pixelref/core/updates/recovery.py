@@ -19,8 +19,9 @@ import uuid
 from pathlib import Path
 from typing import Callable, Iterable
 
-from .install import (BACKUP_DIR, HELPER_DIR, InstallError, InstallLock, Plan, _check_filesystem, _operations,
-                      activate, launch_application, process_alive, rollback, wait_for_exit)
+from .install import (BACKUP_DIR, BLOCKER_WAIT_SECONDS, HELPER_DIR, InstallError, InstallLock, Plan, _check_filesystem,
+                      _operations, activate, clear_failure, current_transaction, launch_application, note_failure,
+                      process_alive, rollback, wait_for_exit, wait_until_free)
 from .inventory import INVENTORY_NAME, InventoryError, file_sha256, load_inventory
 from .journal import (TERMINAL, TRANSACTION_ID, Journal, JournalError, journal_guard, read_journal, write_journal)
 from .models import Platform
@@ -163,7 +164,8 @@ def plan_manual_rollback(root: Path) -> Plan:
 def rollback_previous(root: Path, *, platform: Platform, pids: Iterable[int] = (), wait_timeout: float = 60.0,
                       enabled: bool | None = None, fault: Callable[[str], None] = lambda p: None,
                       alive: Callable[[int], bool] = process_alive,
-                      launcher: Callable[..., object] = launch_application) -> Journal:
+                      launcher: Callable[..., object] = launch_application,
+                      blocker_wait: float = BLOCKER_WAIT_SECONDS) -> Journal:
     """The user's explicit rollback to the previous version, through the same journaled activation. It
     restores only the release's own files; boards, settings, plugins and scripts are untouched (and may
     have been changed by the newer version: see the warning in the UI/docs). The version it replaces is
@@ -178,10 +180,23 @@ def rollback_previous(root: Path, *, platform: Platform, pids: Iterable[int] = (
     if update.is_symlink() or not update.is_dir():
         raise InstallError("no update folder")
     with InstallLock(update, alive):
+        clear_failure(update)
+        previous, attempt = current_transaction(update), uuid.uuid4().hex
         if not wait_for_exit(pids, wait_timeout, alive):
-            raise InstallError("pixelRef did not close; nothing was changed")
-        plan = plan_manual_rollback(root)
-        journal = activate(plan, fault=fault, enabled=True)
+            error = InstallError("pixelRef did not close; nothing was changed")
+            note_failure(update, attempt, previous, error)
+            raise error
+        try:
+            wait_until_free(root, blocker_wait)
+            plan = plan_manual_rollback(root)
+            journal = activate(plan, fault=fault, enabled=True)
+        except InstallError as exc:
+            note_failure(update, attempt, previous, exc)
+            try:  # the app was closed for this: don't leave the user with nothing running
+                launcher(root, platform, "")
+            except Exception:  # noqa: BLE001
+                pass
+            raise
         with journal_guard(update):  # no health protocol: the user chose this version and can re-update
             journal = read_journal(update) or journal
             journal.transition("COMMITTED")

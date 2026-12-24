@@ -71,6 +71,38 @@ def _close_to_restart(app: Any) -> bool:
     return False
 
 
+def blockers_box(parent: Any, title: str, found: list) -> Any:
+    """The message box naming the programs in the way: (box, close button or None, retry button)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QMessageBox
+
+    closable = [p for p in found if p.closable]
+    box = QMessageBox(QMessageBox.Warning, title, "Other programs are using pixelRef's folder, so its files can't be "
+                      "replaced yet.", QMessageBox.NoButton, parent)
+    box.setTextFormat(Qt.PlainText)
+    lines = [p.describe() for p in found]
+    notes = []
+    if closable:
+        notes.append("AI assistant connections belong to your AI app. They can be closed safely; restart that app's "
+                     "session after the update to get pixelRef's tools back.")
+    if len(closable) < len(found):
+        notes.append("Close " + ("the others" if closable else "them") + " yourself, saving your work, then choose Retry.")
+    box.setInformativeText("\n".join(lines) + "\n\n" + "\n\n".join(notes))
+    close = box.addButton("Close Connections", QMessageBox.AcceptRole) if closable else None
+    retry = box.addButton("Retry", QMessageBox.ActionRole)
+    box.addButton(QMessageBox.Cancel)
+    box.setDefaultButton(close or retry)
+    return box, close, retry
+
+
+def _ask_blockers(parent: Any, title: str, found: list) -> str:
+    """The user's answer: close, retry or cancel."""
+    box, close, retry = blockers_box(parent, title, found)
+    box.exec()
+    clicked = box.clickedButton()
+    return "close" if close is not None and clicked is close else "retry" if clicked is retry else "cancel"
+
+
 def activate_ui(ui: Any) -> None:
     from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, QUrl, Signal
     from PySide6.QtGui import QDesktopServices
@@ -137,6 +169,8 @@ def activate_ui(ui: Any) -> None:
             self.confirm: Callable[[str, str], bool] = lambda title, text: QMessageBox.question(
                 app.main_window(), title, text) == QMessageBox.Yes
             self.warn: Callable[[str, str], None] = lambda title, text: QMessageBox.warning(app.main_window(), title, text)
+            self.ask_blockers: Callable[[str, list], str] = lambda title, found: _ask_blockers(
+                app.main_window(), title, found)
             self.prep_state = "idle"          # idle | preparing | ready | failed
             self.staged = None
             self.prep_error = ""
@@ -161,6 +195,18 @@ def activate_ui(ui: Any) -> None:
             from pixelref.core.updates.flow import launch_helper
 
             return launch_helper
+
+        @cached_property
+        def blockers(self) -> Callable:
+            from pixelref.core.updates.processes import blocking
+
+            return blocking
+
+        @cached_property
+        def end_process(self) -> Callable:
+            from pixelref.core.updates.processes import close
+
+            return close
 
         # ---- discovery ----
 
@@ -256,6 +302,19 @@ def activate_ui(ui: Any) -> None:
                     "failed", None, error)
             self.prep_changed.emit()
 
+        def clear_the_way(self, title: str) -> bool:
+            """Before pixelRef closes: are other programs running from its folder? The user closes them, or lets
+            us end AI assistant connections, or cancels (False). Nothing is ended without being asked."""
+            while found := self.blockers(self.root):
+                choice = self.ask_blockers(title, found)
+                if choice == "close":
+                    for process in found:
+                        if process.closable:
+                            self.end_process(process)
+                elif choice != "retry":
+                    return False
+            return True
+
         def restart_into_update(self) -> bool:
             """Update & Restart: re-check, start the helper (it only waits), then run the normal close flow.
             If the user cancels the unsaved-board prompt, the helper is stopped and nothing has changed."""
@@ -267,6 +326,8 @@ def activate_ui(ui: Any) -> None:
             ok, why = self.assist()
             if not ok:
                 self.warn("Update", why)
+                return False
+            if not self.clear_the_way("Update"):
                 return False
             try:
                 install.plan_activation(self.root, staged.transaction_id, trust=self.trust, platform=self.platform)
@@ -299,6 +360,8 @@ def activate_ui(ui: Any) -> None:
                                 "Only the program changes. Your boards, settings, plugins and scripts are not "
                                 "reverted, and the older version may not read files the newer one saved. "
                                 "pixelRef will close and restart."):
+                return False
+            if not self.clear_the_way("Roll back"):
                 return False
             try:
                 helper = self.launch(self.root, "rollback", os.getpid(), platform=self.platform)

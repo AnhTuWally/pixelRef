@@ -211,10 +211,11 @@ def failing_renames(should_fail):
         return real(src, dst, *a, **k)
 
     os.rename = rename
+    retry, ins.RENAME_RETRY_SECONDS = ins.RENAME_RETRY_SECONDS, 0  # these refusals last: don't wait for them
     try:
         yield
     finally:
-        os.rename = real
+        os.rename, ins.RENAME_RETRY_SECONDS = real, retry
 
 
 def locked(name):

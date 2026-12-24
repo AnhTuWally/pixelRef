@@ -7,8 +7,9 @@ calls this module yet.
 What it does, in order (``run_activation``):
 
 1. one lock per installation (refuses a second transaction);
-2. waits for the app process(es) to exit. It never closes or kills them; if they don't exit it gives up
-   and changes nothing;
+2. waits for the app process(es) to exit, then for anything else running from the installation (an AI app's
+   MCP server, another window). It never closes or kills them; if they don't exit it gives up, says which
+   they are and changes nothing;
 3. re-verifies everything from disk: the signed manifest, the staged package and its per-file hashes,
    and that this is a standalone install (never a source checkout);
 4. ownership check: only top-level entries made *entirely* of files listed in the installed release's
@@ -39,6 +40,7 @@ from .inventory import INVENTORY_NAME, EXCLUDED_TOP_LEVEL, Inventory, InventoryE
 from .journal import (TERMINAL, TRANSACTION_ID, Journal, JournalError, installation_id, journal_guard, read_journal,
                       write_journal)
 from .models import Channel, Platform
+from .processes import RunningProcess, blocking, describe_all
 from .staging import REQUIRED_LAYOUT, StagingError, read_last_sequence, staging_root, update_directory, validate_staged
 from .verification import Manifest, TrustStore, VerificationError, verify_release
 
@@ -47,6 +49,9 @@ BACKUP_DIR = "backup"
 HELPER_DIR = "helper"
 LOCK_NAME = "lock"
 PREFIX = "pixelRef/"
+FAILURE_NAME = "failure.json"
+BLOCKER_WAIT_SECONDS = 10.0   # for programs that are just closing (the Agent panel's, web views)
+RENAME_RETRY_SECONDS = 5.0    # Windows: a file in use, by a closing program or a virus scanner
 SOURCE_MARKERS = (".git", "launch_pixelRef.py")
 
 
@@ -92,6 +97,74 @@ def wait_for_exit(pids: Iterable[int], timeout: float, alive: Callable[[int], bo
             return False
         sleep(0.1)
     return True
+
+
+def wait_until_free(root: Path, timeout: float, sleep: Callable[[float], None] = time.sleep) -> None:
+    """Wait for the other programs running from ``root`` to exit; InstallError names those that don't."""
+    deadline = time.monotonic() + timeout
+    while found := blocking(root):
+        if time.monotonic() >= deadline:
+            raise InstallError(f"pixelRef's folder is still in use by {describe_all(found)}")
+        sleep(0.2)
+
+
+def move(source: Path, destination: Path) -> None:
+    """``os.rename``, tried again for a while when Windows says the entry is in use."""
+    deadline = time.monotonic() + RENAME_RETRY_SECONDS
+    while True:
+        try:
+            os.rename(source, destination)
+            return
+        except PermissionError:
+            if os.name != "nt" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
+
+
+def failure_text(root: Path, exc: Exception) -> str:
+    """Why an update failed, for the user: the entry instead of two long paths, and who is using it."""
+    if not isinstance(exc, OSError) or not exc.filename:
+        return str(exc)
+    text = f"{Path(exc.filename).name}: {exc.strerror}"
+    if isinstance(exc, PermissionError):
+        found = blocking(root)
+        text += f"; in use by {describe_all(found)}" if found else "; another program may be using it"
+    return text
+
+
+def current_transaction(update: Path) -> str:
+    try:
+        journal = read_journal(update)
+    except JournalError:
+        return ""
+    return journal.transaction_id if journal else ""
+
+
+def note_failure(update: Path, transaction: str, previous: str, exc: Exception) -> None:
+    """Keep the reason of an update that stopped before it had a journal (one with a journal keeps it there),
+    so the app can say it at the next start. ``previous``: the journal's transaction before this attempt."""
+    if current_transaction(update) != previous:
+        return
+    try:
+        (update / FAILURE_NAME).write_text(json.dumps({"transaction": transaction, "reason": str(exc)[:1000]}),
+                                           encoding="utf-8")
+    except OSError:
+        pass
+
+
+def read_failure(update: Path) -> dict[str, str] | None:
+    try:
+        data = json.loads((update / FAILURE_NAME).read_text(encoding="utf-8"))
+        return {"transaction": str(data["transaction"]), "reason": str(data["reason"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def clear_failure(update: Path) -> None:
+    try:
+        (update / FAILURE_NAME).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 class InstallLock:
@@ -286,12 +359,12 @@ def _paths(root: Path, journal: Journal, name: str) -> tuple[Path, Path, Path]:
     return root / name, update / BACKUP_DIR / journal.transaction_id / name, source
 
 
-def rollback(root: Path, journal: Journal, fault: Callable[[str], None] = lambda point: None) -> None:
+def rollback(root: Path, journal: Journal, fault: Callable[[str], None] = lambda point: None, reason: str = "") -> None:
     """Undo the moves of ``journal`` by looking at the real filesystem, newest first. Only renames:
     nothing is deleted, so every file survives. Safe to run again after an interruption."""
     update = update_directory(root)
     if journal.state != "ROLLING_BACK":
-        journal.transition("ROLLING_BACK")
+        journal.transition("ROLLING_BACK", reason)
         write_journal(update, journal)
     try:
         for op in reversed(journal.operations):
@@ -301,10 +374,10 @@ def rollback(root: Path, journal: Journal, fault: Callable[[str], None] = lambda
                 if _exists(live):
                     if op["action"] == "remove" or _exists(staged):
                         raise RollbackError(f"both versions of {op['name']} exist")
-                    os.rename(live, staged)
-                os.rename(backup, live)
+                    move(live, staged)
+                move(backup, live)
             elif op["action"] == "add" and _exists(live) and not _exists(staged):
-                os.rename(live, staged)
+                move(live, staged)
             op["status"] = "restored"
             write_journal(update, journal)
     except BaseException as exc:
@@ -340,12 +413,12 @@ def activate(plan: Plan, *, fault: Callable[[str], None] = lambda point: None, e
             live, backup, staged = _paths(root, journal, op["name"])
             if op["action"] in ("replace", "remove"):
                 fault(f"{op['name']}:before_move_out")
-                os.rename(live, backup)
+                move(live, backup)
                 op["status"] = "moved_out"
                 write_journal(update, journal)
             if op["action"] in ("replace", "add"):
                 fault(f"{op['name']}:before_place")
-                os.rename(staged, live)
+                move(staged, live)
             op["status"] = "in_place" if op["action"] != "remove" else "moved_out"
             write_journal(update, journal)
             fault(f"{op['name']}:after_place")
@@ -354,12 +427,13 @@ def activate(plan: Plan, *, fault: Callable[[str], None] = lambda point: None, e
         write_journal(update, journal)
         fault("journal:pending_health_check")
     except Exception as exc:  # an ordinary failure: undo. (BaseException = power loss: leave it for recovery.)
+        reason = failure_text(root, exc)
         try:
-            rollback(root, journal)
+            rollback(root, journal, reason=reason)
         except Exception as rollback_exc:  # noqa: BLE001
-            raise RollbackError(f"update failed ({exc}) and could not be undone ({rollback_exc}); "
+            raise RollbackError(f"update failed ({reason}) and could not be undone ({rollback_exc}); "
                                 f"recovery files are kept in {update}") from exc
-        raise InstallError(f"update failed and was undone: {exc}") from exc
+        raise InstallError(f"update failed and was undone: {reason}") from exc
     return journal
 
 
@@ -417,7 +491,8 @@ def run_activation(root: Path, transaction: str, *, trust: TrustStore, platform:
                    wait_timeout: float = 60.0, health_timeout: float | None = 120.0, enabled: bool | None = None,
                    fault: Callable[[str], None] = lambda p: None, alive: Callable[[int], bool] = process_alive,
                    launcher: Callable[..., object] = launch_application, now=None,
-                   clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> Journal:
+                   clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep,
+                   blocker_wait: float = BLOCKER_WAIT_SECONDS) -> Journal:
     """The helper's whole job: activate, launch, wait for the new app to prove it started, then commit
     (the app commits) or roll back and relaunch the previous version. ``health_timeout=None`` returns
     right after launching (PENDING_HEALTH_CHECK) without waiting; the helper itself always waits."""
@@ -428,15 +503,21 @@ def run_activation(root: Path, transaction: str, *, trust: TrustStore, platform:
     if update.is_symlink() or not update.is_dir():
         raise InstallError("no update folder")
     with InstallLock(update, alive):
+        clear_failure(update)
+        previous = current_transaction(update)
         if not wait_for_exit(pids, wait_timeout, alive):
-            raise InstallError("pixelRef did not close; nothing was changed")
+            error = InstallError("pixelRef did not close; nothing was changed")
+            note_failure(update, transaction, previous, error)
+            raise error
         try:
+            wait_until_free(root, blocker_wait)
             plan = plan_activation(root, transaction, trust=trust, platform=platform, now=now)
             try:
                 journal = activate(plan, fault=fault, enabled=True)
             except JournalError as exc:
                 raise InstallError(str(exc)) from exc
-        except InstallError:
+        except InstallError as exc:
+            note_failure(update, transaction, previous, exc)
             # The app was closed for this update and the update did not happen (everything is undone, or was
             # never started): leave the user with the version they had instead of nothing.
             try:

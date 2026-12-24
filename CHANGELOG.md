@@ -8,6 +8,10 @@ All notable changes to pixelRef are documented here.
 
 - **Focus mode** (`F10`): only the board stays on screen, without the window's frame. Tools and shortcuts keep working, and the mouse at an edge brings up the bar that belongs there, over the board. `F10` again brings everything back as it was. It is the first entry under *Window*; *Frameless Window, Keep Bars* (`F11`) takes off only the frame.
 
+### Fixed
+
+- **Updates are no longer blocked without a word by programs still using pixelRef's folder**, such as an AI app's `pixelref-cli.exe mcp` or another pixelRef window. *Update & Restart* names them first and can close the AI connections for you. Files that are in use for only a moment are waited for, and an update that fails says why.
+
 ### Changed
 
 - **Quieter title bars.** A view's title bar shows its name; the menus and buttons come when the mouse is on it.

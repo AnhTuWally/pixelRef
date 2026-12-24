@@ -365,6 +365,46 @@ def test_ui_cancelled_close_stops_the_helper_and_changes_nothing():
         h.close()
 
 
+def test_ui_programs_in_the_way_are_named_before_anything_closes():
+    from pixelref.builtins.updates import blockers_box
+    from pixelref.core.updates.processes import RunningProcess
+
+    server = RunningProcess(20, "pixelref-cli.exe", "x", 1, 5, "claude.exe", ("mcp",))
+    window = RunningProcess(40, "pixelRef.exe", "x", 1)
+    h = Harness()
+    try:
+        env = Env(h)
+        s = env.service
+        s.prepare()
+        assert wait(lambda: s.prep_state == "ready"), s.prep_error
+        running, ended, asked, answers = [window, server], [], [], ["cancel"]
+        s.blockers = lambda root: list(running)
+        s.end_process = lambda p: (ended.append(p), running.remove(p))
+
+        def ask(title, found):
+            asked.append(list(found))
+            if answers[0] == "retry":
+                running.clear()  # the user closed the window
+            return answers.pop(0)
+
+        s.ask_blockers = ask
+        assert not s.restart_into_update()
+        assert not env.helpers and not env.closes and not ended and s.prep_state == "ready"
+        answers[:] = ["close", "retry"]
+        assert s.restart_into_update()
+        assert ended == [server]  # never the window: it may hold unsaved boards
+        assert asked[1:] == [[window, server], [window]] and env.closes == [1] and len(env.helpers) == 1
+
+        box, close, retry = blockers_box(None, "Update", [window, server])
+        text = box.informativeText()
+        assert "PID 20" in text and "claude.exe" in text and "PID 40" in text and "saving your work" in text
+        assert close is not None and retry is not None
+        assert blockers_box(None, "Update", [window])[1] is None  # nothing we may close
+        env.close()
+    finally:
+        h.close()
+
+
 def test_ui_failures_are_reported_and_leave_nothing_staged():
     h = Harness()
     try:

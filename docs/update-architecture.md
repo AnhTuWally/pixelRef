@@ -81,11 +81,15 @@ With everything enabled the stages are:
    *preflighted*, which includes the ownership check. A conflict (an unknown file in a program folder)
    is reported in words and nothing is left staged.
 3. **Ready**: shown only after all of that succeeded. *Update & Restart*.
-4. **Update & Restart**: re-runs the preflight, starts the helper (which only waits for pixelRef to exit),
+4. **Update & Restart**: first looks for other programs running from pixelRef's folder
+   (`core/updates/processes.py`) and lists them by name, PID and parent, with *Close Connections*, *Retry* and
+   *Cancel*. Only AI assistant connections (`pixelref-cli.exe mcp`) can be closed from there; other windows and
+   scripts may hold unsaved work, so they are left to you. It then re-runs the preflight, starts the helper (which only waits for pixelRef to exit),
    then runs the app's normal close flow, including the unsaved-board prompts. If you cancel that prompt the
    helper is stopped and nothing has changed. The app never closes or restarts by itself.
 5. **After the restart**: the new version acknowledges itself (commit) about two seconds after start. A
-   one-time message says it was installed, or that it did not work and the previous version was restored.
+   one-time message says it was installed, or that it did not work, why, and that the previous version was
+   restored.
 
 **Roll Back to Previous Version…** (command search) restores the previous release from the backup the
 last update kept. It warns that only the program is rolled back, never boards, settings, plugins or scripts.
