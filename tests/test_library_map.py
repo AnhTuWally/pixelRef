@@ -10,11 +10,11 @@ import math
 import os
 import time
 
-from PySide6.QtCore import QEvent, QPointF, QSettings, Qt
+from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 
-from harness import APP, make, tmp_dir
+from harness import APP, SETTINGS, make, tmp_dir
 
 from pixelref.builtins.library import radial as R
 from pixelref.builtins.library.model import library_items
@@ -188,14 +188,14 @@ def app_with_library():
     folder = tmp_dir() / "library"
     old = os.environ.get("PIXELREF_LIBRARY_DIR")
     os.environ["PIXELREF_LIBRARY_DIR"] = str(folder)
-    QSettings().setValue("plugins/library/exclude_temp", False)
+    SETTINGS.setValue("plugins/library/exclude_temp", False)
     h = make()
     try:
         settle()
         yield h, h.service("library")
     finally:
         h.close()
-        QSettings().remove("plugins/library")
+        SETTINGS.remove("plugins/library")
         if old is None:
             os.environ.pop("PIXELREF_LIBRARY_DIR", None)
         else:

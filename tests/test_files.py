@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from harness import QTest, make, make_png, tmp_dir
-from PySide6.QtCore import QMimeData, QPointF, QSettings, Qt, QUrl
+from harness import SETTINGS, QTest, make, make_png, tmp_dir
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 
@@ -270,11 +270,11 @@ def test_autosave_after_new_scene_restarts_revision_count():
 
 def _clear_resume(h=None):
     # file.toggle_resume's settings live scoped under the file plugin's own prefix.
-    QSettings().remove("plugins/file/session_resume")
-    QSettings().remove("plugins/file/session_resume_state")
-    QSettings().setValue("plugins/file/workspace_restore", "empty")  # the baseline: resume off
-    QSettings().remove("plugins/file/workspace_manifest")
-    QSettings().remove("plugins/file/last_session_had_content")
+    SETTINGS.remove("plugins/file/session_resume")
+    SETTINGS.remove("plugins/file/session_resume_state")
+    SETTINGS.setValue("plugins/file/workspace_restore", "empty")  # the baseline: resume off
+    SETTINGS.remove("plugins/file/workspace_manifest")
+    SETTINGS.remove("plugins/file/last_session_had_content")
     if h is not None and not h.app.closed:
         _clear_recovery(h)
 
@@ -697,7 +697,7 @@ def test_fun_name_is_adjective_noun_and_respects_the_toggle():
         adjective, _, noun = name.partition("-")
         assert adjective in ADJECTIVES and noun in NOUNS, name
         assert all(part.isalpha() for part in name.split("-")), "filesystem-safe words only"
-        assert fun_name(settings) != name or len(ADJECTIVES) * len(NOUNS) == 1, "randomised each call"
+        assert len({fun_name(settings) for _ in range(20)}) > 1, "randomised each call"
         settings.setValue("fun_names", False)
         assert fun_name(settings) == "scene"
     finally:

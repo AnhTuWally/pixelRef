@@ -58,7 +58,7 @@ def test_backup_passes_its_check_and_writes_a_json_export():
     assert bk.changed_since_backup(lib)
     second = bk.backup(lib, folder / "backups", now=datetime(2026, 12, 15, 10, 30, 0))
     assert second.path.name == "library-20261215-103000-2.sqlite"
-    assert [b.path for b in bk.list_backups(folder / "backups")][0].exists()
+    assert [b.path for b in bk.list_backups(folder / "backups")] == [second.path, info.path], "newest first"
 
 
 def test_retention_keeps_10_then_daily_for_7_days_then_weekly_for_8_weeks():

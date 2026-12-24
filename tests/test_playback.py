@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from harness import APP, QTest, make, make_gif, tmp_dir
-from PySide6.QtCore import QMimeData, QPointF, QSettings, Qt, QUrl
+from harness import APP, SETTINGS, QTest, make, make_gif, tmp_dir
+from PySide6.QtCore import QMimeData, QPointF, Qt, QUrl
 
 COLORS = [(255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 0)]
 HEX = ["#ff0000", "#00ff00", "#0000ff", "#ffff00"]
@@ -268,7 +268,7 @@ def _quick_bar(h):
 
 
 def test_transport_is_part_of_the_quick_editor_bar():
-    QSettings().remove("plugins/quick_edit")
+    SETTINGS.remove("plugins/quick_edit")
     h = make()
     try:
         name = _gif(h, x=0.0, y=0.0)
@@ -327,7 +327,7 @@ def test_transport_is_part_of_the_quick_editor_bar():
 
 
 def test_transport_can_be_hidden_from_the_quick_editor():
-    QSettings().remove("plugins/quick_edit")
+    SETTINGS.remove("plugins/quick_edit")
     h = make()
     try:
         name = _gif(h)
@@ -349,5 +349,5 @@ def test_transport_can_be_hidden_from_the_quick_editor():
         assert _quick_bar(h) is not None and not _quick_bar(h).editors, "transport only"
         assert h.app.run_command("quick_edit.show_section", "nope") is None, "unknown sections are an error"
     finally:
-        QSettings().remove("plugins/quick_edit")
+        SETTINGS.remove("plugins/quick_edit")
         h.close()

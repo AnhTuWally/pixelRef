@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from harness import APP, QTest, make
-from PySide6.QtCore import QSettings, Qt
+from harness import APP, SETTINGS, QTest, make
+from PySide6.QtCore import Qt
 
 
 def settle() -> None:
@@ -12,7 +12,7 @@ def settle() -> None:
 
 
 def fresh() -> object:
-    QSettings().remove("plugins/quick_edit")
+    SETTINGS.remove("plugins/quick_edit")
     return make()
 
 

@@ -6,7 +6,7 @@ import json
 import subprocess
 import sys
 
-from harness import ROOT, TMP, approx, make, tmp_dir
+from harness import ROOT, TMP, approx, make, raises, tmp_dir
 
 
 def headless(**kwargs):
@@ -625,23 +625,17 @@ def test_kernel_second_pass_edge_cases():
 
     # set_attrs is all-or-nothing.
     pxcmd.set_attr("D.opacity", 0.5)
-    try:
+    with raises(SceneError):
         pxcmd.set_attrs("D", {"opacity": 0.25, "translate": "junk"})
-    except SceneError:
-        pass
     assert pxcmd.get_attr("D.opacity") == 0.5
 
     # A non-JSON value never reaches the document (undo and saving keep working).
-    try:
+    with raises(SceneError):
         pxcmd.add_attr("D", "meta", value={1, 2})
-    except SceneError:
-        pass
     assert "meta" not in scene.get_node("D").attrs
     session.commands.register("t_bad_plugin_data", lambda: scene.set_plugin_data("bad", {1, 2}))
-    try:
+    with raises(TypeError):
         session.run("t_bad_plugin_data")
-    except TypeError:
-        pass
     assert scene.get_plugin_data("bad") is None, "an unserializable change is rolled back"
     session.dumps()
 

@@ -49,12 +49,13 @@ def test_search_ranks_names_first_and_filters():
         docs = session.docs
         assert docs.search("pen combine")[0].id == "command:pen.combine"
         assert docs.search("opacity", "attr")[0].id == "attr:canvas_node.opacity"
-        assert all(e.kind == "node" for e in docs.search("kind:node"))
-        assert all(e.plugin == "pen" for e in docs.search("plugin:pen"))
+        nodes, pen = docs.search("kind:node"), docs.search("plugin:pen")
+        assert nodes and all(e.kind == "node" for e in nodes)
+        assert pen and all(e.plugin == "pen" for e in pen)
         assert docs.search("zzqx nothing matches") == []
         # Every word has to match somewhere.
-        assert all("blur" in (e.name + e.title + e.summary + e.body + e.keywords).lower()
-                   for e in docs.search("blur radius"))
+        found = docs.search("blur radius")
+        assert found and all("blur" in (e.name + e.title + e.summary + e.body + e.keywords).lower() for e in found)
     finally:
         session.shutdown()
 

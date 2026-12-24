@@ -526,9 +526,10 @@ def test_large_embedded_scene_roundtrips_in_reasonable_time():
         out = _export(h)
         export_time = time.perf_counter() - started
         started = time.perf_counter()
-        scene_embed.read_png_scene(str(out), h.session.types)
+        scene = scene_embed.read_png_scene(str(out), h.session.types)
         read_time = time.perf_counter() - started
         assert export_time < 20 and read_time < 5, (export_time, read_time)
+        assert len(scene.nodes) == 301 and len(scene.assets) == 1
         print(f"    300 nodes + 1500x1000 image: export {export_time:.2f}s, read {read_time:.2f}s, "
               f"{out.stat().st_size / 1024:.0f} KB")
     finally:

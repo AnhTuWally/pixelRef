@@ -6,8 +6,7 @@ import json
 import os
 from pathlib import Path
 
-from harness import make, tmp_dir
-from PySide6.QtCore import QSettings
+from harness import SETTINGS, make, tmp_dir
 
 import pixelref.builtins.file as file_plugin
 from pixelref.builtins.file import workspace as ws
@@ -17,7 +16,7 @@ EXTS = (".pxref",)
 
 
 def _clear(*harnesses):
-    settings = QSettings()  # one object: each temporary one writes the file again
+    settings = SETTINGS
     for key in ("session_resume", "session_resume_state", "last_session_had_content",
                 "workspace_manifest", "file_colors"):
         settings.remove(f"plugins/file/{key}")
@@ -39,7 +38,7 @@ def _board(h, folder: Path, name: str) -> str:
 
 
 def _manifest() -> dict:
-    return json.loads(QSettings().value("plugins/file/workspace_manifest"))
+    return json.loads(SETTINGS.value("plugins/file/workspace_manifest"))
 
 
 # ---- pure data handling ---------------------------------------------------------------------------
@@ -93,7 +92,7 @@ def test_restore_mode_migrates_from_the_session_resume_checkbox():
 
 def test_a_profile_that_never_chose_restores_the_workspace_on_launch():
     for key in ("workspace_restore", "session_resume"):
-        QSettings().remove(f"plugins/file/{key}")
+        SETTINGS.remove(f"plugins/file/{key}")
     h = make()
     try:
         recovery = h.service("recovery")
@@ -219,7 +218,7 @@ def test_empty_mode_restores_nothing_even_with_a_saved_manifest():
         h.service("files").restore_workspace()
         _board(h, tmp_dir(), "a")
         assert h.app.request_close()
-        QSettings().setValue("plugins/file/workspace_restore", ws.MODE_EMPTY)
+        SETTINGS.setValue("plugins/file/workspace_restore", ws.MODE_EMPTY)
         assert _manifest()["files"], "there is something it could restore"
         h2 = make()
         try:
@@ -238,7 +237,7 @@ def test_corrupt_manifest_is_ignored():
     try:
         _clear(h)
         for junk in ("{not json", '"a string"', "[1, 2]", '{"version": 1, "files": [1, null]}'):
-            QSettings().setValue("plugins/file/workspace_manifest", junk)
+            SETTINGS.setValue("plugins/file/workspace_manifest", junk)
             h.service("recovery").resume_enabled = True
             assert h.service("files").restore_workspace() == 0
             assert not h.service("recovery").resume()
@@ -278,7 +277,7 @@ def test_windows_opened_by_open_in_new_window_never_own_the_workspace():
         assert not files.workspace_owner()
         files.restore_workspace()
         _board(h, tmp_dir(), "a")
-        assert QSettings().value("plugins/file/workspace_manifest") is None
+        assert SETTINGS.value("plugins/file/workspace_manifest") is None
     finally:
         del os.environ[ws.CHILD_ENV]
         _clear(h)
@@ -290,7 +289,7 @@ def test_nothing_is_saved_before_the_startup_restore_has_run():
     h = make()
     try:
         _clear(h)
-        QSettings().setValue("plugins/file/workspace_manifest", json.dumps(
+        SETTINGS.setValue("plugins/file/workspace_manifest", json.dumps(
             {"version": 1, "active": None, "untitled": False, "files": [{"path": "/keep/me.pxref"}]}))
         h.run("file.new")
         assert not h.service("files").save_workspace()
@@ -678,7 +677,7 @@ def test_files_panel_context_menu_requests_close_others_and_close_all():
 
 
 def _colors() -> dict:
-    value = QSettings().value("plugins/file/file_colors")
+    value = SETTINGS.value("plugins/file/file_colors")
     return json.loads(value) if value else {}
 
 
@@ -724,7 +723,7 @@ def test_setting_a_colour_labels_only_that_row_and_rebuilds_nothing():
 
 
 def _clear_colors():
-    QSettings().remove("plugins/file/file_colors")
+    SETTINGS.remove("plugins/file/file_colors")
 
 
 def test_colours_survive_closing_reopening_and_restart_and_are_not_in_the_manifest():

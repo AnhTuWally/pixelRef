@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QSettings, QStandardPaths, Qt  # noqa: E402
+from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QPoint, QPointF, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -89,7 +89,10 @@ class _FastConnection(sqlite3.Connection):
     def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
         if not _REAL_SYNC and sql.lower().startswith("pragma synchronous="):
             sql = "PRAGMA synchronous=OFF"
-        return super().execute(sql, *args)
+        done = super().execute(sql, *args)
+        if not _REAL_SYNC and sql.lower().startswith("pragma journal_mode="):  # and those that keep the default
+            super().execute("PRAGMA synchronous=OFF")
+        return done
 
 
 # The app makes the disk confirm its important writes, so that a power cut can't lose them. No test can cut
@@ -121,11 +124,36 @@ APP.setOrganizationName("pixelRef")
 _BASE_SETTINGS = {"plugins/file/workspace_restore": "empty", "plugins/magnet/enabled": False}
 
 
+class _WriteLater(QObject):
+    """Qt writes changed settings to their file on the next round of events, and each write waits for the
+    disk (0.1 s on a hard disk). With this filter they are written only when synced, or at exit."""
+
+    def eventFilter(self, _settings: QObject, event: QEvent) -> bool:  # noqa: N802
+        return event.type() == QEvent.UpdateRequest
+
+
+# The settings of every App the harness starts. Tests read and change them through this object too: a
+# temporary QSettings() sees the same values, but writes the file when it goes.
+SETTINGS = QSettings()
+_WRITE_LATER = _WriteLater()
+SETTINGS.installEventFilter(_WRITE_LATER)
+
+
 def reset_settings() -> None:
-    settings = QSettings()  # one object: each temporary one writes the file again
-    settings.clear()
+    SETTINGS.clear()
     for key, value in _BASE_SETTINGS.items():
-        settings.setValue(key, value)
+        SETTINGS.setValue(key, value)
+
+
+def app_settings() -> Any:
+    from pixelref.core import paths
+    from pixelref.ui.settings import QtSettings
+
+    if paths.portable() is not None:  # it has a settings file of its own
+        return QtSettings()
+    settings = QtSettings.__new__(QtSettings)  # making another QSettings would write the file
+    settings._qsettings = SETTINGS
+    return settings
 
 
 reset_settings()
@@ -269,50 +297,14 @@ def corners_close(a: list, b: list, tol: float = 0.05) -> bool:
     return len(a) == len(b) and all(approx(p[0], q[0], tol) and approx(p[1], q[1], tol) for p, q in zip(a, b))
 
 
-class Harness:
-    """One running App (its own session) with the default Board workspace showing."""
+class Headless:
+    """A session without a window, for tests of commands and data: it starts in 0.1 s, the whole app in 0.6.
+    Only what doesn't depend on the canvas or a panel (``make()`` has the same methods and the rest)."""
 
-    def __init__(self, plugin_paths: tuple = (), only: Any = None, fresh_panels: bool = True,
-                 trusted: bool = True) -> None:
-        """``plugin_paths`` are trusted for the run (like --trust-plugin-path) unless ``trusted=False``."""
-        from pixelref.ui import create_app
+    def __init__(self) -> None:
+        from pixelref.core.session import Session
 
-        if fresh_panels:  # every test starts with the default panel layout
-            settings = QSettings()
-            if "panels" in settings.childGroups():  # removing nothing still writes the file
-                settings.remove("panels")
-        work = tmp_dir()
-        os.chdir(work)
-        self.work = work
-        paths = {"trusted_plugin_paths" if trusted else "plugin_paths": plugin_paths}
-        self.app = create_app([], persist_layout=False, load_user_files=False, **paths)
-        self.session = self.app.session
-        self.window = self.app.wm.primary_window()
-        self.window.resize(1400, 860)
-        self.window.show()
-        # Offscreen the window is exposed after one round of events; QTest's wait sleeps in steps.
-        for _ in range(20):
-            APP.processEvents()
-            handle = self.window.windowHandle()
-            if handle is not None and handle.isExposed():
-                break
-        else:
-            QTest.qWaitForWindowExposed(self.window)
-        self.reset_view()
-
-    # ---- Views --------------------------------------------------------------------------
-
-    @property
-    def view(self) -> Any:
-        return self.app.views["Main"]
-
-    def reset_view(self) -> None:
-        self.app.run_command("wm.focus", tile="Main")
-        self.view.set_camera([0.0, 0.0], 1.0, 0.0)
-        self.view.centerOn(0.0, 0.0)
-
-    def vp(self, x: float, y: float) -> QPoint:
-        return self.view.to_viewport(QPointF(x, y)).toPoint()
+        self.session = Session(make_current=False).start()
 
     # ---- Scene ----------------------------------------------------------------------------
 
@@ -322,9 +314,6 @@ class Harness:
 
     def run(self, command: str, *args: Any, **kwargs: Any) -> Any:
         return self.session.run(command, *args, **kwargs)
-
-    def trigger(self, action: str) -> Any:
-        return self.app.trigger(action)
 
     def service(self, name: str) -> Any:
         return self.session.services.get(name)
@@ -361,6 +350,80 @@ class Harness:
         return self.create("image", name, parent=parent, path=path.as_posix(), translate=[x, y], **attrs)
 
     def refresh(self) -> None:
+        pass  # nothing is drawn
+
+    # ---- Selection & undo -----------------------------------------------------------------
+
+    def sel(self) -> list[str]:
+        return list(self.session.selection.names)
+
+    def select(self, names: list[str]) -> None:
+        self.run("select", list(names)) if names else self.run("select", clear=True)
+
+    def undo(self) -> None:
+        self.session.run("undo")
+
+    def redo(self) -> None:
+        self.session.run("redo")
+
+    def undo_label(self) -> str:
+        return self.session.undo.stack.undo_label()
+
+    # ---- Teardown ---------------------------------------------------------------------------
+
+    def close(self) -> None:
+        self.session.shutdown()
+
+
+class Harness(Headless):
+    """One running App (its own session) with the default Board workspace showing."""
+
+    def __init__(self, plugin_paths: tuple = (), only: Any = None, fresh_panels: bool = True,
+                 trusted: bool = True) -> None:
+        """``plugin_paths`` are trusted for the run (like --trust-plugin-path) unless ``trusted=False``."""
+        from pixelref.ui import create_app
+
+        if fresh_panels:  # every test starts with the default panel layout
+            SETTINGS.remove("panels")
+        work = tmp_dir()
+        os.chdir(work)
+        self.work = work
+        paths = {"trusted_plugin_paths" if trusted else "plugin_paths": plugin_paths}
+        self.app = create_app([], persist_layout=False, load_user_files=False, settings=app_settings(), **paths)
+        self.session = self.app.session
+        self.window = self.app.wm.primary_window()
+        self.window.resize(1400, 860)
+        self.window.show()
+        # Offscreen the window is exposed after one round of events; QTest's wait sleeps in steps.
+        for _ in range(20):
+            APP.processEvents()
+            handle = self.window.windowHandle()
+            if handle is not None and handle.isExposed():
+                break
+        else:
+            QTest.qWaitForWindowExposed(self.window)
+        self.reset_view()
+
+    # ---- Views --------------------------------------------------------------------------
+
+    @property
+    def view(self) -> Any:
+        return self.app.views["Main"]
+
+    def reset_view(self) -> None:
+        self.app.run_command("wm.focus", tile="Main")
+        self.view.set_camera([0.0, 0.0], 1.0, 0.0)
+        self.view.centerOn(0.0, 0.0)
+
+    def vp(self, x: float, y: float) -> QPoint:
+        return self.view.to_viewport(QPointF(x, y)).toPoint()
+
+    # ---- Scene ----------------------------------------------------------------------------
+
+    def trigger(self, action: str) -> Any:
+        return self.app.trigger(action)
+
+    def refresh(self) -> None:
         self.app.canvas.refresh(force=True)
         APP.processEvents()
         wait_for_images()
@@ -373,11 +436,8 @@ class Harness:
 
     # ---- Selection & undo -----------------------------------------------------------------
 
-    def sel(self) -> list[str]:
-        return list(self.session.selection.names)
-
     def select(self, names: list[str]) -> None:
-        self.run("select", list(names)) if names else self.run("select", clear=True)
+        super().select(names)
         APP.processEvents()
 
     def undo(self) -> None:
@@ -385,9 +445,6 @@ class Harness:
 
     def redo(self) -> None:
         self.app.run_command("redo")
-
-    def undo_label(self) -> str:
-        return self.session.undo.stack.undo_label()
 
     # ---- Tools ------------------------------------------------------------------------------
 
@@ -516,6 +573,15 @@ class Harness:
         flush_deleted()
 
 
+def finish_glide(h: Harness) -> None:
+    """Take the camera glide straight to its end (a fixed wait can be too short on a busy machine)."""
+    APP.processEvents()
+    glide = h.view._animation
+    if glide is not None and glide.state() == QAbstractAnimation.Running:
+        glide.setCurrentTime(glide.duration())
+    APP.processEvents()
+
+
 def flush_deleted() -> None:
     """Delete what ``deleteLater`` queued. Without a running event loop ``processEvents`` never does:
     every closed App's windows and panels would stay alive, and each later test would pay for
@@ -537,6 +603,10 @@ def wait_for_images() -> bool:
 
 def make(**options: Any) -> Harness:
     return Harness(**options)
+
+
+def headless() -> Headless:
+    return Headless()
 
 
 def agent_begin(bridge: Any, args: dict[str, Any]) -> dict[str, Any]:

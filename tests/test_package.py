@@ -329,10 +329,11 @@ def test_save_package_dialog_runs_in_the_background_and_reports():
         h.trigger("package.save")
         assert asked and "1 file(s)" in asked[0] and "not changed" in asked[0]
         deadline = time.monotonic() + 10
-        while not (target.parent / "Pack.pxref").exists() and time.monotonic() < deadline:
+        while not h.app.status_text().startswith("Packaged") and time.monotonic() < deadline:
             APP.processEvents()
             time.sleep(0.01)
-        APP.processEvents()
+        assert h.app.status_text().startswith("Packaged 1 file(s)"), h.app.status_text()
+        assert target.exists()
         assert links.read_manifest(target.parent / "Pack.files") is not None
         assert h.session.scene_path is None  # the open board is untouched
 

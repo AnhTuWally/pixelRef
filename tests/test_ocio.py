@@ -74,10 +74,10 @@ def test_display_snapshot_from_the_builtin_config():
     assert raw.key != display.key
     assert raw.processor("ACEScg") is raw.processor("ACEScg"), "processors are cached"
     looks = cfg.looks(config)
-    if looks:
-        looked = cfg.make_display(cfg.BUILTIN, look=looks[0])
-        assert looked.look == looks[0] and looked.key != display.key
-        assert looked.processor("ACEScg") is not None
+    assert looks
+    looked = cfg.make_display(cfg.BUILTIN, look=looks[0])
+    assert looked.look == looks[0] and looked.key != display.key
+    assert looked.processor("ACEScg") is not None
     try:
         cfg.load_config(str(TMP / "missing.ocio"))
         raise AssertionError("a missing config should raise")

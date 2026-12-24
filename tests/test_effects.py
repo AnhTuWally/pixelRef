@@ -256,6 +256,11 @@ def test_effects_can_be_muted_per_element_and_all_at_once():
 
 
 def test_heavy_effects_run_in_the_background_and_are_kept_on_disk():
+    import pixelref.builtins.effects.engine as engine_module
+
+    # On a busy machine the real 40 ms window can close, and the result arrive, within the first paint.
+    real_window = engine_module.DEBOUNCE_MS
+    engine_module.DEBOUNCE_MS = 10_000  # wait() doesn't wait for it
     h = app()
     try:
         h.add_image("Img", -50, -30, w=100, h=60)
@@ -277,6 +282,7 @@ def test_heavy_effects_run_in_the_background_and_are_kept_on_disk():
         assert engine.wait()
         assert engine.stats["disk"] == 1 and engine.stats["computed"] == 1
     finally:
+        engine_module.DEBOUNCE_MS = real_window
         h.close()
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from harness import APP, make, raises, tmp_dir
+from harness import APP, headless, make, raises, tmp_dir
 
 from pixelref.builtins.hood import plugs as P
 from pixelref.builtins.hood.graph import GraphState
@@ -29,7 +29,7 @@ def _two(h):
 
 
 def test_connect_drives_live_in_the_same_undo_step():
-    h = make()
+    h = headless()
     try:
         _two(h)
         conn = h.run("hood.connect", "A.opacity", "B.opacity")
@@ -46,7 +46,7 @@ def test_connect_drives_live_in_the_same_undo_step():
 
 
 def test_connecting_pushes_the_current_value_and_replaces_an_old_driver():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.add_image("C", 800, 0)
@@ -63,7 +63,7 @@ def test_connecting_pushes_the_current_value_and_replaces_an_old_driver():
 
 
 def test_equal_values_are_not_written_again():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -84,7 +84,7 @@ def test_equal_values_are_not_written_again():
 
 
 def test_cycles_are_refused_with_their_path():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -97,7 +97,7 @@ def test_cycles_are_refused_with_their_path():
 
 
 def test_conversions_and_components():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.rotate", "B.translate.x")
@@ -115,7 +115,7 @@ def test_conversions_and_components():
 
 
 def test_driven_attributes_are_guarded_until_disconnected():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.translate.x", "B.translate.x")
@@ -135,7 +135,7 @@ def test_driven_attributes_are_guarded_until_disconnected():
 
 
 def test_deleting_an_end_removes_the_connection_and_undo_brings_it_back():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -150,7 +150,7 @@ def test_deleting_an_end_removes_the_connection_and_undo_brings_it_back():
 
 
 def test_renames_keep_connections():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -163,7 +163,7 @@ def test_renames_keep_connections():
 
 
 def test_duplicate_keeps_connections_between_copied_nodes_only():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -198,7 +198,7 @@ def test_save_and_reopen_keeps_connections():
 
 
 def test_computed_sources_follow_their_dependencies():
-    h = make()
+    h = headless()
     try:
         h.add_image("A", 0, 0)
         h.add_image("B", 400, 0)
@@ -216,7 +216,7 @@ def test_computed_sources_follow_their_dependencies():
 
 
 def test_disabled_connections_let_the_target_be_edited():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -231,7 +231,7 @@ def test_disabled_connections_let_the_target_be_edited():
 
 
 def test_self_sets_references():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.create("compare_viewer", "Cmp")
@@ -245,7 +245,7 @@ def test_self_sets_references():
 
 
 def test_math_and_remap_chain():
-    h = make()
+    h = headless()
     try:
         _two(h)
         math = h.run("hood.create_utility", "math", op="multiply", b=0.5)
@@ -267,7 +267,7 @@ def test_math_and_remap_chain():
 
 
 def test_condition_and_compose():
-    h = make()
+    h = headless()
     try:
         _two(h)
         cond = h.run("hood.create_utility", "condition", op="greater", b=0.5, if_true=1.0, if_false=0.0)
@@ -290,7 +290,7 @@ def test_condition_and_compose():
 
 
 def test_time_node_drives_values_transiently():
-    h = make()
+    h = headless()
     try:
         _two(h)
         clock = h.run("hood.create_utility", "time", start=1, end=25)
@@ -313,7 +313,7 @@ def test_time_node_drives_values_transiently():
 
 
 def test_effect_parameters_are_plugs():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("effects.add", "blur", ["B"])
@@ -336,7 +336,7 @@ def test_effect_parameters_are_plugs():
 
 
 def test_list_plugs_reports_drivers():
-    h = make()
+    h = headless()
     try:
         _two(h)
         h.run("hood.connect", "A.opacity", "B.opacity")
@@ -349,7 +349,7 @@ def test_list_plugs_reports_drivers():
 
 
 def test_flush_budget():
-    h = make()
+    h = headless()
     try:
         for name in ("Src", *(f"T{i}" for i in range(60))):
             h.run("create_node", "annotation_rect", name)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shutil
 import stat
 import urllib.error
 import zipfile
@@ -192,9 +193,10 @@ def test_malicious_archives_are_rejected():
         "empty": ({}, (), "empty"),
     }
     for label, (entries, extra, text) in cases.items():
-        result, install, root = stage(make_zip(entries, extra))
+        box = tmp_dir()  # of its own: other tests leave files beside theirs
+        result, install, root = stage(make_zip(entries, extra), live_install().rename(box / "pixelRef"))
         assert_rejected(result, install, root, text)
-        assert not [p for p in install.parent.rglob("*evil*")], label
+        assert not [p for p in box.rglob("*evil*")], label
 
 
 def test_duplicate_entries_rejected():
@@ -270,6 +272,9 @@ def test_out_of_space_and_unwritable_fail_with_clear_message():
     data = make_zip()
     result, install, root = stage(data, free_space=lambda p: 0)
     assert_rejected(result, install, root, "disk space")
+    # The folder made for the update is gone again when the package is to be written.
+    result, install, root = stage(data, free_space=lambda p: (shutil.rmtree(p), 10 ** 12)[1])
+    assert_rejected(result, install, root, "not writable")
     result, install, root = stage(data, free_space=lambda p: 10 ** 12)
     assert isinstance(result, st.StagedUpdate)
 

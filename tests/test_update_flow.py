@@ -224,7 +224,8 @@ def test_launch_helper_has_a_fixed_command_line():
         raise AssertionError
 
 
-def test_startup_gate():
+def test_startup_gate(monkeypatch):
+    monkeypatch.setattr(flow, "STARTUP", dict(flow.STARTUP))  # what the next app start would report
     flow.STARTUP.update(state="x")
     assert flow.startup_gate(None) is False and flow.STARTUP["state"] == rc.NORMAL  # source copy: untouched
     root = ti.make_install()

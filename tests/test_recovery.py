@@ -6,8 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from harness import make, tmp_dir
-from PySide6.QtCore import QSettings
+from harness import SETTINGS, make, tmp_dir
 
 import pixelref.builtins.file as file_plugin
 from pixelref.builtins.file import recovery_store as rs
@@ -80,10 +79,8 @@ def _quit_with_parked(h, names=("a", "b", "c"), dirty=("a",)):
 
 def _orphan():
     """The kept changes belong to no board in the saved list (an older pixelRef's, say)."""
-    from PySide6.QtCore import QSettings
-
     for key in ("workspace_manifest", "session_resume_state"):
-        QSettings().remove(f"plugins/file/{key}")
+        SETTINGS.remove(f"plugins/file/{key}")
 
 
 def _launch(restore=True):

@@ -79,9 +79,12 @@ def _trigger(h, text):
 
 
 def test_nothing_pops_up_when_a_board_is_live_the_status_bar_offers_join():
-    from harness import make, tmp_dir
+    from harness import APP, make, tmp_dir
 
     from pixelref.builtins.collab import livelock
+
+    def shown():
+        return {w for w in APP.topLevelWidgets() if w.isVisible()}
 
     folder = tmp_dir()
     path = folder / "live.pxref"
@@ -93,13 +96,11 @@ def test_nothing_pops_up_when_a_board_is_live_the_status_bar_offers_join():
         share(a, "mai")
         assert livelock.read(path)["people"] == ["Mai"]
         tom = board(h.session, "tom")
-        windows_before = {id(w) for w in h.window.findChildren(object)}
+        windows_before = shown()
         h.app.run_command("file.open_path", str(path), confirm=False)
         block = _block(h)
         assert pump(lambda: block.isVisible() and "Mai on this board · Join" in block.text()), block.text()
-        new_frames = [w for w in h.window.findChildren(object)
-                      if id(w) not in windows_before and w.objectName() == "liveBoardsCard"]
-        assert not new_frames  # no card, no dialog
+        assert shown() <= windows_before  # no card, no dialog
         try:  # read-only until joined
             h.session.save_file(path)
         except Exception as exc:  # noqa: BLE001

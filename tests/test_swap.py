@@ -283,6 +283,8 @@ def test_slide_is_visual_only():
         gesture, _clock = _gesture(h)
         before = h.attr("A", "translate")
         gesture.slide([("A", QPointF(80.0, -40.0))])
+        shown = h.item("A").scene_content_rect().center().toTuple()
+        assert _close(shown, (180.0, 10.0), 1.0), "it starts away from its place (100, 50)"
         APP.processEvents()
         gesture.finish_slide()
         h.app.canvas.commit_dirty()

@@ -442,7 +442,7 @@ def test_start_asks_for_the_folder_once_and_runs_the_command_there() -> None:
 
 @needs_pty
 def test_resume_keeps_the_session_id_and_fork_makes_a_new_one() -> None:
-    controller, builder, _asked, _folder = controller_with("import time; time.sleep(30)")
+    controller, builder, _asked, _folder = controller_with()
     assert controller.start(resume="abc-123")
     assert controller.session_id == "abc-123"
     assert builder.calls[-1][1]["resume"] == "abc-123"

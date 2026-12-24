@@ -6,7 +6,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-from harness import APP, TMP, make, tmp_dir
+from harness import APP, SETTINGS, TMP, make, tmp_dir
 from PySide6.QtCore import QMimeData, QPointF, QUrl
 from pixelref.builtins.movie.items import MovieItem
 from pixelref.plugin_api import CommandError
@@ -228,10 +228,9 @@ def test_real_movie_filmstrip_decodes_thumbnails_in_the_background():
 
 
 def test_movie_filmstrip_appears_in_the_quick_editor_bar():
-    from PySide6.QtCore import QSettings
     from pixelref.builtins.quick_edit.ui import QuickBar
 
-    QSettings().remove("plugins/quick_edit")
+    SETTINGS.remove("plugins/quick_edit")
     h = make()
     try:
         path = _tiny_real_video()
@@ -252,7 +251,7 @@ def test_movie_filmstrip_appears_in_the_quick_editor_bar():
         strip._scrub_to(float(strip.width()) - 1.0)
         assert item.current_frame() == 5
     finally:
-        QSettings().remove("plugins/quick_edit")
+        SETTINGS.remove("plugins/quick_edit")
         h.close()
 
 

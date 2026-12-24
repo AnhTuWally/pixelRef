@@ -6,8 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from harness import TMP, make, raises
-from PySide6.QtCore import QSettings
+from harness import SETTINGS, TMP, make, raises
 
 from pixelref.builtins.agent_bridge.board import BoardError, session_board_path  # noqa: E402
 
@@ -49,7 +48,7 @@ class App:
 
     def listed(self) -> list[str]:
         files = self.h.service("files")
-        manifest = QSettings().value("plugins/file/workspace_manifest") or "{}"
+        manifest = SETTINGS.value("plugins/file/workspace_manifest") or "{}"
         saved = [e["path"] for e in json.loads(manifest).get("files", [])]
         return [Path(p).name for p in (*files.open_files_list(), *files.recent_files(), *saved)]
 
@@ -95,10 +94,10 @@ def test_older_agent_boards_in_recent_are_hidden():
     with App("boards-old") as app:
         app.begin()
         app.call("board.add", board="agent", items=[{"kind": "note", "text": "x"}])
-        key = next(k for k in QSettings().allKeys() if k.endswith("recent_files") or k.endswith("recentFiles"))
+        key = next(k for k in SETTINGS.allKeys() if k.endswith("recent_files") or k.endswith("recentFiles"))
         old = app.agent_file().as_posix()
-        value = QSettings().value(key)
-        QSettings().setValue(key, [old, *([value] if isinstance(value, str) else list(value or []))])
+        value = SETTINGS.value(key)
+        SETTINGS.setValue(key, [old, *([value] if isinstance(value, str) else list(value or []))])
         assert "s1.pxref" not in [Path(p).name for p in app.h.service("files").recent_files()]
 
 

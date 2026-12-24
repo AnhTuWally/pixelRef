@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from harness import APP, QTest, make, raises, skip
 
+from pixelref.core.errors import CommandError
+
 try:
     import numpy as np
 except ImportError:  # pragma: no cover - numpy ships with pixelRef
@@ -183,7 +185,7 @@ def test_panel_follows_the_selection_and_switches_modes():
         _settle(h)
         assert panel.samples.empty and not panel.data()
         assert h.run("scopes.toggle") == "hidden"
-        with raises(Exception):
+        with raises(CommandError, "mode must be one of"):
             h.run("scopes.show", "nope")
     finally:
         h.close()
@@ -292,9 +294,9 @@ def test_scope_node_links_to_groups_saves_and_cycles_modes():
         _wait_nodes(h)
         assert h.type_of(scope) == "scope" and h.run("scopes.sources", scope) == ["A", "B"]
         assert isinstance(h.item(scope), ScopeNodeItem) and h.item(scope).scope.data
-        with raises(Exception):
+        with raises(CommandError, "Select an image"):
             h.run("scopes.add", [])
-        with raises(Exception):
+        with raises(CommandError, "isn't a scope"):
             h.run("scopes.sources", "A")
     finally:
         h.close()

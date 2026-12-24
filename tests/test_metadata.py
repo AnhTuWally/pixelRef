@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from harness import make, tmp_dir
+from harness import SETTINGS, make, tmp_dir
 from PySide6.QtCore import QMimeData, QPointF, QUrl
 
 
@@ -321,9 +321,7 @@ def test_tags_section_completes_tags_used_on_the_board():
 
 
 def test_quick_editor_tags_field_keeps_each_items_other_tags():
-    from PySide6.QtCore import QSettings
-
-    QSettings().remove("plugins/quick_edit")
+    SETTINGS.remove("plugins/quick_edit")
     h = make()
     try:
         h.run("quick_edit.set_fields", "annotation_rect", ["tags"])

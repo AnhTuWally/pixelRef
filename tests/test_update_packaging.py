@@ -29,7 +29,7 @@ def test_the_helper_and_the_update_code_it_imports_stay_small_and_qt_free():
         for name in imports(path):
             assert not name.startswith(FORBIDDEN), f"{path.name} imports {name}: the helper must stay Qt-free and independent"
     # Modules outside core/updates that the helper reaches: only the light shared ones.
-    reached = {n for p in files for n in imports(p) if n.startswith("..") and not n.startswith("...")}
+    reached = {n for p in files for n in imports(p) if n.startswith("..")}
     assert reached <= {"..settings", "..paths", "..", "..errors"} | {".." + x for x in ("settings", "paths")}, reached
     assert flow.exists()
 

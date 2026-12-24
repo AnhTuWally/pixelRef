@@ -216,7 +216,7 @@ def test_a_held_drag_draws_the_field():
         mm = tool.op["own"]["magnet"]
         assert mm.held[0] is not None and mm.held[0].gap == 10.0, mm.held
         assert "magnet 10 px" in mm.status()
-        h.view.viewport().repaint()  # paints the bands, the lit gap and its label without error
+        h.grab()  # paints the bands, the lit gap and its label without error
         h.mouse("release", end)
     finally:
         magnet_on(h, False)

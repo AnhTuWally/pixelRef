@@ -3,10 +3,12 @@ menus and command search, the tool palette, and the window manager."""
 
 from __future__ import annotations
 
-from harness import APP, QTest, approx, make, tmp_dir
+from harness import APP, QTest, approx, make, make_png, raises, tmp_dir
 from PySide6.QtCore import QEvent, QMimeData, QPoint, QPointF, Qt
 from PySide6.QtGui import QCursor, QMouseEvent
 from PySide6.QtWidgets import QApplication
+
+from pixelref.core.errors import SceneError
 
 
 def choose(combo, value) -> None:
@@ -860,7 +862,10 @@ def test_inspector_rotation_edit_ignores_rounded_position_display():
 def test_outliner_selection_sync_and_no_scroll_jump_on_unrelated_refresh():
     h = make()
     try:
-        names = [h.add_image(f"Img{i}", i * 10.0, 0, w=20, h=20) for i in range(60)]
+        path = make_png("row.png", 20, 20).as_posix()
+        names = [h.run("create_node", "image", f"Img{i}", attrs={"path": path, "translate": [i * 10.0, 0]})
+                 for i in range(60)]
+        h.refresh()
         h.select(names[:3])
         tree = h.outliner.tree
         assert sorted(tree.node_name(i) for i in tree.selectedItems()) == sorted(names[:3])
@@ -1569,11 +1574,9 @@ def test_metadata_rejects_bad_keys():
     h = make()
     try:
         h.add_image("Img", 0, 0)
-        try:
+        with raises(SceneError):
             h.run("set_attr", "Img", "metadata", {"": 1})
-        except Exception:  # noqa: BLE001
-            return
-        raise AssertionError("empty key accepted")
+        assert not h.attr("Img", "metadata")
     finally:
         h.close()
 

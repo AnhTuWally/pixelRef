@@ -23,20 +23,6 @@ def test_a_wobble_on_a_corner_handle_does_not_scale():
         h.close()
 
 
-def test_a_handle_drag_past_the_dead_zone_scales_the_full_distance():
-    h = make()
-    try:
-        h.add_image("Img", 0, 0, w=100, h=50)
-        h.select(["Img"])
-        br = h.gizmo()["handles_vp"]["br"].toPoint()
-        h.drag(br, br + (h.vp(200, 100) - h.vp(100, 50)), steps=10)  # twice the size
-        scale = h.attr("Img", "scale")
-        assert approx(scale[0], 2.0, 0.05) and approx(scale[1], 2.0, 0.05), scale
-        assert h.undo_label() == "Scale"
-    finally:
-        h.close()
-
-
 def test_the_threshold_preference():
     h = make()
     try:

@@ -122,6 +122,7 @@ def test_copy_text_puts_note_text_on_clipboard():
         assert QApplication.clipboard().text() == "hello world", QApplication.clipboard().text()
         # The on-note copy badge targets the hovered note directly, even when unselected.
         h.select([])
+        QApplication.clipboard().clear()
         h.run("text.copy_text", [note])
         assert QApplication.clipboard().text() == "hello world"
     finally:
@@ -1178,8 +1179,11 @@ def test_pick_mode_shows_loupe_and_live_color():
         assert "#c04040" in names, names
         # Panning refreshes what the loupe samples.
         h.view.pan_by(QPointF(0, 300))
-        QTest.qWait(80)
-        h.mouse("move", h.vp(0, -400), buttons=Qt.NoButton)
+        refresh = h.app.tools.active._refresh
+        assert refresh.isActive()
+        while refresh.isActive():
+            QTest.qWait(5)
+        h.mouse("move", h.vp(0, -300), buttons=Qt.NoButton)  # where the image was before
         assert panel.live_label.text() != "#C04040"
     finally:
         h.close()
@@ -1231,6 +1235,7 @@ def test_pick_from_select_apply_to_selection_and_recent_colors():
         brush.set_color(QColor("#123456"))
         swatches = [b for b in panel.recent_row.findChildren(QPushButton) if "#C04040" in b.toolTip()]
         assert swatches
+        QApplication.clipboard().clear()
         QTest.mouseClick(swatches[0], Qt.LeftButton)
         assert brush.color.name() == "#c04040" and QApplication.clipboard().text() == "#C04040"
         assert h.app.settings.value("plugins/brush/recent_colors")[0] == "#C04040"

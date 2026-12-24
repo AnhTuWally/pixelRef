@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import os
 
-from harness import make, tmp_dir
+from harness import make, raises, tmp_dir
 
+from pixelref.core.errors import CommandError
 from pixelref.ui import keymap_file
 
 
@@ -172,7 +173,8 @@ def test_a_failing_macro_step_undoes_the_whole_macro():
         h.add_image("Img", 0, 0, w=40, h=40)
         h.select(["Img"])
         before = h.attr("Img", "rotate")
-        h.app.run_command("macros.run", commands=["transform.rotate_cw", "no.such_command"], label="Broken")
+        with raises(CommandError, "step 2 (no.such_command)"):
+            h.run("macros.run", commands=["transform.rotate_cw", "no.such_command"], label="Broken")
         assert h.attr("Img", "rotate") == before, "the first step is rolled back"
     finally:
         h.close()

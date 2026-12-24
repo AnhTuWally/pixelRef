@@ -278,12 +278,12 @@ def test_a_damaged_cache_is_rebuilt_and_the_library_is_untouched():
         path, board_id = saved_board(session, "Damaged", tags=["kraken"])
         assert api.search("in:#kraken") == [board_id]
         api.cache.close()
-        library = (folder / "library.sqlite").read_bytes()
+        library = api.store.export_data()
         (folder / CACHE_NAME).write_bytes(b"not a database at all" * 200)
         assert api.cache.indexed() == set() and api.cache.rebuilt == 1, "replaced by an empty cache"
         assert api.search("in:#kraken") == [], "searches see the new cache (its generation moved)"
         assert api.store.get_board(board_id) is not None
-        assert (folder / "library.sqlite").read_bytes()[:100] == library[:100]
+        assert api.store.export_data() == library
         session.run("library.reindex", None, True)
         assert api.search("in:#kraken") == [board_id], "Rebuild index fills it again"
     finally:

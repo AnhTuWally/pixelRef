@@ -153,12 +153,21 @@ def _board(h: Any, path: Path, item: str) -> Path:
 # ---- Kinds and boards --------------------------------------------------------------------------
 
 
+def _new_board(h: Any) -> None:
+    """An empty board, as after a start, without starting the app again for each case."""
+    h.run("new_scene")
+    h.view.clear_notice()
+    h.service("file_imports").forget()
+    assert not h.scene.nodes and not h.session.unsaved and not h.session.undo.can_undo()
+
+
 def test_each_kind_starts_a_clean_untitled_board():
     _needs_movies()
     folder = tmp_dir()
-    for kind, path in _kinds(folder).items():
-        h = make()
-        try:
+    h = make()
+    try:
+        for kind, path in _kinds(folder).items():
+            _new_board(h)
             h.view.set_camera([5000.0, 5000.0], 1.0, 0.0)
             before = h.view.camera()["zoom"]
             names = _add(h, path)
@@ -169,8 +178,8 @@ def test_each_kind_starts_a_clean_untitled_board():
             assert _centre_in_view(h, names[0]) and h.view.camera()["zoom"] != before, f"{kind}: framed"
             h.run("set_transform", names[0], translate=[5.0, 5.0], relative=True)
             assert h.session.unsaved, f"{kind}: a later edit counts as usual"
-        finally:
-            h.close()
+    finally:
+        h.close()
 
 
 def test_files_join_a_board_with_content_in_one_undo_step():
@@ -307,18 +316,15 @@ def test_dropping_several_images_on_an_empty_board_still_adds_them_all():
 def test_patterns_and_several_frames_make_one_sequence():
     folder = tmp_dir()
     files = _frames(folder, range(1, 6))
-    for paths in ([folder / "shot.####.jpg"], [folder / "shot.%04d.jpg"], files[1:3], [folder],
-                  [folder / "shot.####.jpg", files[0], folder / "shot.%04d.jpg"]):
-        h = make()
-        try:
+    h = make()
+    try:
+        for paths in ([folder / "shot.####.jpg"], [folder / "shot.%04d.jpg"], files[1:3], [folder],
+                      [folder / "shot.####.jpg", files[0], folder / "shot.%04d.jpg"]):
+            _new_board(h)
             names = _add(h, *paths)
             assert [h.type_of(n) for n in names] == ["sequence"], paths
             assert (h.attr(names[0], "first"), h.attr(names[0], "last")) == (1, 5), paths
             assert h.view.notice_text() is None
-        finally:
-            h.close()
-    h = make()
-    try:
         with raises(CommandError):
             h.run("file.add_files", [str(folder / "other.####.jpg")])
     finally:
@@ -327,19 +333,17 @@ def test_patterns_and_several_frames_make_one_sequence():
 
 def test_one_render_frame_opens_the_whole_sequence():
     folder = tmp_dir()
-    for ext in (".exr", ".dpx"):
-        files = _frames(folder, range(1001, 1005), ext)
-        h = make()
-        try:
+    h = make()
+    try:
+        for ext in (".exr", ".dpx"):
+            files = _frames(folder, range(1001, 1005), ext)
+            _new_board(h)
             names = _add(h, files[2], _png(folder, "photo.png"))
             assert sorted(h.type_of(n) for n in names) == ["image", "sequence"], ext
             assert (h.attr(names[0], "first"), h.attr(names[0], "last")) == (1001, 1004)
             assert h.view.notice_text() is None and not h.session.unsaved
-        finally:
-            h.close()
-    lone = _file(tmp_dir(), "beauty.0001.exr")  # nothing beside it: a still
-    h = make()
-    try:
+        lone = _file(tmp_dir(), "beauty.0001.exr")  # nothing beside it: a still
+        _new_board(h)
         assert [h.type_of(n) for n in _add(h, lone)] == ["image"]
     finally:
         h.close()

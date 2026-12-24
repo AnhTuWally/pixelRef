@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from harness import APP, approx, make
+from harness import APP, approx, headless, make
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage, QPainter
 
@@ -201,7 +201,7 @@ def test_step_sets_count_on_their_own_and_renumber_per_set():
 
 
 def test_new_set_label_style_only_with_opt_in():
-    h = make()
+    h = headless()
     try:
         h.run("steps.create", 0, 0)
         styles = set()
@@ -217,7 +217,7 @@ def test_new_set_label_style_only_with_opt_in():
 
 
 def test_restyle_and_reroll_keep_overrides():
-    h = make()
+    h = headless()
     try:
         a = h.run("steps.create", 0, 0, set="s1", set_name="Fix")
         b = h.run("steps.create", 50, 0, set="s1")
@@ -240,7 +240,7 @@ def test_restyle_and_reroll_keep_overrides():
 
 
 def test_old_boards_are_the_default_set():
-    h = make()
+    h = headless()
     try:
         old = h.create("annotation_step", "Old", number=4)
         assert h.attr(old, "set") == "" and h.run("steps.next_number") == 5
@@ -252,9 +252,9 @@ def test_old_boards_are_the_default_set():
 def test_step_copies_take_next_numbers_or_free_names():
     from pixelref.builtins.clipboard import instantiate, serialize_subtrees
 
-    h = make()
+    h = headless()
     try:
-        session = h.app.session
+        session = h.session
         a = h.run("steps.create", 0, 0, set="s1", set_name="2")
         b = h.run("steps.create", 50, 0, set="s1")
         copies = h.run("duplicate", [a, b])
@@ -277,7 +277,7 @@ def test_step_copies_take_next_numbers_or_free_names():
 
 
 def test_move_to_set_and_vary_style_rerolls_sets():
-    h = make()
+    h = headless()
     try:
         ones = [h.run("steps.create", x, 0) for x in (0, 50, 100)]
         moved = h.run("steps.move_to_set", [ones[1], ones[2]])
@@ -300,7 +300,7 @@ def test_move_to_set_and_vary_style_rerolls_sets():
 
 
 def test_colour_blind_fallback_and_many_sets_stay_unique():
-    h = make()
+    h = headless()
     try:
         h.run("steps.create", 0, 0)
         for i in range(10):

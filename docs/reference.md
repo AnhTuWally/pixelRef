@@ -1061,6 +1061,13 @@ without pytest: use `raises`, `skip` and `needs` from the harness. Only pytest's
 disk sync do nothing in tests; check that the app asks for them inside
 `harness.real_disk_sync()`.
 
+Starting the whole app takes about half a second, so a test that only runs
+commands should use `harness.headless()` instead of `make()`: the same helpers
+without a window. Read and write settings through `harness.SETTINGS`, not a new
+`QSettings()`: that one object keeps its changes in memory, while each new one
+waits for the disk (about 0.1 s on a hard disk). Use `finish_glide(h)` to end a
+camera move at once rather than waiting for it.
+
 The harness defaults to `QT_QPA_PLATFORM=offscreen`. On Windows that platform
 finds no fonts by itself, so the harness points it at the Windows ones; on a
 machine without fonts, text paints as tofu boxes of unrelated width. Anything

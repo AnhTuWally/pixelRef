@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from pathlib import Path
 
-from harness import APP, ROOT, TMP, make, make_png, raises
+from harness import APP, ROOT, TMP, headless, make, make_png, raises
 
 from pixelref.core.crop import scale_crop
 from pixelref.core.errors import CommandError
@@ -20,6 +20,15 @@ JADE, COPPER = PACK / "orb_jade_v002.exr", PACK / "orb_copper_v003.exr"
 def app():
     """A pixelRef that is closed again: one left open slows down and confuses every test after it."""
     h = make()
+    try:
+        yield h
+    finally:
+        h.close()
+
+
+@contextmanager
+def no_window():
+    h = headless()
     try:
         yield h
     finally:
@@ -96,7 +105,7 @@ def test_filling_a_template_updates_every_linked_image_in_one_step():
 
 
 def test_any_member_drives_the_others():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         new = png("li_new.png", 200, 100)
         h.run("set_attr", f"{names[2]}.path", new)
@@ -106,7 +115,7 @@ def test_any_member_drives_the_others():
 
 
 def test_writing_the_same_picture_again_changes_nothing():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         new = png("li_again.png", 200, 100)
         old = h.attr(names[0], "path")
@@ -126,7 +135,7 @@ def test_writing_the_same_picture_again_changes_nothing():
 
 
 def test_scripts_writing_the_scene_directly_are_followed():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         h.scene.set_attr(names[1], "path", png("li_script.png", 200, 100))
         h.session.notify_changed("script")
@@ -134,7 +143,7 @@ def test_scripts_writing_the_scene_directly_are_followed():
 
 
 def test_a_wired_picture_is_kept_and_named():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         other = h.add_image("driver", 0, 500)
         h.run("hood.connect", f"{other}.path", f"{names[1]}.path")
@@ -231,7 +240,7 @@ def test_duplicate_linked_and_plain_duplicate():
 
 
 def test_a_whole_set_copied_is_a_set_of_its_own():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         copies = h.run("clipboard.duplicate", names)
         assert sorted(h.run("image_links.members", copies[0])) == sorted(copies)
@@ -240,7 +249,7 @@ def test_a_whole_set_copied_is_a_set_of_its_own():
 
 
 def test_images_in_groups_are_linked():
-    with app() as h:
+    with no_window() as h:
         a, b = h.add_image("ga", 0, 0), h.add_image("gb", 300, 0)
         h.select([a, b])
         h.run("grouping.group")
@@ -251,7 +260,7 @@ def test_images_in_groups_are_linked():
 
 
 def test_the_root_going_away():
-    with app() as h:
+    with no_window() as h:
         names = linked(h, 4)
         h.run("delete", [names[0]])
         rest = names[1:]
@@ -267,7 +276,7 @@ def test_the_root_going_away():
 
 
 def test_linking_moves_an_image_between_sets():
-    with app() as h:
+    with no_window() as h:
         first = linked(h)
         x, y = h.add_image("x", 0, 500), h.add_image("y", 300, 500)
         h.run("image_links.link", [x, y])
@@ -278,7 +287,7 @@ def test_linking_moves_an_image_between_sets():
 
 
 def test_save_reopen_copy_to_another_board_and_import():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         path = TMP / "li_board.pxref"
         h.run("save_scene", str(path))
@@ -294,7 +303,7 @@ def test_save_reopen_copy_to_another_board_and_import():
 
 
 def test_cut_and_paste_of_a_set():
-    with app() as h:
+    with no_window() as h:
         names = linked(h)
         from pixelref.builtins.clipboard import instantiate, serialize_subtrees
 

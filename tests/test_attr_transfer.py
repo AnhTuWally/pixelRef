@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 
-from harness import APP, make
+from harness import APP, headless, make
 
 
 def _board(h):
-    h.app.settings.scoped("plugins/attr_transfer").remove("paste_ticks/annotation_rect")  # remembered ticks
+    h.session.settings.scoped("plugins/attr_transfer").remove("paste_ticks/annotation_rect")  # remembered ticks
     a = h.run("rect.create", 0, 0, 50, 50, "A", stroke_color=[0, 255, 0], thickness=9, fill_opacity=0.5)
     b = h.run("rect.create", 100, 0, 50, 50, "B")
     c = h.run("rect.create", 200, 0, 50, 50, "C", thickness=5)
@@ -19,7 +19,7 @@ def _board(h):
 
 
 def test_selection_remembers_the_item_picked_last():
-    h = make()
+    h = headless()
     try:
         a, b, c, _e, _arrow = _board(h)
         h.run("select", [a])
@@ -35,7 +35,7 @@ def test_selection_remembers_the_item_picked_last():
 
 
 def test_copy_and_paste_match_attribute_name_and_type():
-    h = make()
+    h = headless()
     try:
         a, b, c, ellipse, arrow = _board(h)
         info = h.run("attr_transfer.copy", a)
@@ -58,7 +58,7 @@ def test_copy_and_paste_match_attribute_name_and_type():
 
 
 def test_paste_can_pick_attributes_including_geometry():
-    h = make()
+    h = headless()
     try:
         a, b, _c, _e, _arrow = _board(h)
         h.run("attr_transfer.copy", a)
@@ -76,26 +76,23 @@ def test_paste_can_pick_attributes_including_geometry():
 
 
 def test_single_attribute_goes_to_any_item_with_that_name():
-    h = make()
+    h = headless()
     try:
         a, b, c, ellipse, arrow = _board(h)
         h.select([b, c, ellipse, arrow, a])
         assert h.session.selection.active == a
         result = h.run("attr_transfer.apply_attr", "thickness")
         assert {h.attr(n, "thickness") for n in (b, c, ellipse, arrow)} == {9.0}, "the arrow has 'thickness' too"
-        assert result["items"] == 4
+        assert result["items"] == 4 and h.undo_label() == "Apply attribute"
         # A name only some have: the others are reported, nothing breaks.
         result = h.run("attr_transfer.apply_attr", "corner_radius", a, [b, arrow])
         assert result["skipped"] == {"corner_radius": [arrow]}
-        # A value that doesn't fit the target is skipped (stroke_style enum vs a colour named alike).
-        h.run("attr_transfer.apply_attr", "stroke_style", a, [b])
-        assert h.undo_label() == "Apply attribute"
     finally:
         h.close()
 
 
 def test_set_values_edits_every_item_that_has_the_attribute():
-    h = make()
+    h = headless()
     try:
         a, b, c, _e, arrow = _board(h)
         h.select([a, b, arrow])

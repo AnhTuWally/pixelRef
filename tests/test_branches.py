@@ -219,7 +219,6 @@ def test_the_branch_button_sits_on_the_side_facing_the_targets():
         h.refresh()
         rect = _buttons(h).button_rect(h.view, a)
         assert rect.top() > h.vp(0, 80).y(), "below A, toward its target"
-        assert isinstance(rect.center().toPoint(), QPoint)
     finally:
         h.close()
 

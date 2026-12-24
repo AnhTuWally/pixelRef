@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from harness import APP, make, make_gif
+from harness import APP, SETTINGS, make, make_gif
 from PySide6.QtCore import Qt
 
 from pixelref.core.errors import CommandError, SceneError
@@ -285,12 +285,11 @@ def test_dragging_the_handle_onto_an_item_offers_its_verbs():
 
 
 def test_the_quick_bar_has_run_and_reset():
-    from PySide6.QtCore import QSettings
     from PySide6.QtTest import QTest
 
     from pixelref.builtins.quick_edit.ui import QuickBar
 
-    QSettings().remove("plugins/quick_edit")
+    SETTINGS.remove("plugins/quick_edit")
     h = make()
     try:
         h.create("annotation_rect", "Answer", size=[100, 60], translate=[300, 0])

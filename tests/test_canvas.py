@@ -416,6 +416,7 @@ def test_corner_handle_scales_with_opposite_corner_fixed():
         attrs = h.attrs("Img")
         assert approx(attrs["scale"][0], 2.0, 0.02) and approx(attrs["scale"][1], 2.0, 0.02), attrs["scale"]
         assert attrs["translate"] == [0, 0]
+        assert h.undo_label() == "Scale"
         # Top-left handle keeps the bottom-right corner anchored.
         h.drag(h.vp(0, 0), h.vp(200, 100))
         poly = h.item("Img").scene_polygon()

@@ -380,6 +380,7 @@ def write_pur2(path: Path, fill: Any) -> Path:
     db_path = path.with_suffix(".db")
     db_path.unlink(missing_ok=True)
     con = sqlite3.connect(db_path)
+    con.execute("PRAGMA synchronous=OFF")  # a test file: no waiting for the disk
     for statement in PUR2_SCHEMA:
         con.execute(statement)
     thumbnail = _jpeg(16, 16, "#808080")

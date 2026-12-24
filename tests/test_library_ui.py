@@ -15,9 +15,9 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QMimeData, QModelIndex, QPointF, QSettings, Qt, QUrl
+from PySide6.QtCore import QMimeData, QModelIndex, QPointF, Qt, QUrl
 
-from harness import APP, make, tmp_dir
+from harness import APP, SETTINGS, make, tmp_dir
 
 from pixelref.builtins.library.cache import CACHE_NAME, LibraryCache
 from pixelref.builtins.library.model import COUNT_ROLE, LIBRARY_MIME, LibraryModel
@@ -73,7 +73,7 @@ def app_with_library():
     folder = tmp_dir() / "library"
     old = os.environ.get("PIXELREF_LIBRARY_DIR")
     os.environ["PIXELREF_LIBRARY_DIR"] = str(folder)
-    QSettings().setValue("plugins/library/exclude_temp", False)
+    SETTINGS.setValue("plugins/library/exclude_temp", False)
     h = make()
     try:
         for _ in range(3):
@@ -81,7 +81,7 @@ def app_with_library():
         yield h, h.service("library"), h.service("library_ui")
     finally:
         h.close()
-        QSettings().remove("plugins/library")
+        SETTINGS.remove("plugins/library")
         if old is None:
             os.environ.pop("PIXELREF_LIBRARY_DIR", None)
         else:
@@ -345,6 +345,7 @@ def test_panel_selection_syncs_both_ways_and_a_reload_keeps_what_was_open():
         store.place(other, a)
         clone_bin = store.new_bin("B")
         store.place(board, clone_bin)
+        store.add_board("/x/loose.pxref")  # in no bin: Unsorted has something to open
         panel = library_panel(h, lib)
         settle()
         tree, model = panel.tree, panel.model
@@ -370,7 +371,7 @@ def test_panel_selection_syncs_both_ways_and_a_reload_keeps_what_was_open():
         settle()
         a_index = child(model, "bin", a)
         assert tree.isExpanded(a_index) and tree.isExpanded(child(model, "bin", clone_bin))
-        assert tree.isExpanded(child(model, "unsorted")) or not model.hasChildren(child(model, "unsorted"))
+        assert tree.isExpanded(child(model, "unsorted"))
         assert [n.id for n in panel.selected_nodes()] == [board, board]
         assert [n.row["name"] for n in rows(model) if n.kind == "bin"] == ["A", "B", "C"]
         # Ctrl+Z in the panel undoes the library change, not the board's.

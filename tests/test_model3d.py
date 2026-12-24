@@ -194,11 +194,14 @@ def test_primitives_and_shading_modes_render_distinct_images():
         h.refresh()
         item = h.item(head)
         studio_img = item.rendered_image().copy()
+        shots = {}
         for mode in SHADING_MODES:
             h.run("model3d.set_shading", mode, [head])
             h.refresh()
-            img = h.item(head).rendered_image()
+            img = shots[mode] = h.item(head).rendered_image().copy()
             assert _non_transparent_pixels(img) > 20, f"shading {mode} should draw pixels"
+        same = [(a, b) for a in shots for b in shots if a < b and shots[a] == shots[b]]
+        assert not same, f"these look alike: {same}"
 
         h.run("model3d.set_shading", "clay", [head])
         h.refresh()

@@ -6,7 +6,7 @@ import json
 
 from PySide6.QtCore import Qt
 
-from harness import APP, make, tmp_dir
+from harness import APP, SETTINGS, make, tmp_dir
 
 
 def test_saving_stores_a_thumbnail_near_the_top_of_the_file():
@@ -40,6 +40,8 @@ def test_saving_stores_a_thumbnail_near_the_top_of_the_file():
 
 
 def test_start_panel_shows_recent_files_with_thumbnails_and_opens_them():
+    from pixelref.builtins.file.start import _card_pixmap
+
     h = make()
     try:
         panels = h.service("start_panel").panels
@@ -58,7 +60,9 @@ def test_start_panel_shows_recent_files_with_thumbnails_and_opens_them():
         key = str(path.resolve())
         assert key in cards, list(cards)
         card = cards[key]
-        assert card.name.text() == "recent_one" and card.thumb.pixmap() is not None
+        assert card.name.text() == "recent_one"
+        no_preview = _card_pixmap(None, card.devicePixelRatioF()).toImage()
+        assert card.thumb.pixmap().toImage() != no_preview, "the board's own thumbnail"
         assert str(path.parent.name) in card.folder.text() or "…" in card.folder.text()
         assert not h.grab().isNull()
         from PySide6.QtTest import QTest
@@ -184,15 +188,13 @@ def test_the_version_is_shown_on_the_start_panel_and_in_about():
 
 
 def test_getting_started_opens_once_on_first_launch_and_again_from_help():
-    from PySide6.QtCore import QSettings
-
     h = make()
     try:
         onboarding = h.session.services.get("onboarding")
         assert onboarding is not None
         # The first launch (no recent boards, flag unset) opens the guide, as an untitled clean copy.
         h.run("file.clear_recent")
-        QSettings().remove("onboarding_shown")
+        SETTINGS.remove("onboarding_shown")
         assert onboarding.show_first_run() is True
         assert h.session.scene.has("Welcome (card)")
         # Static content is locked; the sandbox pictures are not.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ from tools.tutorials.editor import clip_to_gif, edit_episode  # noqa: E402
 from tools.tutorials.recorder import TutorialRecorder  # noqa: E402
 from tools.tutorials.schema import (  # noqa: E402
     EpisodeSpec,
+    collect_live_shortcuts,
     load_episode,
     load_manifest,
     load_pronunciation,
@@ -40,13 +42,14 @@ def test_manifest_and_episode01_valid_against_live_keymap() -> None:
     assert manifest.music["enabled"] is True
     assert len(manifest.episodes) == 14
 
-    errors = validate_episode("ep01", check_shortcuts=True)
+    live = collect_live_shortcuts()  # starts the app: once for the three
+    errors = validate_episode("ep01", check_shortcuts=True, live_shortcuts=live)
     assert errors == [], f"Unexpected validation errors: {errors}"
 
-    ep2_errors = validate_episode("ep02", check_shortcuts=True)
+    ep2_errors = validate_episode("ep02", check_shortcuts=True, live_shortcuts=live)
     assert ep2_errors == [], f"Unexpected ep02 validation errors: {ep2_errors}"
 
-    ep3_errors = validate_episode("ep03", check_shortcuts=True)
+    ep3_errors = validate_episode("ep03", check_shortcuts=True, live_shortcuts=live)
     assert ep3_errors == [], f"Unexpected ep03 validation errors: {ep3_errors}"
 
 
@@ -63,7 +66,16 @@ def test_cosy_bgm_generates_clean_stereo_wav() -> None:
         assert wf.getnframes() > 48000 * 30
 
 
-def test_tts_pronunciation_and_dry_run_captions() -> None:
+@functools.cache
+def _ep01_dry_run():
+    """ep01 spoken by the dry-run engine: (episode, output folder, timings). Its 13 beats start ffmpeg and
+    ffprobe once each, so the tests that only read the result share it."""
+    _need_ffmpeg()
+    ep, out_root = load_episode("ep01"), tmp_dir()
+    return ep, out_root, synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
+
+
+def test_tts_pronunciation() -> None:
     rules = load_pronunciation()
     spoken = normalize_for_tts("Press Ctrl+Z, Alt+', or Ctrl+Up in pixelRef, or open a .pxref and .pur file!", rules)
     assert "Control Zed" in spoken
@@ -73,9 +85,9 @@ def test_tts_pronunciation_and_dry_run_captions() -> None:
     assert "dot P X ref" in spoken
     assert "dot purr" in spoken
 
-    ep = load_episode("ep01")
-    out_root = tmp_dir()
-    timings = synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
+
+def test_dry_run_captions() -> None:
+    ep, out_root, timings = _ep01_dry_run()
     assert len(timings["beats"]) == len(ep.beats)
 
     srt = out_root / "ep01" / "ep01.srt"
@@ -274,6 +286,7 @@ def test_wf01_aov_pack_boards_and_storyboard_html(monkeypatch) -> None:
     finally:
         h.close()
 
+    _need_ffmpeg()
     ep = load_episode("wf01")
     timings = synthesize_episode(ep, engine_name="dry-run", force=True, out_root=tmp_dir())
     site_out = tmp_dir()
@@ -474,9 +487,7 @@ def test_narration_anchors_resolve_validate_and_suggest() -> None:
 
 
 def test_tts_timings_carry_word_times_and_captions_follow_them() -> None:
-    ep = load_episode("ep01")
-    out_root = tmp_dir()
-    timings = synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
+    ep, _out_root, timings = _ep01_dry_run()
     for entry, beat in zip(timings["beats"], ep.beats):
         assert entry["word_timing"] == "engine"
         words = entry["words"]
@@ -696,6 +707,7 @@ def test_review_api_notes_narration_and_jobs() -> None:
 
     from tools.tutorials import review_server
 
+    _need_ffmpeg()
     ep = _tmp_episode()
     out_root = tmp_dir()
     synthesize_episode(ep, engine_name="dry-run", force=True, out_root=out_root)
@@ -767,6 +779,7 @@ def test_publish_text_saves_to_yaml_block_and_fills_chapters() -> None:
     from tools.tutorials.publish import default_description, publish_fields
     from tools.tutorials.review_server import load_review, save_publish, set_publish_status
 
+    _need_ffmpeg()
     ep = _tmp_episode()
     # A CRLF episode.yaml with a comment: saving must keep both and touch only the youtube: block.
     ep.path.write_bytes(b'id: "ep01"\r\n# keep me\r\ntitle: "T"\r\n\r\nchapters:\r\n  - id: c1\r\n')

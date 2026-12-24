@@ -921,6 +921,19 @@ def test_template_columns_in_spreadsheets_and_the_batch_table():
 # ---- python -m pixelref render ---------------------------------------------------------------------------
 
 
+def _render_here(*args: str) -> tuple[int, str]:
+    """The render command on the example board, without starting another Python: (exit code, what it said)."""
+    import contextlib
+    import io
+
+    from pixelref import render_cli
+
+    board = Path(__file__).resolve().parents[1] / "examples" / "templates" / "contact_sheet.pxref"
+    with contextlib.redirect_stderr(io.StringIO()) as said:
+        code = render_cli.main([str(board), *args])
+    return code, said.getvalue()
+
+
 def test_the_render_command_fills_and_renders_the_example_board():
     import subprocess
 
@@ -928,14 +941,11 @@ def test_the_render_command_fills_and_renders_the_example_board():
 
     repo = Path(__file__).resolve().parents[1]
     example = repo / "examples" / "templates"
-
-    def render(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-m", "pixelref", "render", str(example / "contact_sheet.pxref"), *args],
-                              cwd=repo, capture_output=True, text=True, timeout=180,
-                              env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
-
     out = TMP / "render_cli"
-    done = render("--sheets", str(example / "cast.json"), "--out", str(out))
+    done = subprocess.run([sys.executable, "-m", "pixelref", "render", str(example / "contact_sheet.pxref"),
+                           "--sheets", str(example / "cast.json"), "--out", str(out)],
+                          cwd=repo, capture_output=True, text=True, timeout=180,
+                          env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
     assert done.returncode == 0, done.stderr
     names = sorted(p.name for p in out.iterdir())
     assert names == ["morpheus - contact_sheet_h.png", "morpheus - contact_sheet_v.png",
@@ -943,13 +953,15 @@ def test_the_render_command_fills_and_renders_the_example_board():
     image = QImage(str(out / "trinity - contact_sheet_h.png"))
     assert (image.width(), image.height()) == (800, 600), (image.width(), image.height())
 
-    one = render("--inputs", "examples/templates/trinity.json", "--template", "contact_sheet_v", "--out", str(out / "one"))
-    assert one.returncode == 0, one.stderr
+    os.chdir(repo)
+    code, said = _render_here("--inputs", "examples/templates/trinity.json", "--template", "contact_sheet_v",
+                              "--out", str(out / "one"))
+    assert code == 0, said
     assert [p.name for p in (out / "one").iterdir()] == ["trinity.png"], \
         "relative paths work from anywhere; --template picks one"
 
-    bad = render("--inputs", str(example / "trinity.json"), "--template", "nope", "--out", str(out / "bad"))
-    assert bad.returncode == 1 and "No template called 'nope'" in bad.stderr
+    code, said = _render_here("--inputs", str(example / "trinity.json"), "--template", "nope", "--out", str(out / "bad"))
+    assert code == 1 and "No template called 'nope'" in said
     assert not (out / "bad").exists(), "nothing is written when something is wrong"
 
 
@@ -1039,21 +1051,11 @@ def test_a_template_render_carries_its_inputs_back_to_the_board():
 
 
 def test_the_render_command_checks_its_colour_options():
-    import subprocess
-
-    repo = Path(__file__).resolve().parents[1]
-    example = repo / "examples" / "templates"
-
-    def render(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, "-m", "pixelref", "render", str(example / "contact_sheet.pxref"),
-                               "--inputs", str(example / "trinity.json"), "--check", *args],
-                              cwd=repo, capture_output=True, text=True, timeout=180,
-                              env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
-
-    done = render("--builtin-color")
-    assert done.returncode == 0 and "built-in linear" in done.stderr, done.stderr
-    both = render("--builtin-color", "--view", "Raw")
-    assert both.returncode == 2 and "can't be combined" in both.stderr
+    check = ("--inputs", str(Path(__file__).resolve().parents[1] / "examples" / "templates" / "trinity.json"), "--check")
+    code, said = _render_here(*check, "--builtin-color")
+    assert code == 0 and "built-in linear" in said, said
+    code, said = _render_here(*check, "--builtin-color", "--view", "Raw")
+    assert code == 2 and "can't be combined" in said
 
 
 # ---- Clear Template and the grid offer ------------------------------------------------------------------

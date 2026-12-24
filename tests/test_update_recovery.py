@@ -10,7 +10,7 @@ import sys
 from contextlib import contextmanager
 
 import test_update_install as ti
-from harness import ROOT, tmp_dir
+from harness import ROOT, raises, tmp_dir
 from pixelref.core.updates import install as ins
 from pixelref.core.updates import journal as jr
 from pixelref.core.updates import recovery as rc
@@ -154,6 +154,14 @@ def test_startup_attempts_are_bounded():
     assert rc.begin_startup(root) == rc.MANUAL
 
 
+def power_loss_at(point):
+    def fault(reached):
+        if reached == point:
+            raise ti.PowerLoss(reached)
+
+    return fault
+
+
 def test_recover_after_power_loss_at_every_point():
     probe = ti.make_install()
     points: list[str] = []
@@ -162,16 +170,17 @@ def test_recover_after_power_loss_at_every_point():
         root = ti.make_install()
         tx = ti.stage(root)
         before, content = tree(root), all_content(root)
-        try:
-            ti.run(root, tx, fault=lambda p, point=point: (_ for _ in ()).throw(ti.PowerLoss(p)) if p == point else None)
-        except ti.PowerLoss:
-            pass
+        with raises(ti.PowerLoss):  # else the point was never reached
+            ti.run(root, tx, fault=power_loss_at(point))
+        assert all_content(root) == content, f"file lost at {point}"
+        journal = jr.read_journal(st.update_directory(root))
+        assert journal.state in ("ACTIVATING", "PENDING_HEALTH_CHECK"), point
         assert rc.begin_startup(root) in (rc.RECOVER, rc.PENDING), point
-        # recovery itself is interrupted once, then run again
-        try:
-            rc.recover(root, fault=lambda p: (_ for _ in ()).throw(ti.PowerLoss(p)) if p.startswith("rollback:") else None)
-        except ti.PowerLoss:
-            pass
+        # recovery itself is interrupted, each time one step later, then run to its end
+        for op in reversed(journal.operations):
+            with raises(ti.PowerLoss):
+                rc.recover(root, fault=power_loss_at(f"rollback:{op['name']}"))
+            assert all_content(root) == content, (point, op["name"])
         journal = rc.recover(root)
         assert journal.state == "ROLLED_BACK", point
         assert tree(root) == before and all_content(root) == content, point
@@ -359,8 +368,6 @@ def test_manual_rollback_blocks_when_unsafe_and_is_retryable_after_failure():
         ins.ASSISTED_INSTALL_ENABLED = flag
 
     # A rollback that fails part-way is undone, and the same rollback can then be run again.
-    root, original = committed_install()
-    updated = tree(root)
     probe, _ = committed_install()
     points: list[str] = []
     rc.rollback_previous(probe, fault=points.append, **kw)
@@ -372,6 +379,8 @@ def test_manual_rollback_blocks_when_unsafe_and_is_retryable_after_failure():
             rc.rollback_previous(root, fault=lambda p, point=point: (_ for _ in ()).throw(ti.Fault(p)) if p == point else None, **kw)
         except ins.InstallError as exc:
             assert "undone" in str(exc), point
+        else:
+            raise AssertionError(f"{point} was never reached")
         assert tree(root) == updated and all_content(root) == content, point
         assert rc.rollback_previous(root, **kw).new_version == "1.1.0", point
 

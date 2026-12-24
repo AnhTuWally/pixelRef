@@ -231,7 +231,8 @@ def test_statusline_reports_and_keeps_the_users_own(monkeypatch):
         op, args = bridge.requests[-1]
         assert op == "context.status" and args["context_window"]["used_percentage"] == 23.4
         assert args["model"] == {"id": "claude-opus-5-5"}
-        command = "python3 -c \"import sys, json; print('mine', json.load(sys.stdin)['session_id'])\""
+        # This Python, not "python3": that may be missing, or a shim slower than the app waits (2 s).
+        command = f"\"{sys.executable}\" -c \"import sys, json; print('mine', json.load(sys.stdin)['session_id'])\""
         (home / ".claude" / "settings.json").write_text(json.dumps({"statusLine": {"type": "command",
                                                                                  "command": command}}))
         assert agent_hook.run("statusline", json.dumps(payload), bridge.path) == "mine s1"
@@ -275,7 +276,9 @@ def test_mcp_board_tools_need_the_agent_socket():
         sent = added["structuredContent"]["args"]
         assert sent["session"] == "s1" and sent["project_dir"] == "/work/proj"
         assert len(sent["request_id"]) == 32, "an edit carries a request id"
-        assert "request_id" not in server.call_tool("board_list", {})["structuredContent"].get("args", {})
+        server.call_tool("board_list", {})
+        op, args = bridge.requests[-1]
+        assert op == "board.list" and "request_id" not in args
         shot = server.call_tool("board_snapshot", {})
         assert shot["content"][0]["type"] == "image" and base64.b64decode(shot["content"][0]["data"]) == PNG
         assert server.call_tool("board_context", {})["structuredContent"]["detail"] == "full"

@@ -16,9 +16,8 @@ from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
-from PySide6.QtCore import QSettings
 
-from harness import APP, make, tmp_dir
+from harness import APP, SETTINGS, make, tmp_dir
 
 from pixelref.core.scene_file import board_id_of, read_board_id
 
@@ -34,14 +33,14 @@ def app_with_library(folder: Path | None = None):
     folder = folder or tmp_dir() / "library"
     old = os.environ.get("PIXELREF_LIBRARY_DIR")
     os.environ["PIXELREF_LIBRARY_DIR"] = str(folder)
-    QSettings().setValue("plugins/library/exclude_temp", False)
+    SETTINGS.setValue("plugins/library/exclude_temp", False)
     h = make()
     try:
         settle()
         yield h, h.service("library"), h.service("library_safety")
     finally:
         h.close()
-        QSettings().remove("plugins/library")
+        SETTINGS.remove("plugins/library")
         if old is None:
             os.environ.pop("PIXELREF_LIBRARY_DIR", None)
         else:
@@ -145,6 +144,7 @@ def test_export_then_import_json_replace_and_merge():
 
 def test_check_library_shows_the_result():
     with app_with_library() as (h, api, safety):
+        assert safety.recovery is None, "a brand-new library: no dialog"
         window = safety.show_backups()
         assert window.check()["ok"] and "passed" in window.result.text()
         with mock.patch.object(api.store, "quick_check", return_value=["row 3 missing from index"]):
@@ -233,8 +233,10 @@ def test_a_missing_library_file_with_backups_offers_to_restore_the_newest():
 
 
 def test_a_healthy_or_brand_new_library_shows_no_dialog():
-    with app_with_library() as (h, api, safety):
-        assert safety.recovery is None
+    folder = tmp_dir() / "library"
+    filled_library(folder)
+    with app_with_library(folder) as (h, api, safety):
+        assert safety.recovery is None and len(api.store.boards()) == 3
 
 
 # ---- Recently Removed ------------------------------------------------------------------------------------
@@ -302,7 +304,7 @@ def test_give_new_id_needs_the_copy_to_be_open_and_adds_it_even_without_auto_add
         folder = tmp_dir()
         original = session.save_file(folder / "a.pxref")
         assert safety.separate_copy({"other": (folder / "elsewhere.pxref").as_posix()}) is None
-        QSettings().setValue("plugins/library/auto_add_on_save", False)
+        SETTINGS.setValue("plugins/library/auto_add_on_save", False)
         copy = folder / "b.pxref"
         shutil.copyfile(original, copy)
         session.open_file(copy)

@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from harness import APP, make, tmp_dir
-from PySide6.QtCore import QEvent, QSettings, Qt
+from harness import APP, SETTINGS, make, tmp_dir
+from PySide6.QtCore import QEvent, Qt
 
 from pixelref.builtins.tool_palette.layout import Section, merge
 from pixelref.ui import keymap_file
 
 
 def fresh():
-    QSettings().remove("plugins/tool_palette")
+    SETTINGS.remove("plugins/tool_palette")
     h = make()
     path = tmp_dir() / "keymap_palette.toml"
     if path.exists():

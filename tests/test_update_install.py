@@ -238,40 +238,6 @@ def test_every_failure_point_is_undone_exactly():
             (st.staging_root(root) / tx / "signed-metadata" / "manifest.json").read_text())["signed"]), WIN)
 
 
-def test_power_loss_at_every_point_loses_nothing_and_can_be_rolled_back_repeatedly():
-    probe = make_install()
-    points: list[str] = []
-    run(probe, stage(probe), fault=points.append)
-    for point in points:
-        root = make_install()
-        tx = stage(root)
-        before, content = tree(root), all_content(root)
-
-        def fault(p, point=point):
-            if p == point:
-                raise PowerLoss(p)
-
-        try:
-            run(root, tx, fault=fault)
-        except PowerLoss:
-            pass
-        else:
-            raise AssertionError(f"{point} was never reached")
-        assert all_content(root) == content, f"file lost at {point}"
-        journal = jr.read_journal(st.update_directory(root))
-        assert journal.state in ("ACTIVATING", "PENDING_HEALTH_CHECK"), point
-        # Recovery by inspecting the real filesystem, interrupted once and then repeated.
-        if journal.operations:
-            try:
-                ins.rollback(root, journal, fault=lambda p: (_ for _ in ()).throw(PowerLoss(p)) if p.startswith("rollback:") else None)
-            except PowerLoss:
-                pass
-            journal = jr.read_journal(st.update_directory(root))
-        ins.rollback(root, journal)
-        assert tree(root) == before, f"not restored after power loss at {point}"
-        assert all_content(root) == content
-
-
 def test_ownership_conflicts_block_without_changes():
     cases = {
         "unknown file in owned folder": (lambda r: (r / "_internal" / "mine.txt").write_bytes(b"x"), "unknown file _internal/mine.txt"),

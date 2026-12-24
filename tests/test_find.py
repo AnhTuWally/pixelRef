@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from harness import tmp_dir
+from harness import finish_glide, tmp_dir
 
 
 def headless(**kwargs):
@@ -295,13 +295,13 @@ def test_keys_move_through_results_go_there_and_select_all():
         steps = len(h.session.undo.stack)
         before = list(h.session.selection.names)
         QTest.keyClick(panel.field, Qt.Key_Return)
-        _settle(40)
+        finish_glide(h)
         assert h.session.selection.names == ["FarAway"]
         center = h.run("navigation.camera")["center"]
         assert abs(center[0] - 3030) < 1 and abs(center[1] - 2020) < 1, center
         assert h.session.commands.exists("links.back"), "the links plugin's glide was used: Alt+Left comes back"
         h.run("links.back")
-        _settle(40)
+        finish_glide(h)
         assert h.session.selection.names == before, "back restores the selection from before the jump"
         QTest.keyClick(panel.field, Qt.Key_Return, Qt.ShiftModifier)
         assert h.session.selection.names == ["HeroBox", "FarAway", "Caption"]
@@ -322,7 +322,7 @@ def test_clicking_a_result_goes_there_and_results_follow_edits():
         panel = _panel(h, "#hero")
         assert _rows(panel) == ["HeroBox", "FarAway"]
         panel._go_to_item(panel.results.item(1))
-        _settle(40)
+        finish_glide(h)
         assert h.session.selection.names == ["FarAway"]
         h.run("remove_tags", "hero", "FarAway")
         h.run("add_tags", "hero", "Caption")
@@ -342,7 +342,7 @@ def test_going_to_an_element_without_the_links_plugin_frames_it():
         h.run("unload_plugin", "links")
         _settle()
         assert h.run("find.locate", "FarAway") == "FarAway"
-        _settle(40)
+        finish_glide(h)
         assert h.session.selection.names == ["FarAway"]
         center = h.run("navigation.camera")["center"]
         assert abs(center[0] - 3030) < 1 and abs(center[1] - 2020) < 1, center

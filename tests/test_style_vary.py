@@ -106,7 +106,7 @@ def test_many_styles_stay_unique_combinations():
             for j, other in enumerate(styles[:i]):
                 if palette.distance(other["fill"], style["fill"]) < palette.DISTINCT:
                     assert other["shape"] != style["shape"], (i, j)
-    assert any("_warning" in s for s in suggest_styles(StyleProfile("x", colors=("c",)), 40, [], DARK,
+    assert any("_warning" in s for s in suggest_styles(StyleProfile("x", colors=("c",)), 16, [], DARK,
                                                        random.Random(2))), "too many to keep apart: warned"
 
 
