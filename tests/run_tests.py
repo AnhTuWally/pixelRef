@@ -5,6 +5,9 @@ folders, see ``harness.py``); ``-j 0`` uses one per CPU.
 ``--shard 2/4`` runs the second of four parts of the files, for CI machines that share the suite.
 ``--exclude a,b`` leaves out the files whose names start with ``a`` or ``b``.
 (``python -m pytest tests`` works too.)
+
+Every run deletes its temporary folder, and what runs that were killed left a day or more ago. To look at the
+files of a test, set ``PIXELREF_KEEP_TEMP=1``: the folder stays and its path is printed.
 """
 
 from __future__ import annotations
@@ -27,10 +30,13 @@ HERE = Path(__file__).resolve().parent
 # A test file whose process runs longer than this (in a parallel run) is stopped: every thread's stack is
 # printed and the file fails, instead of the run waiting forever. The whole suite takes a few minutes.
 FILE_TIMEOUT_S = 600
+STOP_TIMEOUT_S = 5  # after Ctrl+C, before the test processes are killed
 TEST_TIMEOUT_S = 300  # one test, in a single-process run (the default on Windows)
 sys.path.insert(0, str(HERE))
 
 import harness  # noqa: E402  (configures Qt before the test modules import it)
+
+from pixelref import tempdirs  # noqa: E402
 
 
 _MISSING = object()
@@ -137,6 +143,17 @@ def _annotate(label: str, output: list[str]) -> None:
     print("::error title=Failed test::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
 
 
+def _stop(processes: list[subprocess.Popen]) -> None:
+    """End test processes. Ctrl+C reaches them too: they get a moment to clean up by themselves."""
+    deadline = time.monotonic() + STOP_TIMEOUT_S
+    for process in processes:
+        try:
+            process.wait(max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
 def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
     """Run each test file in a process of its own, ``jobs`` at a time (biggest files first, so the
     long ones don't end up last). Each writes to a file of its own: a pipe nobody reads would stall it."""
@@ -145,7 +162,8 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
     passed = total = skipped = 0
     failed: list[str] = []
     began = time.perf_counter()
-    scratch = tempfile.mkdtemp(prefix="pixelref_run_")  # everything goes with it, also what a killed file left
+    folder = tempdirs.TempFolder(tempdirs.TESTS)  # everything goes with it, also what a killed file left
+    scratch = str(folder.path)
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     if sys.platform != "darwin":  # its temp paths are already nearly as long as a socket's may be
         env.update(TEMP=scratch, TMP=scratch, TMPDIR=scratch)
@@ -155,31 +173,39 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
         args = [sys.executable, str(Path(__file__).resolve()), "--files", path.stem, *filters]
         running.append((subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env), log, path.stem))
 
-    while queue or running:
-        while queue and len(running) < jobs:
-            start(queue.pop(0))
-        time.sleep(0.05)
-        for entry in [e for e in running if e[0].poll() is not None]:
-            running.remove(entry)
-            process, log, stem = entry
-            log.seek(0)
-            output = log.read()
+    try:
+        while queue or running:
+            while queue and len(running) < jobs:
+                start(queue.pop(0))
+            time.sleep(0.05)
+            for entry in [e for e in running if e[0].poll() is not None]:
+                running.remove(entry)
+                process, log, stem = entry
+                log.seek(0)
+                output = log.read()
+                log.close()
+                lines = output.splitlines()
+                print("\n".join(line for line in lines if not line.endswith(" passed in ")
+                                and " passed in " not in line), flush=True)
+                passed += sum(1 for line in lines if line.startswith("PASS  "))
+                skipped += sum(1 for line in lines if line.startswith("SKIP  "))
+                total += sum(1 for line in lines if line.startswith(("PASS  ", "FAIL  ")))
+                before = len(failed)
+                failed.extend(line[6:].rsplit("  (", 1)[0] for line in lines if line.startswith("FAIL  "))
+                if any(line.startswith("Timeout (") for line in lines):  # faulthandler stopped it, see above
+                    failed.append(f"{stem} (stopped after {FILE_TIMEOUT_S}s; the stacks are printed above)")
+                elif process.returncode not in (0, 1):
+                    failed.append(f"{stem} (its process exited with code {process.returncode})")
+                for label in failed[before:]:
+                    _annotate(label, lines)
+    finally:
+        _stop([process for process, _log, _stem in running])  # only after Ctrl+C or an error here
+        for _process, log, _stem in running:
             log.close()
-            lines = output.splitlines()
-            print("\n".join(line for line in lines if not line.endswith(" passed in ")
-                            and " passed in " not in line), flush=True)
-            passed += sum(1 for line in lines if line.startswith("PASS  "))
-            skipped += sum(1 for line in lines if line.startswith("SKIP  "))
-            total += sum(1 for line in lines if line.startswith(("PASS  ", "FAIL  ")))
-            before = len(failed)
-            failed.extend(line[6:].rsplit("  (", 1)[0] for line in lines if line.startswith("FAIL  "))
-            if any(line.startswith("Timeout (") for line in lines):  # faulthandler stopped it, see above
-                failed.append(f"{stem} (stopped after {FILE_TIMEOUT_S}s; the stacks are printed above)")
-            elif process.returncode not in (0, 1):
-                failed.append(f"{stem} (its process exited with code {process.returncode})")
-            for label in failed[before:]:
-                _annotate(label, lines)
-    shutil.rmtree(scratch, ignore_errors=True)
+        for problem in folder.remove():
+            print(f"WARNING: a temporary test folder could not be deleted: {problem}", flush=True)
+        if folder.kept:
+            print(f"Kept ({tempdirs.KEEP_VARIABLE}): {scratch}", flush=True)
     print(f"\n{passed}/{total} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
     for label in failed:
         print(f"  failed: {label}")
@@ -245,7 +271,7 @@ def main(argv: list[str]) -> int:
             params = inspect.signature(fn).parameters
             kwargs: dict[str, Any] = {}
             if "tmp_path" in params:
-                scratch = Path(tempfile.mkdtemp(prefix="pixelref-test-"))
+                scratch = harness.tmp_dir()
                 kwargs["tmp_path"] = scratch
             if "monkeypatch" in params and params["monkeypatch"].default is inspect.Parameter.empty:
                 patcher = _MonkeyPatch()
@@ -265,8 +291,8 @@ def main(argv: list[str]) -> int:
                 faulthandler.cancel_dump_traceback_later()
             if patcher is not None:
                 patcher.undo()
-            if scratch is not None:
-                shutil.rmtree(scratch, ignore_errors=True)
+            if scratch is not None and not tempdirs.keeping():
+                shutil.rmtree(scratch, ignore_errors=True)  # what stays goes with harness.TMP, or is reported
     ran = len(tests) - skipped + sum(1 for label in failed if label.endswith("(could not be imported)"))
     print(f"\n{ran - len(failed)}/{ran} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s")
     for label in failed:

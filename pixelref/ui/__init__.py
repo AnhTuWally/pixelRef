@@ -10,14 +10,17 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import logging
 import os
 import shutil
 import sys
+import threading
 from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .. import __version__ as APP_VERSION
+from .. import tempdirs
 from ..core import paths
 from ..core.scene_file import SCENE_EXTS
 
@@ -157,6 +160,13 @@ def move_plugin_grants(trust: Any, old: Path, new: Path) -> None:
         trust._save_grants(grants)
 
 
+def _sweep_temp_folders() -> None:
+    """Delete the icon folders that pixelRefs which were killed or crashed left in the temp folder."""
+    _removed, problems = tempdirs.sweep((tempdirs.UI,))
+    for problem in problems:
+        logging.getLogger(__name__).warning("An old temporary folder could not be deleted: %s", problem)
+
+
 def run(argv: list[str] | None = None) -> int:
     from PySide6.QtWidgets import QApplication
 
@@ -206,6 +216,7 @@ def run(argv: list[str] | None = None) -> int:
             onboarding.show_first_run()
     if not single_instance.wants_new_instance(argv):
         _listen_for_files(app)
+    threading.Thread(target=_sweep_temp_folders, name="temp-sweep", daemon=True).start()
     return QApplication.instance().exec()
 
 

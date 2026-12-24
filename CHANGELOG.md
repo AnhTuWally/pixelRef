@@ -14,6 +14,7 @@ All notable changes to pixelRef are documented here.
 - **Files you added to a version that was then undone are no longer deleted.** When an update was rolled back, the next update attempt removed the undone version's folder with everything in it. Now it stays if it holds anything of yours, in `.pixelref-update/staging`.
 - **Exporting a PNG says when a linked image is missing.** The warning that an image could not be embedded in the file was replaced at once by the *Exported* message; now the message includes it.
 - **Frame Notes comes back when it is switched off and on again**, also after switching Playback or Images off and on. It stayed off with an error until pixelRef was restarted.
+- **pixelRef no longer leaves small icon folders (`pixelref_ui_…`) in the temp folder** when it crashes or is ended by the system. They are deleted at a later start, once they are a day old.
 
 ### Changed
 

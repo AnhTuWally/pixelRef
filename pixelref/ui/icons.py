@@ -7,11 +7,16 @@ high-DPI screens.
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+
+from .. import tempdirs
+
+logger = logging.getLogger(__name__)
 
 ICON_COLOR = "#c8cdd8"
 SCALE = 2
@@ -958,16 +963,20 @@ def icon_pixmap(name: str, size: int, color: str = ICON_COLOR, scale: int = SCAL
 _FILE_DIR: list[Path] = []
 
 
+def _remove_files(folder: tempdirs.TempFolder) -> None:
+    for problem in folder.remove():
+        logger.warning("A temporary icon folder could not be deleted: %s", problem)
+
+
 def icon_file(name: str, size: int, color: str = ICON_COLOR) -> str:
     """The icon as a PNG file for stylesheets (``image: url(...)``): ``<file>.png`` at
     `size` px and ``<file>@2x.png`` for high-DPI screens, written once per run."""
     if not _FILE_DIR:
         import atexit
-        import shutil
-        import tempfile
 
-        _FILE_DIR.append(Path(tempfile.mkdtemp(prefix="pixelref_ui_")))
-        atexit.register(shutil.rmtree, _FILE_DIR[0], True)
+        folder = tempdirs.TempFolder(tempdirs.UI)
+        _FILE_DIR.append(folder.path)
+        atexit.register(_remove_files, folder)
     stem = f"{name}_{size}_{color.lstrip('#')}"
     base = _FILE_DIR[0] / f"{stem}.png"
     if not base.exists():

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import gc
 import json
 import os
 import sqlite3
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -25,16 +27,47 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from pixelref import tempdirs  # noqa: E402
+
+
+def _remove_tmp() -> None:
+    """At exit, however the tests ended (short of being killed): delete this run's folder. Windows deletes no
+    file that is open and no process's current folder, so those are let go first. What stays is reported."""
+    os.chdir(_START_FOLDER)
+    for connection in list(_CONNECTIONS):  # of what a failed or stopped test didn't close
+        with contextlib.suppress(sqlite3.Error):
+            connection.close()
+    with contextlib.suppress(NameError, RuntimeError):  # not made yet, or gone already (see below)
+        SETTINGS.sync()
+    gc.collect()
+    for problem in _TMP.remove():
+        print(f"WARNING: a temporary test folder could not be deleted: {problem}", file=sys.stderr, flush=True)
+    if _TMP.kept:
+        print(f"Kept ({tempdirs.KEEP_VARIABLE}): {TMP}", file=sys.stderr, flush=True)
+
+
+def _sweep_tmp() -> None:
+    removed, problems = tempdirs.sweep()
+    if removed:
+        print(f"Deleted {len(removed)} old temporary folder(s) of test runs that were stopped", file=sys.stderr)
+    for problem in problems:
+        print(f"WARNING: an old temporary folder could not be deleted: {problem}", file=sys.stderr)
+
+
+_START_FOLDER = os.getcwd()
+_CONNECTIONS: weakref.WeakSet[sqlite3.Connection] = weakref.WeakSet()
+_sweep_tmp()
+_TMP = tempdirs.TempFolder(tempdirs.TESTS)
+TMP = _TMP.path
+# Registered before Qt is imported, so it runs after Qt's own exit code, which writes SETTINGS to their file
+# (and would make the folder again). A tool that imported Qt first gets the other order: hence the sync().
+atexit.register(_remove_tmp)
+
 from PySide6.QtCore import QAbstractAnimation, QEvent, QObject, QPoint, QPointF, QSettings, QStandardPaths, Qt  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-try:
-    _TMP = tempfile.TemporaryDirectory(prefix="pixelref_tests_", ignore_cleanup_errors=True)
-except TypeError:
-    _TMP = tempfile.TemporaryDirectory(prefix="pixelref_tests_")
-TMP = Path(_TMP.name)
 if os.name == "nt":  # GitHub's temp path is a shortened one (C:\Users\RUNNER~1\...), and the app shows full ones
     TMP = TMP.resolve()
 # Never the real Agent Board address, which a pixelRef the developer has open may be listening on (and
@@ -88,6 +121,10 @@ if os.name == "nt":
 
 
 class _FastConnection(sqlite3.Connection):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        _CONNECTIONS.add(self)
+
     def execute(self, sql: str, *args: Any) -> sqlite3.Cursor:
         if not _REAL_SYNC and sql.lower().startswith("pragma synchronous="):
             sql = "PRAGMA synchronous=OFF"

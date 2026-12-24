@@ -1055,7 +1055,9 @@ worked example. Run the tests with `python tests/run_tests.py [name]`, or all of
 them with `python tests/run_tests.py -j 0` (one process per CPU).
 
 Every test starts from the same settings, environment and current folder
-(`harness.isolated()`), and all its files go to a temporary folder. Tests must run
+(`harness.isolated()`), and all its files go to a temporary folder, which is deleted
+at the end. Set `PIXELREF_KEEP_TEMP=1` to keep it and see its path. What a killed run
+left is deleted by a run at least a day later. Tests must run
 without pytest: use `raises`, `skip` and `needs` from the harness. Only pytest's
 `tmp_path` and `monkeypatch` are available as parameters. `os.fsync` and SQLite's
 disk sync do nothing in tests; check that the app asks for them inside
@@ -1116,6 +1118,7 @@ These apply to changes to pixelRef itself and to its built-in plugins.
 | `pixelref/ui/` | the Qt kernel: `app.py` (App, UIContext, actions, menus), `canvas/` (document, views, items, tools, input), `wm/` (window manager), `panels.py`, `widgets.py`, `command_search.py` |
 | `pixelref/builtins/<plugin>/` | one folder per feature. Each has `plugin.toml` and `__init__.py`, and often a `ui.py` |
 | `pixelref/pxcmd.py`, `pxnode.py`, `batch.py` | the scripting API and batch mode |
+| `pixelref/tempdirs.py` | temporary folders that are deleted at exit, or later if pixelRef was killed |
 | `pixelref/docs_cli.py`, `mcp_server.py`, `scene_inspect.py` | `python -m pixelref docs`, the MCP server for AI agents, and its read-only scene file reader |
 | `examples/plugins/ellipse/` | the commented example plugin |
 | `examples/scenes/animals.pxref` | the sample board |
