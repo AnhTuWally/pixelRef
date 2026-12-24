@@ -675,6 +675,19 @@ class OutputWindow(QWidget):
         self.saved_geometry = None
         self.closing_allowed = False
 
+    def set_frameless(self, frameless: bool) -> None:
+        """Take the system's frame off, or give it back, without making the window anew as
+        setWindowFlag does: it doesn't flicker, and keeps its place in a tiling desktop."""
+        flags = self.windowFlags()
+        if bool(flags & Qt.FramelessWindowHint) == frameless:
+            return
+        flags = flags | Qt.FramelessWindowHint if frameless else flags & ~Qt.FramelessWindowHint
+        self.overrideWindowFlags(flags)
+        handle = self.windowHandle()
+        if handle is not None:
+            handle.setFlags(flags)
+        self.resizer.set_active(frameless)
+
     def set_content(self, widget: QWidget | None) -> None:
         if self.content is not None and self.content is not widget:
             self.area_layout.removeWidget(self.content)

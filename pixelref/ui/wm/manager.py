@@ -629,7 +629,7 @@ class WindowManager:
     def _apply_window_style(self, output: str, window: OutputWindow, workspace: str) -> None:
         doc = self.doc
         style = doc.attr(workspace, "window_style") if workspace else None
-        frameless = bool(doc.attr(output, "frameless")) or bool(style and style.get("frameless"))
+        frameless = self._frameless(output, workspace)
         on_top = bool(doc.attr(output, "on_top")) or bool(style and style.get("on_top"))
         flags_changed = (bool(window.windowFlags() & Qt.FramelessWindowHint) != frameless
                          or bool(window.windowFlags() & Qt.WindowStaysOnTopHint) != on_top)
@@ -658,9 +658,16 @@ class WindowManager:
         window.setWindowOpacity(float(doc.attr(output, "opacity", 1.0) or 1.0))
         window.setWindowTitle(self.app.window_title(output))
 
+    def _frameless(self, output: str, workspace: str) -> bool:
+        style = self.doc.attr(workspace, "window_style") if workspace else None
+        return (self.app.focus_mode or bool(self.doc.attr(output, "frameless"))
+                or bool(style and style.get("frameless")))
+
     def apply_focus_mode(self) -> None:
-        """Give or take back the room of every header and bottom bar (see App.set_focus_mode)."""
-        for window in self.windows.values():
+        """Give or take back the window frame, and the room of every header and bottom bar (see
+        App.set_focus_mode)."""
+        for output, window in self.windows.items():
+            window.set_frameless(self._frameless(output, str(self.doc.attr(output, "workspace") or "")))
             window.bar_edge.set_floating(self.app.focus_mode)
         for frame in self.frames.values():
             frame.set_focus_mode(self.app.focus_mode)

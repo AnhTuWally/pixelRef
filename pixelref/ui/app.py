@@ -470,8 +470,8 @@ class App:
             return app.panels.toggle_all()
 
         def focus_mode(on: bool | None = None) -> bool:
-            """Focus mode: only the board on screen (F10). The mouse at an edge shows the bar that
-            belongs there. The same key brings everything back as it was. No ``on`` toggles."""
+            """Focus mode: only the board on screen, without the window's frame (F10). The mouse at
+            an edge shows the bar that belongs there. The same key brings everything back as it was. No ``on`` toggles."""
             return app.set_focus_mode(not app.focus_mode if on is None else bool(on))
 
         def panels_set_side(side: str) -> str:
@@ -574,8 +574,8 @@ class App:
               keywords="sidebar panel tools outliner attribute editor inspector hide show",
               category="View", icon_name="eye_off"),
             a("ui.focus_mode", "ui.focus_mode", "Focus Mode",
-              keywords="zen distraction free clean only board hide everything interface",
-              category="View", icon_name="eye", checked=lambda: self.focus_mode),
+              keywords="zen distraction free clean only board hide everything interface frameless borderless fullscreen",
+              category="Window", icon_name="eye", checked=lambda: self.focus_mode),
             a("wm.new_view", "wm.new_view_menu", "New View…", keywords="open panel tile window", category="Window",
               icon_name="plus"),
             a("wm.reset_layout", "wm.reset_layout", "Reset Layout", keywords="default workspaces", category="Window",
@@ -628,7 +628,7 @@ class App:
             self.menus.place_submenu("canvas", "More", "state", 10, icon="more"),
             m("canvas", builder=self.panels.fill_menu, path="Window/Panels", group="window.panels", order=0),
             self.menus.place_submenu("canvas", "Window/Panels", "window.panels", 0, icon="dock_left"),
-            m("canvas", "ui.focus_mode", path="View", group="view.focus", order=0),
+            m("canvas", "ui.focus_mode", path="Window", group="w_modes", order=0),
             m("canvas", "wm.new_view", path="Window", group="window", order=0),
             m("canvas", builder=self._workspace_menu, path="Window", text="Workspaces", icon="split_right",
               group="window", order=1),
@@ -1016,7 +1016,7 @@ class App:
             return None
 
     def set_focus_mode(self, on: bool) -> bool:
-        """Only the board on screen; not remembered, so pixelRef never starts without its bars."""
+        """Only the board on screen, without the window's frame; not remembered, so pixelRef never starts without its bars."""
         if on != self.focus_mode:
             self.focus_mode = on
             self.wm.apply_focus_mode()

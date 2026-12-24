@@ -6,7 +6,7 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
-- **Focus mode** (`F10`): only the board stays on screen. Tools and shortcuts keep working, and the mouse at an edge brings up the bar that belongs there, over the board. `F10` again brings everything back as it was.
+- **Focus mode** (`F10`): only the board stays on screen, without the window's frame. Tools and shortcuts keep working, and the mouse at an edge brings up the bar that belongs there, over the board. `F10` again brings everything back as it was. It is the first entry under *Window*; *Frameless Window, Keep Bars* (`F11`) takes off only the frame.
 
 ### Changed
 

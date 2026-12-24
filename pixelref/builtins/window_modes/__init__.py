@@ -28,7 +28,11 @@ def activate_ui(ui: Any) -> None:
         return state
 
     def toggle_frameless() -> bool:
-        """Hide or show the window frame (F11); a frameless window resizes from its edges and moves by its bar or view headers (or Alt+drag)."""
+        """Hide or show only the window frame (F11), bars and panels stay (Focus mode, F10, hides them all); a frameless window resizes from its edges and moves by its bar or view headers (or Alt+drag)."""
+        if app.focus_mode:  # which has no frame either: nothing would be seen to change
+            key = app.actions.shortcut_label("ui.focus_mode")
+            ui.toast("Focus mode has no window frame" + (f" · {key} brings everything back" if key else ""))
+            return True
         state = not flag("frameless")
         app.run_command("wm.output_style", frameless=state)
         ui.status(f"Frameless mode {'on' if state else 'off'}{' · drag an edge to resize · drag the bar or a view header (or Alt+drag) to move' if state else ''}")
@@ -52,15 +56,15 @@ def activate_ui(ui: Any) -> None:
     a = ui.action
     a("window_modes.on_top", "window_modes.toggle_on_top", "Always on Top", keywords="pin float window",
       category="Window", checked=lambda: flag("on_top"), icon="pin")
-    a("window_modes.frameless", "window_modes.toggle_frameless", "Frameless Window",
-      keywords="borderless fullscreen window", category="Window", checked=lambda: flag("frameless"), icon="rect")
+    a("window_modes.frameless", "window_modes.toggle_frameless", "Frameless Window, Keep Bars",
+      keywords="borderless window", category="Window", checked=lambda: flag("frameless"), icon="rect")
     a("window_modes.ghost", "window_modes.ghost", "Ghost Mode (25% opacity)", keywords="transparent see through opacity window",
       category="Window", icon="ghost",
       checked=lambda: float(wm.doc.attr(output(), "opacity", 1.0) or 1.0) < 1.0 if output() else False)
     ui.bind("Ctrl+T", "window_modes.on_top")
     ui.bind("F11", "window_modes.frameless")
     ui.bind("Ctrl+G", "window_modes.ghost")
-    for order, key in enumerate(("window_modes.on_top", "window_modes.frameless")):
+    for order, key in enumerate(("window_modes.on_top", "window_modes.frameless"), 1):  # after Focus Mode
         ui.menu("canvas", key, path="Window", group="w_modes", order=order)
     ui.place_submenu("canvas", "Window/Transparency", "w_modes", 10, icon="opacity")
     ui.menu("canvas", "window_modes.ghost", path="Window/Transparency", group="w_trans.toggles", order=0)

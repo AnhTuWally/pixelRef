@@ -1636,10 +1636,14 @@ def test_focus_mode_leaves_only_the_board_and_gives_everything_back():
                     panels.sidebar.isVisible(), h.view.viewport().size(),
                     {p: panels.mode(p) for p in panels.types})
 
-        before = layout()
+        before, native = layout(), window.windowHandle()
         assert before[:4] == (True, True, True, True)
         h.key(Qt.Key_F10)
         assert h.app.focus_mode and layout()[:4] == (False, False, False, False)
+        assert window.windowFlags() & Qt.FramelessWindowHint and window.resizer.active
+        assert window.isVisible() and window.windowHandle() is native, "the same window, not made anew"
+        h.key(Qt.Key_F11)
+        assert h.app.focus_mode and not h.app.wm.doc.attr(window.name, "frameless"), "F11 has nothing to do here"
         board = h.view.viewport().size()
         assert board.width() >= window.width() - 4 and board.height() >= window.height() - 4, "the board has it all"
 
@@ -1648,6 +1652,10 @@ def test_focus_mode_leaves_only_the_board_and_gives_everything_back():
                           (panels.rail_edge, panels.rail)):
             _enter(edge.strip)
             assert bar.isVisible() and h.view.viewport().size() == board
+            if bar is not panels.rail:  # the window moves by them
+                label = frame.header.title_label if bar is frame.header else bar.status
+                at = label.mapTo(window, label.rect().center())
+                assert window.resizer.move_handle_at(at.x(), at.y()) is bar
             _leave(edge.strip, edge._near)
             assert not bar.isVisible()
         assert frame.header.geometry().top() == 0
@@ -1666,6 +1674,12 @@ def test_focus_mode_leaves_only_the_board_and_gives_everything_back():
         h.key(Qt.Key_F10)
         assert not h.app.focus_mode and layout() == before, "as it was"
         assert not frame.header_edge.strip.isVisible()
+        assert not window.windowFlags() & Qt.FramelessWindowHint and not window.resizer.active
+
+        h.key(Qt.Key_F11)  # a frameless window stays one
+        h.key(Qt.Key_F10)
+        h.key(Qt.Key_F10)
+        assert window.windowFlags() & Qt.FramelessWindowHint and window.bar.isVisible()
     finally:
         h.close()
 

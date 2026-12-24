@@ -314,7 +314,9 @@ python -m pixelref --batch script.py [scene.pxref] [--save out.pxref]
   PNG exports embed the exported part of the board, so dropping the PNG back
   onto a board rebuilds the editable objects (`Shift`+drop imports the flat
   picture). *File → Preferences → Embed Editable Scene in PNG Exports* turns this off.
-- `Ctrl+T` keeps the window on top, `F11` makes it frameless, and `G` turns
+- `F10` is Focus mode: only the board on screen, without the window's frame.
+  `F11` takes off only the frame and keeps the bars.
+- `Ctrl+T` keeps the window on top, and `Ctrl+G` turns
   on ghost mode: a translucent window you can trace over other applications.
   `Ctrl+Shift+T` adds click-through, so the mouse reaches the application
   below.

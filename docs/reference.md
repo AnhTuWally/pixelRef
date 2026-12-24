@@ -454,7 +454,8 @@ adjusted by its handles without leaving the tool.
 
 ### Window modes (`window_modes`)
 
-`Ctrl+T` keeps the window on top, `F11` makes it frameless, `Ctrl+G` turns on ghost
+`F10` is Focus mode (only the board, no window frame), `F11` takes off only the frame,
+`Ctrl+T` keeps the window on top, `Ctrl+G` turns on ghost
 mode (a translucent window for tracing over other applications), and
 `Alt`+drag moves the window. `Ctrl+Shift+T` (`window_modes.set_click_through`)
 lets mouse clicks pass through the window to the application below. It also

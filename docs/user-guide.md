@@ -1943,9 +1943,9 @@ See [collab.md](collab.md) for how it works.
 
 | Key | Does |
 | --- | --- |
-| `F10` | Focus mode: only the board on screen; the mouse at an edge shows the bar that belongs there |
+| `F10` | Focus mode: only the board on screen, without the window's frame; the mouse at an edge shows the bar that belongs there |
 | `Ctrl+T` | keep the window on top of other applications |
-| `F11` | frameless: drag an edge to resize, the bar or a view header to move |
+| `F11` | only the frame goes, the bars stay: drag an edge to resize, the bar or a view header to move |
 | `Ctrl+G` | ghost mode: a translucent window to trace over other applications |
 | `Ctrl+Shift+T` | click-through: mouse clicks pass through the window to the application below |
 

@@ -29,7 +29,9 @@ MOUSE_HELP = (
     "drawing (Shift+P) to edit it again",
     "Drag the top knob or just outside a corner: rotate (Shift: 15° steps)",
     "Double-click image: zoom to it · Double-click text: edit · Alt+drag: move window",
-    "Frameless window (F11): drag an edge or corner to resize · drag the bar or a view header to move · "
+    "Focus mode (F10): only the board on screen, no window frame · the mouse at an edge brings up its bar · F10 "
+    "again brings everything back",
+    "Without a window frame (Focus mode, or F11 to keep the bars): drag an edge or corner to resize · drag the bar or a view header to move · "
     "double-click them to maximise",
     "Outliner: drag rows to reparent/reorder · double-click or F2 to rename · 👁/🔒 columns toggle",
     "Panels: the tabs on the window edge show/hide Tools, Outliner and Attribute Editor (right-click: docked, "

@@ -133,13 +133,15 @@ it also has split buttons and a `⋯` menu
 (split, rotate, change view, float, fullscreen, mark, close…). Canvas headers also have the camera
 and display-preset menus.
 
-**Focus mode** (`F10`, or *View ▸ Focus Mode*) leaves only the board on
-screen. Tools and shortcuts work as always. Move the mouse to an edge for the
+**Focus mode** (`F10`, or *Window ▸ Focus Mode*) leaves only the board on
+screen, without the window's frame. Tools and shortcuts work as always. Move the mouse to an edge for the
 bar that belongs there: a view's header at its top, the bar with the
 workspaces and the status at the bottom, the panel tabs at the side (a click
 on one pops its panel up). They lie over the board, which never changes size,
 and go when the mouse leaves. `Tab` shows the panels. `F10` again brings
-everything back as it was; pixelRef never starts in Focus mode.
+everything back as it was; pixelRef never starts in Focus mode. Resize the
+window by dragging its outermost edge, and move it with a blank part of a bar
+you brought up (or `Alt`+drag). `F11` takes off only the frame and keeps the bars.
 Script: `pxcmd.ui.focus_mode(True)`.
 
 **Focus follows the mouse** by default: hovering a view focuses it, so keys
