@@ -122,6 +122,21 @@ def shard(files: list[Path], part: str) -> list[Path]:
     return sorted(parts[int(which) - 1])
 
 
+def _annotate(label: str, output: list[str]) -> None:
+    """On GitHub: show a failed test, with the end of its traceback, on the run's page. Its log needs a
+    sign-in, and a step that may fail shows green. GitHub keeps the first 10 of a step."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return
+    start = next((i for i, line in enumerate(output) if line.startswith(f"FAIL  {label}  (")), None)
+    tail: list[str] = []
+    for line in output[start + 1:] if start is not None else output:
+        if start is not None and line.startswith(("PASS  ", "FAIL  ", "SKIP  ")):
+            break
+        tail.append(line)
+    text = "\n".join([label, *tail[-15:]])
+    print("::error title=Failed test::" + text.replace("%", "%25").replace("\r", "").replace("\n", "%0A"), flush=True)
+
+
 def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
     """Run each test file in a process of its own, ``jobs`` at a time (biggest files first, so the
     long ones don't end up last). Each writes to a file of its own: a pipe nobody reads would stall it."""
@@ -156,11 +171,14 @@ def _parallel(jobs: int, filters: list[str], files: list[Path]) -> int:
             passed += sum(1 for line in lines if line.startswith("PASS  "))
             skipped += sum(1 for line in lines if line.startswith("SKIP  "))
             total += sum(1 for line in lines if line.startswith(("PASS  ", "FAIL  ")))
+            before = len(failed)
             failed.extend(line[6:].rsplit("  (", 1)[0] for line in lines if line.startswith("FAIL  "))
             if any(line.startswith("Timeout (") for line in lines):  # faulthandler stopped it, see above
                 failed.append(f"{stem} (stopped after {FILE_TIMEOUT_S}s; the stacks are printed above)")
             elif process.returncode not in (0, 1):
                 failed.append(f"{stem} (its process exited with code {process.returncode})")
+            for label in failed[before:]:
+                _annotate(label, lines)
     shutil.rmtree(scratch, ignore_errors=True)
     print(f"\n{passed}/{total} passed{_skips(skipped)} in {time.perf_counter() - began:.1f}s ({jobs} at a time)")
     for label in failed:
