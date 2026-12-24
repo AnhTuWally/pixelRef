@@ -68,8 +68,11 @@ def activate_ui(ui: Any) -> None:
     def embed_enabled() -> bool:
         return bool(ui.settings.value(EMBED_SETTING, True, type=bool))
 
-    def write_editable_png(path: str, image: Any, nodes: Any) -> None:
-        """Write the PNG with the exported scene embedded; never falls back to a flat file."""
+    def write_editable_png(path: str, image: Any, nodes: Any) -> str:
+        """Write the PNG with the exported scene embedded; never falls back to a flat file.
+
+        Returns a warning about images that could not be embedded, or "".
+        """
         from PySide6.QtCore import QBuffer, QIODevice
 
         from pixelref.core import png_meta, scene_embed
@@ -88,8 +91,7 @@ def activate_ui(ui: Any) -> None:
             png_meta.write_atomic(path, scene_embed.embed_in_png(bytes(buffer.data()), subset))
         except (scene_embed.EmbedError, OSError) as exc:
             raise CommandError(f"Could not export {Path(path).name} with its scene: {exc}") from exc
-        if warnings:
-            ui.status(f"Exported; {len(warnings)} image(s) could not be embedded ({warnings[0]})")
+        return f"{len(warnings)} image(s) could not be embedded ({warnings[0]})" if warnings else ""
 
     def render(path: str, nodes: Any = None, opaque: bool | None = None, embed_scene: bool | None = None) -> list[int]:
         """Render nodes (default: the selection, else everything) to PNG/JPEG at 1:1. Returns [w, h].
@@ -97,20 +99,29 @@ def activate_ui(ui: Any) -> None:
         PNGs carry the exported scene (editable on drop) when ``embed_scene`` is true; by default the
         ``embed_scene_metadata`` setting decides. JPEGs never do.
         """
+        size, warning = render_file(path, nodes, opaque, embed_scene)
+        if warning:
+            ui.status(f"Exported; {warning}")
+        return size
+
+    def render_file(path: str, nodes: Any = None, opaque: bool | None = None,
+                    embed_scene: bool | None = None) -> tuple[list[int], str]:
+        """Do what ``render`` does; returns [w, h] and a warning for the caller to show ("" if none)."""
         canvas.flush_pending()
         items = items_for(nodes)
         if not items:
             raise CommandError("Nothing to export")
+        warning = ""
         if opaque is None:
             opaque = Path(path).suffix.lower() in (".jpg", ".jpeg")
         image = canvas.render_items(items, opaque=opaque)
         if image is None:
             raise CommandError(f"Could not write {path}")
         if Path(path).suffix.lower() == ".png" and (embed_enabled() if embed_scene is None else embed_scene):
-            write_editable_png(path, image, nodes)
+            warning = write_editable_png(path, image, nodes)
         elif not image.save(str(path)):
             raise CommandError(f"Could not write {path}")
-        return [image.width(), image.height()]
+        return [image.width(), image.height()], warning
 
     def set_embed_scene_metadata(enabled: bool) -> bool:
         """Turn embedding the scene in exported PNGs on or off (a saved preference)."""
@@ -141,12 +152,13 @@ def activate_ui(ui: Any) -> None:
         if not Path(path_str).suffix:
             path_str += ".jpg" if "JPEG" in selected_filter else ".png"  # QImage picks the format from it
         try:
-            size = render(path_str)
+            size, warning = render_file(path_str)
         except CommandError as exc:
             QMessageBox.warning(app.main_window(), "Export failed", str(exc))
             return
         selected_note = "selected " if is_selection else ""
-        ui.status(f"Exported {selected_note}{size[0]}×{size[1]} → {Path(path_str).name}")
+        warning_note = f"; {warning}" if warning else ""
+        ui.status(f"Exported {selected_note}{size[0]}×{size[1]} → {Path(path_str).name}{warning_note}")
 
     def copy_image(nodes: Any = None, opaque: bool = False) -> list[int]:
         """Flatten nodes (default: the selection, else everything) and put the image on the clipboard."""

@@ -288,6 +288,28 @@ def test_export_with_missing_linked_file_reports_and_still_exports():
         h.close()
 
 
+def test_export_dialog_keeps_the_warning_about_a_missing_linked_file():
+    from PySide6.QtWidgets import QFileDialog
+
+    h = make()
+    original = QFileDialog.getSaveFileName
+    try:
+        h.add_image("Gone", 0, 0)
+        Path(h.attr("Gone", "path")).unlink()
+        h.run("import_image", str(make_png("keep.png", 30, 30)))
+        h.select([])  # the whole board
+        out = tmp_dir() / "gone_dialog.png"
+        QFileDialog.getSaveFileName = staticmethod(lambda *_a, **_k: (str(out), "PNG (*.png)"))
+        h.run("export.dialog")
+        size = QImage(str(out)).size()
+        status = h.app.status_text()
+        assert f"{size.width()}×{size.height()} → gone_dialog.png" in status, status
+        assert "1 image(s) could not be embedded" in status and "Gone" in status, status
+    finally:
+        QFileDialog.getSaveFileName = original
+        h.close()
+
+
 # ---- import ----------------------------------------------------------------------------------
 
 
