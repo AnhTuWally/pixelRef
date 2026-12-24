@@ -102,12 +102,15 @@ def test_pty_is_a_real_terminal_with_the_given_size_env_and_folder() -> None:
             "print('CWD', os.getcwd()); input(); print('NOW', os.get_terminal_size(1))")
     env = pty_proc.terminal_env({**os.environ, "CLAUDECODE": "1"})
     proc.start(script(code), cwd=folder, env=env, cols=120, rows=40)
-    assert pump(lambda: b"CWD" in rec.out)
+
+    def unwrapped():  # the terminal breaks a long path at its last column
+        return rec.out.decode(errors="replace").replace("\x1b[K", "").replace("\r\n", "")
+
+    assert pump(lambda: f"CWD {folder}" in unwrapped()), rec.out
     text = rec.out.decode()
     assert "TTY True True" in text
     assert "columns=120, lines=40" in text
     assert "ENV xterm-256color truecolor None" in text
-    assert str(folder) in text
     proc.resize(132, 43)
     assert proc.size == (132, 43)
     proc.write(b"\r")

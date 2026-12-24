@@ -35,6 +35,8 @@ try:
 except TypeError:
     _TMP = tempfile.TemporaryDirectory(prefix="pixelref_tests_")
 TMP = Path(_TMP.name)
+if os.name == "nt":  # GitHub's temp path is a shortened one (C:\Users\RUNNER~1\...), and the app shows full ones
+    TMP = TMP.resolve()
 # Never the real Agent Board address, which a pixelRef the developer has open may be listening on (and
 # which tests run from its Agent panel inherit). Set here so that no test file can forget it.
 os.environ["PIXELREF_AGENT_SOCKET"] = str(TMP / "agent.sock")
