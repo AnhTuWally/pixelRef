@@ -124,7 +124,9 @@ through the publisher tool.
   refuse to stage until their layout is defined.
 - **Space and permissions:** free space is checked, and a probe file proves the folder is writable.
 - **Failure and cancel:** the whole transaction folder is removed. Cleanup only deletes
-  transaction-id-named plain folders (never symlinks' targets or unknown names).
+  transaction-id-named plain folders (never symlinks' targets or unknown names). A folder with anything in
+  it besides the release's own, unchanged files stays: undoing an update moves the new version back into
+  staging, with whatever the user added to it. After a failed rollback its folder stays in any case.
 - `validate_staged` re-checks a staged transaction independently (marker, archive hash, layout, every
   inventoried file) so the helper doesn't have to trust the process that staged it.
 

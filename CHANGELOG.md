@@ -11,6 +11,7 @@ All notable changes to pixelRef are documented here.
 ### Fixed
 
 - **Updates are no longer blocked without a word by programs still using pixelRef's folder**, such as an AI app's `pixelref-cli.exe mcp` or another pixelRef window. *Update & Restart* names them first and can close the AI connections for you. Files that are in use for only a moment are waited for, and an update that fails says why.
+- **Files you added to a version that was then undone are no longer deleted.** When an update was rolled back, the next update attempt removed the undone version's folder with everything in it. Now it stays if it holds anything of yours, in `.pixelref-update/staging`.
 - **Exporting a PNG says when a linked image is missing.** The warning that an image could not be embedded in the file was replaced at once by the *Exported* message; now the message includes it.
 
 ### Changed

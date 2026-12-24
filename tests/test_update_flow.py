@@ -146,6 +146,84 @@ def test_prepare_update_blocks_on_user_files_and_unfinished_updates():
         raise AssertionError
 
 
+def offline(url):
+    raise OSError("no network")
+
+
+def undone_update(state, mine=()):
+    """An install whose update was undone up to ``state``, after the user added ``mine`` to the new version."""
+    root = ti.make_install()
+    tx = ti.stage(root)
+    journal = ti.run(root, tx)
+    for name in mine:
+        (root / name).write_bytes(b"made by the user")
+
+    def fault(point):
+        if state != "ROLLED_BACK" and point == "rollback:_internal":
+            raise OSError("in use")
+
+    try:
+        ins.rollback(root, journal, fault=fault)
+    except ins.RollbackError:
+        pass
+    while state == "RECOVERY_REQUIRED" and jr.read_journal(st.update_directory(root)).state != state:
+        try:
+            rc.recover(root, fault=fault)
+        except ins.InstallError:
+            pass
+    assert jr.read_journal(st.update_directory(root)).state == state
+    return root, tx
+
+
+def fails_to_download(root):
+    try:
+        prepare(root, release_set()[0], offline)
+    except StagingError as exc:
+        assert "no network" in str(exc)
+    else:
+        raise AssertionError
+
+
+def test_the_next_update_keeps_what_the_user_added_to_an_undone_one():
+    for state, name in (("ROLLED_BACK", "_internal/mine.txt"), ("ROLLED_BACK", "newtop/mine.txt"),
+                        ("ROLLBACK_FAILED", "newtop/mine.txt"), ("RECOVERY_REQUIRED", "newtop/mine.txt")):
+        root, tx = undone_update(state, [name])
+        kept = st.staging_root(root) / tx / "extracted" / st.TOP_LEVEL / name
+        assert kept.read_bytes() == b"made by the user", (state, name)
+        old = ti.stage(root)  # another transaction, with nothing of the user's in it
+        fails_to_download(root)
+        assert kept.read_bytes() == b"made by the user", (state, name)
+        assert not (st.staging_root(root) / old).exists(), "old staging is still cleaned"
+
+
+def test_a_release_file_the_user_changed_is_kept_too():
+    root, tx = undone_update("ROLLED_BACK", ["newtop/file.txt"])
+    fails_to_download(root)
+    assert (st.staging_root(root) / tx / "extracted" / st.TOP_LEVEL / "newtop" / "file.txt").read_bytes() == b"made by the user"
+
+
+def test_an_undone_update_without_user_files_is_cleaned():
+    root, _tx = undone_update("ROLLED_BACK")
+    fails_to_download(root)
+    assert leftovers(root) == []
+
+
+def test_a_failed_rollback_can_still_be_retried_after_another_update_attempt():
+    root, _tx = undone_update("ROLLBACK_FAILED")
+    fails_to_download(root)
+    assert rc.recover(root).state == "ROLLED_BACK"  # needs the staging folder: the new version moves back there
+    assert ti.tree(root) == ti.tree(undone_update("ROLLED_BACK")[0])
+
+
+def test_user_files_survive_the_next_update_being_installed():
+    root, tx = undone_update("ROLLED_BACK", ["_internal/mine.txt"])
+    staged = prepare(root, *release_set())
+    journal = ti.run(root, staged.transaction_id)
+    assert rc.acknowledge_health(root, journal.startup_token)
+    assert [p.name for p in leftovers(root)] == [tx]
+    assert (st.staging_root(root) / tx / "extracted" / st.TOP_LEVEL / "_internal" / "mine.txt").read_bytes() == b"made by the user"
+
+
 def test_assist_status_requires_every_condition():
     root = ti.make_install()
     bundle = helper_bundle()

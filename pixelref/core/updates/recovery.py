@@ -25,7 +25,7 @@ from .install import (BACKUP_DIR, BLOCKER_WAIT_SECONDS, HELPER_DIR, InstallError
 from .inventory import INVENTORY_NAME, InventoryError, file_sha256, load_inventory
 from .journal import (TERMINAL, TRANSACTION_ID, Journal, JournalError, journal_guard, read_journal, write_journal)
 from .models import Platform
-from .staging import read_last_sequence, record_sequence, remove_transaction, staging_root, update_directory
+from .staging import clean_staging, read_last_sequence, record_sequence, remove_transaction, staging_root, update_directory
 
 MAX_STARTUP_ATTEMPTS = 2
 MAX_ROLLBACK_ATTEMPTS = 3
@@ -82,9 +82,11 @@ def acknowledge_health(root: Path, token: str) -> bool:
 def prune(root: Path, journal: Journal) -> None:
     """After a commit keep only this transaction's backup (the previous version, for a manual rollback)
     and remove other transactions' backups, helper copies and staging. Only transaction-id-named plain
-    folders are removed; failures are ignored (a running helper's folder can't be deleted on Windows)."""
+    folders are removed; failures are ignored (a running helper's folder can't be deleted on Windows).
+    Staging that holds files of the user's, from an update that was undone, stays."""
     update = update_directory(root)
-    for parent in (update / BACKUP_DIR, update / HELPER_DIR, staging_root(root)):
+    clean_staging(staging_root(root))
+    for parent in (update / BACKUP_DIR, update / HELPER_DIR):
         if not parent.is_dir() or parent.is_symlink():
             continue
         for entry in parent.iterdir():

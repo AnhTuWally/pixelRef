@@ -2,7 +2,8 @@
 
 Nothing here touches the active installation: every write goes under ``<root>/.pixelref-update/``, in a
 fresh transaction folder that is deleted whole if anything fails or is cancelled. Cleanup only ever
-removes folders this module made (transaction-id names), never unknown paths.
+removes folders this module made (transaction-id names), never unknown paths, and never one that holds
+something of the user's (an update that was undone is moved back here with what was added to it).
 
     staging/<transaction-id>/
         signed-metadata/manifest.json     the exact signed bytes that authorized this transaction
@@ -29,7 +30,7 @@ from urllib.parse import urlparse
 
 from .journal import replace_file
 from .models import Platform
-from .verification import Manifest, safe_relative_path, verify_artifact
+from .verification import Manifest, VerificationError, parse_manifest, safe_relative_path, verify_artifact
 
 UPDATE_DIR_NAME = ".pixelref-update"
 TRANSACTION_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -91,13 +92,47 @@ def remove_transaction(root: Path, transaction_id: str) -> None:
         shutil.rmtree(target, ignore_errors=True)
 
 
+def _raise(exc: OSError) -> None:
+    raise exc
+
+
+def has_user_files(directory: Path) -> bool:
+    """Whether a transaction folder holds anything but the release's own, unchanged files. True as well when
+    that can't be told. Without the STAGED marker it was never activated, so nobody could have added to it."""
+    if not (directory / "STAGED").exists():
+        return False
+    try:
+        signed = json.loads((directory / "signed-metadata" / "manifest.json").read_text(encoding="utf-8"))["signed"]
+        expected = {f"extracted/{f.path}": f for f in parse_manifest(signed).files}
+        found: list[tuple[Path, str]] = []
+        for current, dirs, files in os.walk(directory, onerror=_raise):
+            links = [d for d in dirs if (Path(current) / d).is_symlink()]
+            for name in files + links:
+                path = Path(current) / name
+                relative = path.relative_to(directory).as_posix()
+                if relative in ("STAGED", "package.zip", "signed-metadata/manifest.json"):
+                    continue
+                if (relative not in expected or path.is_symlink()
+                        or path.stat().st_size != expected[relative].size):
+                    return True
+                found.append((path, expected[relative].sha256))
+        for path, digest in found:  # last: the only slow part
+            with path.open("rb") as handle:
+                if hashlib.file_digest(handle, "sha256").hexdigest() != digest:
+                    return True
+    except (OSError, ValueError, KeyError, TypeError, VerificationError):
+        return True
+    return False
+
+
 def clean_staging(root: Path, keep: tuple[str, ...] = ()) -> list[str]:
-    """Remove old transaction folders (not the ones in ``keep``). Unknown names and files are left alone."""
+    """Remove old transaction folders, but not the ones in ``keep`` or with files of the user's in them.
+    Unknown names and files are left alone."""
     removed = []
     if not _is_plain_dir(Path(root)):
         return removed
     for entry in Path(root).iterdir():
-        if TRANSACTION_ID.match(entry.name) and entry.name not in keep and _is_plain_dir(entry):
+        if TRANSACTION_ID.match(entry.name) and entry.name not in keep and _is_plain_dir(entry) and not has_user_files(entry):
             remove_transaction(root, entry.name)
             removed.append(entry.name)
     return removed

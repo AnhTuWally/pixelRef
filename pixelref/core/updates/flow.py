@@ -103,7 +103,9 @@ def prepare_update(result: DiscoveryResult, *, root: Path, platform: Platform, i
         raise StagingError(f"the update journal is damaged: {exc}") from exc
     if journal is not None and journal.state not in TERMINAL:
         raise StagingError(f"an earlier update is unfinished ({journal.state})")
-    clean_staging(staging_root(root))
+    # A rollback that failed can be tried again, and moves the rest of the new version back into its folder.
+    unrestored = journal is not None and journal.state in ("ROLLBACK_FAILED", "RECOVERY_REQUIRED")
+    clean_staging(staging_root(root), keep=(journal.transaction_id,) if unrestored else ())
     raw = _fetch_manifest(result.manifest_asset.url, opener, cancelled)
     manifest = verify_release(raw, trust=trust, installed=installed, platform=platform, channel=channel,
                               last_sequence=read_last_sequence(root), now=now)
