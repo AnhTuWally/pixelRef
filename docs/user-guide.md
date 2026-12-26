@@ -43,7 +43,9 @@ searches every command.
   remembered. Scripts: `pxcmd.navigation.progressive_zoom(on=None)`.
 - **Right-click menu:** a right click opens it as rings around the pointer. Move
   outward: the first ring has the categories, always in the same directions,
-  and pointing at one opens its entries as the next ring. Or do it in one
+  and pointing at one opens its entries as the next ring. An open ring stays
+  while you move across the wheel to its other side; stop on another category
+  (or in the middle) to change to it. Or do it in one
   gesture: hold the right button still for a moment, move to an entry and let
   go (moving right away still pans). Type to search every command (`Ctrl+K`
   opens the menu for that): the matches take over the rings, best first from

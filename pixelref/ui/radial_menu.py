@@ -42,7 +42,10 @@ ENTRY_WIDTH = 70.0  # the room an entry gets along its ring
 MOVED = 5.0  # pointer travel before the menu reacts to it
 BEYOND = 22.0  # how far outside the last ring a pointer still points at it (any distance while holding)
 OPEN_SECONDS = 0.12
-STEER_MS = 90  # how long a pointer on its way outward may cross a neighbour without opening it
+# A pointer on its way across the rings changes nothing it passes over: what is open closes only where
+# the pointer moves less than SETTLED pixels in SETTLE_MS (or where it clicks).
+SETTLE_MS = 90
+SETTLED = 12.0
 MATCHES = 18  # what the first two rings hold
 
 CYAN = QColor("#22e6ff")
@@ -181,6 +184,7 @@ class Ring:
     start: float  # angle where the first entry begins
     step: float  # each entry's share of the circle
     opened: float = 0.0
+    opener: int = 0  # the entry of the ring before it that leads here
     layers: tuple[QPixmap, QPixmap] | None = None  # the drawn glass and names, kept while it is open
 
     def index_at(self, angle: float) -> int | None:
@@ -243,10 +247,12 @@ class RadialMenu(QWidget):
         self._left_hub = False
         self._pressed = False
         self._last = QPointF(self.center)
-        self._steer = QTimer(self)
-        self._steer.setSingleShot(True)
-        self._steer.setInterval(STEER_MS)
-        self._steer.timeout.connect(lambda: self.point_at(self._last))
+        self._passing: tuple[int, int] | None = None  # the entry a travelling pointer is over
+        self._settle_from = QPointF(self.center)
+        self._settle = QTimer(self)
+        self._settle.setSingleShot(True)
+        self._settle.setInterval(SETTLE_MS)
+        self._settle.timeout.connect(lambda: self.point_at(self._last))
         self._screen = QRectF()  # the usable screen, in the menu's coordinates
         self._glass = QPixmap()
         self._backdrop: QPixmap | None = None  # drawn behind everything when windows can't be see-through
@@ -321,7 +327,7 @@ class RadialMenu(QWidget):
     def hideEvent(self, event: Any) -> None:  # noqa: N802
         super().hideEvent(event)
         self._ticker.stop()
-        self._steer.stop()
+        self._settle.stop()
         if self._loop is not None:
             self._loop.quit()
 
@@ -331,6 +337,8 @@ class RadialMenu(QWidget):
         """Show the commands matching ``query`` in the rings, or the categories when it is empty."""
         self.query = query
         self.searching = True
+        self._settle.stop()
+        self._passing = None
         self.path = []
         text = query.strip()
         if not text:
@@ -350,6 +358,10 @@ class RadialMenu(QWidget):
     def current(self) -> Entry | None:
         return self.rings[len(self.path) - 1].entries[self.path[-1]] if self.path else None
 
+    def trail(self) -> list[int]:
+        """The entries that opened the rings there are, from the first ring outward."""
+        return [ring.opener for ring in self.rings[1:]]
+
     def level_at(self, radius: float) -> int | None:
         """The ring at a distance from the middle: None in the hub and outside of all rings."""
         if radius < HUB:
@@ -359,8 +371,18 @@ class RadialMenu(QWidget):
             return None
         return next((n for n in range(last) if radius < RINGS[n + 1][0]), last)
 
+    def hit(self, pos: QPointF) -> tuple[int | None, int | None]:
+        """The ring at ``pos`` and the entry in it; None for what isn't there."""
+        offset = pos - self.center
+        level = self.level_at(math.hypot(offset.x(), offset.y()))
+        if level is None:
+            return None, None
+        return level, self.rings[level].index_at(math.degrees(math.atan2(offset.x(), -offset.y())))
+
     def point_at(self, pos: QPointF) -> None:
-        before = (self.path, len(self.rings))
+        self._settle.stop()
+        before = (self.path, len(self.rings)) if self._passing is None else None
+        self._passing = None
         offset = pos - self.center
         radius = math.hypot(offset.x(), offset.y())
         if radius < HUB:
@@ -370,12 +392,10 @@ class RadialMenu(QWidget):
                 self._point_at_best()  # what Enter chooses
         else:
             self._left_hub = True
-            level = self.level_at(radius)
-            angle = math.degrees(math.atan2(offset.x(), -offset.y()))
-            index = self.rings[level].index_at(angle) if level is not None else None
+            level, index = self.hit(pos)
             if level is None or index is None:
-                # Beside the entries: what is open stays, so the pointer can go around to it.
-                self.path = self.path[:level] if level is not None else []
+                # Beside the entries or outside: what is open stays, for when the pointer comes back.
+                self.path = self.trail()
             else:
                 self.go(level, index)
         if (self.path, len(self.rings)) != before:
@@ -383,19 +403,21 @@ class RadialMenu(QWidget):
 
     def go(self, level: int, index: int) -> None:
         """Point at an entry of an open ring; one that leads on opens the next ring."""
-        if self.path == self.path[:level] + [index]:
+        path = self.trail()[:level] + [index]
+        if self.path == path:
             return
-        if level >= len(self.path) or self.path[level] != index or len(self.rings) < level + 2:
+        if level + 1 >= len(self.rings) or self.rings[level + 1].opener != index:
             del self.rings[level + 1:]
             entry = self.rings[level].entries[index]
             if entry.leads_on and level + 1 < len(RINGS):
-                self._open_ring(level + 1, entry.children(), self.rings[level].middle(index))
-        self.path = self.path[:level] + [index]
+                self._open_ring(level + 1, entry.children(), index)
+        self.path = path
         self.update()
 
-    def _open_ring(self, level: int, entries: list[Entry], towards: float) -> None:
+    def _open_ring(self, level: int, entries: list[Entry], opener: int) -> None:
         if not entries:
             return
+        towards = self.rings[level - 1].middle(opener)
         room = room_in(level)
         if level + 1 < len(RINGS):
             entries = split_overflow(entries, room)
@@ -415,7 +437,7 @@ class RadialMenu(QWidget):
         # Centred on what it belongs to, or turned just enough to stay on the screen.
         shifts = [0.0] + [sign * n * step for n in range(1, int(180 / step) + 1) for sign in (1, -1)]
         shift = 0.0 if self._screen.isNull() else min(shifts, key=hidden)
-        self.rings.append(Ring(entries, towards + shift - half, step, time.monotonic()))
+        self.rings.append(Ring(entries, towards + shift - half, step, time.monotonic(), opener))
         self._ticker.start()
 
     # ---- Mouse ---------------------------------------------------------------------------------
@@ -427,28 +449,35 @@ class RadialMenu(QWidget):
             if math.hypot(travel.x(), travel.y()) < MOVED:
                 return
             self._moved = True
-        steering = self._steers_past(pos)
         self._last = pos
-        if not steering:
-            self._steer.stop()
+        if not self._closes_rings(pos):
             self.point_at(pos)
-        elif not self._steer.isActive():
-            self._steer.start()
+            return
+        travel = pos - self._settle_from
+        if not self._settle.isActive() or math.hypot(travel.x(), travel.y()) > SETTLED:
+            self._settle_from = pos
+            self._settle.start()
+        # Meanwhile nothing is chosen, and the entry passed over is only outlined.
+        level, index = self.hit(pos)
+        passing = (level, index) if level is not None and index is not None else None
+        opened = self.trail()
+        if (passing, opened) != (self._passing, self.path):
+            self._passing, self.path = passing, opened
+            self.update()
 
-    def _steers_past(self, pos: QPointF) -> bool:
-        """Whether the pointer only crosses a neighbour of what is open, on its way to the ring outside."""
-        offset, last = pos - self.center, self._last - self.center
-        radius = math.hypot(offset.x(), offset.y())
-        level = self.level_at(radius)
-        if (level is None or level >= len(self.path) or level + 1 >= len(self.rings)
-                or radius <= math.hypot(last.x(), last.y())):
+    def _closes_rings(self, pos: QPointF) -> bool:
+        """Whether pointing at ``pos`` would close a ring that is open."""
+        if len(self.rings) == 1:
             return False
-        index = self.rings[level].index_at(math.degrees(math.atan2(offset.x(), -offset.y())))
-        return index is not None and index != self.path[level]
+        offset = pos - self.center
+        if math.hypot(offset.x(), offset.y()) < HUB:
+            return True
+        level, index = self.hit(pos)
+        return (level is not None and index is not None and level < len(self.rings) - 1
+                and index != self.rings[level + 1].opener)
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
         self._pressed = self._moved = True
-        self._steer.stop()
         self.point_at(event.position())
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802
@@ -459,8 +488,7 @@ class RadialMenu(QWidget):
                 return  # held and let go in place: stay open for clicking
         elif not pressed:
             return  # the end of a click that began before the menu was there
-        if self._steer.isActive():
-            self._steer.stop()
+        if self._settle.isActive():
             self.point_at(event.position())
         offset = event.position() - self.center
         if math.hypot(offset.x(), offset.y()) < HUB:
@@ -471,10 +499,10 @@ class RadialMenu(QWidget):
                 self.update()
             return
         entry = self.current()
-        if entry is not None:
-            self.choose(entry)
-        else:
+        if entry is None or self.level_at(math.hypot(offset.x(), offset.y())) is None:
             self.close()
+        else:
+            self.choose(entry)
 
     def choose(self, entry: Entry) -> None:
         if entry.leads_on or not entry.enabled:
@@ -570,6 +598,13 @@ class RadialMenu(QWidget):
                 self._draw_layer(painter, level, 0)
                 if level < len(self.path):
                     self._draw_piece(painter, level, self.path[level], glass, on=True)
+        if self._passing is not None:
+            level, index = self._passing
+            ring = self.rings[level]
+            start = ring.start + index * ring.step
+            wedge = self._wedge(*RINGS[level], start, start + ring.step)
+            painter.fillPath(wedge, _alpha(CYAN, 26))
+            painter.strokePath(wedge, QPen(_alpha(CYAN, 150), 1.0))
         for level in levels:  # after all the glass: long names reach a little past their piece
             with self._growing(painter, self.rings[level]):
                 self._draw_layer(painter, level, 1)

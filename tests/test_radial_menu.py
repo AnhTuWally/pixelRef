@@ -212,8 +212,74 @@ def test_crossing_a_neighbour_on_the_way_out_keeps_the_ring_open():
         _send(menu, QEvent.MouseMove, rm.polar(menu.center, 60, 90))
         _send(menu, QEvent.MouseMove, rm.polar(menu.center, 85, 45))
         assert pump_until(lambda: menu.current().text == "Effects", 1.0), "staying there opens it"
-        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 60, 90))  # inward: no waiting
-        assert menu.current().text == "Edit"
+    finally:
+        h.close()
+
+
+def test_moving_straight_across_reaches_the_other_side_of_an_open_ring():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        menu = _menu(h)
+
+        def across(start: QPointF, end: QPointF) -> None:
+            for n in range(1, 13):
+                _send(menu, QEvent.MouseMove, start + (end - start) * (n / 12))
+
+        # Two rings: from Paste over Edit, the middle and File to Delete on the other side.
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 60, 90))
+        _send(menu, QEvent.MouseMove, _where(menu, 1, "Paste"))
+        ring = menu.rings[1]
+        across(_where(menu, 1, "Paste"), _where(menu, 1, "Delete"))
+        assert menu.rings[1] is ring and menu.current().text == "Delete"
+
+        # Three rings: over the entries of the second and the first.
+        _send(menu, QEvent.MouseMove, _where(menu, 0, "File"))
+        assert pump_until(lambda: menu.current() and menu.current().text == "File", 1.0)
+        for text in ("More", "Preferences"):
+            _send(menu, QEvent.MouseMove, _where(menu, len(menu.rings) - 1, text))
+        third = menu.rings[3]
+        names = [e.text for e in third.entries]
+        across(_where(menu, 3, names[0]), _where(menu, 3, names[-1]))
+        # (Entries of the third ring that were passed may have opened a fourth: that closes on arrival.)
+        assert pump_until(lambda: menu.current().text == names[-1], 1.0)
+        assert menu.rings[3] is third
+
+        # Whatever the way: every entry of the ring is reached from every other.
+        for first in names:
+            for last in names:
+                menu.point_at(_where(menu, 3, first))
+                across(_where(menu, 3, first), _where(menu, 3, last))
+                menu.point_at(_where(menu, 3, last))  # (settled)
+                assert menu.rings[3] is third and menu.current().text == last, (first, last)
+                assert len(menu.path) == 4, (first, last)
+
+        # On the way nothing is chosen, and stopping in the middle goes back to the categories.
+        _send(menu, QEvent.MouseMove, _where(menu, 0, "View"))
+        assert menu.rings[3] is third and menu.current().text == "Preferences"
+        menu.grab()
+        _send(menu, QEvent.MouseMove, QPointF(menu.center))
+        assert pump_until(lambda: len(menu.rings) == 1, 1.0)
+    finally:
+        h.close()
+
+
+def test_leaving_the_wheel_and_coming_back_continues_where_it_was():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        menu = _menu(h)
+        _send(menu, QEvent.MouseMove, _where(menu, 0, "Edit"))
+        outside = rm.polar(menu.center, 300, 90)
+        _send(menu, QEvent.MouseMove, outside)
+        _send(menu, QEvent.MouseMove, _where(menu, 1, "Rename…"))
+        assert menu.current().text == "Rename…" and len(menu.path) == 2
+        menu.show()
+        _send(menu, QEvent.MouseButtonPress, outside, Qt.LeftButton)
+        _send(menu, QEvent.MouseButtonRelease, outside, Qt.LeftButton)
+        assert not menu.isVisible() and menu.chosen is None  # a click outside dismisses
     finally:
         h.close()
 
