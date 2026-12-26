@@ -34,7 +34,7 @@ class CommandSearchMenu(QMenu):
         self._originals: list[QAction] = []
         self._results: list[QAction] = []
         self._headers: list[QAction] = []
-        self._entries: list[tuple[str, QAction]] = []
+        self._collected: list[tuple[str, QAction]] | None = None
 
         holder = QWidget(self)
         layout = QHBoxLayout(holder)
@@ -62,7 +62,14 @@ class CommandSearchMenu(QMenu):
         if first is not None:
             self.insertSeparator(first)
         self._originals = [a for a in self.actions() if a is not self._search_action]
-        self._entries = self._collect()
+        self._collected = None
+
+    @property
+    def _entries(self) -> list[tuple[str, QAction]]:
+        """Everything that can be found; collected at the first search, as most openings have none."""
+        if self._collected is None:
+            self._collected = self._collect()
+        return self._collected
 
     def _collect(self) -> list[tuple[str, QAction]]:
         entries: list[tuple[str, QAction]] = []
@@ -133,9 +140,9 @@ class CommandSearchMenu(QMenu):
                 self.addAction(action)
             self.setActiveAction(None)
             return
+        matches = self.matches(query)  # (the first time, this reads the entries about to be taken out)
         for action in self._originals:
             self.removeAction(action)
-        matches = self.matches(query)
         if not matches:
             self.addAction(self._no_results)
             return

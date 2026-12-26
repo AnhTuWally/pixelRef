@@ -307,7 +307,8 @@ def test_pureref_drop_and_menus():
         assert h.app.status_text().startswith("Drop: 3 image(s), 3 note(s)"), h.app.status_text()
         h.undo()
         assert not h.has("sample") and h.has("Existing")
-        file_menu = next(a.menu() for a in h.app.menus.build("canvas").actions() if a.text() == "File")
+        context_menu = h.app.menus.build("canvas")  # it has no parent: this keeps it
+        file_menu = next(a.menu() for a in context_menu.actions() if a.text() == "File")
         texts = [a.text() for a in file_menu.actions()]
         assert not any("Import Only" in t for t in texts), "boards open through the normal File > Open"
         assert any(a.menu() and "Import PureRef Board…" in [s.text() for s in a.menu().actions()]

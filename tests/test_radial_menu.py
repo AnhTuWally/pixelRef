@@ -175,6 +175,64 @@ def test_click_leaves_it_open_and_typing_searches():
         h.close()
 
 
+def test_a_straight_flick_on_edit_lands_on_copy_and_never_on_delete():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        menu = _menu(h)
+        menu.point_at(_where(menu, 0, "Edit"))
+        menu.point_at(rm.polar(menu.center, sum(rm.RINGS[1]) / 2, 90))
+        assert menu.current().text == "Copy"
+        names = [e.text for e in menu.rings[1].entries]
+        assert names[0] == "Delete" and names.index("Copy") > 2, names
+        # In every sector, straight on is the middle of an entry, not the line between two.
+        for index in range(8):
+            menu.go(0, index)
+            ring, angle = menu.rings[1], menu.rings[0].middle(index)
+            ahead = ring.index_at(angle)
+            assert ahead is not None and abs((ring.middle(ahead) - angle + 180) % 360 - 180) < 0.01, index
+    finally:
+        h.close()
+
+
+def test_crossing_a_neighbour_on_the_way_out_keeps_the_ring_open():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        menu = _menu(h)
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 60, 90))
+        assert menu.current().text == "Edit"
+        ring = menu.rings[1]
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 85, 45))  # over Effects, moving outward
+        assert menu.rings[1] is ring and menu.current().text == "Edit"
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 125, 40))
+        assert menu.rings[1] is ring and menu.path[0] == 2 and len(menu.path) == 2
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 60, 90))
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 85, 45))
+        assert pump_until(lambda: menu.current().text == "Effects", 1.0), "staying there opens it"
+        _send(menu, QEvent.MouseMove, rm.polar(menu.center, 60, 90))  # inward: no waiting
+        assert menu.current().text == "Edit"
+    finally:
+        h.close()
+
+
+def test_menus_are_deleted_after_use():
+    from pixelref.ui.command_search import CommandSearchMenu
+
+    h = make()
+    try:
+        for _ in range(3):
+            _during_popup(h, lambda _menu: None)
+            h.mouse("press", QPoint(200, 200), Qt.RightButton)
+            h.mouse("release", QPoint(200, 200), Qt.RightButton)
+        assert pump_until(lambda: not [c for c in h.view.children()
+                                       if isinstance(c, (CommandSearchMenu, rm.RadialMenu))])
+    finally:
+        h.close()
+
+
 def test_searching_happens_in_the_rings():
     h = make()
     try:

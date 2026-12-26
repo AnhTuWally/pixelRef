@@ -1124,6 +1124,12 @@ class App:
 
     def _exec_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, hold: bool = False,
                    search: bool = False) -> None:
+        try:
+            self._run_menu(menu, parent, global_pos, hold, search)
+        finally:
+            menu.deleteLater()  # it is a child of the view: kept, every opening would slow the next ones
+
+    def _run_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, hold: bool, search: bool) -> None:
         if not self.radial_menu:
             menu.exec(global_pos)
             return

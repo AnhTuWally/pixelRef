@@ -130,7 +130,8 @@ def test_distribute_actions_and_inspector_buttons():
         for name, x in (("A", 0), ("B", 20), ("C", 300)):
             h.add_image(name, x, 0, w=100, h=50)
         h.select(["A", "B", "C"])
-        menu = next(a.menu() for a in h.app.menus.build("canvas").actions() if a.text() == "Arrange")
+        context_menu = h.app.menus.build("canvas")  # it has no parent: this keeps it
+        menu = next(a.menu() for a in context_menu.actions() if a.text() == "Arrange")
         assert {"Distribute Horizontally", "Distribute Vertically"} <= {a.text() for a in menu.actions()}
         assert h.section("arrange")._distribute_buttons
         before = h.item("A").scene_content_rect().left(), h.item("C").scene_content_rect().right()

@@ -598,6 +598,7 @@ class OutlinerPanel(QWidget):
             self.ui.app.run_command("select", [item.data(0, Qt.UserRole)])
         menu = self.ui.app.menus.build("canvas", self)
         menu.exec(self.tree.viewport().mapToGlobal(pos))
+        menu.deleteLater()  # (a child of this panel: it would stay)
 
 
 class OutlinerService:
