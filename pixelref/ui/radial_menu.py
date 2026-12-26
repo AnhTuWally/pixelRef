@@ -6,8 +6,9 @@ selected, so that a direction can be learned. Pointing at a sector opens its ent
 outward, and so on; entries that don't fit in a ring wait one ring further, behind *More*.
 
 Two ways to use it: a right click leaves it open for clicking, and holding the button opens it for
-one press-move-release gesture (letting go chooses). The hub in the middle, or typing, opens the
-searchable list instead. The glass is a blurred picture of what is under the menu, taken when it opens.
+one press-move-release gesture (letting go chooses). Typing searches every command: the hub shows
+what was typed and the rings the matches, best first from the top. A label beside the entry pointed
+at gives its full name, its shortcut and, for a match, where it lives. The glass is a blurred picture of what is under the menu, taken when it opens.
 
 Angles are in degrees, clockwise from straight up.
 """
@@ -21,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
-from PySide6.QtCore import QEventLoop, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import (
     QAction, QBrush, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QKeySequence, QPainter,
     QPainterPath, QPen, QPixmap, QRadialGradient,
@@ -33,13 +34,14 @@ from .icons import icon
 
 logger = logging.getLogger(__name__)
 
-HUB = 42.0  # radius of the middle
-RINGS = ((48.0, 126.0), (131.0, 203.0), (208.0, 274.0), (279.0, 341.0), (346.0, 404.0), (409.0, 465.0))
-RADIUS = 480  # half the size of the window that holds the rings
-ENTRY_WIDTH = 84.0  # the room an entry gets along its ring
+HUB = 31.0  # radius of the middle
+RINGS = ((35.0, 98.0), (101.0, 154.0), (157.0, 209.0), (212.0, 262.0), (265.0, 313.0), (316.0, 362.0))
+RADIUS = 400  # half the size of the window that holds the rings
+ENTRY_WIDTH = 70.0  # the room an entry gets along its ring
 MOVED = 5.0  # pointer travel before the menu reacts to it
-BEYOND = 28.0  # how far outside the last ring a pointer still points at it (any distance while holding)
+BEYOND = 22.0  # how far outside the last ring a pointer still points at it (any distance while holding)
 OPEN_SECONDS = 0.14
+MATCHES = 18  # what the first two rings hold
 
 CYAN = QColor("#22e6ff")
 MAGENTA = QColor("#ff2e88")
@@ -72,6 +74,7 @@ class Entry:
     submenu: QMenu | None = None
     entries: list["Entry"] = field(default_factory=list)
     divided: bool = False  # a separator stood before it
+    where: str = ""  # a search match: the sub-menu it lives in
 
     @property
     def leads_on(self) -> bool:
@@ -207,7 +210,9 @@ class RadialMenu(QWidget):
         self.holding = False
         self.chosen: QAction | None = None
         self.help_action: QAction | None = None
-        self.search_text: str | None = None  # set: open the searchable list with this text
+        self.searching = False
+        self.query = ""
+        self._home = self.rings[0]  # the categories, for when the search is cleared
         self._start = QPointF(self.center)  # where the pointer was when the menu opened
         self._moved = False
         self._left_hub = False
@@ -222,10 +227,11 @@ class RadialMenu(QWidget):
 
     # ---- Opening & closing ---------------------------------------------------------------------
 
-    def exec(self, global_pos: QPoint, hold: bool = False) -> None:
+    def exec(self, global_pos: QPoint, hold: bool = False, search: bool = False) -> None:
         """Show the menu around ``global_pos`` until something is chosen or it is dismissed; the
-        outcome is in ``chosen``, ``search_text`` or ``help_action``. ``hold``: the mouse button is
-        down, and letting go chooses."""
+        outcome is in ``chosen`` or ``help_action``. ``hold``: the mouse button is down, and letting
+        go chooses. ``search``: the hub asks for text from the start (typing works either way)."""
+        self.searching = search
         self.popup(global_pos, hold)
         self._loop = QEventLoop()
         self._loop.exec()
@@ -276,7 +282,7 @@ class RadialMenu(QWidget):
             painter.drawPixmap(QRectF(seen.translated(-area.topLeft())), shot, QRectF(shot.rect()))
         painter.end()
         small = sharp
-        for size in (RADIUS // 2, RADIUS // 4, RADIUS // 9):  # shrinking step by step averages every pixel
+        for size in (RADIUS // 2, RADIUS // 4, RADIUS // 10):  # shrinking step by step averages every pixel
             small = small.scaled(size, size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self._glass = small.scaled(RADIUS, RADIUS, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
         self._glass.setDevicePixelRatio(1.0)
@@ -289,6 +295,26 @@ class RadialMenu(QWidget):
             self._loop.quit()
 
     # ---- Pointing ------------------------------------------------------------------------------
+
+    def search(self, query: str) -> None:
+        """Show the commands matching ``query`` in the rings, or the categories when it is empty."""
+        self.query = query
+        self.searching = True
+        self.path = []
+        text = query.strip()
+        if not text:
+            self.rings = [self._home]
+        else:
+            found = [Entry(_clean(action.text().split("\t")[0]), action.icon(), action, where=where)
+                     for where, action in self.menu.matches(text, MATCHES)]
+            self.rings = [Ring(split_overflow(found, 8), -22.5, 45.0)]
+            self._point_at_best()
+        self.update()
+
+    def _point_at_best(self) -> None:
+        best = next((n for n, e in enumerate(self.rings[0].entries) if e.enabled and not e.leads_on), None)
+        if best is not None:
+            self.go(0, best)
 
     def current(self) -> Entry | None:
         return self.rings[len(self.path) - 1].entries[self.path[-1]] if self.path else None
@@ -309,6 +335,8 @@ class RadialMenu(QWidget):
         if radius < HUB:
             self.path = []
             del self.rings[1:]
+            if self.query.strip():
+                self._point_at_best()  # what Enter chooses
         else:
             self._left_hub = True
             level = self.level_at(radius)
@@ -380,15 +408,19 @@ class RadialMenu(QWidget):
                 return  # held and let go in place: stay open for clicking
         elif not pressed:
             return  # the end of a click that began before the menu was there
+        offset = event.position() - self.center
+        if math.hypot(offset.x(), offset.y()) < HUB:
+            if held or event.button() != Qt.LeftButton:
+                self.close()
+            else:
+                self.searching = True
+                self.update()
+            return
         entry = self.current()
         if entry is not None:
             self.choose(entry)
-            return
-        offset = event.position() - self.center
-        in_hub = math.hypot(offset.x(), offset.y()) < HUB
-        if in_hub and not held and event.button() == Qt.LeftButton:
-            self.search_text = ""
-        self.close()
+        else:
+            self.close()
 
     def choose(self, entry: Entry) -> None:
         if entry.leads_on or not entry.enabled:
@@ -398,11 +430,26 @@ class RadialMenu(QWidget):
 
     # ---- Keyboard ------------------------------------------------------------------------------
 
+    def event(self, event: Any) -> bool:
+        if event.type() == QEvent.ShortcutOverride:  # letters are for the search, not for shortcuts
+            event.accept()
+            return True
+        return super().event(event)
+
     def keyPressEvent(self, event: Any) -> None:  # noqa: N802
         key = event.key()
         entry = self.current()
         if key == Qt.Key_Escape:
-            self.close()
+            if self.query:
+                self.search("")
+            else:
+                self.close()
+        elif key == Qt.Key_Backspace:
+            if self.query:
+                self.search("" if event.modifiers() & Qt.ControlModifier else self.query[:-1])
+        elif not self.rings[0].entries and key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
+                                                   Qt.Key_Return, Qt.Key_Enter):
+            pass  # no match: nothing to go to
         elif key in (Qt.Key_Left, Qt.Key_Right):
             level = max(0, len(self.path) - 1)
             count = len(self.rings[level].entries)
@@ -423,9 +470,8 @@ class RadialMenu(QWidget):
             if entry is not None and entry.action is not None:
                 self.help_action = entry.action
                 self.close()
-        elif event.text().isprintable() and event.text().strip():
-            self.search_text = event.text()
-            self.close()
+        elif event.text() and event.text().isprintable() and (self.query or event.text().strip()):
+            self.search(self.query + event.text())
 
     # ---- Drawing -------------------------------------------------------------------------------
 
@@ -468,7 +514,10 @@ class RadialMenu(QWidget):
         glass.setTransform(transform)
         for level in range(len(self.rings) - 1, -1, -1):  # a new ring slides out from under the last
             self._draw_ring(painter, level, glass)
+        for level in range(len(self.rings)):  # after all the glass: long names reach a little past their piece
+            self._draw_labels(painter, level)
         self._draw_hub(painter, glass)
+        self._draw_readout(painter)
 
     def _draw_ring(self, painter: QPainter, level: int, glass: QBrush) -> None:
         ring = self.rings[level]
@@ -504,9 +553,20 @@ class RadialMenu(QWidget):
                 edge = start if not self._reversed(ring) else start + ring.step
                 painter.drawLine(polar(self.center, inner + 6, edge), polar(self.center, inner + 18, edge))
             if entry.leads_on:
-                self._draw_chevron(painter, ring.middle(index), outer - 8, MAGENTA if not on else QColor("white"))
-            self._draw_label(painter, entry, polar(self.center, (inner + outer) / 2 - (5 if entry.leads_on else 2), ring.middle(index)),
-                             inner, outer, ring.step, on)
+                # In the corner, clear of the name.
+                self._draw_chevron(painter, start + ring.step * 0.8, outer - 7, MAGENTA if not on else QColor("white"))
+        painter.setOpacity(1.0)
+
+    def _draw_labels(self, painter: QPainter, level: int) -> None:
+        ring = self.rings[level]
+        shown = self._progress(ring)
+        inner, outer = RINGS[level]
+        radius = (inner + outer) / 2 + (2 if level == 0 else 0) - (1.0 - shown) * 34.0
+        for index, entry in enumerate(ring.entries):
+            painter.setOpacity(shown * (1.0 if entry.enabled else 0.62))
+            on = level < len(self.path) and self.path[level] == index
+            self._draw_label(painter, entry, polar(self.center, radius, ring.middle(index)), inner, outer,
+                             ring.step, on)
         painter.setOpacity(1.0)
 
     @staticmethod
@@ -522,34 +582,31 @@ class RadialMenu(QWidget):
 
     def _draw_label(self, painter: QPainter, entry: Entry, at: QPointF, inner: float, outer: float, step: float,
                     on: bool) -> None:
-        top = inner == RINGS[0][0] or step == 45.0
+        top = step == 45.0
         font = QFont(self.font())
-        font.setPixelSize(11 if top else 10)
+        font.setPixelSize(10)
         font.setBold(top or on)
         text = entry.text
-        if top:
-            text = text.upper()
-            font.setLetterSpacing(QFont.AbsoluteSpacing, 0.6)
         color = QColor("white") if on else TEXT if entry.enabled else QColor("#7d8a99")
-        width = min(ENTRY_WIDTH - 10, math.radians(step) * (inner + outer) / 2 - 8)
+        width = 54.0 if top else min(ENTRY_WIDTH - 8, math.radians(step) * (inner + outer) / 2 - 6)
         metrics = QFontMetricsF(font)
-        lines = _two_lines(text, metrics, width)
-        height = metrics.height() * 0.95
+        lines = _lines(text, metrics, width, 3 if top else 2)
+        height = metrics.height() * 0.85
         has_icon = entry.icon is not None and not entry.icon.isNull()
-        y = at.y() - ((20.0 if has_icon else 0.0) + height * len(lines)) / 2
+        y = at.y() - ((16.0 if has_icon else 0.0) + height * len(lines)) / 2
         if has_icon:
-            entry.icon.paint(painter, QRect(round(at.x()) - 8, round(y), 16, 16))
-            y += 20.0
+            entry.icon.paint(painter, QRect(round(at.x()) - 7, round(y), 14, 14))
+            y += 16.0
         action = entry.action
         if action is not None and action.isCheckable() and action.isChecked():
             painter.setPen(Qt.NoPen)
-            for radius, alpha in ((5.5, 70), (3.0, 255)):
+            for radius, alpha in ((4.5, 70), (2.5, 255)):
                 painter.setBrush(_alpha(CYAN, alpha))
-                painter.drawEllipse(QPointF(at.x() + 15, y - 16), radius, radius)
+                painter.drawEllipse(QPointF(at.x() + 13, y - 13), radius, radius)
         painter.setFont(font)
         painter.setPen(color)
         for line in lines:
-            painter.drawText(QRectF(at.x() - width / 2 - 6, y, width + 12, height), Qt.AlignCenter, line)
+            painter.drawText(QRectF(at.x() - width / 2 - 4, y, width + 8, height), Qt.AlignCenter, line)
             y += height
 
     def _draw_hub(self, painter: QPainter, glass: QBrush) -> None:
@@ -576,49 +633,94 @@ class RadialMenu(QWidget):
             painter.setPen(QPen(CYAN, 2.0, Qt.SolidLine, Qt.FlatCap))
             for angle in (-20, 100, 220):
                 self._arc(painter, radius - 1, angle, 40)
-        entry = self.current()
-        shortcut = ""
-        if entry is not None:
-            text = entry.text
-            if entry.action is not None:
-                shortcut = entry.action.shortcut().toString(QKeySequence.NativeText)
-        else:
-            text = self.caption or "Search"
-            shortcut = "click: search" if self.caption else "or type"
+        typed = bool(self.query)
+        text = self.query if typed else "type…" if self.searching else self.caption.split(" · ")[0] or "Search"
         font = QFont(self.font())
         font.setPixelSize(10)
         font.setBold(True)
-        painter.setFont(font)
-        painter.setPen(QColor("white") if entry is not None else CYAN)
         metrics = QFontMetricsF(font)
-        lines = _two_lines(text, metrics, HUB * 2 - 18)
-        height = metrics.height() * 0.95
-        y = c.y() - height * (len(lines) + bool(shortcut)) / 2
-        for line in lines:
-            painter.drawText(QRectF(c.x() - HUB, y, HUB * 2, height), Qt.AlignCenter, line)
-            y += height
-        if shortcut:
-            font.setBold(False)
-            font.setPixelSize(9)
+        room = HUB * 2 - 14
+        nothing = typed and not self.rings[0].entries
+        painter.setFont(font)
+        painter.setPen(MAGENTA if nothing else QColor("white") if typed else CYAN)
+        icon("search", (MAGENTA if nothing else CYAN).name()).paint(
+            painter, QRect(round(c.x()) - 6, round(c.y()) - 17, 12, 12))
+        # What was typed last stays visible.
+        visible = metrics.elidedText(text, Qt.ElideLeft if typed else Qt.ElideRight, room)
+        painter.drawText(QRectF(c.x() - HUB, c.y() - 4, HUB * 2, 14), Qt.AlignCenter, visible)
+        if self.searching:
+            half = min(room, metrics.horizontalAdvance(visible)) / 2
+            painter.setPen(QPen(MAGENTA, 1.5))
+            painter.drawLine(QPointF(c.x() - half, c.y() + 12), QPointF(c.x() + half, c.y() + 12))
+        if nothing:
+            font.setPixelSize(8)
             painter.setFont(font)
-            painter.setPen(_alpha(CYAN, 200))
-            painter.drawText(QRectF(c.x() - HUB, y + 1, HUB * 2, height), Qt.AlignCenter,
-                             QFontMetricsF(font).elidedText(shortcut, Qt.ElideRight, HUB * 2 - 20))
+            painter.drawText(QRectF(c.x() - HUB, c.y() + 13, HUB * 2, 10), Qt.AlignCenter, "no match")
         painter.setOpacity(1.0)
+
+    def _draw_readout(self, painter: QPainter) -> None:
+        """The label beside the entry pointed at: its full name, shortcut and where it lives."""
+        entry = self.current()
+        if entry is None or entry.leads_on or entry.action is None:
+            return
+        level = len(self.path) - 1
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        font.setBold(True)
+        small = QFont(self.font())
+        small.setPixelSize(10)
+        metrics, small_metrics = QFontMetricsF(font), QFontMetricsF(small)
+        shortcut = entry.action.shortcut().toString(QKeySequence.NativeText)
+        name_width = metrics.horizontalAdvance(entry.text)
+        key_width = small_metrics.horizontalAdvance(shortcut) + 12 if shortcut else 0.0
+        width = max(name_width + key_width, small_metrics.horizontalAdvance(entry.where)) + 20
+        height = 38.0 if entry.where else 23.0
+        # Just outside the ring, on the side the entry is on.
+        angle = math.radians(self.rings[level].middle(self.path[level]))
+        reach = RINGS[max(level, len(self.rings) - 1)][1] + 8
+        at = polar(self.center, reach, math.degrees(angle))
+        box = QRectF(at.x() - width / 2 + math.sin(angle) * width / 2,
+                     at.y() - height / 2 - math.cos(angle) * height / 2, width, height)
+        limits = QRectF(self.rect()).adjusted(4, 4, -4, -4)
+        if not self._screen.isNull():
+            limits = limits.intersected(self._screen)
+        box.moveLeft(max(limits.left(), min(limits.right() - width, box.left())))
+        box.moveTop(max(limits.top(), min(limits.bottom() - height, box.top())))
+        cut = 6.0  # one corner is cut off
+        shape = QPainterPath(box.topLeft())
+        shape.lineTo(box.right(), box.top())
+        shape.lineTo(box.right(), box.bottom() - cut)
+        shape.lineTo(box.right() - cut, box.bottom())
+        shape.lineTo(box.left(), box.bottom())
+        shape.closeSubpath()
+        painter.fillPath(shape, QColor(6, 9, 18, 236))
+        painter.strokePath(shape, QPen(_alpha(CYAN, 110), 1.0))
+        painter.fillRect(QRectF(box.left(), box.top(), 2.5, height), MAGENTA)
+        line = QRectF(box.left() + 10, box.top() + 3, width - 20, 17)
+        painter.setFont(font)
+        painter.setPen(QColor("white") if entry.enabled else QColor("#7d8a99"))
+        painter.drawText(line, Qt.AlignVCenter | Qt.AlignLeft, entry.text)
+        painter.setFont(small)
+        painter.setPen(CYAN)
+        painter.drawText(line, Qt.AlignVCenter | Qt.AlignRight, shortcut)
+        if entry.where:
+            painter.setPen(QColor("#8fa3b5"))
+            painter.drawText(line.translated(0, 15), Qt.AlignVCenter | Qt.AlignLeft, entry.where)
 
 
 def _alpha(color: QColor, alpha: int) -> QColor:
     return QColor(color.red(), color.green(), color.blue(), alpha)
 
 
-def _two_lines(text: str, metrics: QFontMetricsF, width: float) -> list[str]:
-    """``text`` broken at a space where that helps, and cut with an ellipsis where it doesn't."""
-    if metrics.horizontalAdvance(text) <= width:
-        return [text]
+def _lines(text: str, metrics: QFontMetricsF, width: float, count: int) -> list[str]:
+    """``text`` in at most ``count`` lines, broken at spaces and cut with an ellipsis where it must be."""
+    lines: list[str] = []
     words = text.split()
-    first = words[0]
-    rest = words[1:]
-    while rest and metrics.horizontalAdvance(f"{first} {rest[0]}") <= width:
-        first = f"{first} {rest.pop(0)}"
-    lines = [first] + ([" ".join(rest)] if rest else [])
+    while words and len(lines) < count - 1:
+        line = words.pop(0)
+        while words and metrics.horizontalAdvance(f"{line} {words[0]}") <= width:
+            line = f"{line} {words.pop(0)}"
+        lines.append(line)
+    if words:
+        lines.append(" ".join(words))
     return [metrics.elidedText(line, Qt.ElideRight, width) for line in lines]

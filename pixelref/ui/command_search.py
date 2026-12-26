@@ -112,6 +112,15 @@ class CommandSearchMenu(QMenu):
             total += 40
         return total
 
+    def matches(self, query: str, limit: int = MAX_RESULTS) -> list[tuple[str, QAction]]:
+        """The best matches for ``query`` as (where it lives, action), best first."""
+        ranked = sorted(
+            ((self.score(query, path, action), index, path, action) for index, (path, action) in enumerate(self._entries)
+             if action.isVisible()),
+            key=lambda entry: (-entry[0], entry[1]),
+        )
+        return [(path, action) for score, _i, path, action in ranked if score > 0][:limit]
+
     def search(self, text: str) -> None:
         for action in self._results + self._headers + [self._no_results]:
             self.removeAction(action)
@@ -126,12 +135,7 @@ class CommandSearchMenu(QMenu):
             return
         for action in self._originals:
             self.removeAction(action)
-        ranked = sorted(
-            ((self.score(query, path, action), index, path, action) for index, (path, action) in enumerate(self._entries)
-             if action.isVisible()),
-            key=lambda entry: (-entry[0], entry[1]),
-        )
-        matches = [(path, action) for score, _i, path, action in ranked if score > 0][:MAX_RESULTS]
+        matches = self.matches(query)
         if not matches:
             self.addAction(self._no_results)
             return

@@ -877,6 +877,8 @@ def test_ctrl_k_opens_searchable_menu():
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
 
+    from pixelref.ui.radial_menu import RadialMenu
+
     h = make()
     try:
         h.add_image("Img", 0, 0, w=100, h=50)
@@ -886,13 +888,20 @@ def test_ctrl_k_opens_searchable_menu():
         def type_into_popup():
             popup = QApplication.activePopupWidget()
             seen["popup"] = popup
-            QTest.keyClicks(popup.field, "rotate clockwise")
-            QTest.keyClick(popup.field, Qt.Key_Return)
+            field = getattr(popup, "field", popup)  # the list has a text field, the rings take the keys themselves
+            QTest.keyClicks(field, "rotate clockwise")
+            QTest.keyClick(field, Qt.Key_Return)
 
         QTimer.singleShot(150, type_into_popup)
         h.key(Qt.Key_K, Qt.ControlModifier)
-        assert seen.get("popup") is not None and hasattr(seen["popup"], "field")
+        assert isinstance(seen.get("popup"), RadialMenu)
         assert h.attr("Img", "rotate") == 90.0
+
+        h.run("navigation.radial_menu", False)  # and the same with the list menu
+        QTimer.singleShot(150, type_into_popup)
+        h.key(Qt.Key_K, Qt.ControlModifier)
+        assert hasattr(seen["popup"], "field")
+        assert h.attr("Img", "rotate") == 180.0
     finally:
         h.close()
 

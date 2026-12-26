@@ -105,6 +105,7 @@ class App:
         self.stylesheet = stylesheet()
         self.events = EventStream()
         self.menu_scene_pos: QPointF | None = None
+        self.radial_menu = False  # the canvas menu shows as rings, not as a list (set by navigation)
         self.views: dict[str, CanvasView] = {}
         self._syncing_cameras = False
         # While a selection is being dragged out (rubber band) it changes on every mouse move: the
@@ -1104,9 +1105,9 @@ class App:
     # ---- Context menu & command search --------------------------------------------------------------
 
     def show_context_menu(self, view: CanvasView, viewport_pos: QPoint, scene_pos: QPointF,
-                          radial: bool = False, hold: bool = False) -> None:
-        """The canvas menu at a point: as a list, or as rings (``radial``; ``hold``: the mouse
-        button is down, and letting go of it chooses)."""
+                          hold: bool = False) -> None:
+        """The canvas menu at a point, as rings or as a list (``radial_menu``). ``hold``: the mouse
+        button is down, and letting go of it in the rings chooses."""
         item = view.node_item_at(viewport_pos)
         if item is not None:
             if item.node_name not in self.session.selection.names:
@@ -1118,23 +1119,20 @@ class App:
                 self.session.run("select", clear=True)
         self.menu_scene_pos = scene_pos
         menu = self.menus.build("canvas", view)
-        global_pos = view.viewport().mapToGlobal(viewport_pos)
-        if radial:
-            self._exec_radial(menu, view, global_pos, hold)
-        else:
-            menu.exec(global_pos)
+        self._exec_menu(menu, view, view.viewport().mapToGlobal(viewport_pos), hold=hold)
         QTimer.singleShot(0, lambda: setattr(self, "menu_scene_pos", None))
 
-    def _exec_radial(self, menu: Any, view: CanvasView, global_pos: QPoint, hold: bool) -> None:
+    def _exec_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, hold: bool = False,
+                   search: bool = False) -> None:
+        if not self.radial_menu:
+            menu.exec(global_pos)
+            return
         from .radial_menu import RadialMenu
 
-        rings = RadialMenu(menu, view, self.actions.key_of)
-        rings.exec(global_pos, hold)
+        rings = RadialMenu(menu, parent, self.actions.key_of)
+        rings.exec(global_pos, hold, search)
         rings.deleteLater()
-        if rings.search_text is not None:
-            menu.field.setText(rings.search_text)
-            menu.exec(global_pos)
-        elif rings.help_action is not None:
+        if rings.help_action is not None:
             if menu.help_handler is not None:
                 menu.help_handler(rings.help_action)
         elif rings.chosen is not None:
@@ -1154,8 +1152,7 @@ class App:
     def show_command_search(self) -> None:
         view = self.active_view()
         if view is None:
-            menu = self.build_context_menu()
-            menu.exec(QCursor.pos())
+            self._exec_menu(self.build_context_menu(), self.main_window(), QCursor.pos(), search=True)
             return
         viewport = view.viewport()
         pos = viewport.mapFromGlobal(QCursor.pos())
@@ -1163,7 +1160,7 @@ class App:
             pos = viewport.rect().center()
         self.menu_scene_pos = view.to_scene(QPointF(pos))
         menu = self.menus.build("canvas", view)
-        menu.exec(viewport.mapToGlobal(pos))
+        self._exec_menu(menu, view, viewport.mapToGlobal(pos), search=True)
         QTimer.singleShot(0, lambda: setattr(self, "menu_scene_pos", None))
 
     # ---- Plugin contexts ----------------------------------------------------------------------------

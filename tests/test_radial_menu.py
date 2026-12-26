@@ -161,21 +161,45 @@ def test_click_leaves_it_open_and_typing_searches():
         h.refresh()
         at = h.view.to_viewport(QPointF(50, 25)).toPoint()
 
-        def search():
-            popup = QApplication.activePopupWidget()
-            QTest.keyClicks(popup.field, "otate clockwise")
-            QTest.keyClick(popup.field, Qt.Key_Return)
-
         def act(menu):
             assert not menu.holding
-            QTimer.singleShot(150, search)
-            QTest.keyClicks(menu, "r")
+            QTest.keyClicks(menu, "rotate clockwise")
+            QTest.keyClick(menu, Qt.Key_Return)
 
         seen = _during_popup(h, act)
         h.mouse("press", at, Qt.RightButton)
         h.mouse("release", at, Qt.RightButton)
         assert isinstance(seen["popup"], rm.RadialMenu)
         assert h.attr("Img", "rotate") == 90.0
+    finally:
+        h.close()
+
+
+def test_searching_happens_in_the_rings():
+    h = make()
+    try:
+        menu = _menu(h)
+        home = menu.rings[0]
+        QTest.keyClicks(menu, "zoom")
+        assert menu.query == "zoom" and len(menu.rings[0].entries) == 8
+        best = menu.current()
+        assert best is not None and "Zoom" in best.text and best.where, best
+        assert best.action is menu.menu.matches("zoom")[0][1]
+        menu.grab()
+        menu.point_at(QPointF(menu.center))  # the pointer resting in the middle doesn't lose the best match
+        assert menu.current() is best
+        menu.point_at(_where(menu, 0, "More"))  # the rest is one ring further out
+        assert len(menu.rings) == 2 and menu.rings[1].entries
+        QTest.keyClicks(menu, "qqq")
+        assert not menu.rings[0].entries and menu.current() is None
+        for key in (Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Return):
+            QTest.keyClick(menu, key)
+        menu.point_at(rm.polar(menu.center, 60, 0))
+        menu.grab()  # "no match" paints without errors
+        QTest.keyClick(menu, Qt.Key_Backspace)
+        assert menu.query == "zoomqq"
+        QTest.keyClick(menu, Qt.Key_Escape)
+        assert menu.query == "" and menu.rings == [home]
     finally:
         h.close()
 

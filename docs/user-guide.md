@@ -45,8 +45,9 @@ searches every command.
   outward: the first ring has the categories, always in the same directions,
   and pointing at one opens its entries as the next ring. Or do it in one
   gesture: hold the right button still for a moment, move to an entry and let
-  go (moving right away still pans). Click the middle, or type, to search
-  every command in a list; `Esc` closes it. *View → Radial Right-click Menu*
+  go (moving right away still pans). Type to search every command (`Ctrl+K`
+  opens the menu for that): the matches take over the rings, best first from
+  the top, `Enter` runs the marked one and `Esc` brings the categories back. *View → Radial Right-click Menu*
   switches to the plain list. Scripts: `pxcmd.navigation.radial_menu(on=None)`.
 - **Select:** drag a rubber band on empty canvas; `Shift` or `Ctrl` adds to
   the selection.
