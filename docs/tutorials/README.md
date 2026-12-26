@@ -132,8 +132,11 @@ switching windows, tracks progress in the Jobs bar, and refreshes the page when 
 - **Claude Code**: works automatically when `claude` is on `PATH` (or with `PIXELREF_AGENT_BACKEND=claude`),
   running `claude -p - --permission-mode acceptEdits` (override extra flags with `PIXELREF_CLAUDE_ARGS`).
 - **Any other CLI agent** (Codex, Gemini CLI, Aider, or a custom script): set `PIXELREF_AGENT_CMD`, for example
-  `PIXELREF_AGENT_CMD='codex exec - < {prompt_file}'` or `PIXELREF_AGENT_CMD='my-agent --ep {episode}'`
+  `PIXELREF_AGENT_CMD='codex exec - < {prompt_file}'` or `PIXELREF_AGENT_CMD='my-agent --ep {episode} --model {model}'`
   (receives the prompt on stdin when `{prompt_file}` is omitted). Set `PIXELREF_AGENT_BACKEND=none` to disable.
+- **Model & Context**: Use the **Auto / Flash / Pro** selector next to **Send to Agent** (or set `PIXELREF_ANTIGRAVITY_MODEL`);
+  `Auto` routes Script/Voice notes to `flash` and Picture/Publish notes to `pro`, and each dispatch includes a compact
+  Episode Context Pack with the exact affected beat YAML so the agent doesn't spend turns searching.
 
 Standing preferences that apply
 to every beat live in [review_rules.md](review_rules.md): read it before scripting or recording, and add to it

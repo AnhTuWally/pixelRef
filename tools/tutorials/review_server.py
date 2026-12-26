@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import BUILD_DIR, TUTORIALS_DIR
-from .agent_dispatch import build_agent_prompt, detect_agent, dispatch_to_agent
+from .agent_dispatch import build_agent_prompt, detect_agent, dispatch_to_agent, resolve_model
 from .schema import EpisodeSpec, load_episode, write_script_narration
 
 VALID_STATUSES = frozenset({"pending", "changes", "rebuilt", "approved"})
@@ -841,7 +841,46 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   .btn-changes.active { background:var(--amber-bg); border-color:var(--amber); color:var(--amber); }
   .btn-pending.active { background:var(--slate-bg); border-color:var(--slate); }
   .btn-accent { background:rgba(249,115,22,.16); border-color:var(--accent); color:#fed7aa; }
-  main { max-width:1320px; margin:0 auto; padding:18px 24px 80px; }
+  main { max-width:1320px; margin:0 auto; padding:18px 24px 136px; }
+  .tl-dock { position:fixed; left:0; right:0; bottom:0; z-index:40; background:rgba(15,17,23,.94);
+    backdrop-filter:blur(10px); border-top:1px solid var(--border); padding:8px 18px 10px; }
+  .tl-dock.collapsed .tl-track { display:none; }
+  .tl-head { max-width:1320px; margin:0 auto 6px; display:flex; align-items:center; gap:10px; font-size:.78rem; }
+  .tl-dock.collapsed .tl-head { margin-bottom:0; }
+  .tl-now { font-weight:700; color:#e2e8f0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tl-time { font-family:var(--mono); color:var(--muted); margin-left:auto; white-space:nowrap; }
+  .tl-track { max-width:1320px; margin:0 auto; display:flex; gap:3px; height:30px; align-items:stretch; }
+  .tl-seg { position:relative; min-width:18px; border-radius:6px; border:1px solid var(--border); background:var(--card);
+    cursor:pointer; overflow:hidden; display:flex; align-items:center; padding:0 6px; font-size:.7rem; font-family:var(--mono);
+    color:#cbd5e1; transition:border-color .12s, transform .12s; }
+  .tl-seg:hover { border-color:#93c5fd; transform:translateY(-1px); }
+  .tl-seg.active { border-color:#fff; box-shadow:0 0 0 1px #fff; }
+  .tl-seg.st-approved { background:rgba(34,197,94,.16); border-color:rgba(34,197,94,.45); }
+  .tl-seg.st-changes { background:rgba(245,158,11,.18); border-color:rgba(245,158,11,.55); }
+  .tl-seg.st-rebuilt { background:rgba(59,130,246,.2); border-color:rgba(59,130,246,.6); }
+  .tl-seg .tl-fill { position:absolute; left:0; top:0; bottom:0; width:0%; background:rgba(255,255,255,.16); pointer-events:none; }
+  .tl-seg .tl-ico { position:relative; z-index:1; margin-right:4px; font-size:.74rem; flex:0 0 auto; }
+  .tl-seg .tl-lbl { position:relative; z-index:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .tl-seg .tl-dot { position:relative; z-index:1; margin-left:4px; width:7px; height:7px; border-radius:50%; flex:0 0 auto; }
+  .tl-seg .tl-dot.open { background:var(--amber); } .tl-seg .tl-dot.fixed { background:var(--blue); }
+  .tl-seg .tl-next { position:relative; z-index:1; margin-left:auto; padding-left:4px; color:#67e8f9; font-weight:700; font-size:.76rem; flex:0 0 auto; }
+  .tl-seg.is-busy { border-color:var(--accent); animation:tlPulse 1.2s ease-in-out infinite; }
+  .tl-seg.is-agent { border-color:#c084fc; background:rgba(192,132,252,.16); animation:tlAgentPulse 1.2s ease-in-out infinite; }
+  @keyframes tlPulse { 0%,100%{ box-shadow:0 0 0 0 rgba(249,115,22,.45); } 50%{ box-shadow:0 0 0 3px rgba(249,115,22,.22); } }
+  @keyframes tlAgentPulse { 0%,100%{ box-shadow:0 0 0 0 rgba(192,132,252,.5); } 50%{ box-shadow:0 0 0 3px rgba(192,132,252,.22); } }
+  .tl-legend { display:flex; gap:10px; color:var(--muted); font-size:.72rem; white-space:nowrap; }
+  @media (max-width:1050px) { .tl-legend { display:none; } }
+  .tl-tip { position:fixed; bottom:86px; z-index:45; width:270px; background:#141822; border:1px solid var(--border);
+    border-radius:10px; padding:8px; box-shadow:0 12px 32px rgba(0,0,0,.55); pointer-events:none; display:none; font-size:.76rem; }
+  .tl-tip img { width:100%; border-radius:6px; display:block; margin-bottom:6px; background:#090b10; }
+  .tl-tip .tl-tip-t { font-weight:700; color:#f8fafc; margin-bottom:2px; }
+  .tl-tip .tl-tip-n { color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .grace-stack { position:fixed; right:18px; bottom:92px; z-index:44; display:flex; flex-direction:column; gap:6px; max-width:400px; }
+  .grace-item { background:rgba(20,24,34,.96); border:1px solid var(--accent); border-radius:10px; padding:8px 10px;
+    box-shadow:0 10px 28px rgba(0,0,0,.5); font-size:.78rem; }
+  .grace-row { display:flex; align-items:center; gap:8px; }
+  .grace-txt { flex:1; color:#fed7aa; }
+  .grace-bar { height:3px; background:var(--accent); border-radius:2px; margin-top:6px; transition:width .09s linear; }
   .help { color:var(--muted); font-size:.82rem; margin:0 0 14px; }
   .help kbd { font-family:var(--mono); background:var(--card); border:1px solid var(--border); border-radius:4px; padding:0 4px; }
   details.fullcut { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:10px 14px; margin-bottom:18px; }
@@ -1026,6 +1065,11 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
     <span id="jobsPill" class="pill" style="display:none"></span>
     <button class="btn ghost" id="rulesBtn" title="Standing preferences the agent follows on every beat (docs/tutorials/review_rules.md)">📌 House rules</button>
     <button class="btn ghost" id="keysBtn" title="Keyboard shortcuts (?)">⌨ Shortcuts</button>
+    <select id="agentModel" title="Agent model (Auto: Flash for Script/Voice, Pro for Picture)" style="background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:4px 6px;font-size:.78rem;">
+      <option value="auto">Auto</option>
+      <option value="flash">Flash</option>
+      <option value="pro">Pro</option>
+    </select>
     <button class="btn btn-accent" id="sendAgent" title="Send open notes directly to a coding agent">Send to Agent</button>
     <button class="btn ghost" id="copyNotes" title="Copy open notes as text (or run: python -m tools.tutorials notes EP)">Copy open notes</button>
     <button class="btn ghost" id="refresh" title="Reload">↻</button>
@@ -1042,6 +1086,18 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
   <details class="fullcut" id="fullcut" style="display:none"><summary>Full assembled video</summary><video id="fullVid" controls preload="metadata"></video><canvas class="wave" id="fullWave"></canvas></details>
   <div id="root"></div>
 </main>
+<div class="tl-tip" id="tlTip"></div>
+<div class="grace-stack" id="graceStack"></div>
+<div class="tl-dock" id="tlDock">
+  <div class="tl-head">
+    <button class="btn sm btn-accent" id="tlPlayAll" title="Preview the whole episode from the current beat">▶ Preview All</button>
+    <span class="tl-now" id="tlNow">Timeline</span>
+    <span class="tl-legend"><span>✓ Approved</span><span>↻ Reviewed</span><span>↩ Sendback</span><span>🤖 With agent</span><span>⏳ In progress</span><span style="color:#67e8f9">➜ Next stage</span></span>
+    <span class="tl-time" id="tlTime">0:00 / 0:00</span>
+    <button class="btn sm ghost" id="tlToggle" title="Collapse or expand timeline">▾</button>
+  </div>
+  <div class="tl-track" id="tlTrack"></div>
+</div>
 <div class="rules-modal" id="keysModal"><div class="rules-box keys"><b>Keyboard shortcuts</b>
   <div class="keygrid">
     <kbd>J</kbd> / <kbd>K</kbd><span>Next / previous beat</span>
@@ -1133,7 +1189,7 @@ async function fetchState(force) {
 
 async function pollJobs() {
   try {
-    const prev = JSON.stringify(JOBS.map((j) => [j.id, j.state]));
+    const prev = JSON.stringify(JOBS.map((j) => [j.id, j.state, j.log || ""]));
     JOBS = (await (await fetch("/api/jobs")).json()).jobs;
     let anyDone = false, anyFailed = false;
     JOBS.forEach((j) => {
@@ -1159,10 +1215,10 @@ async function pollJobs() {
       notifyBrowser("Review Studio · Done", label + " finished");
       document.title = "✓ " + BASE_TITLE;
     }
-    if (JSON.stringify(JOBS.map((j) => [j.id, j.state])) !== prev) {
-      const finished = JOBS.some((j) => j.state === "done" || j.state === "failed");
+    if (JSON.stringify(JOBS.map((j) => [j.id, j.state, j.log || ""])) !== prev) {
+      const stateChanged = anyDone || anyFailed;
       const ytRunning = JOBS.some((j) => j.kind === "yt_auth" && j.state === "running");
-      if (finished || ytRunning) await fetchState(anyDone || anyFailed); else render(false);
+      if (stateChanged || ytRunning) await fetchState(anyDone || anyFailed); else { header(); renderTimeline(); }
     } else if (JOBS.some((j) => j.kind === "yt_auth" && j.state === "running") && !(S?.publish?.youtube_auth?.pending_auth_url)) {
       await fetchState(false);
     }
@@ -1221,12 +1277,15 @@ function header() {
       const cur = active.find((j) => j.state === "running") || active[0];
       const queued = active.filter((j) => j !== cur);
       const qText = queued.length ? ` · +${queued.length} queued (${queued.map(jobLabel).join(", ")})` : "";
-      const sig = `active:${cur.id}:${cur.state}:${queued.map((j) => j.id).join(",")}`;
+      const sig = `active:${cur.id}:${cur.state}:${cur.log || ""}:${queued.map((j) => j.id).join(",")}`;
       if (lastBannerSig !== sig) {
         lastBannerSig = sig;
         jb.className = "job-banner";
         jb.style.display = "";
-        jb.innerHTML = `<div class="job-top"><div class="job-left"><div class="spinner"></div><div><b>Working in background:</b> ${esc(jobLabel(cur))}<span id="jobElapsed"></span>${esc(qText)}</div></div><span class="pill">Working…</span></div><div class="job-bar"></div>`;
+        const logHtml = cur.log
+          ? `<details open style="margin-top:8px"><summary class="hint" style="cursor:pointer;margin:0">Live progress log</summary><pre class="job-log">${esc(cur.log)}</pre></details>`
+          : "";
+        jb.innerHTML = `<div class="job-top"><div class="job-left"><div class="spinner"></div><div><b>Working in background:</b> ${esc(jobLabel(cur))}<span id="jobElapsed"></span>${esc(qText)}</div></div><span class="pill">Working…</span></div><div class="job-bar"></div>${logHtml}`;
       }
       const elSpan = jb.querySelector("#jobElapsed");
       if (elSpan) elSpan.textContent = cur.started ? ` (${Math.max(0, Math.round(Date.now() / 1000 - cur.started))}s)` : "";
@@ -1244,7 +1303,9 @@ function header() {
           lastBannerSig = sig;
           jb.className = "job-banner failed";
           jb.style.display = "";
-          jb.innerHTML = `<div class="job-top"><div class="job-left"><span>✗</span><div><b>Job failed:</b> ${esc(jobLabel(lastFailedJob))}</div></div><button class="btn" id="dismissJobErr">Dismiss</button></div>${lastFailedJob.log ? `<pre class="job-log">${esc(lastFailedJob.log)}</pre>` : ""}`;
+          const retryBtn = lastFailedJob.kind === "agent" ? `<button class="btn btn-accent" id="retryJobErr">↻ Retry</button>` : "";
+          jb.innerHTML = `<div class="job-top"><div class="job-left"><span>✗</span><div><b>Job failed:</b> ${esc(jobLabel(lastFailedJob))}</div></div><div class="row">${retryBtn}<button class="btn" id="dismissJobErr">Dismiss</button></div></div>${lastFailedJob.log ? `<pre class="job-log">${esc(lastFailedJob.log)}</pre>` : ""}`;
+          jb.querySelector("#retryJobErr")?.addEventListener("click", () => { lastFailedJob = null; sendToAgent(); });
           jb.querySelector("#dismissJobErr")?.addEventListener("click", () => { lastFailedJob = null; header(); });
         }
       } else {
@@ -1319,6 +1380,7 @@ function jobFor(b) {
 function render(force) {
   if (!S) return;
   header();
+  renderTimeline();
   const root = document.getElementById("root");
   if (stage === "publish") {
     if (!force && root.dataset.stage === "publish" && (pubDirty || root.contains(document.activeElement)
@@ -1469,6 +1531,7 @@ function buildCard(b, idx, job) {
         <span class="stamp" data-stamp>@0:00.0</span>
         <select data-kindsel title="Area">${kinds.map((k) => `<option value="${k}">${k}</option>`).join("")}</select>
         <input type="text" placeholder="${TYPE_PLACEHOLDER.fix}" data-noteinput />
+        <button class="btn sm btn-accent" data-add-send ${S.agent && S.agent.available ? "" : "disabled"} title="Save note and send to ${esc(S.agent && S.agent.available ? S.agent.label : "Agent")} right away (Ctrl+Enter)">🤖 Add &amp; Send</button>
       </div>
       <div class="suggest" data-suggest></div>
       <details class="more"><summary>Freeform notes${b.notes ? " ●" : ""}${cpBtn("[data-free]", "Copy freeform notes")}</summary><textarea data-free>${esc(b.notes)}</textarea></details>
@@ -1511,6 +1574,7 @@ function buildCard(b, idx, job) {
 
   card.querySelectorAll("[data-status]").forEach((btn) => btn.addEventListener("click", async () => {
     if (btn.dataset.status === "approved") { await approveBeat(b.id); return; }
+    cancelAutoNext(b.id, stage);
     await api("/api/review", {beat_id: b.id, stage, status: btn.dataset.status}); fetchState(false);
   }));
   const fold = card.querySelector("[data-fold]");
@@ -1551,12 +1615,20 @@ function buildCard(b, idx, job) {
       input.value = ""; suggest.innerHTML = ""; fetchState(false); }
     if (g) gotoNote(g.dataset.gotoNote);
   });
-  input.addEventListener("keydown", async (ev) => {
-    if (ev.key === "Escape") { input.value = ""; suggest.innerHTML = ""; input.blur(); return; }
-    if (ev.key !== "Enter" || !input.value.trim()) return;
+  async function submitNote(andSend) {
+    if (!input.value.trim()) return;
     await api("/api/note", {beat_id: b.id, stage, kind, t: whole ? 0 : stampT, text: input.value.trim(), type: ntype, whole,
       sketch: sketch ? sketch.dataUrl : "", marks: sketch ? sketch.marks : []});
-    input.value = ""; suggest.innerHTML = ""; setSketch(null); input.blur(); fetchState(false);
+    input.value = ""; suggest.innerHTML = ""; setSketch(null); input.blur();
+    await fetchState(false);
+    if (andSend) await sendToAgent();
+  }
+  const addSendBtn = card.querySelector("[data-add-send]");
+  if (addSendBtn) addSendBtn.addEventListener("click", () => submitNote(true));
+  input.addEventListener("keydown", async (ev) => {
+    if (ev.key === "Escape") { input.value = ""; suggest.innerHTML = ""; input.blur(); return; }
+    if (ev.key !== "Enter") return;
+    await submitNote(ev.ctrlKey || ev.metaKey);
   });
   card.querySelectorAll("[data-note-state]").forEach((btn) => btn.addEventListener("click", async () => {
     await api("/api/note_state", {ids: [btn.dataset.id], state: btn.dataset.noteState}); fetchState(false);
@@ -1860,6 +1932,7 @@ function buildPublish(P) {
         <span class="stamp" data-pub-stamp>@0:00.0</span>
         ${pubKinds.map((k, i) => `<button class="btn kind ${i === 0 ? "active" : ""}" data-pub-kind="${k}">${k}</button>`).join("")}
         <input type="text" placeholder="Feedback on final cut, thumbnail, or metadata… (Enter to add)" data-pub-noteinput />
+        <button class="btn sm btn-accent" data-pub-add-send ${S.agent && S.agent.available ? "" : "disabled"} title="Save note and send to ${esc(S.agent && S.agent.available ? S.agent.label : "Agent")} right away (Ctrl+Enter)">🤖 Add &amp; Send</button>
       </div>
       <details class="more"><summary>Freeform notes${P.notes ? " ●" : ""}${cpBtn("[data-pub-free]", "Copy freeform notes")}</summary><textarea data-pub-free>${esc(P.notes || "")}</textarea></details>
       ${checkHtml(P.check)}
@@ -1960,13 +2033,21 @@ function buildPublish(P) {
     pubStampT = pv ? pv.currentTime : 0;
     pubStampEl.textContent = "@" + fmt(pubStampT);
   });
-  pubInput.addEventListener("keydown", async (ev) => {
-    if (ev.key === "Escape") { pubInput.value = ""; pubInput.blur(); return; }
-    if (ev.key !== "Enter" || !pubInput.value.trim()) return;
+  async function submitPubNote(andSend) {
+    if (!pubInput.value.trim()) return;
     await api("/api/note", {beat_id: "publish", stage: "publish", kind: pubKind, t: pubStampT, text: pubInput.value.trim(),
       sketch: pubSketch ? pubSketch.dataUrl : "", marks: pubSketch ? pubSketch.marks : []});
     setPubSketch(null);
-    pubInput.value = ""; pubInput.blur(); fetchState(false);
+    pubInput.value = ""; pubInput.blur();
+    await fetchState(false);
+    if (andSend) await sendToAgent();
+  }
+  const pubAddSendBtn = el.querySelector("[data-pub-add-send]");
+  if (pubAddSendBtn) pubAddSendBtn.addEventListener("click", () => submitPubNote(true));
+  pubInput.addEventListener("keydown", async (ev) => {
+    if (ev.key === "Escape") { pubInput.value = ""; pubInput.blur(); return; }
+    if (ev.key !== "Enter") return;
+    await submitPubNote(ev.ctrlKey || ev.metaKey);
   });
   el.querySelectorAll("[data-ts]").forEach((x) => x.addEventListener("click", () => {
     if (!pv) return;
@@ -2043,7 +2124,8 @@ function noteHtml(it) {
     ? `<button class="btn" data-note-state="open" data-id="${it.id}">reopen</button>`
     : it.state === "fixed"
       ? `<button class="btn" data-note-state="done" data-id="${it.id}" title="${q ? "The answer is enough" : "The fix works"}">✓ ${q ? "Thanks" : "Works"}</button><button class="btn" data-note-state="open" data-id="${it.id}" title="Send it back to the agent">✗ ${q ? "Not answered" : "Still wrong"}</button>`
-      : `<button class="btn" data-note-state="done" data-id="${it.id}" title="Drop this note">dismiss</button>`;
+      : `<button class="btn" data-note-state="done" data-id="${it.id}" title="Drop this note">dismiss</button>` +
+        (S && S.agent && S.agent.available ? `<button class="btn" data-send-now title="Send open notes to ${esc(S.agent.label)} now">🤖 Send</button>` : "");
   const rule = `<button class="btn" data-rule="${it.id}" title="Make this a house rule: the agent applies it to every beat and every episode">📌 Rule</button>`;
   const line = noteLine(it) +
     (it.said ? `\n    said: ${it.said}` : "") + (it.doing ? `\n    doing: ${it.doing}` : "") + (it.fix ? `\n    fix: ${it.fix}` : "") +
@@ -2204,21 +2286,72 @@ function focusBeat(id, scroll) {
   focusId = id;
   document.querySelectorAll(".card.focus").forEach((c) => c.classList.remove("focus"));
   const c = id && document.querySelector(`[data-card="${id}"]`);
-  if (!c) return;
-  c.classList.add("focus");
-  if (scroll) c.scrollIntoView({behavior: "smooth", block: "start"});
+  if (c) {
+    c.classList.add("focus");
+    if (scroll) c.scrollIntoView({behavior: "smooth", block: "start"});
+  }
+  updateTimelineActive();
 }
 function nextToReview(afterId) {
   const i = S.beats.findIndex((b) => b.id === afterId);
   const order = [...S.beats.slice(i + 1), ...S.beats.slice(0, Math.max(0, i))];
   return order.find((b) => statusOf(b) !== "approved" && visible(b));
 }
+const graceTimers = new Map();
+const sentNext = new Set();
+function cancelAutoNext(beatId, fromStage) {
+  const key = `${fromStage}:${beatId}`;
+  const cur = graceTimers.get(key);
+  if (!cur) return;
+  clearInterval(cur.iv);
+  cur.el.remove();
+  graceTimers.delete(key);
+  renderTimeline();
+}
+function scheduleAutoNext(beatId, fromStage) {
+  const nextStage = fromStage === "script" ? "voice" : fromStage === "voice" ? "picture" : "";
+  if (!nextStage) return;
+  const label = nextStage === "voice" ? "generating voice" : "rendering draft picture";
+  cancelAutoNext(beatId, fromStage);
+  const stack = document.getElementById("graceStack");
+  if (!stack) return;
+  const el = document.createElement("div");
+  el.className = "grace-item";
+  el.innerHTML = `<div class="grace-row"><span class="grace-txt"></span>
+    <button class="btn sm btn-accent" data-gnow>Send now</button>
+    <button class="btn sm ghost" data-gcancel>Cancel</button></div><div class="grace-bar" style="width:100%"></div>`;
+  stack.appendChild(el);
+  const txt = el.querySelector(".grace-txt"), bar = el.querySelector(".grace-bar");
+  const totalMs = 5000, started = Date.now();
+  const fire = async () => {
+    cancelAutoNext(beatId, fromStage);
+    sentNext.add(`${fromStage}:${beatId}`);
+    renderTimeline();
+    await api("/api/rebuild", {beat_id: beatId, stage: nextStage});
+    pollNow();
+    toastOk(`Auto-queued ${label} for ${beatId}`);
+  };
+  const tick = () => {
+    const left = Math.max(0, totalMs - (Date.now() - started));
+    txt.textContent = `Auto-${label} for ${beatId} in ${Math.ceil(left / 1000)}s…`;
+    bar.style.width = `${(left / totalMs) * 100}%`;
+    if (left <= 0) fire();
+  };
+  const iv = setInterval(tick, 100);
+  graceTimers.set(`${fromStage}:${beatId}`, {iv, el});
+  el.querySelector("[data-gnow]").addEventListener("click", fire);
+  el.querySelector("[data-gcancel]").addEventListener("click", () => cancelAutoNext(beatId, fromStage));
+  tick();
+  renderTimeline();
+}
 async function approveBeat(id) {
-  await api("/api/review", {beat_id: id, stage, status: "approved"});
-  expanded.delete(stage + ":" + id);
+  const fromStage = stage;
+  await api("/api/review", {beat_id: id, stage: fromStage, status: "approved"});
+  expanded.delete(fromStage + ":" + id);
   await fetchState(false);
   const nxt = nextToReview(id);
-  toastOk(nxt ? `✓ Approved · next: ${nxt.id}` : `✓ Approved · every beat is approved for ${stage}`);
+  toastOk(nxt ? `✓ Approved · next: ${nxt.id}` : `✓ Approved · every beat is approved for ${fromStage}`);
+  scheduleAutoNext(id, fromStage);
   if (nxt) setTimeout(() => focusBeat(nxt.id, true), 50);
 }
 const keysModal = document.getElementById("keysModal");
@@ -2445,13 +2578,28 @@ document.addEventListener("click", (ev) => {
 lb.addEventListener("click", () => lb.classList.remove("open"));
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") lb.classList.remove("open"); });
 async function sendToAgent(reqStage = "") {
-  const res = await api("/api/send_to_agent", reqStage ? {stage: reqStage} : {});
+  const modelSel = document.getElementById("agentModel");
+  const model = modelSel ? modelSel.value : "auto";
+  const body = {model};
+  if (reqStage) body.stage = reqStage;
+  const res = await api("/api/send_to_agent", body);
   if (res && res.agent) {
-    toastOk(`Sent open notes to ${res.agent.label}`);
+    toastOk(`Sent open notes to ${res.agent.label} (${res.model || model})`);
     pollNow();
   }
 }
+const agentModelEl = document.getElementById("agentModel");
+if (agentModelEl) {
+  agentModelEl.value = localStorage.getItem("pr_agent_model") || "auto";
+  agentModelEl.addEventListener("change", () => localStorage.setItem("pr_agent_model", agentModelEl.value));
+}
+document.getElementById("jobsPill").style.cursor = "pointer";
+document.getElementById("jobsPill").addEventListener("click", () => {
+  const jb = document.getElementById("jobBanner");
+  if (jb && jb.style.display !== "none") jb.scrollIntoView({behavior: "smooth", block: "center"});
+});
 document.getElementById("sendAgent").addEventListener("click", () => sendToAgent());
+document.addEventListener("click", (ev) => { if (ev.target.closest("[data-send-now]")) sendToAgent(); });
 document.getElementById("copyNotes").addEventListener("click", async (ev) => {
   const lines = [];
   S.beats.forEach((b) => b.items.filter((it) => it.state === "open").forEach((it) =>
@@ -2465,6 +2613,154 @@ document.getElementById("copyNotes").addEventListener("click", async (ev) => {
   await copyText(lines.length ? [head, ...lines].join("\n") : "No open notes.");
   ev.target.textContent = "Copied!"; setTimeout(() => (ev.target.textContent = "Copy open notes"), 1400);
 });
+
+let tlPreviewing = false;
+let tlTimer = null;
+let tlOffsets = {};
+let tlTotal = 0;
+
+function stopPreviewAll() {
+  tlPreviewing = false;
+  if (tlTimer) { clearTimeout(tlTimer); tlTimer = null; }
+  document.querySelectorAll(".media").forEach((m) => { if (!m.paused) m.pause(); });
+  const btn = document.getElementById("tlPlayAll");
+  if (btn) btn.textContent = "▶ Preview All";
+}
+
+function playBeatAt(idx) {
+  if (!S || !S.beats.length || idx < 0 || idx >= S.beats.length) { stopPreviewAll(); return; }
+  const b = S.beats[idx];
+  expanded.add(stage + ":" + b.id);
+  if (stage === "publish") {
+    stage = "picture";
+    render(true);
+  }
+  focusBeat(b.id, true);
+  const card = document.querySelector(`[data-card="${b.id}"]`);
+  const media = card && card.querySelector(".media");
+  if (media && typeof media.play === "function") {
+    media.currentTime = 0;
+    media.onended = () => { if (tlPreviewing) playBeatAt(idx + 1); };
+    media.play().catch(() => {
+      if (tlPreviewing) tlTimer = setTimeout(() => playBeatAt(idx + 1), 2200);
+    });
+  } else {
+    tlTimer = setTimeout(() => { if (tlPreviewing) playBeatAt(idx + 1); }, 2500);
+  }
+}
+
+function togglePreviewAll() {
+  if (tlPreviewing) { stopPreviewAll(); return; }
+  if (!S || !S.beats.length) return;
+  tlPreviewing = true;
+  const btn = document.getElementById("tlPlayAll");
+  if (btn) btn.textContent = "⏹ Stop";
+  const startIdx = Math.max(0, S.beats.findIndex((b) => b.id === focusId));
+  playBeatAt(startIdx);
+}
+
+function updateTimelineActive(localT = 0) {
+  if (!S) return;
+  document.querySelectorAll(".tl-seg").forEach((seg) => {
+    const isAct = seg.dataset.tlBeat === focusId;
+    seg.classList.toggle("active", isAct);
+    if (!isAct) {
+      const fill = seg.querySelector(".tl-fill");
+      if (fill) fill.style.width = "0%";
+    }
+  });
+  const b = S.beats.find((x) => x.id === focusId) || S.beats[0];
+  const nowEl = document.getElementById("tlNow");
+  const timeEl = document.getElementById("tlTime");
+  if (nowEl && b) nowEl.textContent = `${b.id} · ${b.title || ""}`;
+  if (timeEl && b) {
+    const off = tlOffsets[b.id] || 0;
+    timeEl.textContent = `${fmt(off + localT)} / ${fmt(tlTotal)}`;
+  }
+}
+
+function renderTimeline() {
+  if (!S) return;
+  const track = document.getElementById("tlTrack");
+  const tip = document.getElementById("tlTip");
+  if (!track) return;
+  tlOffsets = {};
+  let acc = 0;
+  S.beats.forEach((b) => {
+    tlOffsets[b.id] = acc;
+    acc += Math.max(1.5, b.duration || b.est_duration || 4);
+  });
+  tlTotal = acc;
+  track.innerHTML = "";
+  S.beats.forEach((b, idx) => {
+    const dur = Math.max(1.5, b.duration || b.est_duration || 4);
+    const st = statusOf(b);
+    const openN = b.items.filter((i) => i.state === "open").length;
+    const fixedN = b.items.filter((i) => i.state === "fixed").length;
+    const activeJobs = JOBS.filter((j) => j.state === "queued" || j.state === "running");
+    const agentRunning = activeJobs.some((j) => j.kind === "agent");
+    const withAgent = agentRunning && openN > 0;
+    const busyJob = activeJobs.some((j) => j.kind !== "agent" && (j.beat === b.id || !j.beat));
+    const nextStageName = stage === "script" ? "voice" : stage === "voice" ? "picture" : "";
+    const nextJobRunning = nextStageName && activeJobs.some((j) => j.kind === nextStageName && (j.beat === b.id || !j.beat));
+    const hasGrace = graceTimers.has(`${stage}:${b.id}`);
+    const isSentNext = hasGrace || sentNext.has(`${stage}:${b.id}`) || nextJobRunning
+      || (stage === "script" && !!b.audio_url) || (stage === "voice" && !!b.has_muxed);
+    const isBusy = busyJob || hasGrace;
+    let ico = "○", stLabel = "Pending";
+    if (withAgent) { ico = "🤖"; stLabel = "With agent"; }
+    else if (isBusy) { ico = "⏳"; stLabel = hasGrace ? "Sending to next stage…" : "In progress"; }
+    else if (st === "changes" || openN > 0) { ico = "↩"; stLabel = "Sendback"; }
+    else if (st === "rebuilt" || fixedN > 0) { ico = "↻"; stLabel = "Reviewed"; }
+    else if (st === "approved") { ico = "✓"; stLabel = "Approved"; }
+    const seg = document.createElement("div");
+    seg.className = `tl-seg st-${st}` + (b.id === focusId ? " active" : "") + (withAgent ? " is-agent" : isBusy ? " is-busy" : "");
+    seg.dataset.tlBeat = b.id;
+    seg.style.flex = String(dur);
+    const dot = openN ? `<span class="tl-dot open" title="${openN} open"></span>`
+      : fixedN ? `<span class="tl-dot fixed" title="${fixedN} to check"></span>` : "";
+    const nextBadge = isSentNext ? `<span class="tl-next" title="Sent to ${nextStageName || "next stage"}">➜</span>` : "";
+    seg.innerHTML = `<div class="tl-fill"></div><span class="tl-ico" title="${stLabel}">${ico}</span><span class="tl-lbl">${idx + 1}. ${esc(b.id.replace(/^b\d+_/, ""))}</span>${dot}${nextBadge}`;
+    seg.addEventListener("click", () => {
+      stopPreviewAll();
+      if (stage === "publish") { stage = "picture"; render(true); }
+      expanded.add(stage + ":" + b.id);
+      render(false);
+      focusBeat(b.id, true);
+    });
+    seg.addEventListener("mouseenter", () => {
+      if (!tip) return;
+      const thumb = (b.sb_frames && b.sb_frames[0] && b.sb_frames[0].url) ? `<img src="${b.sb_frames[0].url}">` : "";
+      const stagesTxt = `Script: ${b.script_status} · Voice: ${b.voice_status} · Picture: ${b.status}`;
+      const nextTxt = isSentNext ? " · ➜ Sent to next stage" : "";
+      tip.innerHTML = `${thumb}<div class="tl-tip-t">${ico} ${esc(b.id)} (${fmt(dur)}) · ${stLabel}${nextTxt}</div><div class="tl-tip-n">${esc(stagesTxt)}<br>${esc(b.narration || "")}</div>`;
+      const r = seg.getBoundingClientRect();
+      tip.style.left = Math.max(12, Math.min(window.innerWidth - 284, r.left + r.width / 2 - 135)) + "px";
+      tip.style.display = "block";
+    });
+    seg.addEventListener("mouseleave", () => { if (tip) tip.style.display = "none"; });
+    track.appendChild(seg);
+  });
+  updateTimelineActive();
+}
+
+document.getElementById("tlPlayAll").addEventListener("click", togglePreviewAll);
+document.getElementById("tlToggle").addEventListener("click", (ev) => {
+  const dock = document.getElementById("tlDock");
+  dock.classList.toggle("collapsed");
+  ev.target.textContent = dock.classList.contains("collapsed") ? "▴" : "▾";
+});
+document.addEventListener("timeupdate", (ev) => {
+  const m = ev.target;
+  if (!m || !m.classList || !m.classList.contains("media")) return;
+  const card = m.closest("[data-card]");
+  if (!card) return;
+  const bid = card.dataset.card;
+  if (focusId !== bid) focusBeat(bid, false);
+  const seg = document.querySelector(`.tl-seg[data-tl-beat="${bid}"] .tl-fill`);
+  if (seg && m.duration) seg.style.width = `${Math.min(100, (m.currentTime / m.duration) * 100)}%`;
+  updateTimelineActive(m.currentTime || 0);
+}, true);
 
 fetchState(true).then(pollJobs);
 </script>
@@ -2545,14 +2841,30 @@ class JobQueue:
                 job["state"] = "running"
                 job["started"] = time.time()
             if "fn" in job:
+                import inspect
+
+                def _append_log(line: str) -> None:
+                    with self._cv:
+                        lines = [ln for ln in (job["log"].splitlines() if job["log"] else []) if ln]
+                        lines.append(str(line))
+                        job["log"] = "\n".join(lines[-20:])
+
                 try:
-                    ok, msg = job["fn"]()
+                    sig = inspect.signature(job["fn"])
+                    ok, msg = job["fn"](_append_log) if len(sig.parameters) >= 1 else job["fn"]()
                 except Exception as exc:  # noqa: BLE001
                     ok, msg = False, str(exc)
                 with self._cv:
                     job["state"] = "done" if ok else "failed"
                     job["ended"] = time.time()
-                    job["log"] = "\n".join(str(msg).strip().splitlines()[-12:])
+                    if not ok or not job["log"]:
+                        job["log"] = "\n".join(str(msg).strip().splitlines()[-20:])
+                    elif msg:
+                        lines = [ln for ln in job["log"].splitlines() if ln]
+                        last_msg = str(msg).strip().splitlines()[-1]
+                        if not lines or lines[-1] != last_msg:
+                            lines.append(last_msg)
+                        job["log"] = "\n".join(lines[-20:])
                 continue
             proc = subprocess.run(
                 [sys.executable, "-m", "tools.tutorials", *job["args"]],
@@ -2756,22 +3068,35 @@ def make_review_handler(
                         )
                         return
                     req_stage = str(payload.get("stage", "") or "").strip() or None
+                    req_model = str(payload.get("model", "auto") or "auto").strip()
                     review_data = load_review(cur_ep)
-                    open_count = sum(
-                        1 for ch in review_data["chunks"].values()
-                        for it in ch.get("items", [])
-                        if it.get("state") == "open" and (req_stage is None or it.get("stage") == req_stage)
-                    ) + sum(
-                        1 for it in review_data["publish"].get("items", [])
+                    open_beat_ids: set[str] = set()
+                    open_stages: set[str] = set()
+                    for bid_key, ch in review_data["chunks"].items():
+                        for it in ch.get("items", []):
+                            if it.get("state") == "open" and (req_stage is None or it.get("stage") == req_stage):
+                                open_beat_ids.add(bid_key)
+                                open_stages.add(str(it.get("stage", "")))
+                    pub_open = [
+                        it for it in review_data["publish"].get("items", [])
                         if it.get("state") == "open" and req_stage in (None, "publish")
-                    )
-                    if open_count == 0:
+                    ]
+                    if pub_open:
+                        open_stages.add("publish")
+                    if not open_beat_ids and not pub_open:
                         self._send_json({"error": "No open notes to send"}, code=400)
                         return
+                    chosen_model = resolve_model(req_model, open_stages)
                     report = open_notes_report(cur_ep.id, stage=req_stage, out_root=out_root)
-                    prompt = build_agent_prompt(cur_ep.id, report)
-                    job = jobs.submit_fn("agent", req_stage or "all", lambda p=prompt, eid=cur_ep.id: dispatch_to_agent(eid, p))
-                    result = {"job": {k: v for k, v in job.items() if k != "fn"}, "agent": info}
+                    prompt = build_agent_prompt(cur_ep.id, report, ep=cur_ep, open_beat_ids=open_beat_ids)
+                    job = jobs.submit_fn(
+                        "agent",
+                        req_stage or "all",
+                        lambda log_cb=None, p=prompt, eid=cur_ep.id, m=req_model, st=open_stages: dispatch_to_agent(
+                            eid, p, model=m, open_stages=st, on_progress=log_cb
+                        ),
+                    )
+                    result = {"job": {k: v for k, v in job.items() if k != "fn"}, "agent": info, "model": chosen_model}
                 elif route == "/api/rebuild":
                     req_stage = str(payload.get("stage", "picture"))
                     beat_id = str(payload.get("beat_id", "")).strip()

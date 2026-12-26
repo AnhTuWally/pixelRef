@@ -77,11 +77,15 @@ def _ep01_dry_run():
 
 def test_tts_pronunciation() -> None:
     rules = load_pronunciation()
-    spoken = normalize_for_tts("Press Ctrl+Z, Alt+', or Ctrl+Up in pixelRef, or open a .pxref and .pur file!", rules)
+    spoken = normalize_for_tts(
+        "Press Ctrl+Z, Alt+', or Ctrl+Up in pixelRef, or open GIF, GIFs, .pxref, and .pur files!", rules
+    )
     assert "Control Zed" in spoken
     assert "Alt Apostrophe" in spoken
     assert "Control Up" in spoken
     assert "Pixel Ref" in spoken
+    assert "jif," in spoken
+    assert "jifs," in spoken
     assert "dot P X ref" in spoken
     assert "dot purr" in spoken
 
@@ -1167,6 +1171,10 @@ def test_agent_dispatch_and_send_to_agent_endpoint(monkeypatch) -> None:
     monkeypatch.setattr(agent_dispatch.shutil, "which", lambda cmd: "/usr/bin/claude" if cmd == "claude" else None)
     assert agent_dispatch.detect_agent({})["backend"] == "claude"
     assert agent_dispatch.detect_agent({"PIXELREF_AGENT_BACKEND": "none"})["backend"] == "none"
+    assert agent_dispatch.resolve_model("auto", {"voice"}, {}) == "flash"
+    assert agent_dispatch.resolve_model("auto", {"picture"}, {}) == "pro"
+    assert agent_dispatch.resolve_model("flash", {"picture"}, {}) == "flash"
+    assert agent_dispatch.resolve_model("auto", {"voice"}, {"PIXELREF_ANTIGRAVITY_MODEL": "pro"}) == "pro"
 
     # 2) Antigravity dispatch (mocked ConversationService)
     calls: list[tuple[str, dict]] = []
@@ -1193,24 +1201,46 @@ def test_agent_dispatch_and_send_to_agent_endpoint(monkeypatch) -> None:
         return _FakeResp({"state": {"runState": "RUN_STATE_IDLE"}})
 
     with monkeypatch.context() as m:
+        prog: list[str] = []
         m.setattr(agent_dispatch.urllib.request, "urlopen", _fake_urlopen)
         ok, msg = agent_dispatch.dispatch_to_agent(
             "ep08",
             "Fix n1",
             env={"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:4321", "ANTIGRAVITY_CSRF_TOKEN": "secret", "ANTIGRAVITY_PROJECT_ID": "proj-1"},
             poll_interval=0.0,
+            on_progress=prog.append,
         )
         assert ok and "conv-123" in msg
         assert [c[0] for c in calls] == ["CreateConversation", "GetConversation"]
         assert calls[0][1]["projectId"] == "proj-1"
+        assert calls[0][1]["model"] == "pro"
+        assert any("conv-123" in ln for ln in prog)
 
-    # 3) Custom command dispatch with {prompt_file}
+        # Network error is caught cleanly without raising
+        m.setattr(agent_dispatch.urllib.request, "urlopen", lambda *_a, **_k: (_ for _ in ()).throw(OSError("connection refused")))
+        ok_err, msg_err = agent_dispatch.dispatch_to_agent(
+            "ep08",
+            "Fix n1",
+            env={"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:4321", "ANTIGRAVITY_CSRF_TOKEN": "secret"},
+            poll_interval=0.0,
+        )
+        assert not ok_err and "connection refused" in msg_err
+
+    # 3) Custom command dispatch with {prompt_file} & live stdout + error exit
+    cmd_prog: list[str] = []
     ok_cmd, msg_cmd = agent_dispatch.dispatch_to_agent(
         "ep08",
         "Hello prompt",
         env={"PIXELREF_AGENT_CMD": f'"{sys.executable}" -c "import sys; print(open(sys.argv[1]).read())" {{prompt_file}}'},
+        on_progress=cmd_prog.append,
     )
-    assert ok_cmd and "Hello prompt" in msg_cmd
+    assert ok_cmd and "Hello prompt" in msg_cmd and any("Hello prompt" in ln for ln in cmd_prog)
+    ok_fail, msg_fail = agent_dispatch.dispatch_to_agent(
+        "ep08",
+        "Fail",
+        env={"PIXELREF_AGENT_CMD": f'"{sys.executable}" -c "import sys; print(\'boom\'); sys.exit(2)"'},
+    )
+    assert not ok_fail and "exited with code 2" in msg_fail and "boom" in msg_fail
 
     # 4) /api/send_to_agent endpoint via make_review_handler
     tmp_out = tmp_dir()
@@ -1223,9 +1253,11 @@ def test_agent_dispatch_and_send_to_agent_endpoint(monkeypatch) -> None:
         encoding="utf-8",
     )
     ep = review_server.load_episode(str(ep_dir))
+    ctx_prompt = agent_dispatch.build_agent_prompt("ep99", "# Open notes", ep=ep, open_beat_ids={"b01"})
+    assert "Episode Context Pack:" in ctx_prompt and "- id: b01" in ctx_prompt
     monkeypatch.setattr(review_server, "load_episode", lambda _x: ep)
     monkeypatch.setattr(review_server, "detect_agent", lambda: {"available": True, "backend": "command", "label": "Custom Agent"})
-    monkeypatch.setattr(review_server, "dispatch_to_agent", lambda eid, prompt: (True, f"dispatched {eid}"))
+    monkeypatch.setattr(review_server, "dispatch_to_agent", lambda eid, prompt, **_kw: (True, f"dispatched {eid}"))
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), review_server.make_review_handler("ep99", out_root=tmp_out))
     threading.Thread(target=srv.serve_forever, daemon=True).start()

@@ -787,6 +787,187 @@ class TutorialRecorder:
                         drag_ghost=None,
                         ripple_frames=14,
                     )
+                elif atype == "import_movie":
+                    import shutil as _shutil
+                    import tempfile as _tmp
+
+                    akey = str(params.get("asset", ""))
+                    fpath = assets.get(akey) or (ASSETS_DIR / akey)
+                    pos = params.get("translate", [420, 400])
+                    w_target = float(params.get("width", 340))
+                    # Extract first frame for drag ghost preview
+                    tmp_png = Path(_tmp.gettempdir()) / f"pr_mov_ghost_{fpath.stem}.png"
+                    ffmpeg = _shutil.which("ffmpeg")
+                    if ffmpeg and fpath.exists():
+                        subprocess.run(
+                            [ffmpeg, "-y", "-loglevel", "error", "-i", str(fpath), "-frames:v", "1", str(tmp_png)],
+                            capture_output=True,
+                        )
+                    if tmp_png.exists():
+                        src_img, img_w, img_h = self._load_preview_image(tmp_png)
+                    else:
+                        src_img = QImage(320, 180, QImage.Format_RGB32)
+                        src_img.fill(QColor(48, 54, 68))
+                        img_w, img_h = 320, 180
+                    h_target = w_target * (img_h / max(1, img_w))
+
+                    view = self.view()
+                    vp = view.viewport()
+                    scene_pt = QPointF(float(pos[0]) + w_target * 0.5, float(pos[1]) + h_target * 0.5)
+                    vp_pt = view.to_viewport(scene_pt)
+                    win_pt = self.h.window.mapFromGlobal(vp.mapToGlobal(QPoint(int(round(vp_pt.x())), int(round(vp_pt.y())))))
+                    drop_pt = (float(win_pt.x()), float(win_pt.y()))
+
+                    if bool(params.get("drag_drop", True)):
+                        raw_from = params.get("drag_from", [-100, 320])
+                        start_pt = (float(raw_from[0]), float(raw_from[1]))
+                        drag_dur = float(params.get("drag_duration", 2.2))
+                        label = str(params.get("label") or fpath.name)
+                        z0 = float(view.camera().get("zoom", 1.0))
+                        ghost_w = max(160.0, min(320.0, w_target * z0 * 0.78))
+                        ghost_h = ghost_w * (img_h / max(1, img_w))
+                        n_drag = min(max(12, int(round(drag_dur * self.fps))), max(0, total_frames - frames_written))
+                        if n_drag > 0:
+                            ghost: dict[str, Any] = {
+                                "image": src_img,
+                                "pos": start_pt,
+                                "width": ghost_w,
+                                "height": ghost_h,
+                                "label": label,
+                                "opacity": 0.80,
+                            }
+
+                            def _drag_mov(_i: int, t: float, s: tuple[float, float] = start_pt, d: tuple[float, float] = drop_pt) -> Any:
+                                self.cursor_pos = _bezier_point(s, d, t, arc_ratio=0.10)
+                                ghost["pos"] = self.cursor_pos
+                                self._dispatch_hover(*self.cursor_pos)
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_drag, render_fn=_drag_mov, cursor_style="grab", drag_ghost=ghost)
+                    else:
+                        move_cursor_smooth(drop_pt, 0.5)
+
+                    name = self.run("movie.import_movie", str(fpath), pos, params.get("name"), False)
+                    self.h.refresh()
+                    cur_bounds = self.h.app.session.world_bounds(name) or [0.0, 0.0, 480.0, 270.0]
+                    cur_w = max(1.0, float(cur_bounds[2]))
+                    cur_sc = self.h.app.session.scene.get_attr(name, "scale") or [1.0, 1.0]
+                    factor = w_target / cur_w
+                    self.run("set_attr", name, "scale", [float(cur_sc[0]) * factor, float(cur_sc[1]) * factor])
+                    self.run("select", [name])
+                    try:
+                        self.run("playback.play", [name])
+                    except Exception:
+                        pass
+                    self.h.refresh()
+                    rect = self._find_node_rect(name)
+                    if rect is not None:
+                        self.cursor_pos = (rect.center().x(), rect.center().y())
+                    write_step_frames(
+                        min(18, max(0, total_frames - frames_written)),
+                        render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True),
+                        cursor_style="arrow",
+                        drag_ghost=None,
+                        ripple_frames=14,
+                    )
+                elif atype == "enter_3d_orbit":
+                    node = str(params["node"])
+                    svc = self.h.app.session.services.get("model3d")
+                    if not bool(params.get("already_editing", False)):
+                        dest = self._resolve_point(node=node)
+                        move_cursor_smooth(dest, float(params.get("move_duration", 0.45)))
+                        self.run("select", [node])
+                        key_lbl = str(params.get("keycap", "Double-Click")).strip()
+                        if key_lbl:
+                            active_keycap = key_lbl
+                            keycap_override_active = True
+                            keycap_pulse_start = frames_written
+                        write_step_frames(
+                            min(12, max(0, total_frames - frames_written)),
+                            render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True),
+                            ripple_frames=12,
+                        )
+                        if svc is not None:
+                            svc.set_editing(node, True)
+                            self.h.refresh()
+                            self.APP.processEvents()
+                        if key_lbl:
+                            keycap_override_active = False
+                            active_keycap = ""
+                    # Orbit drag inside 3D View Mode
+                    view = self.view()
+                    vp = view.viewport()
+                    delta = params.get("delta", [180, -40])
+                    start = self.cursor_pos
+                    end = (start[0] + float(delta[0]), start[1] + float(delta[1]))
+
+                    def _vp_ev3d(kind: Any, win_xy: tuple[float, float], buttons: Any) -> None:
+                        wp = QPoint(int(round(win_xy[0])), int(round(win_xy[1])))
+                        local = vp.mapFrom(self.h.window, wp)
+                        btn = Qt.LeftButton if kind != QEvent.MouseMove else Qt.NoButton
+                        ev = QMouseEvent(kind, QPointF(local), QPointF(vp.mapToGlobal(local)), btn, buttons, Qt.NoModifier)
+                        self.APP.sendEvent(vp, ev)
+
+                    _vp_ev3d(QEvent.MouseButtonPress, start, Qt.LeftButton)
+                    n_orb = min(max(10, int(round(float(params.get("orbit_duration", 1.8)) * self.fps))),
+                                max(0, total_frames - frames_written))
+
+                    def _orb_step(_i: int, t: float, a=start, b=end) -> Any:
+                        e = _ease_in_out(t)
+                        self.cursor_pos = (a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e)
+                        _vp_ev3d(QEvent.MouseMove, self.cursor_pos, Qt.LeftButton)
+                        return self._grab_window_frame(live_tick=True)
+
+                    write_step_frames(n_orb, render_fn=_orb_step, cursor_style="grab")
+                    _vp_ev3d(QEvent.MouseButtonRelease, self.cursor_pos, Qt.NoButton)
+                    self.APP.processEvents()
+                    if bool(params.get("exit_after", True)) and svc is not None:
+                        write_step_frames(min(8, max(0, total_frames - frames_written)),
+                                          render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                        svc.set_editing(None, False)
+                        self.h.refresh()
+                        self.APP.processEvents()
+                elif atype == "play_youtube_preview":
+                    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen
+
+                    node = str(params["node"])
+                    poster_key = str(params.get("poster", "yt_lLWEXRAnQd0_poster.jpg"))
+                    fpath = assets.get(poster_key) or (ASSETS_DIR / poster_key)
+                    poster_img, pw, ph = self._load_preview_image(fpath)
+                    dur_s = float(params.get("duration", 2.8))
+                    n_play = min(max(10, int(round(dur_s * self.fps))), max(0, total_frames - frames_written))
+                    nr = self._find_node_rect(node)
+                    if nr is not None and not nr.isNull() and n_play > 0:
+                        rx, ry, rw, rh = int(round(nr.left())), int(round(nr.top())), int(round(nr.width())), int(round(nr.height()))
+
+                        def _draw_yt(_i: int, t: float) -> Any:
+                            base = self._grab_window_frame(live_tick=True)
+                            img = base.copy()
+                            p = QPainter(img)
+                            p.setRenderHint(QPainter.Antialiasing, True)
+                            p.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                            p.setClipRect(rx, ry, rw, rh)
+                            # Gentle live-motion zoom/pan over the Bob Ross painting frame
+                            zoom = 1.0 + 0.08 * t
+                            sw = max(1, int(pw / zoom))
+                            sh = max(1, int(ph / zoom))
+                            sx = int((pw - sw) * (0.35 + 0.35 * t))
+                            sy = int((ph - sh) * 0.45)
+                            p.drawImage(QRectF(rx, ry, rw, rh), poster_img, QRectF(sx, sy, sw, sh))
+                            # YouTube bottom player scrubber bar
+                            bar_h = 34
+                            p.fillRect(rx, ry + rh - bar_h, rw, bar_h, QColor(12, 14, 18, 200))
+                            prog_w = max(4, int((rw - 16) * (0.04 + 0.14 * t)))
+                            p.fillRect(rx + 8, ry + rh - bar_h + 4, rw - 16, 4, QColor(255, 255, 255, 70))
+                            p.fillRect(rx + 8, ry + rh - bar_h + 4, prog_w, 4, QColor(255, 32, 32))
+                            p.setPen(QColor(255, 255, 255))
+                            p.setFont(QFont("DejaVu Sans", 10, QFont.Bold))
+                            sec = int(round(t * 3))
+                            p.drawText(rx + 14, ry + rh - 10, f"⏸  0:{sec:02d} / 27:14")
+                            p.end()
+                            return img
+
+                        write_step_frames(n_play, render_fn=_draw_yt)
                 elif atype == "set_keycap":
                     if params.get("clear"):
                         active_keycap = ""

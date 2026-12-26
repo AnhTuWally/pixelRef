@@ -1428,6 +1428,62 @@ def _build_ep10(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     return (board_path,)
 
 
+def _build_ep11(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 11: Animated GIFs, Videos, YouTube Study & 3D Reference Models."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    board_path = out_dir / "ep11_motion3d_start.pxref"
+    hol = ASSETS_DIR / "holiday"
+
+    h.run("file.new")
+    h.refresh()
+
+    _add_note(h, "Board_Title", "Motion, Video & 3D Study Board", 40, -110, width=540.0, scale=1.5,
+              color=[255, 180, 162], bold=True)
+
+    # Animated GIFs
+    _add_picture(h, ASSETS_DIR / "photo_cat.gif", 40, 20, 340)
+    _add_picture(h, hol / "Reindeer_Sticker.gif", 420, 20, 300)
+
+    # 3D reference model (Loomis Head) — upper right, plenty of room above YouTube card
+    head = h.run("model3d.create_primitive", "loomis_head", [960.0, 140.0], "Loomis_Head")
+    h.run("set_attr", head, "scale", [1.35, 1.35])
+
+    # Online video (Bob Ross YouTube study card with embedded poster) — well below Loomis_Head
+    poster_path = ASSETS_DIR / "yt_lLWEXRAnQd0_poster.jpg"
+    poster_bytes = poster_path.read_bytes() if poster_path.exists() else b""
+    webvideos = h.session.services.get("webvideos")
+    if webvideos is not None:
+        yt = webvideos.create(
+            "https://youtu.be/lLWEXRAnQd0?si=IDzWY_NH1wKxBeaS",
+            780.0,
+            560.0,
+            title="Bob Ross - Joy of Painting",
+            poster=poster_bytes,
+        )
+    else:
+        yt = h.run("webvideo.add_url", "https://youtu.be/lLWEXRAnQd0?si=IDzWY_NH1wKxBeaS",
+                   translate=[780.0, 560.0], title="Bob Ross - Joy of Painting")
+    print("ep11 webvideo node:", yt)
+
+    # Tips note
+    h.run("create_node", "annotation_text", "Study_Tips", attrs={
+        "text": "Motion & 3D Shortcuts:\n• K — Play / Pause GIF or movie\n• , / . — Step 1 frame back / forward\n• Ctrl+V — Paste YouTube or Vimeo link\n• 3D Head — Presets & Shading modes",
+        "translate": [40.0, 390.0],
+        "font_size": 17.0,
+        "color": [45, 38, 56],
+        "background_color": [255, 224, 138, 245],
+        "padding": 12.0,
+        "corner_radius": 8.0,
+    })
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(board_path))
+    return (board_path,)
+
+
 BUILDERS = {
     "ep01": _build_ep01,
     "ep02": _build_ep02,
@@ -1439,6 +1495,7 @@ BUILDERS = {
     "ep08": _build_ep08,
     "ep09": _build_ep09,
     "ep10": _build_ep10,
+    "ep11": _build_ep11,
     "wf01": _build_wf01,
     "wf02": _build_wf02,
 }

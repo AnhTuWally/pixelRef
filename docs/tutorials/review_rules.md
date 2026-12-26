@@ -64,3 +64,7 @@ should not have to write it as a note again. When the same note comes up twice, 
   "it should look like this"), press **✏️ Mark up** (`M`) and draw on the frame before typing.
 - Pick **Question** for questions: the agent answers instead of changing things.
 - When a note applies everywhere, press **📌 Rule** on it to add it below.
+
+## Added from reviews
+
+- Pronounce **GIF** / **GIFs** as "jif" / "jifs" consistently across all beats (enforced in `docs/tutorials/pronunciation.yaml`). *(from ep11 n1, n2)*

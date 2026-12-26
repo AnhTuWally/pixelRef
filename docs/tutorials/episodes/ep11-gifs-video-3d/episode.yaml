@@ -1,0 +1,185 @@
+id: "ep11"
+track: 3
+number: 11
+title: "Animated GIFs, Videos, YouTube Study & 3D Reference Models"
+short_title: "GIFs, YouTube & 3D Models"
+subtitle: "Step through GIFs frame by frame, link local videos, pin YouTube studies, and pose a 3D Loomis head"
+board: "ep11_motion3d_start.pxref"
+summary: >
+  Bring motion and 3D into your reference board: pause animated GIFs with K and step
+  frame-by-frame with comma and full stop, link local movie files without bloating your
+  .pxref, paste YouTube or Vimeo links with Ctrl+V, and orbit a built-in 3D Loomis Head
+  with camera presets and shading modes (Clay, Wireframe, Silhouette).
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - animated gif
+  - video reference
+  - youtube study
+  - 3d reference
+  - loomis head
+
+chapters:
+  - id: intro
+    title: "Motion, Video & 3D"
+  - id: gifs
+    title: "GIFs & Frame Stepping"
+  - id: video
+    title: "Movies & YouTube Studies"
+  - id: model3d
+    title: "3D Loomis Head & Shading"
+  - id: outro
+    title: "Your Turn!"
+
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "GIFs, YouTube & 3D Models"
+    director_note: "Title card."
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "EPISODE 11  ·  VISUAL SUPERPOWERS"
+        heading: "Animated GIFs, Video\n& 3D Reference Models"
+        subheading: "Frame-step motion, pin YouTube clips & pose a 3D Loomis head"
+
+  - id: b02_motion_board
+    chapter: intro
+    title: "The Motion & 3D Study Board"
+    director_note: "Frame the whole board and glide cursor over the cat GIF, YouTube card, and 3D Loomis Head."
+    step_md: |
+      Open **`ep11_motion3d_start.pxref`**. Here we have animated GIFs, a YouTube study card,
+      and a built-in 3D Loomis Head ready to orbit.
+    pause_before: 0.3
+    pause_after: 0.8
+    actions:
+      - {type: open_board, board: "ep11_motion3d_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: move_cursor, node: "photo_cat", spot: [0.5, 0.5], duration: 0.6, at: "animated GIFs"}
+      - {type: move_cursor, node: "Bob Ross - Joy of Painting", spot: [0.5, 0.5], duration: 0.5, at: "YouTube card"}
+      - {type: move_cursor, node: "Loomis_Head", spot: [0.5, 0.5], duration: 0.5, at: "3D Loomis head"}
+
+  - id: b03_gif_playback
+    chapter: gifs
+    title: "Step 1 · Pause & Step GIFs (K, . and ,)"
+    director_note: "Click photo_cat, press K to pause, step forward with . and back with ,, then press K to resume."
+    step_md: |
+      Click any animated GIF (or movie) and press **`K`** to **Play / Pause**. Use **`.`** and
+      **`,`** to step forward or back one frame at a time.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep11_motion3d_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["photo_cat", "Reindeer_Sticker"], zoom_scale: 0.8}
+      - {type: click, node: "photo_cat", duration: 0.45, at: "Click the cat"}
+      - {type: command, name: "playback.toggle", keycap: "K", at: "Press K"}
+      - {type: command, name: "playback.next_frame", keycap: ".", at: "full stop"}
+      - {type: command, name: "playback.next_frame", keycap: "."}
+      - {type: command, name: "playback.prev_frame", keycap: ",", at: "comma"}
+      - {type: command, name: "playback.toggle", keycap: "K", at: "press K again"}
+      - {type: set_keycap, clear: true}
+
+  - id: b04_movies_linked
+    chapter: video
+    title: "Step 2 · Link Local Movies (Never Embedded)"
+    director_note: "Drag and drop australian_woman_smiling.mp4 onto the updated board layout, then show right-click Insert Movies."
+    step_md: |
+      Drag in a video file (`.mp4`, `.mov`, `.mkv`, `.webm`) or right-click → **Insert Movies…**.
+      Movies are always **linked by file path** so your `.pxref` board stays light and fast.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep11_motion3d_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - type: import_movie
+        asset: "australian_woman_smiling.mov"
+        drag_drop: true
+        drag_from: [-100, 320]
+        translate: [420, 410]
+        width: 260
+        drag_duration: 2.2
+        at: "Drag in"
+      - type: context_menu_search
+        node: "Study_Tips"
+        query: "Insert Movies"
+        match_text: "Insert Movies"
+        click_first: false
+        open_hold: 0.3
+        type_duration: 0.65
+        result_hold: 1.2
+        at: "Insert Movies"
+
+  - id: b05_youtube_study
+    chapter: video
+    title: "Step 3 · Pin YouTube & Vimeo Studies (Ctrl+V)"
+    director_note: "Frame the Bob Ross YouTube study card, show Ctrl+V keycap for pasting a video URL, and highlight the card."
+    step_md: |
+      Copy any **YouTube** or **Vimeo** URL and press **`Ctrl + V`** on the canvas. pixelRef pins
+      its poster and title onto the board, and a **double-click** plays it right there.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep11_motion3d_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Bob Ross - Joy of Painting"], zoom_scale: 0.75}
+      - {type: set_keycap, text: "Ctrl + V", at: "Ctrl+V"}
+      - {type: double_click, node: "Bob Ross - Joy of Painting", keycap: "Double-Click", zoom_duration: 0.0, at: "double-click"}
+      - {type: set_keycap, clear: true}
+      - {type: play_youtube_preview, node: "Bob Ross - Joy of Painting", poster: "yt_lLWEXRAnQd0_poster.jpg", duration: 2.8}
+
+  - id: b06_3d_loomis
+    chapter: model3d
+    title: "Step 4 · 3D Reference Models & Camera Presets"
+    director_note: "Frame Loomis_Head, cycle Front and profile presets, then double-click into 3D View Mode and drag to orbit live."
+    step_md: |
+      Add a built-in **Loomis Head** (or drop in `.obj`, `.glb`, `.gltf`, `.fbx`, `.stl` models)
+      and **double-click** to orbit it freely—or snap to **Front**, **Left**, **Top**, or
+      **Three-Quarter** presets.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep11_motion3d_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Loomis_Head"], zoom_scale: 0.75}
+      - {type: enter_3d_orbit, node: "Loomis_Head", keycap: "Double-Click", delta: [-55, 10], orbit_duration: 1.0, exit_after: false, at: "Front view"}
+      - {type: enter_3d_orbit, node: "Loomis_Head", already_editing: true, delta: [-130, 0], orbit_duration: 1.2, exit_after: false, at: "profile"}
+      - {type: enter_3d_orbit, node: "Loomis_Head", already_editing: true, delta: [145, -10], orbit_duration: 1.2, exit_after: true, at: "three-quarter"}
+
+  - id: b07_3d_shading
+    chapter: model3d
+    title: "Step 5 · Shading Modes (Clay, Wireframe, Silhouette)"
+    director_note: "Use Quick Edit shading dropdown on Loomis_Head to visually switch Clay -> Wireframe -> Silhouette -> Studio Lit."
+    step_md: |
+      Switch 3D shading between **Studio Lit**, **Clay**, **Wireframe**, **Normals**, and
+      **Silhouette** in the Quick Edit bar to study form, edge flow, and clear silhouettes.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep11_motion3d_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Loomis_Head"], zoom_scale: 0.75}
+      - {type: select, nodes: ["Loomis_Head"]}
+      - {type: click_inspector_control, select: "Loomis_Head", section: "quick_edit", control: "shading", show_popup: true, select_text: "Clay", move_duration: 0.35, popup_open_hold: 0.3, popup_hold: 0.35, at: "Clay"}
+      - {type: command, name: "model3d.set_shading", args: ["clay", ["Loomis_Head"]]}
+      - {type: click_inspector_control, select: "Loomis_Head", section: "quick_edit", control: "shading", show_popup: true, select_text: "Wireframe", move_duration: 0.35, popup_open_hold: 0.3, popup_hold: 0.35, at: "Wireframe"}
+      - {type: command, name: "model3d.set_shading", args: ["wireframe", ["Loomis_Head"]]}
+      - {type: click_inspector_control, select: "Loomis_Head", section: "quick_edit", control: "shading", show_popup: true, select_text: "Silhouette", move_duration: 0.35, popup_open_hold: 0.3, popup_hold: 0.35, at: "Silhouette"}
+      - {type: command, name: "model3d.set_shading", args: ["silhouette", ["Loomis_Head"]]}
+      - {type: click_inspector_control, select: "Loomis_Head", section: "quick_edit", control: "shading", show_popup: true, select_text: "Studio Lit", move_duration: 0.35, popup_open_hold: 0.3, popup_hold: 0.35, at: "Studio Lit"}
+      - {type: command, name: "model3d.set_shading", args: ["studio", ["Loomis_Head"]]}
+
+  - id: b08_outro_card
+    chapter: outro
+    title: "Your Turn!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.4
+    actions:
+      - type: outro_card
+        heading: "Bring Motion & 3D to Your Board!"
+        try_it: "Try it: K to pause a GIF, , / . to step frames, and orbit the 3D Loomis Head"
+        next_ep: "Up Next in Ep 12: Exporting Pictures, Editable PNGs, PDFs & Safe Snapshots"

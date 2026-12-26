@@ -1,0 +1,255 @@
+{
+  "episode": "ep11",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b02_motion_board": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n5",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 10.55,
+          "text": "move the youtube card a bit lower as it's covering the 3d head.",
+          "state": "done",
+          "fix": "Moved Loomis_Head up to [960, 140] and YouTube card down to [780, 560] in board_builder.py so they have clear separation; check b02_motion_board 4.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b03_gif_playback": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "voice",
+          "kind": "script",
+          "t": 2.01,
+          "text": "say jif and ensure that it's the same way throughout to have a consistenc way to produce GIF",
+          "state": "done",
+          "fix": "Updated docs/tutorials/pronunciation.yaml so GIF/GIFs map to jif/jifs (re-synthesised b01, b02, b03, b08 for consistent jif pronunciation) and added the rule to review_rules.md; check b03_gif_playback 1.2s-2.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b04_movies_linked": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n3",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.0,
+          "text": "generate a video of a beautiful australian woman smiling and use the drag and drop feature to drag and drop the move into it.",
+          "state": "done",
+          "fix": "Added import_movie drag-and-drop action in recorder.py and dragged australian_woman_smiling.mp4 onto the board in b04_movies_linked; check b04_movies_linked 2.5s-4.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n6",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 12.34,
+          "text": "make sure the step below also have the new layout updated",
+          "state": "done",
+          "fix": "Rebuilt ep11_motion3d_start.pxref and re-recorded b04_movies_linked so it shows the updated non-overlapping layout; check b04_movies_linked 5.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n9",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 12.49,
+          "text": "make the movie smaller and also animate the woman smiling.",
+          "state": "done",
+          "fix": "Resized movie to width=260 after refreshing bounds and called playback.play so the smiling Australian woman video plays live (117/120); check b04_movies_linked 5.5s-9.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n13",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 12.49,
+          "text": "coppy and rename this video to use it in the tutorial",
+          "state": "done",
+          "fix": "Copied and transcoded gemini_generated_video_ac434008.mp4 into docs/tutorials/assets/australian_woman_smiling.mov (640px wide, 1.7 MB) and wired it into b04_movies_linked; check b04_movies_linked 6.0s-11.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n14",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 12.49,
+          "text": "/home/xander/Downloads/gemini_generated_video_ac434008.mp4",
+          "state": "done",
+          "fix": "Used /home/xander/Downloads/gemini_generated_video_ac434008.mp4 as the source for australian_woman_smiling.mov in b04_movies_linked; check b04_movies_linked 11.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b05_youtube_study": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n4",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 13.68,
+          "text": "use this as an example link https://youtu.be/lLWEXRAnQd0?si=IDzWY_NH1wKxBeaS",
+          "state": "done",
+          "fix": "Updated ep11_motion3d_start.pxref and b05_youtube_study to use Bob Ross (https://youtu.be/lLWEXRAnQd0?si=IDzWY_NH1wKxBeaS) with embedded poster; check b05_youtube_study 4.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n10",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.0,
+          "text": "can you show a first few frame of the video playing",
+          "state": "done",
+          "fix": "Added play_youtube_preview after double-clicking the Bob Ross card so the video plays inline with motion and YouTube scrubber bar; check b05_youtube_study 12.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b06_3d_loomis": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n7",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 12.53,
+          "text": "actually double click and drag the 3d model view to demonstrate",
+          "state": "done",
+          "fix": "Added enter_3d_orbit action in recorder.py to show Double-Click keycap, enter 3D View Mode, and drag-orbit Loomis_Head live; check b06_3d_loomis 10.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n11",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.52,
+          "text": "when you snap straight view or swing around use the drag-orbin to do",
+          "state": "done",
+          "fix": "Replaced instant preset snaps with continuous drag-orbits in 3D View Mode across Front, profile, and three-quarter angles; check b06_3d_loomis 6.5s-11.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n12",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 13.34,
+          "text": "the 3/4 angle should be from the front of the head",
+          "state": "done",
+          "fix": "Adjusted the final three-quarter enter_3d_orbit drag delta to [145, -10] so Loomis_Head lands cleanly on a front 3/4 view (yaw 59 deg, pitch 20 deg); check b06_3d_loomis 13.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b07_3d_shading": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n8",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.84,
+          "text": "demonstrate how to swtich shading mode",
+          "state": "done",
+          "fix": "Used click_inspector_control on Quick Edit shading dropdown to visibly select Clay, Wireframe, Silhouette, and Studio Lit; check b07_3d_shading 5.8s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b08_outro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n2",
+          "stage": "voice",
+          "kind": "script",
+          "t": 4.84,
+          "text": "use JIF as the common pronunciation for GIF",
+          "state": "done",
+          "fix": "Updated docs/tutorials/pronunciation.yaml so GIF maps to jif and re-synthesised b08_outro_card; check b08_outro_card 4.4s-4.8s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    }
+  },
+  "publish": {
+    "status": "pending",
+    "notes": "",
+    "items": []
+  }
+}
