@@ -1,0 +1,182 @@
+id: "ep10"
+track: 3
+number: 10
+title: "Painting Side-by-Side: Always-on-Top, Ghost Mode & A/B Compare"
+short_title: "Ghost Mode & Compare"
+subtitle: "Pin your board over any painting app, trace through Ghost Mode, and wipe between sketch and final"
+board: "ep10_paint_start.pxref"
+summary: >
+  Keep your reference board right beside—or right over—your painting app: pin the window
+  on top with Ctrl+T, strip the frame with F11, turn on translucent Ghost Mode with Ctrl+G
+  (and click-through with Ctrl+Shift+T), and compare two versions with an A/B Compare Viewer
+  (Ctrl+Alt+B and backslash).
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - ghost mode
+  - always on top
+  - compare viewer
+  - a b wipe
+  - digital painting
+
+chapters:
+  - id: intro
+    title: "Painting Side-by-Side"
+  - id: window
+    title: "Always-on-Top & Ghost Mode"
+  - id: compare
+    title: "A/B Compare Viewer"
+  - id: outro
+    title: "Your Turn!"
+
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "Ghost Mode & A/B Compare"
+    director_note: "Title card."
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "EPISODE 10  ·  VISUAL SUPERPOWERS"
+        heading: "Always-on-Top, Ghost\nMode & A/B Compare"
+        subheading: "Paint side-by-side & wipe between versions"
+
+  - id: b02_paint_setup
+    chapter: intro
+    title: "The Polish Board"
+    director_note: "Frame the whole board showing Cabin_WIP, Cabin_Final, Pose_Ref, and Paint_Checklist."
+    step_md: |
+      Open **`ep10_paint_start.pxref`**. We have a rough cabin sketch, a finished glowing painting,
+      a pose sheet, and our polish checklist.
+    pause_before: 0.3
+    pause_after: 0.8
+    actions:
+      - {type: open_board, board: "ep10_paint_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: move_cursor, node: "Cabin_Sketch_WIP", spot: [0.5, 0.5], duration: 0.6, at: "rough cabin sketch"}
+      - {type: move_cursor, node: "Cabin_Final_Glowing", spot: [0.5, 0.5], duration: 0.5, at: "finished glowing painting"}
+      - {type: move_cursor, node: "Paint_Checklist", spot: [0.5, 0.5], duration: 0.5, at: "checklist"}
+
+  - id: b03_always_on_top
+    chapter: window
+    title: "Step 1 · Pin On Top (Ctrl+T) & Frameless (F11)"
+    director_note: "Show Ctrl+T and F11 keycaps with status_toast feedback; avoid toggling native window flags if offscreen."
+    step_md: |
+      Press **`Ctrl + T`** to pin pixelRef **Always on Top** of your painting app, and **`F11`** for
+      a clean **Frameless** window that keeps your bars handy.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep10_paint_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: set_keycap, text: "Ctrl + T", at: "Press Ctrl+T"}
+      - {type: command, name: "window_modes.toggle_on_top"}
+      - {type: wait, seconds: 0.8}
+      - {type: set_keycap, text: "F11", at: "press F11"}
+      - {type: command, name: "window_modes.toggle_frameless"}
+      - {type: wait, seconds: 0.8}
+      - {type: command, name: "window_modes.toggle_frameless"}
+      - {type: command, name: "window_modes.toggle_on_top"}
+      - {type: set_keycap, clear: true}
+
+  - id: b04_ghost_mode
+    chapter: window
+    title: "Step 2 · Ghost Mode (Ctrl+G) & Click-Through"
+    director_note: "Use mock_paint_ghost to show pixelRef translucent over a mock paint app with Ctrl+G, then switch keycap to Ctrl+Shift+T and paint a brush stroke through onto the canvas underneath."
+    step_md: |
+      Press **`Ctrl + G`** for **Ghost Mode** (25% opacity) so you can line up proportions over
+      your canvas, and **`Ctrl + Shift + T`** for **Click-Through** so brush strokes pass right
+      through to the app underneath.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep10_paint_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Cabin_Sketch_WIP"], zoom_scale: 0.85}
+      - {type: mock_paint_ghost, node: "Cabin_Sketch_WIP", keycap: "Ctrl + G", stroke_keycap: "Ctrl + Shift + T", stroke_start: 0.42, paint_stroke: true, duration: 10.5, at: "Press Ctrl+G"}
+
+  - id: b05_ab_wipe
+    chapter: compare
+    title: "Step 3 · A/B Wipe Compare (Ctrl+Alt+B)"
+    director_note: "Click Cabin_Sketch_WIP then Shift-click Cabin_Final_Glowing, press Ctrl+Alt+B, zoom to CompareViewer, and drag the wipe divider left and right."
+    step_md: |
+      Select two images and press **`Ctrl + Alt + B`** to create an **A/B Compare Viewer**. Drag the
+      divider across to wipe between your sketch and your final painting.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep10_paint_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Cabin_Sketch_WIP", "Cabin_Final_Glowing"], zoom_scale: 0.85}
+      - {type: click, node: "Cabin_Sketch_WIP", duration: 0.45, at: "Select both"}
+      - {type: canvas_drag, node: "Cabin_Final_Glowing", shift: true, move_duration: 0.45, path: []}
+      - {type: select, nodes: ["Cabin_Sketch_WIP", "Cabin_Final_Glowing"]}
+      - {type: command, name: "compare.compare_selected", keycap: "Ctrl + Alt + B", at: "Ctrl+Alt+B"}
+      - {type: smooth_frame, nodes: ["CompareViewer"], zoom_scale: 0.8, duration: 0.7}
+      - {type: set_keycap, clear: true}
+      - type: canvas_drag
+        node: "CompareViewer"
+        at: "drag the divider"
+        move_duration: 0.4
+        path:
+          - {delta: [-180, 0], duration: 0.9}
+          - {delta: [360, 0], duration: 1.2}
+          - {delta: [-140, 0], duration: 0.6}
+
+  - id: b06_overlay_diff
+    chapter: compare
+    title: "Step 4 · Overlay & Difference Mode"
+    director_note: "Keep Ctrl+Alt+B keycap visible when switching to Overlay, then click Quick Edit blend_mode -> difference."
+    step_md: |
+      Press **`Ctrl + Alt + B`** again with the Compare Viewer selected (or use the Quick Edit bar)
+      to switch to **Overlay** mode—try **Difference** to spot tiny changes between passes.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep10_paint_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "compare.compare_nodes", args: ["Cabin_Sketch_WIP", "Cabin_Final_Glowing"]}
+      - {type: frame, nodes: ["CompareViewer"], zoom_scale: 0.8}
+      - {type: select, nodes: ["CompareViewer"]}
+      - {type: command, name: "compare.compare_selected", keycap: "Ctrl + Alt + B", at: "Overlay mode"}
+      - {type: set_keycap, clear: true, at: "Difference"}
+      - {type: click_inspector_control, select: "CompareViewer", section: "quick_edit", control: "blend_mode", show_popup: true, select_text: "difference", move_duration: 0.45}
+      - {type: command, name: "set_attr", args: ["CompareViewer", "blend_mode", "difference"]}
+
+  - id: b07_toggle_flip
+    chapter: compare
+    title: "Step 5 · Quick A/B Flip with Backslash (\\)"
+    director_note: "Start in Overlay Difference mode from b06, switch mode to Toggle via Quick Edit dropdown, then flip A/B with backslash."
+    step_md: |
+      In **Toggle** mode, press **`\`** (backslash) to flip cleanly back and forth between A and B.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep10_paint_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "compare.compare_nodes", args: ["Cabin_Sketch_WIP", "Cabin_Final_Glowing"]}
+      - {type: command, name: "set_attr", args: ["CompareViewer", "mode", "overlay"]}
+      - {type: command, name: "set_attr", args: ["CompareViewer", "blend_mode", "difference"]}
+      - {type: frame, nodes: ["CompareViewer"], zoom_scale: 0.8}
+      - {type: select, nodes: ["CompareViewer"]}
+      - {type: click_inspector_control, select: "CompareViewer", section: "quick_edit", control: "mode", show_popup: true, select_text: "toggle", move_duration: 0.4, at: "Toggle mode"}
+      - {type: command, name: "set_attr", args: ["CompareViewer", "mode", "toggle"]}
+      - {type: command, name: "compare.toggle_active", keycap: "\\", at: "Press backslash"}
+      - {type: command, name: "compare.toggle_active", keycap: "\\", at: "flip back"}
+      - {type: wait, seconds: 0.9}
+      - {type: set_keycap, clear: true}
+
+  - id: b08_outro_card
+    chapter: outro
+    title: "Your Turn!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.4
+    actions:
+      - type: outro_card
+        heading: "Paint & Compare Like a Pro!"
+        try_it: "Try it: Ctrl+T on top, Ctrl+G for Ghost Mode, and Ctrl+Alt+B to A/B wipe"
+        next_ep: "Up Next in Ep 11: Animated GIFs, Videos, YouTube Study & 3D Reference Models"

@@ -976,48 +976,62 @@ class TutorialRecorder:
                     pos = start
                     for step in path_steps:
                         mods = _drag_mods(step)
-                        if "beside" in step:
-                            # Put the dragged item next to another item's side, `gap` px apart on screen, or
-                            # `world_gap` canvas px apart (what the magnet's 0/10/20 px gaps are measured in).
-                            other = self._find_node_rect(step["beside"])
-                            mine = self._find_node_rect(params["node"]) if params.get("node") else None
-                            hw = mine.width() / 2 if mine is not None else 0.0
-                            hh = mine.height() / 2 if mine is not None else 0.0
-                            if "world_gap" in step:
-                                gap = float(step["world_gap"]) * float(self.view().zoom_level())
-                            else:
-                                gap = float(step.get("gap", 30.0))
-                            cx, cy = other.center().x(), other.center().y()
-                            dest = {
-                                "right": (other.right() + gap + hw, cy),
-                                "left": (other.left() - gap - hw, cy),
-                                "below": (cx, other.bottom() + gap + hh),
-                                "above": (cx, other.top() - gap - hh),
-                            }[str(step.get("side", "right"))]
-                            if mine is not None:  # keep the grab point's offset from the item's (current) centre
-                                dest = (dest[0] + pos[0] - mine.center().x(), dest[1] + pos[1] - mine.center().y())
-                        elif "node" in step:
-                            dest = self._resolve_point(None, None, step["node"])
-                            off = step.get("offset", [0.0, 0.0])
-                            dest = (dest[0] + float(off[0]), dest[1] + float(off[1]))
-                        elif "scene" in step:
-                            sc = step["scene"]
-                            dest = self._scene_to_win(float(sc[0]), float(sc[1]))
-                        elif "to" in step:
-                            dest = (float(step["to"][0]), float(step["to"][1]))
+                        if "circle_radius" in step:
+                            r = float(step["circle_radius"])
+                            n_mv = min(max(8, int(round(float(step.get("duration", 2.0)) * self.fps))),
+                                       max(0, total_frames - frames_written))
+
+                            def _circle_step(_i: int, t: float, a=pos, rad=r, m=mods) -> Any:
+                                ang = 2.0 * math.pi * _ease_in_out(t)
+                                self.cursor_pos = (a[0] + rad * (1.0 - math.cos(ang)), a[1] - rad * math.sin(ang))
+                                _vp_event(QEvent.MouseMove, self.cursor_pos, Qt.LeftButton, m)
+                                return self._grab_window_frame(live_tick=True)
+
+                            write_step_frames(n_mv, render_fn=_circle_step, cursor_style=drag_cursor)
+                            dest = pos
                         else:
-                            d = step.get("delta", [0.0, 0.0])
-                            dest = (pos[0] + float(d[0]), pos[1] + float(d[1]))
-                        n_mv = min(max(4, int(round(float(step.get("duration", 0.8)) * self.fps))),
-                                   max(0, total_frames - frames_written))
+                            if "beside" in step:
+                                # Put the dragged item next to another item's side, `gap` px apart on screen, or
+                                # `world_gap` canvas px apart (what the magnet's 0/10/20 px gaps are measured in).
+                                other = self._find_node_rect(step["beside"])
+                                mine = self._find_node_rect(params["node"]) if params.get("node") else None
+                                hw = mine.width() / 2 if mine is not None else 0.0
+                                hh = mine.height() / 2 if mine is not None else 0.0
+                                if "world_gap" in step:
+                                    gap = float(step["world_gap"]) * float(self.view().zoom_level())
+                                else:
+                                    gap = float(step.get("gap", 30.0))
+                                cx, cy = other.center().x(), other.center().y()
+                                dest = {
+                                    "right": (other.right() + gap + hw, cy),
+                                    "left": (other.left() - gap - hw, cy),
+                                    "below": (cx, other.bottom() + gap + hh),
+                                    "above": (cx, other.top() - gap - hh),
+                                }[str(step.get("side", "right"))]
+                                if mine is not None:  # keep the grab point's offset from the item's (current) centre
+                                    dest = (dest[0] + pos[0] - mine.center().x(), dest[1] + pos[1] - mine.center().y())
+                            elif "node" in step:
+                                dest = self._resolve_point(None, None, step["node"])
+                                off = step.get("offset", [0.0, 0.0])
+                                dest = (dest[0] + float(off[0]), dest[1] + float(off[1]))
+                            elif "scene" in step:
+                                sc = step["scene"]
+                                dest = self._scene_to_win(float(sc[0]), float(sc[1]))
+                            elif "to" in step:
+                                dest = (float(step["to"][0]), float(step["to"][1]))
+                            else:
+                                d = step.get("delta", [0.0, 0.0])
+                                dest = (pos[0] + float(d[0]), pos[1] + float(d[1]))
+                            n_mv = min(max(4, int(round(float(step.get("duration", 0.8)) * self.fps))),
+                                       max(0, total_frames - frames_written))
 
-                        def _drag_step(_i: int, t: float, a=pos, b=dest, m=mods) -> Any:
-                            e = _ease_in_out(t)
-                            self.cursor_pos = (a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e)
-                            _vp_event(QEvent.MouseMove, self.cursor_pos, Qt.LeftButton, m)
-                            return self._grab_window_frame(live_tick=True)
+                            def _drag_step(_i: int, t: float, a=pos, b=dest, m=mods) -> Any:
+                                e = _ease_in_out(t)
+                                self.cursor_pos = (a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e)
+                                _vp_event(QEvent.MouseMove, self.cursor_pos, Qt.LeftButton, m)
+                                return self._grab_window_frame(live_tick=True)
 
-                        write_step_frames(n_mv, render_fn=_drag_step, cursor_style=drag_cursor)
+                            write_step_frames(n_mv, render_fn=_drag_step, cursor_style=drag_cursor)
                         pos = dest
                         hold_s = float(step.get("hold", 0.0))
                         if hold_s > 0:
@@ -2836,7 +2850,7 @@ class TutorialRecorder:
                     self.APP.processEvents()
                 elif atype == "wait":
                     rem = max(0, total_frames - frames_written)
-                    dur_opt = params.get("duration")
+                    dur_opt = params.get("duration", params.get("seconds"))
                     n_wait = min(rem, max(1, int(round(float(dur_opt) * self.fps)))) if dur_opt is not None else rem
                     if n_wait > 0:
                         drift = bool(params.get("drift", False))
@@ -3090,6 +3104,261 @@ class TutorialRecorder:
                     if key_lbl:
                         keycap_override_active = False
                         active_keycap = ""
+                elif atype == "mock_paint_ghost":
+                    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+
+                    key_lbl = str(params.get("keycap", "")).strip()
+                    stroke_key_lbl = str(params.get("stroke_keycap", "")).strip()
+                    stroke_start = float(params.get("stroke_start", 0.0))
+                    if key_lbl:
+                        active_keycap = key_lbl
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    paint_stroke = bool(params.get("paint_stroke", False))
+                    opacity = float(params.get("opacity", 0.34))
+                    n_show = min(max(8, int(round(float(params.get("duration", 2.8)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_show > 0:
+                        base_frame = self._grab_window_frame(live_tick=True).copy()
+                        node_name = str(params.get("node", "")).strip()
+                        nr = self._find_node_rect(node_name) if node_name else None
+                        if nr is not None and not nr.isNull():
+                            l, tp, nw, nh = float(nr.left()), float(nr.top()), float(nr.width()), float(nr.height())
+                            anchors = [
+                                (l + 0.245 * nw, tp + 0.455 * nh),
+                                (l + 0.340 * nw, tp + 0.315 * nh),
+                                (l + 0.428 * nw, tp + 0.195 * nh),
+                                (l + 0.525 * nw, tp + 0.315 * nh),
+                                (l + 0.625 * nw, tp + 0.440 * nh),
+                            ]
+                        else:
+                            cx0, cy0 = base_frame.width() * 0.5, base_frame.height() * 0.5
+                            anchors = [
+                                (cx0 - 150, cy0 + 40),
+                                (cx0 - 70, cy0 - 70),
+                                (cx0 + 10, cy0 - 120),
+                                (cx0 + 95, cy0 - 65),
+                                (cx0 + 155, cy0 + 40),
+                            ]
+                        # Subdivide with deterministic hand-sketch jitter to mimic a human artist's loose stroke
+                        import random as _rand
+
+                        rng = _rand.Random(42)
+                        stroke_pts: list[tuple[float, float]] = []
+                        sketch_pts2: list[tuple[float, float]] = []
+                        steps_per_seg = 18
+                        for si in range(len(anchors) - 1):
+                            ax, ay = anchors[si]
+                            bx, by = anchors[si + 1]
+                            for k in range(steps_per_seg):
+                                u = k / float(steps_per_seg)
+                                px = ax + (bx - ax) * u
+                                py = ay + (by - ay) * u
+                                wob_x = math.sin(u * math.pi * 2.5 + si) * 2.2 + rng.uniform(-2.4, 2.4)
+                                wob_y = math.cos(u * math.pi * 2.0 + si) * 2.2 + rng.uniform(-2.4, 2.4)
+                                stroke_pts.append((px + wob_x, py + wob_y))
+                                sketch_pts2.append((px - wob_x * 0.7 + rng.uniform(-3.0, 3.0),
+                                                    py + wob_y * 0.8 + rng.uniform(-3.0, 3.0)))
+                        stroke_pts.append(anchors[-1])
+                        sketch_pts2.append((anchors[-1][0] + 2.0, anchors[-1][1] - 2.0))
+                        switched_key = [False]
+
+                        def _draw_ghost(idx: int, t: float) -> Any:
+                            nonlocal active_keycap, keycap_pulse_start
+                            if stroke_key_lbl and t >= stroke_start and not switched_key[0]:
+                                switched_key[0] = True
+                                active_keycap = stroke_key_lbl
+                                keycap_pulse_start = frames_written
+                            img = QImage(base_frame.size(), QImage.Format_RGB32)
+                            img.fill(QColor(34, 37, 46))
+                            p = QPainter(img)
+                            p.setRenderHint(QPainter.Antialiasing, True)
+                            # Mock paint app title bar & toolbar
+                            p.fillRect(0, 0, img.width(), 44, QColor(24, 27, 34))
+                            p.setPen(QColor(210, 218, 232))
+                            p.setFont(QFont("DejaVu Sans", 12, QFont.Bold))
+                            p.drawText(20, 28, "Paint Studio — Cabin_Tracing.kra")
+                            p.fillRect(0, 44, 68, img.height() - 44, QColor(28, 31, 39))
+                            for bi in range(6):
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(QColor(72, 132, 212) if bi == 1 else QColor(52, 57, 70))
+                                p.drawRoundedRect(12, 66 + bi * 54, 44, 42, 8, 8)
+                            # White/cream paint canvas
+                            cw, ch = 1220, 820
+                            cx, cy = (img.width() - cw) // 2 + 24, (img.height() - ch) // 2 + 16
+                            p.setBrush(QColor(250, 246, 238))
+                            p.setPen(QPen(QColor(18, 20, 26), 2))
+                            p.drawRoundedRect(cx, cy, cw, ch, 8, 8)
+                            # Animated brush stroke on the paint canvas underneath
+                            drawing_now = paint_stroke and t >= stroke_start
+                            if drawing_now:
+                                denom = max(0.05, 1.0 - stroke_start)
+                                prog = min(1.0, max(0.0, (t - stroke_start) / denom))
+                                total_seg = len(stroke_pts) - 1
+                                f_idx = prog * total_seg
+                                s_idx = min(total_seg - 1, int(f_idx))
+                                frac = f_idx - s_idx
+                                path = QPainterPath()
+                                path.moveTo(*stroke_pts[0])
+                                for sx, sy in stroke_pts[1:s_idx + 1]:
+                                    path.lineTo(sx, sy)
+                                ax, ay = stroke_pts[s_idx]
+                                bx, by = stroke_pts[s_idx + 1]
+                                cur_x = ax + (bx - ax) * frac
+                                cur_y = ay + (by - ay) * frac
+                                path.lineTo(cur_x, cur_y)
+                                p.setPen(QPen(QColor(235, 92, 68), 6.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                                p.setBrush(Qt.NoBrush)
+                                p.drawPath(path)
+                                # Secondary light sketchy pencil pass for organic hand-drawn feel
+                                path2 = QPainterPath()
+                                path2.moveTo(*sketch_pts2[0])
+                                for sx, sy in sketch_pts2[1:s_idx + 1]:
+                                    path2.lineTo(sx, sy)
+                                p.setPen(QPen(QColor(235, 92, 68, 130), 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                                p.drawPath(path2)
+                                self.cursor_pos = (float(cur_x), float(cur_y))
+                            # Translucent pixelRef overlay (Ghost Mode)
+                            p.setOpacity(opacity)
+                            p.drawImage(0, 0, base_frame)
+                            p.end()
+                            return img
+
+                        write_step_frames(n_show, render_fn=_draw_ghost, cursor_style="cross" if paint_stroke else "arrow")
+                    if key_lbl or stroke_key_lbl:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "mock_screen_pick":
+                    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+
+                    key_lbl = str(params.get("keycap", "Ctrl + Alt + I")).strip()
+                    if key_lbl:
+                        active_keycap = key_lbl
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    n_show = min(max(8, int(round(float(params.get("duration", 3.2)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_show > 0:
+                        base_frame = self._grab_window_frame(live_tick=True).copy()
+                        wx, wy, ww, wh = 1040, 120, 790, 760
+                        swatches = [
+                            (QColor(255, 143, 171), "#FF8FAB", "rgb(255, 143, 171)"),
+                            (QColor(255, 180, 162), "#FFB4A2", "rgb(255, 180, 162)"),
+                            (QColor(255, 224, 138), "#FFE08A", "rgb(255, 224, 138)"),
+                            (QColor(205, 180, 219), "#CDB4DB", "rgb(205, 180, 219)"),
+                        ]
+                        target_pt = (float(wx + 170), float(wy + 320))
+                        start_pt = self.cursor_pos
+
+                        def _draw_screen_pick(_i: int, t: float) -> Any:
+                            img = base_frame.copy()
+                            p = QPainter(img)
+                            p.setRenderHint(QPainter.Antialiasing, True)
+                            # Mock external browser window on the right side of the screen
+                            card = QPainterPath()
+                            card.addRoundedRect(wx, wy, ww, wh, 16, 16)
+                            p.fillPath(card, QColor(34, 38, 48, 250))
+                            p.setPen(QPen(QColor(96, 108, 132), 2))
+                            p.drawPath(card)
+                            # Browser title bar
+                            hdr = QPainterPath()
+                            hdr.addRoundedRect(wx, wy, ww, 52, 16, 16)
+                            p.fillPath(hdr, QColor(46, 51, 64, 255))
+                            p.fillRect(wx, wy + 34, ww, 18, QColor(46, 51, 64, 255))
+                            for ci, col in enumerate((QColor(238, 106, 94), QColor(244, 191, 79), QColor(97, 196, 84))):
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(col)
+                                p.drawEllipse(wx + 22 + ci * 24, wy + 18, 14, 14)
+                            p.setPen(QColor(180, 216, 255))
+                            p.setFont(QFont("DejaVu Sans", 11))
+                            p.drawText(wx + 116, wy + 32, "Web Browser — Sunset Inspiration")
+                            # Sunset palette swatches inside external browser
+                            p.setPen(QColor(245, 240, 232))
+                            p.setFont(QFont("DejaVu Sans", 15, QFont.Bold))
+                            p.drawText(wx + 36, wy + 104, "Sunset Palette Reference")
+                            for si, (col, _hx, _rb) in enumerate(swatches):
+                                sx = wx + 36 + (si % 2) * 365
+                                sy = wy + 132 + (si // 2) * 280
+                                p.setPen(QPen(QColor(255, 255, 255, 45), 1.5))
+                                p.setBrush(col)
+                                p.drawRoundedRect(sx, sy, 335, 240, 12, 12)
+                            # Move cursor smoothly onto the coral swatch
+                            mv = min(1.0, t / 0.45)
+                            e = _ease_in_out(mv)
+                            cx = start_pt[0] + (target_pt[0] - start_pt[0]) * e
+                            cy = start_pt[1] + (target_pt[1] - start_pt[1]) * e
+                            self.cursor_pos = (cx, cy)
+                            # Live colour loupe + hex pill beside cursor
+                            if mv >= 0.4:
+                                col, hx, rb = swatches[0]
+                                lx, ly = int(cx) + 22, int(cy) + 22
+                                p.setPen(QPen(QColor(255, 255, 255, 220), 2))
+                                p.setBrush(col)
+                                p.drawRoundedRect(lx, ly, 76, 76, 10, 10)
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(QColor(22, 24, 30, 235))
+                                p.drawRoundedRect(lx, ly + 82, 230, 34, 8, 8)
+                                p.setPen(QColor(245, 245, 248))
+                                p.setFont(QFont("DejaVu Sans Mono", 11, QFont.Bold))
+                                p.drawText(lx + 10, ly + 104, f"{hx} · {rb}")
+                            p.end()
+                            return img
+
+                        write_step_frames(n_show, render_fn=_draw_screen_pick, cursor_style="cross")
+                    if key_lbl:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "click_branch_collapse":
+                    from pixelref.plugin_api.ui import fold as _fold
+
+                    node = str(params["node"])
+                    collapsed = bool(params.get("collapsed", True))
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    item = self.h.app.canvas.item(node)
+                    view = self.view()
+                    branches = self.h.app.session.services.get("branches")
+                    if item is not None:
+                        box = view.mapFromScene(item.scene_content_rect()).boundingRect().toRectF()
+                        label_txt = f"+{len(branches.folded(node))}" if (branches and branches.is_collapsed(node)) else "−"
+                        w = _fold.button_width(label_txt)
+                        centers = []
+                        if branches is not None:
+                            for t in branches.state.out.get(node, []):
+                                ti = self.h.app.canvas.item(t)
+                                if ti is not None:
+                                    centers.append(ti.scene_content_rect().center())
+                        dx, dy = 1.0, 0.0
+                        if centers:
+                            mx = sum(c.x() for c in centers) / len(centers)
+                            my = sum(c.y() for c in centers) / len(centers)
+                            mean = view.to_viewport(QPointF(mx, my))
+                            dx, dy = mean.x() - box.center().x(), mean.y() - box.center().y()
+                        if abs(dx) >= abs(dy):
+                            preferred = "right" if dx >= 0 else "left"
+                        else:
+                            preferred = "bottom" if dy >= 0 else "top"
+                        opposite = {"right": "left", "left": "right", "top": "bottom", "bottom": "top"}[preferred]
+                        sides = dict.fromkeys([preferred, "right", "left", opposite])
+                        btn_rect = _fold.first_uncovered(view, [_fold.on_side(box, side, w) for side in sides])
+                        bc = btn_rect.center()
+                        win_pt = self.h.window.mapFromGlobal(view.viewport().mapToGlobal(QPoint(int(round(bc.x())), int(round(bc.y())))))
+                        target_pt = (float(win_pt.x()), float(win_pt.y()))
+                    else:
+                        target_pt = self._resolve_point(node=node)
+                    move_cursor_smooth(target_pt, float(params.get("move_duration", 0.5)))
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                    spotlight_rect = QRectF(target_pt[0] - 18.0, target_pt[1] - 18.0, 36.0, 36.0)
+                    spotlight_label = str(params.get("label", "Collapse (−)"))
+                    n_rip = min(10, max(0, total_frames - frames_written))
+                    if n_rip > 0:
+                        write_step_frames(n_rip, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_rip)
+                    self.run("links.collapse_branch", [node], collapsed)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    n_hold = min(max(3, int(round(float(params.get("hold", 0.4)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_hold > 0:
+                        write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
                 elif atype == "add_tag_live":
                     node = str(params["node"])
                     tag = str(params["tag"]).strip()
@@ -3221,6 +3490,261 @@ class TutorialRecorder:
                     if key_lbl:
                         keycap_override_active = False
                         active_keycap = ""
+                elif atype == "mock_paint_ghost":
+                    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+
+                    key_lbl = str(params.get("keycap", "")).strip()
+                    stroke_key_lbl = str(params.get("stroke_keycap", "")).strip()
+                    stroke_start = float(params.get("stroke_start", 0.0))
+                    if key_lbl:
+                        active_keycap = key_lbl
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    paint_stroke = bool(params.get("paint_stroke", False))
+                    opacity = float(params.get("opacity", 0.34))
+                    n_show = min(max(8, int(round(float(params.get("duration", 2.8)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_show > 0:
+                        base_frame = self._grab_window_frame(live_tick=True).copy()
+                        node_name = str(params.get("node", "")).strip()
+                        nr = self._find_node_rect(node_name) if node_name else None
+                        if nr is not None and not nr.isNull():
+                            l, tp, nw, nh = float(nr.left()), float(nr.top()), float(nr.width()), float(nr.height())
+                            anchors = [
+                                (l + 0.245 * nw, tp + 0.455 * nh),
+                                (l + 0.340 * nw, tp + 0.315 * nh),
+                                (l + 0.428 * nw, tp + 0.195 * nh),
+                                (l + 0.525 * nw, tp + 0.315 * nh),
+                                (l + 0.625 * nw, tp + 0.440 * nh),
+                            ]
+                        else:
+                            cx0, cy0 = base_frame.width() * 0.5, base_frame.height() * 0.5
+                            anchors = [
+                                (cx0 - 150, cy0 + 40),
+                                (cx0 - 70, cy0 - 70),
+                                (cx0 + 10, cy0 - 120),
+                                (cx0 + 95, cy0 - 65),
+                                (cx0 + 155, cy0 + 40),
+                            ]
+                        # Subdivide with deterministic hand-sketch jitter to mimic a human artist's loose stroke
+                        import random as _rand
+
+                        rng = _rand.Random(42)
+                        stroke_pts: list[tuple[float, float]] = []
+                        sketch_pts2: list[tuple[float, float]] = []
+                        steps_per_seg = 18
+                        for si in range(len(anchors) - 1):
+                            ax, ay = anchors[si]
+                            bx, by = anchors[si + 1]
+                            for k in range(steps_per_seg):
+                                u = k / float(steps_per_seg)
+                                px = ax + (bx - ax) * u
+                                py = ay + (by - ay) * u
+                                wob_x = math.sin(u * math.pi * 2.5 + si) * 2.2 + rng.uniform(-2.4, 2.4)
+                                wob_y = math.cos(u * math.pi * 2.0 + si) * 2.2 + rng.uniform(-2.4, 2.4)
+                                stroke_pts.append((px + wob_x, py + wob_y))
+                                sketch_pts2.append((px - wob_x * 0.7 + rng.uniform(-3.0, 3.0),
+                                                    py + wob_y * 0.8 + rng.uniform(-3.0, 3.0)))
+                        stroke_pts.append(anchors[-1])
+                        sketch_pts2.append((anchors[-1][0] + 2.0, anchors[-1][1] - 2.0))
+                        switched_key = [False]
+
+                        def _draw_ghost(idx: int, t: float) -> Any:
+                            nonlocal active_keycap, keycap_pulse_start
+                            if stroke_key_lbl and t >= stroke_start and not switched_key[0]:
+                                switched_key[0] = True
+                                active_keycap = stroke_key_lbl
+                                keycap_pulse_start = frames_written
+                            img = QImage(base_frame.size(), QImage.Format_RGB32)
+                            img.fill(QColor(34, 37, 46))
+                            p = QPainter(img)
+                            p.setRenderHint(QPainter.Antialiasing, True)
+                            # Mock paint app title bar & toolbar
+                            p.fillRect(0, 0, img.width(), 44, QColor(24, 27, 34))
+                            p.setPen(QColor(210, 218, 232))
+                            p.setFont(QFont("DejaVu Sans", 12, QFont.Bold))
+                            p.drawText(20, 28, "Paint Studio — Cabin_Tracing.kra")
+                            p.fillRect(0, 44, 68, img.height() - 44, QColor(28, 31, 39))
+                            for bi in range(6):
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(QColor(72, 132, 212) if bi == 1 else QColor(52, 57, 70))
+                                p.drawRoundedRect(12, 66 + bi * 54, 44, 42, 8, 8)
+                            # White/cream paint canvas
+                            cw, ch = 1220, 820
+                            cx, cy = (img.width() - cw) // 2 + 24, (img.height() - ch) // 2 + 16
+                            p.setBrush(QColor(250, 246, 238))
+                            p.setPen(QPen(QColor(18, 20, 26), 2))
+                            p.drawRoundedRect(cx, cy, cw, ch, 8, 8)
+                            # Animated brush stroke on the paint canvas underneath
+                            drawing_now = paint_stroke and t >= stroke_start
+                            if drawing_now:
+                                denom = max(0.05, 1.0 - stroke_start)
+                                prog = min(1.0, max(0.0, (t - stroke_start) / denom))
+                                total_seg = len(stroke_pts) - 1
+                                f_idx = prog * total_seg
+                                s_idx = min(total_seg - 1, int(f_idx))
+                                frac = f_idx - s_idx
+                                path = QPainterPath()
+                                path.moveTo(*stroke_pts[0])
+                                for sx, sy in stroke_pts[1:s_idx + 1]:
+                                    path.lineTo(sx, sy)
+                                ax, ay = stroke_pts[s_idx]
+                                bx, by = stroke_pts[s_idx + 1]
+                                cur_x = ax + (bx - ax) * frac
+                                cur_y = ay + (by - ay) * frac
+                                path.lineTo(cur_x, cur_y)
+                                p.setPen(QPen(QColor(235, 92, 68), 6.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                                p.setBrush(Qt.NoBrush)
+                                p.drawPath(path)
+                                # Secondary light sketchy pencil pass for organic hand-drawn feel
+                                path2 = QPainterPath()
+                                path2.moveTo(*sketch_pts2[0])
+                                for sx, sy in sketch_pts2[1:s_idx + 1]:
+                                    path2.lineTo(sx, sy)
+                                p.setPen(QPen(QColor(235, 92, 68, 130), 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                                p.drawPath(path2)
+                                self.cursor_pos = (float(cur_x), float(cur_y))
+                            # Translucent pixelRef overlay (Ghost Mode)
+                            p.setOpacity(opacity)
+                            p.drawImage(0, 0, base_frame)
+                            p.end()
+                            return img
+
+                        write_step_frames(n_show, render_fn=_draw_ghost, cursor_style="cross" if paint_stroke else "arrow")
+                    if key_lbl or stroke_key_lbl:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "mock_screen_pick":
+                    from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPen
+
+                    key_lbl = str(params.get("keycap", "Ctrl + Alt + I")).strip()
+                    if key_lbl:
+                        active_keycap = key_lbl
+                        keycap_override_active = True
+                        keycap_pulse_start = frames_written
+                    n_show = min(max(8, int(round(float(params.get("duration", 3.2)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_show > 0:
+                        base_frame = self._grab_window_frame(live_tick=True).copy()
+                        wx, wy, ww, wh = 1040, 120, 790, 760
+                        swatches = [
+                            (QColor(255, 143, 171), "#FF8FAB", "rgb(255, 143, 171)"),
+                            (QColor(255, 180, 162), "#FFB4A2", "rgb(255, 180, 162)"),
+                            (QColor(255, 224, 138), "#FFE08A", "rgb(255, 224, 138)"),
+                            (QColor(205, 180, 219), "#CDB4DB", "rgb(205, 180, 219)"),
+                        ]
+                        target_pt = (float(wx + 170), float(wy + 320))
+                        start_pt = self.cursor_pos
+
+                        def _draw_screen_pick(_i: int, t: float) -> Any:
+                            img = base_frame.copy()
+                            p = QPainter(img)
+                            p.setRenderHint(QPainter.Antialiasing, True)
+                            # Mock external browser window on the right side of the screen
+                            card = QPainterPath()
+                            card.addRoundedRect(wx, wy, ww, wh, 16, 16)
+                            p.fillPath(card, QColor(34, 38, 48, 250))
+                            p.setPen(QPen(QColor(96, 108, 132), 2))
+                            p.drawPath(card)
+                            # Browser title bar
+                            hdr = QPainterPath()
+                            hdr.addRoundedRect(wx, wy, ww, 52, 16, 16)
+                            p.fillPath(hdr, QColor(46, 51, 64, 255))
+                            p.fillRect(wx, wy + 34, ww, 18, QColor(46, 51, 64, 255))
+                            for ci, col in enumerate((QColor(238, 106, 94), QColor(244, 191, 79), QColor(97, 196, 84))):
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(col)
+                                p.drawEllipse(wx + 22 + ci * 24, wy + 18, 14, 14)
+                            p.setPen(QColor(180, 216, 255))
+                            p.setFont(QFont("DejaVu Sans", 11))
+                            p.drawText(wx + 116, wy + 32, "Web Browser — Sunset Inspiration")
+                            # Sunset palette swatches inside external browser
+                            p.setPen(QColor(245, 240, 232))
+                            p.setFont(QFont("DejaVu Sans", 15, QFont.Bold))
+                            p.drawText(wx + 36, wy + 104, "Sunset Palette Reference")
+                            for si, (col, _hx, _rb) in enumerate(swatches):
+                                sx = wx + 36 + (si % 2) * 365
+                                sy = wy + 132 + (si // 2) * 280
+                                p.setPen(QPen(QColor(255, 255, 255, 45), 1.5))
+                                p.setBrush(col)
+                                p.drawRoundedRect(sx, sy, 335, 240, 12, 12)
+                            # Move cursor smoothly onto the coral swatch
+                            mv = min(1.0, t / 0.45)
+                            e = _ease_in_out(mv)
+                            cx = start_pt[0] + (target_pt[0] - start_pt[0]) * e
+                            cy = start_pt[1] + (target_pt[1] - start_pt[1]) * e
+                            self.cursor_pos = (cx, cy)
+                            # Live colour loupe + hex pill beside cursor
+                            if mv >= 0.4:
+                                col, hx, rb = swatches[0]
+                                lx, ly = int(cx) + 22, int(cy) + 22
+                                p.setPen(QPen(QColor(255, 255, 255, 220), 2))
+                                p.setBrush(col)
+                                p.drawRoundedRect(lx, ly, 76, 76, 10, 10)
+                                p.setPen(Qt.NoPen)
+                                p.setBrush(QColor(22, 24, 30, 235))
+                                p.drawRoundedRect(lx, ly + 82, 230, 34, 8, 8)
+                                p.setPen(QColor(245, 245, 248))
+                                p.setFont(QFont("DejaVu Sans Mono", 11, QFont.Bold))
+                                p.drawText(lx + 10, ly + 104, f"{hx} · {rb}")
+                            p.end()
+                            return img
+
+                        write_step_frames(n_show, render_fn=_draw_screen_pick, cursor_style="cross")
+                    if key_lbl:
+                        keycap_override_active = False
+                        active_keycap = ""
+                elif atype == "click_branch_collapse":
+                    from pixelref.plugin_api.ui import fold as _fold
+
+                    node = str(params["node"])
+                    collapsed = bool(params.get("collapsed", True))
+                    self.run("select", [node])
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    item = self.h.app.canvas.item(node)
+                    view = self.view()
+                    branches = self.h.app.session.services.get("branches")
+                    if item is not None:
+                        box = view.mapFromScene(item.scene_content_rect()).boundingRect().toRectF()
+                        label_txt = f"+{len(branches.folded(node))}" if (branches and branches.is_collapsed(node)) else "−"
+                        w = _fold.button_width(label_txt)
+                        centers = []
+                        if branches is not None:
+                            for t in branches.state.out.get(node, []):
+                                ti = self.h.app.canvas.item(t)
+                                if ti is not None:
+                                    centers.append(ti.scene_content_rect().center())
+                        dx, dy = 1.0, 0.0
+                        if centers:
+                            mx = sum(c.x() for c in centers) / len(centers)
+                            my = sum(c.y() for c in centers) / len(centers)
+                            mean = view.to_viewport(QPointF(mx, my))
+                            dx, dy = mean.x() - box.center().x(), mean.y() - box.center().y()
+                        if abs(dx) >= abs(dy):
+                            preferred = "right" if dx >= 0 else "left"
+                        else:
+                            preferred = "bottom" if dy >= 0 else "top"
+                        opposite = {"right": "left", "left": "right", "top": "bottom", "bottom": "top"}[preferred]
+                        sides = dict.fromkeys([preferred, "right", "left", opposite])
+                        btn_rect = _fold.first_uncovered(view, [_fold.on_side(box, side, w) for side in sides])
+                        bc = btn_rect.center()
+                        win_pt = self.h.window.mapFromGlobal(view.viewport().mapToGlobal(QPoint(int(round(bc.x())), int(round(bc.y())))))
+                        target_pt = (float(win_pt.x()), float(win_pt.y()))
+                    else:
+                        target_pt = self._resolve_point(node=node)
+                    move_cursor_smooth(target_pt, float(params.get("move_duration", 0.5)))
+                    prev_spot, prev_lbl = spotlight_rect, spotlight_label
+                    spotlight_rect = QRectF(target_pt[0] - 18.0, target_pt[1] - 18.0, 36.0, 36.0)
+                    spotlight_label = str(params.get("label", "Collapse (−)"))
+                    n_rip = min(10, max(0, total_frames - frames_written))
+                    if n_rip > 0:
+                        write_step_frames(n_rip, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True), ripple_frames=n_rip)
+                    self.run("links.collapse_branch", [node], collapsed)
+                    self.h.refresh()
+                    self.APP.processEvents()
+                    n_hold = min(max(3, int(round(float(params.get("hold", 0.4)) * self.fps))), max(0, total_frames - frames_written))
+                    if n_hold > 0:
+                        write_step_frames(n_hold, render_fn=lambda _i, _t: self._grab_window_frame(live_tick=True))
+                    spotlight_rect, spotlight_label = prev_spot, prev_lbl
                 elif atype == "add_tag_live":
                     node = str(params["node"])
                     tag = str(params["tag"]).strip()
@@ -3377,6 +3901,7 @@ class TutorialRecorder:
 
                     node = str(params["node"])
                     title = str(params["text"])
+                    attr_name = str(params.get("attr", "title"))
                     self.h.app.panels.hidden_all = False
                     for pid in list(self.h.app.panels.types):
                         if pid != "inspector":
@@ -3396,7 +3921,7 @@ class TutorialRecorder:
                     n_type = max(4, int(round(float(params.get("type_duration", 0.8)) * self.fps)))
 
                     def _type_node_title(i: int, _t: float) -> Any:
-                        self.run("set_attr", node, "title", title[:max(1, math.ceil((i + 1) / n_type * len(title)))])
+                        self.run("set_attr", node, attr_name, title[:max(1, math.ceil((i + 1) / n_type * len(title)))])
                         self.h.refresh()
                         return self._grab_window_frame(live_tick=True)
 

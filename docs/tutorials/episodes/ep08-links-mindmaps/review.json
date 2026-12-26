@@ -1,0 +1,240 @@
+{
+  "episode": "ep08",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b02_story_web": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b03_first_link": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "voice",
+          "kind": "script",
+          "t": 11.25,
+          "text": "add a yay of eximent toward the end. it's a cool feature.",
+          "state": "done",
+          "fix": "Added an excited 'Yay!' at the end of b03_first_link and re-voiced with gemini-tts; check b03_first_link ~11s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n2",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 6.18,
+          "text": "the mouse is not moving when connecting frog to teacup.",
+          "state": "done",
+          "fix": "Activated Link tool (W) and dragged live from frog to teacup; check b03_first_link 6.2s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n3",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.96,
+          "text": "actualy move the teacup in a circle to demonstrate",
+          "state": "done",
+          "fix": "Added circular canvas_drag on teacup returning to start so link follows in a circle; check b03_first_link 9.6s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n10",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 4.01,
+          "text": "the animation and what's being talk about doesn't line up. The connection happen to early. and also smotthen the movement so that it's not jerky when you demonstrate the teacup movement.",
+          "state": "done",
+          "fix": "Anchored the frog-to-teacup link drag to 'connect our frog' and replaced the 7-segment drag with a single continuous circular_radius=75 drag so the teacup moves smoothly in a circle; check b03_first_link 4.5s-11.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b04_chain_select": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n4",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.0,
+          "text": "make sure that there is a visual consistency between step 1 and step 2. What was done in the previous step should stay exactly how it was.",
+          "state": "done",
+          "fix": "Carried forward previous steps' links across b04, b05, b06, and b07 for visual consistency; check b04_chain_select 0.5s & b05_style_label 0.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n5",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 3.92,
+          "text": "go though the animation of selecting the three pictures one by one",
+          "state": "done",
+          "fix": "Animated clicking cat, Shift-clicking fennec, and Shift-clicking Mood note one by one; check b04_chain_select 3.9s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n6",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.93,
+          "text": "move the mouse from first to last to point viewer attention to the linked chain",
+          "state": "done",
+          "fix": "Added cursor sweep from cat to fennec to Mood note after Ctrl+L; check b04_chain_select 9.9s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b05_style_label": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n7",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 13.27,
+          "text": "add animation or mouse movement to actually demonstrate on what is being done to get to the result",
+          "state": "done",
+          "fix": "Added live Link tool drag, Attribute Editor Label click, Quick Edit Routing->elbow dropdown click, and live waypoint drag; check b05_style_label 8.5s & 13.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n11",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.65,
+          "text": "there is a glitch here, I don't see the adding of the label in the attribute editor",
+          "state": "done",
+          "fix": "Used type_title (attr='label') to open the Attribute Editor, scroll to the Label field, move the cursor onto it, and type 'Sky Mood' live; check b05_style_label 5.7s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n13",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 6.87,
+          "text": "make sure that the style of the link match with the style of the link in the rest of the steps which is blue",
+          "state": "done",
+          "fix": "Set Link tool options to color=[110, 190, 255] and thickness=2.0 before dragging in b03 and b05 so every link matches the default blue style; check b03_first_link 6.2s & b05_style_label 5.7s-7.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b06_jump_back": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n12",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 1.19,
+          "text": "the elbow style don't match with what's shown previously",
+          "state": "done",
+          "fix": "",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b07_cluster_collapse": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n8",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 3.04,
+          "text": "actually show ctrl + shift + L on the screen.",
+          "state": "done",
+          "fix": "Kept Ctrl + Shift + L keycap visible on screen from 2.5s until collapse; check b07_cluster_collapse 3.4s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n9",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.56,
+          "text": "show mouse animation on where to click to collapse a link.",
+          "state": "done",
+          "fix": "Added click_branch_collapse to move cursor onto the '-' fold button with spotlight/ripple and click '+1' to expand; check b07_cluster_collapse 9.7s & 13.2s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b08_outro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    }
+  },
+  "publish": {
+    "status": "pending",
+    "notes": "",
+    "items": []
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "episode": "ep10",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b02_paint_setup": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b03_always_on_top": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b04_ghost_mode": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 7.45,
+          "text": "show the short cut ctrl shift t instead of having ctrl g show",
+          "state": "done",
+          "fix": "Added mock_paint_ghost showing Ctrl+G for Ghost Mode and switching to Ctrl+Shift+T keycap for Click-Through; check b04_ghost_mode 5.0s & 10.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n2",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 11.69,
+          "text": "have a simple / mock paint app and click through to demonstrate",
+          "state": "done",
+          "fix": "Added Paint Studio mock paint app underneath translucent pixelRef with a live brush stroke painted through onto the canvas; check b04_ghost_mode 10.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n8",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 6.94,
+          "text": "keep it translucent",
+          "state": "done",
+          "fix": "Combined Ghost Mode and Click-Through into one continuous mock_paint_ghost action (duration 10.5s) so pixelRef stays translucent without an opaque flash; check b04_ghost_mode 6.9s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n9",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 7.52,
+          "text": "the line doesn't match up with the tracing.",
+          "state": "done",
+          "fix": "Computed the brush trace points directly from Cabin_Sketch_WIP's bounding box so the red stroke traces the exact cabin roof gable; check b04_ghost_mode 11.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n11",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.59,
+          "text": "the tracing is still not match. also add some random to it to mimic human sketch.",
+          "state": "done",
+          "fix": "Measured exact cabin roof coordinates on Cabin_Sketch_WIP.png and added seeded hand-sketch jitter plus a secondary pencil pass so the trace aligns with the roof and looks hand-drawn; check b04_ghost_mode 12.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b05_ab_wipe": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n3",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 4.06,
+          "text": "show the animation for select both images",
+          "state": "done",
+          "fix": "Animated clicking Cabin_Sketch_WIP and Shift-clicking Cabin_Final_Glowing before Ctrl+Alt+B; check b05_ab_wipe 3.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n4",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.48,
+          "text": "show the animation for dragging left and right",
+          "state": "done",
+          "fix": "Replaced instant wipe_pos jump with a live canvas_drag on CompareViewer dragging the divider left and right; check b05_ab_wipe 9.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b06_overlay_diff": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n5",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 3.7,
+          "text": "show the short cut keyboard",
+          "state": "done",
+          "fix": "Kept Ctrl + Alt + B keycap visible when switching CompareViewer to Overlay mode; check b06_overlay_diff 3.7s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n6",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 8.56,
+          "text": "actually show the mouse movement to change and also change it to difference",
+          "state": "done",
+          "fix": "Used click_inspector_control on Quick Edit blend_mode to open the dropdown, select Difference, and apply it; check b06_overlay_diff 8.6s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b07_toggle_flip": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n7",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.85,
+          "text": "show it",
+          "state": "done",
+          "fix": "Fixed wait duration bug and kept the backslash keycap visible while flipping between A and B; check b07_toggle_flip 5.8s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n10",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 0.85,
+          "text": "continue from the previous step and show the animation for switching to toggle mode.",
+          "state": "done",
+          "fix": "Started b07_toggle_flip in Overlay Difference mode (matching b06) and used click_inspector_control on Quick Edit mode to open the dropdown and switch to Toggle; check b07_toggle_flip 0.8s & 6.2s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b08_outro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    }
+  },
+  "publish": {
+    "status": "pending",
+    "notes": "",
+    "items": []
+  }
+}

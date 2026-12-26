@@ -1147,3 +1147,105 @@ def test_publish_feedback_notes_and_approval_gate() -> None:
 
     set_note_state(ep, ["n2"], "open")
     assert load_review(ep)["publish"]["status"] == "changes"
+
+
+def test_agent_dispatch_and_send_to_agent_endpoint(monkeypatch) -> None:
+    import json
+    import sys
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from tools.tutorials import agent_dispatch, review_server
+
+    # 1) Backend detection precedence & overrides
+    monkeypatch.setattr(agent_dispatch.shutil, "which", lambda _cmd: None)
+    assert agent_dispatch.detect_agent({})["backend"] == "none"
+    assert agent_dispatch.detect_agent({"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9", "ANTIGRAVITY_CSRF_TOKEN": "tok"})["backend"] == "antigravity"
+    assert agent_dispatch.detect_agent({"PIXELREF_AGENT_CMD": "echo {episode}", "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:9", "ANTIGRAVITY_CSRF_TOKEN": "tok"})["backend"] == "command"
+    monkeypatch.setattr(agent_dispatch.shutil, "which", lambda cmd: "/usr/bin/claude" if cmd == "claude" else None)
+    assert agent_dispatch.detect_agent({})["backend"] == "claude"
+    assert agent_dispatch.detect_agent({"PIXELREF_AGENT_BACKEND": "none"})["backend"] == "none"
+
+    # 2) Antigravity dispatch (mocked ConversationService)
+    calls: list[tuple[str, dict]] = []
+
+    class _FakeResp:
+        def __init__(self, data: dict) -> None:
+            self._raw = json.dumps(data).encode("utf-8")
+
+        def read(self) -> bytes:
+            return self._raw
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a) -> None:
+            pass
+
+    def _fake_urlopen(req, timeout=30):
+        method = req.full_url.rsplit("/", 1)[-1]
+        body = json.loads(req.data.decode("utf-8"))
+        calls.append((method, body))
+        if method == "CreateConversation":
+            return _FakeResp({"conversation": {"id": "conv-123"}})
+        return _FakeResp({"state": {"runState": "RUN_STATE_IDLE"}})
+
+    with monkeypatch.context() as m:
+        m.setattr(agent_dispatch.urllib.request, "urlopen", _fake_urlopen)
+        ok, msg = agent_dispatch.dispatch_to_agent(
+            "ep08",
+            "Fix n1",
+            env={"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:4321", "ANTIGRAVITY_CSRF_TOKEN": "secret", "ANTIGRAVITY_PROJECT_ID": "proj-1"},
+            poll_interval=0.0,
+        )
+        assert ok and "conv-123" in msg
+        assert [c[0] for c in calls] == ["CreateConversation", "GetConversation"]
+        assert calls[0][1]["projectId"] == "proj-1"
+
+    # 3) Custom command dispatch with {prompt_file}
+    ok_cmd, msg_cmd = agent_dispatch.dispatch_to_agent(
+        "ep08",
+        "Hello prompt",
+        env={"PIXELREF_AGENT_CMD": f'"{sys.executable}" -c "import sys; print(open(sys.argv[1]).read())" {{prompt_file}}'},
+    )
+    assert ok_cmd and "Hello prompt" in msg_cmd
+
+    # 4) /api/send_to_agent endpoint via make_review_handler
+    tmp_out = tmp_dir()
+    ep_dir = tmp_out / "ep"
+    ep_dir.mkdir()
+    (ep_dir / "episode.yaml").write_text(
+        'id: "ep99"\ntrack: 1\nnumber: 99\ntitle: "Agent Test"\n'
+        'chapters:\n  - id: main\n    title: "Main"\n'
+        'beats:\n  - id: b01\n    chapter: main\n    title: "One"\n    actions: []\n',
+        encoding="utf-8",
+    )
+    ep = review_server.load_episode(str(ep_dir))
+    monkeypatch.setattr(review_server, "load_episode", lambda _x: ep)
+    monkeypatch.setattr(review_server, "detect_agent", lambda: {"available": True, "backend": "command", "label": "Custom Agent"})
+    monkeypatch.setattr(review_server, "dispatch_to_agent", lambda eid, prompt: (True, f"dispatched {eid}"))
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), review_server.make_review_handler("ep99", out_root=tmp_out))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        # 400 when no open notes exist
+        req0 = urllib.request.Request(f"{base}/api/send_to_agent", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            urllib.request.urlopen(req0)
+            raise AssertionError("expected 400 when no open notes")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        # Add an open note, then POST /api/send_to_agent -> 200
+        review_server.add_note(ep, "b01", stage="picture", kind="timing", t=1.2, text="Fix timing")
+        req1 = urllib.request.Request(f"{base}/api/send_to_agent", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req1) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        assert res["agent"]["backend"] == "command"
+        assert res["job"]["kind"] == "agent"
+    finally:
+        srv.shutdown()
+        srv.server_close()

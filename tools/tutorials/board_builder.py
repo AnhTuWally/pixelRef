@@ -1296,6 +1296,138 @@ def _build_wf02(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> 
     return (start_path, template_path)
 
 
+def _build_ep08(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 8: a Storybook Character & World Mind-Map with a distant finale node."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    board_path = out_dir / "ep08_mindmap_start.pxref"
+    hol = ASSETS_DIR / "holiday"
+
+    h.run("file.new")
+    h.refresh()
+
+    _add_note(h, "Map_Title", "Storybook World Mind-Map", 40, -140, width=480.0, scale=1.5,
+              color=[255, 224, 138], bold=True)
+
+    # Central hero
+    hero = _add_picture(h, ASSETS_DIR / "study_starry_frog.png", 360, 120, 320)
+    # Supporting props & ideas around the hero
+    teacup = _add_picture(h, ASSETS_DIR / "study_cosy_teacup.png", -40, 20, 240)
+    clouds = _add_picture(h, ASSETS_DIR / "study_pastel_clouds.png", 820, 10, 260)
+    cat = _add_picture(h, ASSETS_DIR / "mascot_pixel_cat.png", -20, 330, 220)
+    ears = _add_picture(h, ASSETS_DIR / "photo_fennec.jpg", 320, 480, 240)
+
+    # Sticky notes
+    h.run("create_node", "annotation_text", "Note_Setting", attrs={
+        "text": "Setting:\nCosy starlit pond\n& floating tea clouds",
+        "translate": [820.0, 310.0],
+        "font_size": 17.0,
+        "color": [45, 38, 56],
+        "background_color": [168, 230, 207, 245],
+        "padding": 12.0,
+        "corner_radius": 8.0,
+    })
+    h.run("create_node", "annotation_text", "Note_Palette", attrs={
+        "text": "Mood:\nWarm lantern gold\n+ lavender sky",
+        "translate": [650.0, 480.0],
+        "font_size": 17.0,
+        "color": [45, 38, 56],
+        "background_color": [205, 180, 219, 245],
+        "padding": 12.0,
+        "corner_radius": 8.0,
+    })
+    h.run("create_node", "annotation_text", "Note_Quest", attrs={
+        "text": "Story Quest:\nFind the glowing cabin\nbefore midnight!",
+        "translate": [360.0, -30.0],
+        "font_size": 17.0,
+        "color": [45, 38, 56],
+        "background_color": [255, 224, 138, 245],
+        "padding": 12.0,
+        "corner_radius": 8.0,
+    })
+
+    # Distant finale node far to the right, pre-linked to Hero_Frog for off-screen jump demo
+    finale = _add_picture(h, hol / "Cabin_Final_Glowing.png", 2600, 110, 420)
+    h.refresh()
+    h.run("links.connect", hero, finale, "Link_Quest", routing="curved", color=[255, 180, 162],
+          thickness=3.0, label="Journey's End")
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(board_path))
+    return (board_path,)
+
+
+def _build_ep09(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 9: Colour Palettes, Value Checks & Non-Destructive Effects."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    board_path = out_dir / "ep09_colour_start.pxref"
+    hol = ASSETS_DIR / "holiday"
+
+    h.run("file.new")
+    h.refresh()
+
+    _add_note(h, "Study_Title", "Colour & Value Study Board", 40, -110, width=480.0, scale=1.5,
+              color=[255, 224, 138], bold=True)
+
+    _add_picture(h, hol / "Cabin_Final_Glowing.png", 40, 20, 520)
+    _add_picture(h, hol / "Snowman_Portrait_Final.png", 1020, 20, 360)
+    _add_picture(h, ASSETS_DIR / "study_cosy_teacup.png", 1020, 420, 260)
+    _add_picture(h, ASSETS_DIR / "study_pastel_clouds.png", 640, 420, 280)
+
+    h.run("create_node", "annotation_text", "Study_Notes", attrs={
+        "text": "Colour Check:\n• Extract 5 key swatches\n• Check light vs shadow values\n• Test edges & posterize",
+        "translate": [40.0, 450.0],
+        "font_size": 18.0,
+        "color": [45, 38, 56],
+        "background_color": [255, 224, 138, 245],
+        "padding": 12.0,
+        "corner_radius": 8.0,
+    })
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(board_path))
+    return (board_path,)
+
+
+def _build_ep10(h: Any, assets: dict[str, Path], out_dir: Path = BOARDS_DIR) -> tuple[Path]:
+    """Episode 10: Sketch-to-Final Illustration Polish Board (Always-on-Top, Ghost Mode & A/B Compare)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    board_path = out_dir / "ep10_paint_start.pxref"
+    hol = ASSETS_DIR / "holiday"
+
+    h.run("file.new")
+    h.refresh()
+
+    _add_note(h, "Paint_Title", "Sketch vs. Final Polish", 40, -110, width=460.0, scale=1.5,
+              color=[160, 210, 219], bold=True)
+
+    _add_picture(h, hol / "Cabin_Sketch_WIP.png", 40, 20, 480)
+    _add_picture(h, hol / "Cabin_Final_Glowing.png", 580, 20, 480)
+    _add_picture(h, ASSETS_DIR / "comic" / "Hero_Sheet.png", 1120, 20, 340)
+
+    h.run("create_node", "annotation_text", "Paint_Checklist", attrs={
+        "text": "Polish Pass:\n☐ Pin board on top (Ctrl+T)\n☐ Ghost Mode trace (Ctrl+G)\n☐ A/B Wipe WIP vs Final",
+        "translate": [40.0, 440.0],
+        "font_size": 18.0,
+        "color": [45, 38, 56],
+        "background_color": [168, 230, 207, 245],
+        "padding": 12.0,
+        "corner_radius": 8.0,
+    })
+
+    h.refresh()
+    h.run("select", clear=True)
+    h.run("navigation.frame_all")
+    h.refresh()
+    h.run("file.save_to", str(board_path))
+    return (board_path,)
+
+
 BUILDERS = {
     "ep01": _build_ep01,
     "ep02": _build_ep02,
@@ -1304,6 +1436,9 @@ BUILDERS = {
     "ep05": _build_ep05,
     "ep06": _build_ep06,
     "ep07": _build_ep07,
+    "ep08": _build_ep08,
+    "ep09": _build_ep09,
+    "ep10": _build_ep10,
     "wf01": _build_wf01,
     "wf02": _build_wf02,
 }

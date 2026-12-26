@@ -1,0 +1,230 @@
+id: "ep09"
+track: 3
+number: 9
+title: "Colour Palettes, Value Checks & Non-Destructive Effects"
+short_title: "Palettes, Values & Effects"
+subtitle: "Pull a colour palette in one click, check values with Alt+V or Shift+G, and stack non-destructive effects"
+board: "ep09_colour_start.pxref"
+summary: >
+  Turn any reference into a colour and value study without ever altering the original
+  picture: extract a linked palette of swatches, sample colours with I or Ctrl+Alt+I,
+  check light and shadow values with Alt+V or Shift+G, and stack non-destructive effects
+  like Edge Detect, Posterize, and Blur.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - colour palette
+  - value check
+  - non-destructive effects
+  - digital painting
+  - reference board
+
+chapters:
+  - id: intro
+    title: "Colour & Value Study"
+  - id: palette
+    title: "Extracting Colour Palettes"
+  - id: values
+    title: "Value Checks (Alt+V & Shift+G)"
+  - id: effects
+    title: "Non-Destructive Effects"
+  - id: outro
+    title: "Your Turn!"
+
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "Colour Palettes, Value Checks & Effects"
+    director_note: "Title card."
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "EPISODE 09  ·  VISUAL SUPERPOWERS"
+        heading: "Colour Palettes,\nValues & Effects"
+        subheading: "Pull swatches, check values & stack non-destructive filters"
+
+  - id: b02_study_board
+    chapter: intro
+    title: "The Study Board"
+    director_note: "Frame the whole colour study board and glide over the cabin, snowman, and teacup."
+    step_md: |
+      Open **`ep09_colour_start.pxref`**. We have a glowing cabin hero, a snowman portrait,
+      and two warm/cool colour studies ready to inspect.
+    pause_before: 0.3
+    pause_after: 0.8
+    actions:
+      - {type: open_board, board: "ep09_colour_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: move_cursor, node: "Cabin_Final_Glowing", spot: [0.5, 0.5], duration: 0.6, at: "glowing cabin"}
+      - {type: move_cursor, node: "Snowman_Portrait_Final", spot: [0.5, 0.5], duration: 0.5, at: "snowman portrait"}
+      - {type: move_cursor, node: "Study_Notes", spot: [0.5, 0.5], duration: 0.5, at: "smaller studies"}
+
+  - id: b03_extract_palette
+    chapter: palette
+    title: "Step 1 · Extract a Colour Palette"
+    director_note: "Click Cabin_Final_Glowing, open right-click menu -> Extract Color Palette, generate 5 swatches in the open space beside the cabin, then sweep cursor across all 5 swatches."
+    step_md: |
+      Select any image (or group of images), right-click and choose **Extract Color Palette**
+      (or use **Image → Extract Color Palette**) to pull its dominant colours into a linked
+      backdrop of swatches.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep09_colour_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: click, node: "Cabin_Final_Glowing", duration: 0.45, at: "Select our cabin"}
+      - type: context_menu_search
+        node: "Cabin_Final_Glowing"
+        query: "Extract"
+        match_text: "Extract Color Palette"
+        click_first: true
+        open_hold: 0.25
+        type_duration: 0.65
+        result_hold: 0.35
+        execute_action: "color_palette.extract"
+        execute_args: ["Cabin_Final_Glowing", 5]
+        at: "right-click"
+      - {type: smooth_frame, nodes: ["Cabin_Final_Glowing", "Palette"], zoom_scale: 0.85, duration: 0.6}
+      - {type: move_cursor, node: "Swatch", spot: [0.5, 0.5], duration: 0.3, at: "five dominant colours"}
+      - {type: move_cursor, node: "Swatch_1", spot: [0.5, 0.5], duration: 0.25}
+      - {type: move_cursor, node: "Swatch_2", spot: [0.5, 0.5], duration: 0.25}
+      - {type: move_cursor, node: "Swatch_3", spot: [0.5, 0.5], duration: 0.25}
+      - {type: move_cursor, node: "Swatch_4", spot: [0.5, 0.5], duration: 0.25}
+
+  - id: b04_eyedropper
+    chapter: palette
+    title: "Step 2 · Sample Any Colour (I & Ctrl+Alt+I)"
+    director_note: "Show Tools panel with Colour Picker Under cursor / Picked swatch & Hex values, activate color_picker (I), and drag across the warm window so the loupe and swatch update live."
+    step_md: |
+      Press **`I`** to sample a colour from anywhere on your board, or **`Ctrl + Alt + I`** to
+      pick a colour straight from another app on your screen.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep09_colour_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "panels.toggle", args: ["tools"]}
+      - {type: frame, nodes: ["Cabin_Final_Glowing"], zoom_scale: 0.8}
+      - {type: command, name: "tools.activate", args: ["color_picker"], keycap: "I", at: "Press I"}
+      - type: canvas_drag
+        node: "Cabin_Final_Glowing"
+        at: "warm window"
+        move_duration: 0.4
+        path:
+          - {delta: [24, 10], duration: 0.7, hold: 0.5}
+      - {type: mock_screen_pick, keycap: "Ctrl + Alt + I", duration: 3.4, at: "Ctrl+Alt+I"}
+      - {type: command, name: "tools.activate", args: ["select"]}
+      - {type: set_keycap, clear: true}
+
+  - id: b05_value_check
+    chapter: values
+    title: "Step 3 · Value Check (Alt+V & Shift+G)"
+    director_note: "Toggle view value check with Alt+V, toggle back on 'switch colour back', then click Snowman_Portrait_Final and press Shift+G."
+    step_md: |
+      Press **`Alt + V`** to switch the whole view to **Value Check** (greyscale) without touching
+      your images. Press **`Shift + G`** to toggle greyscale on just the selected image.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep09_colour_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, all: true}
+      - {type: command, name: "views.value_check", keycap: "Alt + V", at: "Press Alt+V"}
+      - {type: command, name: "views.value_check", keycap: "Alt + V", at: "switch colour back"}
+      - {type: set_keycap, clear: true}
+      - {type: click, node: "Snowman_Portrait_Final", duration: 0.45, at: "just one picture"}
+      - {type: command, name: "image.toggle_grayscale", keycap: "Shift + G", at: "Shift+G"}
+      - {type: wait, seconds: 1.2}
+      - {type: set_keycap, clear: true}
+
+  - id: b06_add_effects
+    chapter: effects
+    title: "Step 4 · Stack Non-Destructive Effects"
+    director_note: "Open Attribute Editor on Cabin_Final_Glowing, then use right-click menu search to add Posterize and Edge Detect visually."
+    step_md: |
+      Open the **Effects** section in the Attribute Editor (or right-click → **Add Effect**) to
+      stack **Posterize**, **Edge Detect**, **Blur**, or **Brightness/Contrast** on any element.
+      Your original pixels stay untouched.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep09_colour_start.pxref"}
+      - {type: ensure_inspector}
+      - {type: frame, nodes: ["Cabin_Final_Glowing"], zoom_scale: 0.8}
+      - {type: click, node: "Cabin_Final_Glowing", duration: 0.4}
+      - type: context_menu_search
+        node: "Cabin_Final_Glowing"
+        query: "Posterize"
+        match_text: "Add Effect: Posterize"
+        click_first: true
+        open_hold: 0.3
+        type_duration: 0.6
+        result_hold: 0.4
+        execute_action: "effects.add"
+        execute_args: ["posterize", ["Cabin_Final_Glowing"]]
+        execute_kwargs: {"levels": 4}
+        at: "add Posterize"
+      - type: context_menu_search
+        node: "Cabin_Final_Glowing"
+        query: "Edge Detect"
+        match_text: "Add Effect: Edge Detect"
+        click_first: true
+        open_hold: 0.3
+        type_duration: 0.6
+        result_hold: 0.4
+        execute_action: "effects.add"
+        execute_args: ["edge_detect", ["Cabin_Final_Glowing"]]
+        execute_kwargs: {"strength": 2.5}
+        at: "stack Edge Detect"
+
+  - id: b07_toggle_effects
+    chapter: effects
+    title: "Step 5 · Bypass & Compare Anytime"
+    director_note: "Use right-click menu search to click Show Effects off and then back on."
+    step_md: |
+      Toggle **Show Effects** off anytime (right-click → **Show Effects**) to peek at the
+      original image, then turn it right back on.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep09_colour_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "effects.add", args: ["posterize", ["Cabin_Final_Glowing"]], kwargs: {"levels": 4}}
+      - {type: command, name: "effects.add", args: ["edge_detect", ["Cabin_Final_Glowing"]], kwargs: {"strength": 2.5}}
+      - {type: frame, nodes: ["Cabin_Final_Glowing"], zoom_scale: 0.8}
+      - {type: select, nodes: ["Cabin_Final_Glowing"]}
+      - type: context_menu_search
+        node: "Cabin_Final_Glowing"
+        query: "Show Effects"
+        match_text: "Show Effects"
+        click_first: true
+        open_hold: 0.35
+        type_duration: 0.6
+        result_hold: 0.4
+        execute_action: "effects.show"
+        at: "Show Effects"
+      - type: context_menu_search
+        node: "Cabin_Final_Glowing"
+        query: "Show Effects"
+        match_text: "Show Effects"
+        click_first: true
+        open_hold: 0.25
+        type_duration: 0.5
+        result_hold: 0.35
+        execute_action: "effects.show"
+        at: "right back on"
+
+  - id: b08_outro_card
+    chapter: outro
+    title: "Your Turn!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.4
+    actions:
+      - type: outro_card
+        heading: "See Colour & Value Clearly!"
+        try_it: "Try it: Alt+V for Value Check, Shift+G per image, and stack an Effect"
+        next_ep: "Up Next in Ep 10: Painting Side-by-Side: Always-on-Top, Ghost Mode & A/B Compare"

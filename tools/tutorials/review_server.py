@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from . import BUILD_DIR, TUTORIALS_DIR
+from .agent_dispatch import build_agent_prompt, detect_agent, dispatch_to_agent
 from .schema import EpisodeSpec, load_episode, write_script_narration
 
 VALID_STATUSES = frozenset({"pending", "changes", "rebuilt", "approved"})
@@ -649,6 +650,7 @@ def build_review_state(ep_id_or_slug: str, *, out_root: Path | None = None) -> d
         "rules_file": str(RULES_PATH),
         "total_beats": len(beats_out),
         "final_url": final_url,
+        "agent": detect_agent(),
         "publish": publish,
         "beats": beats_out,
     }
@@ -1024,7 +1026,8 @@ _REVIEW_HTML = r"""<!DOCTYPE html>
     <span id="jobsPill" class="pill" style="display:none"></span>
     <button class="btn ghost" id="rulesBtn" title="Standing preferences the agent follows on every beat (docs/tutorials/review_rules.md)">📌 House rules</button>
     <button class="btn ghost" id="keysBtn" title="Keyboard shortcuts (?)">⌨ Shortcuts</button>
-    <button class="btn btn-accent" id="copyNotes" title="Copy open notes as text (or run: python -m tools.tutorials notes EP)">Copy open notes</button>
+    <button class="btn btn-accent" id="sendAgent" title="Send open notes directly to a coding agent">Send to Agent</button>
+    <button class="btn ghost" id="copyNotes" title="Copy open notes as text (or run: python -m tools.tutorials notes EP)">Copy open notes</button>
     <button class="btn ghost" id="refresh" title="Reload">↻</button>
   </div>
 </div></header>
@@ -1170,6 +1173,15 @@ async function pollJobs() {
 
 function header() {
   document.querySelectorAll("[data-stage]").forEach((b) => b.classList.toggle("active", b.dataset.stage === stage));
+  const sa = document.getElementById("sendAgent");
+  if (sa && S.agent) {
+    const busy = JOBS.some((j) => j.kind === "agent" && (j.state === "queued" || j.state === "running"));
+    sa.textContent = S.agent.available ? `Send to ${S.agent.label}` : "Send to Agent";
+    sa.disabled = !S.agent.available || busy;
+    sa.title = S.agent.available
+      ? `Send open notes directly to ${S.agent.label}`
+      : "No agent detected. Launch from Antigravity, install claude on PATH, or set PIXELREF_AGENT_CMD.";
+  }
   document.getElementById("filters").style.display = stage === "publish" ? "none" : "";
   document.getElementById("autoAdv").style.display = stage === "script" ? "none" : "";
   const n = S.total_beats;
@@ -1837,7 +1849,8 @@ function buildPublish(P) {
         <button class="btn btn-changes ${P.status === "changes" ? "active" : ""}" data-pub-status="changes">✎ Changes</button>
         <button class="btn btn-pending ${P.status === "pending" ? "active" : ""}" data-pub-status="pending">○ Pending</button>
         <span class="pill ${P.status}">${P.status.toUpperCase()}</span>
-        <button class="btn btn-accent" data-pub-copy-notes title="Copy open notes as text to paste into chat">Copy open notes</button>
+        <button class="btn btn-accent" data-pub-send-agent ${S.agent && S.agent.available ? "" : "disabled"} title="Send open notes directly to a coding agent">${S.agent && S.agent.available ? `Send to ${esc(S.agent.label)}` : "Send to Agent"}</button>
+        <button class="btn ghost" data-pub-copy-notes title="Copy open notes as text to paste into chat">Copy open notes</button>
       </div>
       <p class="hint">Length ${fmt(P.total_duration)} · saved to <code>youtube.md</code> too</p>
       <ul class="notes">${pubItems.map(noteHtml).join("")}</ul>
@@ -1963,6 +1976,8 @@ function buildPublish(P) {
     btn.blur();
     await api("/api/note_state", {ids: [btn.dataset.id], state: btn.dataset.noteState}); fetchState(false);
   }));
+  const pubSendAgent = el.querySelector("[data-pub-send-agent]");
+  if (pubSendAgent) pubSendAgent.addEventListener("click", () => sendToAgent());
   const pubCopyNotes = el.querySelector("[data-pub-copy-notes]");
   if (pubCopyNotes) pubCopyNotes.addEventListener("click", async () => {
     document.getElementById("copyNotes").click();
@@ -2429,6 +2444,14 @@ document.addEventListener("click", (ev) => {
 });
 lb.addEventListener("click", () => lb.classList.remove("open"));
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") lb.classList.remove("open"); });
+async function sendToAgent(reqStage = "") {
+  const res = await api("/api/send_to_agent", reqStage ? {stage: reqStage} : {});
+  if (res && res.agent) {
+    toastOk(`Sent open notes to ${res.agent.label}`);
+    pollNow();
+  }
+}
+document.getElementById("sendAgent").addEventListener("click", () => sendToAgent());
 document.getElementById("copyNotes").addEventListener("click", async (ev) => {
   const lines = [];
   S.beats.forEach((b) => b.items.filter((it) => it.state === "open").forEach((it) =>
@@ -2483,9 +2506,29 @@ class JobQueue:
             self._cv.notify()
             return job
 
+    def submit_fn(self, kind: str, beat_id: str, fn: Any) -> dict[str, Any]:
+        with self._cv:
+            for job in self.jobs:
+                if job["state"] == "queued" and job["kind"] == kind and job["beat"] == beat_id:
+                    return job
+            job = {
+                "id": self._next_id,
+                "kind": kind,
+                "beat": beat_id,
+                "fn": fn,
+                "state": "queued",
+                "started": None,
+                "ended": None,
+                "log": "",
+            }
+            self._next_id += 1
+            self.jobs.append(job)
+            self._cv.notify()
+            return job
+
     def snapshot(self) -> list[dict[str, Any]]:
         with self._cv:
-            return [{k: v for k, v in j.items() if k != "args"} for j in self.jobs[-30:]]
+            return [{k: v for k, v in j.items() if k not in ("args", "fn")} for j in self.jobs[-30:]]
 
     def _worker(self) -> None:
         import subprocess
@@ -2501,6 +2544,16 @@ class JobQueue:
                 job = next(j for j in self.jobs if j["state"] == "queued")
                 job["state"] = "running"
                 job["started"] = time.time()
+            if "fn" in job:
+                try:
+                    ok, msg = job["fn"]()
+                except Exception as exc:  # noqa: BLE001
+                    ok, msg = False, str(exc)
+                with self._cv:
+                    job["state"] = "done" if ok else "failed"
+                    job["ended"] = time.time()
+                    job["log"] = "\n".join(str(msg).strip().splitlines()[-12:])
+                continue
             proc = subprocess.run(
                 [sys.executable, "-m", "tools.tutorials", *job["args"]],
                 cwd=str(ROOT),
@@ -2694,6 +2747,31 @@ def make_review_handler(
                         result = {"job": jobs.submit("voice", beat_id, ["tts", cur_ep.id])}
                     else:
                         result = {}
+                elif route == "/api/send_to_agent":
+                    info = detect_agent()
+                    if not info["available"]:
+                        self._send_json(
+                            {"error": "No agent backend available. Launch from Antigravity, install claude on PATH, or set PIXELREF_AGENT_CMD."},
+                            code=400,
+                        )
+                        return
+                    req_stage = str(payload.get("stage", "") or "").strip() or None
+                    review_data = load_review(cur_ep)
+                    open_count = sum(
+                        1 for ch in review_data["chunks"].values()
+                        for it in ch.get("items", [])
+                        if it.get("state") == "open" and (req_stage is None or it.get("stage") == req_stage)
+                    ) + sum(
+                        1 for it in review_data["publish"].get("items", [])
+                        if it.get("state") == "open" and req_stage in (None, "publish")
+                    )
+                    if open_count == 0:
+                        self._send_json({"error": "No open notes to send"}, code=400)
+                        return
+                    report = open_notes_report(cur_ep.id, stage=req_stage, out_root=out_root)
+                    prompt = build_agent_prompt(cur_ep.id, report)
+                    job = jobs.submit_fn("agent", req_stage or "all", lambda p=prompt, eid=cur_ep.id: dispatch_to_agent(eid, p))
+                    result = {"job": {k: v for k, v in job.items() if k != "fn"}, "agent": info}
                 elif route == "/api/rebuild":
                     req_stage = str(payload.get("stage", "picture"))
                     beat_id = str(payload.get("beat_id", "")).strip()

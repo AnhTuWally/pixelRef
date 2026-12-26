@@ -1,0 +1,188 @@
+{
+  "episode": "ep09",
+  "chunks": {
+    "b01_intro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b02_study_board": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    },
+    "b03_extract_palette": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n1",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.01,
+          "text": "what does open image means? I don't see anything. allso the color palate is hidden behind the snowman family",
+          "state": "done",
+          "fix": "Moved Snowman_Portrait_Final right on ep09_colour_start.pxref so the 5-swatch palette has open space, and used right-click menu search to show Extract Color Palette; check b03_extract_palette 5.0s-10.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n2",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 13.59,
+          "text": "use the mouse to direct viewer's attention to the five colour swatches",
+          "state": "done",
+          "fix": "Added cursor sweep across all 5 swatches (Swatch to Swatch_4) after framing Cabin and Palette; check b03_extract_palette 13.6s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n7",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 8.76,
+          "text": "change the wording to match,. say right click and type extractt... also watch out for the timing. the action must match with what's being said.",
+          "state": "done",
+          "fix": "Updated script.md to say 'right-click, and type Extract Color Palette', re-voiced b03_extract_palette, and anchored context_menu_search to 'right-click' so the palette appears right on 'five dominant colours'; check b03_extract_palette 4.8s-8.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b04_eyedropper": {
+      "status": "approved",
+      "voice_status": "pending",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n3",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.52,
+          "text": "please demonstrate on what colour was picked with a value or a colour rectacngle to demonstrate what the colour picker see",
+          "state": "done",
+          "fix": "Activated real color_picker tool (I) and dragged across the warm window so the live colour loupe with #hex/RGB/HSV pill and Tools panel swatch appear; check b04_eyedropper 7.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n8",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 11.98,
+          "text": "the voice is wrong. From outside pixelRef. Also give a quick demonstration of a mock outside pixelRef",
+          "state": "done",
+          "fix": "Updated script.md to 'sample a colour from any other window, anywhere on your screen', re-voiced b04_eyedropper, and added mock_screen_pick showing Ctrl+Alt+I sampling a coral swatch from a mock browser window; check b04_eyedropper 11.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b05_value_check": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n4",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 10.59,
+          "text": "switch the colour back. select one picture and shift just that picture",
+          "state": "done",
+          "fix": "Fixed wait duration bug; Alt+V now toggles Value Check off to restore colour, then cursor clicks Snowman_Portrait_Final and Shift+G turns only the snowman greyscale; check b05_value_check 10.6s-16.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b06_add_effects": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n5",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 5.89,
+          "text": "show visually how to add those effects",
+          "state": "done",
+          "fix": "Opened Attribute Editor and used right-click menu search to visually add Posterize and Edge Detect; check b06_add_effects 5.9s-12.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b07_toggle_effects": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": [
+        {
+          "id": "n6",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 4.89,
+          "text": "where is toggle show effect off? show it",
+          "state": "done",
+          "fix": "Used right-click menu search to visually click Show Effects off and back on; check b07_toggle_effects 4.9s-8.5s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        },
+        {
+          "id": "n9",
+          "stage": "picture",
+          "kind": "timing",
+          "t": 9.62,
+          "text": "make sure that the image match with what was done in the previous step.",
+          "state": "done",
+          "fix": "Added edge_detect to b07_toggle_effects setup so Cabin_Final_Glowing matches the Posterize + Edge Detect look from b06_add_effects; check b07_toggle_effects 1.0s & 5.0s",
+          "type": "fix",
+          "whole": false,
+          "sketch": "",
+          "marks": []
+        }
+      ]
+    },
+    "b08_outro_card": {
+      "status": "approved",
+      "voice_status": "approved",
+      "script_status": "approved",
+      "notes": "",
+      "items": []
+    }
+  },
+  "publish": {
+    "status": "pending",
+    "notes": "",
+    "items": []
+  }
+}

@@ -111,7 +111,7 @@ episodes:
     slug: "ep08-links-mindmaps"
     track: 2
     number: 8
-    status: "planned"
+    status: "ready"
     title: "Connecting Ideas & Visual Mind-Maps"
     short_title: "Links & Mind-Maps"
     duration_est: "~6 min"
@@ -119,7 +119,7 @@ episodes:
     slug: "ep09-colour-values-effects"
     track: 3
     number: 9
-    status: "planned"
+    status: "ready"
     title: "Colour Palettes, Value Checks & Non-Destructive Effects"
     short_title: "Palettes, Values & Effects"
     duration_est: "~7 min"
@@ -127,7 +127,7 @@ episodes:
     slug: "ep10-ghost-mode-compare"
     track: 3
     number: 10
-    status: "planned"
+    status: "ready"
     title: "Painting Side-by-Side: Always-on-Top, Ghost Mode & A/B Compare"
     short_title: "Ghost Mode & Compare"
     duration_est: "~6 min"

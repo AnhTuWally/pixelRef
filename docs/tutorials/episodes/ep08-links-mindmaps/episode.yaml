@@ -1,0 +1,228 @@
+id: "ep08"
+track: 2
+number: 8
+title: "Connecting Ideas & Visual Mind-Maps"
+short_title: "Links & Mind-Maps"
+subtitle: "Turn a scatter of references into a living mind-map with links, labels, waypoints, and collapsible branches"
+board: "ep08_mindmap_start.pxref"
+summary: >
+  Connect your ideas into a visual mind-map without cluttering the canvas: draw links
+  with W, chain a whole selection in order with Ctrl+L, add labels and waypoints, jump
+  across long links and return with Alt+Left and Alt+Right, select connected clusters
+  with Ctrl+Shift+L, and fold away branches you aren't using yet.
+tags:
+  - pixelRef
+  - pixelRef tutorial
+  - mind map
+  - visual mind map
+  - art organisation
+  - reference board
+  - digital art
+
+chapters:
+  - id: intro
+    title: "From Scatter to Story Web"
+  - id: linking
+    title: "Drawing & Chaining Links"
+  - id: styling
+    title: "Waypoints & Labels"
+  - id: navigate
+    title: "Jumping & Folding Branches"
+  - id: outro
+    title: "Your Turn!"
+
+beats:
+  - id: b01_intro_card
+    chapter: intro
+    title: "Connecting Ideas & Visual Mind-Maps"
+    director_note: "Title card."
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - type: title_card
+        badge: "EPISODE 08  ·  MARK UP & ORGANISE"
+        heading: "Connecting Ideas &\nVisual Mind-Maps"
+        subheading: "Links, labels, waypoints & collapsible branches"
+
+  - id: b02_story_web
+    chapter: intro
+    title: "The Storybook Mind-Map"
+    director_note: "Frame the main cluster first, leaving the distant Cabin_Final_Glowing off-screen to the right."
+    step_md: |
+      Open **`ep08_mindmap_start.pxref`**. Here's our storybook character and world board: a hero frog
+      in the middle, props and mood notes around it, and a glowing cabin far off to the right.
+    pause_before: 0.3
+    pause_after: 0.8
+    actions:
+      - {type: open_board, board: "ep08_mindmap_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85}
+      - {type: move_cursor, node: "study_starry_frog", spot: [0.5, 0.5], duration: 0.6, at: "starry frog"}
+      - {type: move_cursor, node: "study_cosy_teacup", spot: [0.5, 0.5], duration: 0.5, at: "teacup prop"}
+      - {type: move_cursor, node: "Note_Setting", spot: [0.5, 0.5], duration: 0.5, at: "setting notes"}
+      - {type: move_cursor, node: "Link_Quest", spot: [0.7, 0.5], duration: 0.6, at: "one link"}
+
+  - id: b03_first_link
+    chapter: linking
+    title: "Step 1 · Link Two Ideas with W"
+    director_note: "Activate Link tool (W), drag live from Hero_Frog to Prop_Teacup, then drag Prop_Teacup in a circle so the link follows."
+    step_md: |
+      Press **`W`** for the **Link** tool, then drag from one element to another. Links stay attached
+      even when you move things around.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep08_mindmap_start.pxref"}
+      - {type: hide_panels}
+      - {type: frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85}
+      - {type: command, name: "tools.set_options", args: ["link"], kwargs: {"color": [110, 190, 255], "thickness": 2.0}}
+      - {type: command, name: "tools.activate", args: ["link"], keycap: "W", at: "Press W"}
+      - type: canvas_drag
+        node: "study_starry_frog"
+        at: "connect our frog"
+        move_duration: 0.45
+        path:
+          - {node: "study_cosy_teacup", duration: 1.0}
+      - {type: command, name: "tools.activate", args: ["select"]}
+      - {type: set_keycap, clear: true}
+      - {type: select, nodes: ["study_cosy_teacup"]}
+      - type: canvas_drag
+        node: "study_cosy_teacup"
+        at: "move the teacup"
+        move_duration: 0.4
+        path:
+          - {circle_radius: 75, duration: 2.2}
+      - {type: select, clear: true}
+
+  - id: b04_chain_select
+    chapter: linking
+    title: "Step 2 · Chain a Selection with Ctrl+L"
+    director_note: "Carry forward Link_Teacup from Step 1. Click each of the 3 items one by one, then Ctrl+L, then sweep cursor from first to last."
+    step_md: |
+      Select two or more items in order and press **`Ctrl + L`** to link them into a chain (`A → B → C`)
+      in one go.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep08_mindmap_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "links.connect", args: ["study_starry_frog", "study_cosy_teacup", "Link_Teacup"]}
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85}
+      - {type: click, node: "mascot_pixel_cat", duration: 0.45, at: "Select your ideas"}
+      - {type: canvas_drag, node: "photo_fennec", shift: true, move_duration: 0.45, path: []}
+      - {type: select, nodes: ["mascot_pixel_cat", "photo_fennec"]}
+      - {type: canvas_drag, node: "Note_Palette", shift: true, move_duration: 0.45, path: []}
+      - {type: select, nodes: ["mascot_pixel_cat", "photo_fennec", "Note_Palette"]}
+      - {type: command, name: "links.connect_selection", keycap: "Ctrl + L", at: "press Ctrl+L"}
+      - {type: move_cursor, node: "mascot_pixel_cat", spot: [0.5, 0.5], duration: 0.45, at: "from first to last"}
+      - {type: move_cursor, node: "photo_fennec", spot: [0.5, 0.5], duration: 0.55}
+      - {type: move_cursor, node: "Note_Palette", spot: [0.5, 0.5], duration: 0.55}
+      - {type: set_keycap, clear: true}
+      - {type: select, clear: true}
+
+  - id: b05_style_label
+    chapter: styling
+    title: "Step 3 · Labels, Routing & Waypoints"
+    director_note: "Carry forward Step 1 & 2 links. Drag link live from frog to clouds, open Inspector to set label, click Quick Edit routing -> elbow, then drag midpoint to pin waypoint."
+    step_md: |
+      Every link has **routing** (`straight`, `curved`, `elbow`), **colour**, **caps**, and a **label**
+      in the Attribute Editor or Quick Edit bar. Drag a link's line to pin a **waypoint**.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep08_mindmap_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "links.connect", args: ["study_starry_frog", "study_cosy_teacup", "Link_Teacup"]}
+      - {type: command, name: "links.connect", args: ["mascot_pixel_cat", "photo_fennec", "Link_Chain_1"]}
+      - {type: command, name: "links.connect", args: ["photo_fennec", "Note_Palette", "Link_Chain_2"]}
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85}
+      - {type: command, name: "tools.set_options", args: ["link"], kwargs: {"color": [110, 190, 255], "thickness": 2.0}}
+      - {type: command, name: "tools.activate", args: ["link"], keycap: "W", at: "Connect the frog"}
+      - type: canvas_drag
+        node: "study_starry_frog"
+        move_duration: 0.4
+        path:
+          - {node: "study_pastel_clouds", duration: 0.9}
+      - {type: command, name: "tools.activate", args: ["select"]}
+      - {type: set_keycap, clear: true}
+      - {type: type_title, node: "Link", attr: "label", text: "Sky Mood", type_duration: 0.7, hold: 0.35, at: "add a label"}
+      - {type: click_inspector_control, select: "Link", section: "quick_edit", control: "routing", show_popup: true, select_text: "elbow", move_duration: 0.4, at: "switch the routing"}
+      - {type: command, name: "set_attr", args: ["Link", "routing", "elbow"]}
+      - {type: hide_panels}
+      - {type: select, nodes: ["Link"]}
+      - type: canvas_drag
+        from_scene: [750, 175]
+        at: "pin a waypoint"
+        move_duration: 0.45
+        path:
+          - {scene: [740, 240], duration: 0.8}
+
+  - id: b06_jump_back
+    chapter: navigate
+    title: "Step 4 · Jump Across Links & Return"
+    director_note: "Carry forward Step 1-3 links. Double-click Link_Quest to fly to Cabin_Final_Glowing, then Alt+Left back to the frog."
+    step_md: |
+      **Double-click** any link (or click its edge chip) to fly to the far end. Press **`Alt + Left`**
+      and **`Alt + Right`** to step back and forward through your jumps.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep08_mindmap_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "links.connect", args: ["study_starry_frog", "study_cosy_teacup", "Link_Teacup"]}
+      - {type: command, name: "links.connect", args: ["mascot_pixel_cat", "photo_fennec", "Link_Chain_1"]}
+      - {type: command, name: "links.connect", args: ["photo_fennec", "Note_Palette", "Link_Chain_2"]}
+      - {type: command, name: "links.connect", args: ["study_starry_frog", "study_pastel_clouds", "Link_Clouds"]}
+      - {type: command, name: "set_attr", args: ["Link_Clouds", "label", "Sky Mood"]}
+      - {type: command, name: "set_attr", args: ["Link_Clouds", "routing", "elbow"]}
+      - {type: command, name: "links.add_waypoint", args: ["Link_Clouds", 740.0, 240.0]}
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85}
+      - {type: move_cursor, node: "Link_Quest", spot: [0.5, 0.5], duration: 0.6, at: "that long link"}
+      - {type: smooth_frame, nodes: ["Cabin_Final_Glowing"], zoom_scale: 0.75, duration: 1.0, at: "flies us straight"}
+      - {type: set_keycap, text: "Alt + Left", at: "Alt+Left"}
+      - {type: smooth_frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85, duration: 0.9, at: "right back"}
+      - {type: set_keycap, clear: true}
+
+  - id: b07_cluster_collapse
+    chapter: navigate
+    title: "Step 5 · Select Connected & Collapse Branches"
+    director_note: "Carry forward Step 1-3 links plus Link_EnvNote. Show Ctrl+Shift+L keycap clearly, then click the '-' fold button on study_pastel_clouds to collapse and '+1' to expand."
+    step_md: |
+      Press **`Ctrl + Shift + L`** to select everything connected to the current element. You can also
+      **collapse a branch** on any parent node to tuck its child ideas away until you need them.
+    pause_before: 0.3
+    pause_after: 0.9
+    actions:
+      - {type: open_board, board: "ep08_mindmap_start.pxref"}
+      - {type: hide_panels}
+      - {type: command, name: "links.connect", args: ["study_starry_frog", "study_cosy_teacup", "Link_Teacup"]}
+      - {type: command, name: "links.connect", args: ["mascot_pixel_cat", "photo_fennec", "Link_Chain_1"]}
+      - {type: command, name: "links.connect", args: ["photo_fennec", "Note_Palette", "Link_Chain_2"]}
+      - {type: command, name: "links.connect", args: ["study_starry_frog", "study_pastel_clouds", "Link_Clouds"]}
+      - {type: command, name: "set_attr", args: ["Link_Clouds", "label", "Sky Mood"]}
+      - {type: command, name: "set_attr", args: ["Link_Clouds", "routing", "elbow"]}
+      - {type: command, name: "links.add_waypoint", args: ["Link_Clouds", 740.0, 240.0]}
+      - {type: command, name: "links.connect", args: ["study_pastel_clouds", "Note_Setting", "Link_EnvNote"]}
+      - {type: select, clear: true}
+      - {type: frame, nodes: ["Map_Title", "study_starry_frog", "study_cosy_teacup", "study_pastel_clouds", "mascot_pixel_cat", "photo_fennec", "Note_Setting", "Note_Palette", "Note_Quest"], zoom_scale: 0.85}
+      - {type: click, node: "study_pastel_clouds", duration: 0.45, at: "grows big"}
+      - {type: command, name: "links.select_connected", keycap: "Ctrl + Shift + L", at: "Ctrl+Shift+L"}
+      - {type: set_keycap, clear: true, at: "collapse a branch"}
+      - {type: click_branch_collapse, node: "study_pastel_clouds", collapsed: true, label: "Collapse (−)"}
+      - {type: wait, seconds: 0.7}
+      - {type: click_branch_collapse, node: "study_pastel_clouds", collapsed: false, label: "Expand (+1)", at: "pop it back open"}
+
+  - id: b08_outro_card
+    chapter: outro
+    title: "Your Turn!"
+    director_note: "Outro card."
+    pause_before: 0.35
+    pause_after: 1.4
+    actions:
+      - type: outro_card
+        heading: "Map Out Your Next Project!"
+        try_it: "Try it: press W to link, Ctrl+L to chain, and Alt+Left to jump back"
+        next_ep: "Up Next in Ep 09: Colour Palettes, Value Checks & Non-Destructive Effects"
