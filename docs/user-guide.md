@@ -41,6 +41,13 @@ searches every command.
   stop (a fraction of a second). Turn it off if you prefer the picture to stay
   sharp at every step; zooming then stalls on large boards. The choice is
   remembered. Scripts: `pxcmd.navigation.progressive_zoom(on=None)`.
+- **Right-click menu:** a right click opens it as rings around the pointer. Move
+  outward: the first ring has the categories, always in the same directions,
+  and pointing at one opens its entries as the next ring. Or do it in one
+  gesture: hold the right button still for a moment, move to an entry and let
+  go (moving right away still pans). Click the middle, or type, to search
+  every command in a list; `Esc` closes it. *View → Radial Right-click Menu*
+  switches to the plain list. Scripts: `pxcmd.navigation.radial_menu(on=None)`.
 - **Select:** drag a rubber band on empty canvas; `Shift` or `Ctrl` adds to
   the selection.
 - **Transform gizmo** for one or many items: corner handles scale (`Shift`

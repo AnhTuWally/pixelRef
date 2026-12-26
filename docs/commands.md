@@ -873,6 +873,7 @@ the rest also work headless (batch mode, scripts).
 | `navigation.frame_selected(view: str \| None = None)` | `frame_selected` |  | Fit the selection in a view (F); everything when nothing is selected. |
 | `navigation.pan(dx: float, dy: float, view: str \| None = None)` | `view_pan` |  | Pan by screen pixels. |
 | `navigation.progressive_zoom(on: bool \| None = None)` |  |  | Turn progressive zoom rendering on or off (no argument: switch it); returns whether it is on. |
+| `navigation.radial_menu(on: bool \| None = None)` |  |  | Show the canvas right-click menu as rings or as a list (no argument: switch it); returns whether it is rings. |
 | `navigation.set_camera(center: Any = None, zoom: float \| None = None, rotation: float \| None = None, view: str \| None = None, animate: bool = False, flip_x: bool \| None = None, flip_y: bool \| None = None)` | `set_camera` |  | Move a view's camera: centre (world point), zoom, rotation and optional mirror flips. |
 | `navigation.world_to_screen(x: float, y: float, view: str \| None = None)` | `world_to_screen` |  | A world point's position in a view's widget coordinates. |
 | `navigation.zoom(level: float, view: str \| None = None)` | `view_zoom` |  | Set a view's zoom level (1.0 = 100%). Not undoable, like all camera moves. |

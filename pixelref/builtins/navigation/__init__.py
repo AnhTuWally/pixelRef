@@ -1,11 +1,12 @@
 """Navigation: camera movement on every canvas view.
 
 Input (priority 900, before tools): middle-drag or Space+drag pans,
-right-drag pans and a right click opens the context menu, the wheel zooms
+right-drag pans, a right click or holding the right button opens the context
+menu (as rings, or as a list: ``radial_menu``), the wheel zooms
 around the cursor, and tapping Space maximises the view under the cursor
 (window-manager fullscreen). Commands: ``frame``, ``frame_all``,
 ``frame_selected``, ``view_zoom``, ``zoom_by``, ``view_pan``,
-``set_camera``, ``view_info``, ``world_to_screen``.
+``set_camera``, ``view_info``, ``world_to_screen``, ``radial_menu``.
 """
 
 from __future__ import annotations
@@ -13,14 +14,17 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
+
+from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError
 from pixelref.plugin_api.ui import HANDLED, InputHandler, KeyEvent, PointerEvent, WheelEvent
 
 ZOOM_PRESETS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
 TAP_SECONDS = 0.3
+HOLD_MS = 180  # right button held still this long: the ring menu opens for one gesture
 
 
 class NavigationHandler(InputHandler):
@@ -30,6 +34,22 @@ class NavigationHandler(InputHandler):
         self.space_held = False
         self._space_pressed_at = 0.0
         self._space_dragged = False
+        self.radial = True
+        self._held: tuple[Any, dict[str, Any]] | None = None
+        self._hold_timer = QTimer()
+        self._hold_timer.setSingleShot(True)
+        self._hold_timer.setInterval(HOLD_MS)
+        self._hold_timer.timeout.connect(self._open_held)
+
+    def _open_held(self) -> None:
+        view, op = self._held or (None, None)
+        self._held = None
+        if view is None or not isValid(view) or self.ops.get(id(view)) is not op or op["panning"]:
+            return
+        del self.ops[id(view)]  # the menu gets the rest of this press, the release included
+        self.ui.app.input.release_capture(view)
+        pos = op["press"]
+        self.ui.app.show_context_menu(view, pos.toPoint(), view.to_scene(pos), radial=True, hold=True)
 
     def pointer(self, e: PointerEvent) -> str | None:
         view = e.view
@@ -48,6 +68,9 @@ class NavigationHandler(InputHandler):
                 return HANDLED
             if e.button == Qt.RightButton:
                 self.ops[key] = {"kind": "right", "press": e.pos, "last": e.pos, "panning": False}
+                if self.radial:
+                    self._held = (view, self.ops[key])
+                    self._hold_timer.start()
                 return HANDLED
             return None
         op = self.ops.get(key)
@@ -58,6 +81,7 @@ class NavigationHandler(InputHandler):
                 moved = e.pos - op["press"]
                 if not op["panning"] and (abs(moved.x()) > 4 or abs(moved.y()) > 4):
                     op["panning"] = True
+                    self._hold_timer.stop()
                     view.viewport().setCursor(Qt.ClosedHandCursor)
                 if op["panning"]:
                     view.pan_input(e.pos - op["last"])
@@ -73,8 +97,10 @@ class NavigationHandler(InputHandler):
                     view.viewport().setCursor(Qt.OpenHandCursor)
             elif op["kind"] == "right" and e.button == Qt.RightButton:
                 del self.ops[key]
+                self._hold_timer.stop()
                 if not op["panning"]:
-                    self.ui.app.show_context_menu(view, e.pos.toPoint(), view.to_scene(e.pos))
+                    self.ui.app.show_context_menu(view, e.pos.toPoint(), view.to_scene(e.pos),
+                                                  radial=self.radial)
             return HANDLED
         return HANDLED
 
@@ -194,7 +220,8 @@ class ZoomBlock(QWidget):
 def activate_ui(ui: Any) -> None:
     app = ui.app
     canvas = ui.canvas
-    ui.input_handler(NavigationHandler(ui), 900)
+    handler = NavigationHandler(ui)
+    ui.input_handler(handler, 900)
 
     def view_of(view: str | None) -> Any:
         if view is None:
@@ -298,13 +325,24 @@ def activate_ui(ui: Any) -> None:
         ui.status(f"Progressive zoom rendering {'on' if shown else 'off'}{note}")
         return shown
 
+    RADIAL_SETTING = "radial_menu"
+    handler.radial = bool(ui.settings.value(RADIAL_SETTING, True, type=bool))
+
+    def radial_menu(on: bool | None = None) -> bool:
+        """Show the canvas right-click menu as rings or as a list (no argument: switch it); returns whether it is rings."""
+        handler.radial = (not handler.radial) if on is None else bool(on)
+        ui.settings.setValue(RADIAL_SETTING, handler.radial)
+        app.actions.refresh_states()
+        ui.status(f"Right-click menu: {'rings' if handler.radial else 'list'}")
+        return handler.radial
+
     for name, fn, alias, echo in (
         ("frame", frame, "frame", True), ("frame_all", frame_all, "frame_all", True),
         ("frame_selected", frame_selected, "frame_selected", True), ("zoom", zoom, "view_zoom", True),
         ("zoom_by", zoom_by, "zoom_by", True), ("pan", pan, "view_pan", True),
         ("set_camera", set_camera, "set_camera", True), ("flip", flip, "flip_view", True),
         ("camera", camera, "view_info", False), ("world_to_screen", world_to_screen, "world_to_screen", False),
-        ("progressive_zoom", progressive_zoom, None, True),
+        ("progressive_zoom", progressive_zoom, None, True), ("radial_menu", radial_menu, None, True),
     ):
         ui.command(name, fn, alias=alias, undoable=False, echo=echo)
 
@@ -326,6 +364,9 @@ def activate_ui(ui: Any) -> None:
     a("navigation.progressive_zoom", "navigation.progressive_zoom", "Progressive Zoom Rendering",
       keywords="smooth zoom blur sharpen overview tiles stutter slow performance", category="View",
       checked=tile_cache.progressive_mode, icon="pixelate")
+    a("navigation.radial_menu", "navigation.radial_menu", "Radial Right-click Menu",
+      keywords="ring pie marking circular context menu list maya", category="View",
+      checked=lambda: handler.radial, icon="more")
     for key, action in (("F", "navigation.frame_selected"), ("Home", "navigation.frame_all"),
                         ("Shift+F", "navigation.frame_all"), ("Shift+Alt+H", "navigation.flip_h"),
                         ("Shift+Alt+V", "navigation.flip_v"), ("Ctrl+0", "navigation.zoom_actual"),
@@ -336,7 +377,7 @@ def activate_ui(ui: Any) -> None:
                               ("view.zoom", "View/Zoom", ("navigation.zoom_in", "navigation.zoom_out",
                                                           "navigation.zoom_actual")),
                               ("view.flip", "View", ("navigation.flip_h", "navigation.flip_v")),
-                              ("view.behaviour", "View", ("navigation.progressive_zoom",))):
+                              ("view.behaviour", "View", ("navigation.progressive_zoom", "navigation.radial_menu"))):
         for order, key in enumerate(keys):
             ui.menu("canvas", key, path=path, group=group, order=order + (2 if group == "view.behaviour" else 0))
     ui.menu("canvas", "navigation.frame_selected", path="Select", group="select.focus", order=0,

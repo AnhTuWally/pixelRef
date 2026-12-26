@@ -1103,7 +1103,10 @@ class App:
 
     # ---- Context menu & command search --------------------------------------------------------------
 
-    def show_context_menu(self, view: CanvasView, viewport_pos: QPoint, scene_pos: QPointF) -> None:
+    def show_context_menu(self, view: CanvasView, viewport_pos: QPoint, scene_pos: QPointF,
+                          radial: bool = False, hold: bool = False) -> None:
+        """The canvas menu at a point: as a list, or as rings (``radial``; ``hold``: the mouse
+        button is down, and letting go of it chooses)."""
         item = view.node_item_at(viewport_pos)
         if item is not None:
             if item.node_name not in self.session.selection.names:
@@ -1115,8 +1118,27 @@ class App:
                 self.session.run("select", clear=True)
         self.menu_scene_pos = scene_pos
         menu = self.menus.build("canvas", view)
-        menu.exec(view.viewport().mapToGlobal(viewport_pos))
+        global_pos = view.viewport().mapToGlobal(viewport_pos)
+        if radial:
+            self._exec_radial(menu, view, global_pos, hold)
+        else:
+            menu.exec(global_pos)
         QTimer.singleShot(0, lambda: setattr(self, "menu_scene_pos", None))
+
+    def _exec_radial(self, menu: Any, view: CanvasView, global_pos: QPoint, hold: bool) -> None:
+        from .radial_menu import RadialMenu
+
+        rings = RadialMenu(menu, view, self.actions.key_of)
+        rings.exec(global_pos, hold)
+        rings.deleteLater()
+        if rings.search_text is not None:
+            menu.field.setText(rings.search_text)
+            menu.exec(global_pos)
+        elif rings.help_action is not None:
+            if menu.help_handler is not None:
+                menu.help_handler(rings.help_action)
+        elif rings.chosen is not None:
+            rings.chosen.trigger()
 
     def build_context_menu(self, parent: QWidget | None = None) -> Any:
         return self.menus.build("canvas", parent or self.main_window())

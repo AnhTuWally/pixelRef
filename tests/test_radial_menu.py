@@ -1,0 +1,211 @@
+"""The canvas right-click menu as rings: what goes where, pointing, the hold gesture, the setting."""
+
+from __future__ import annotations
+
+import time
+
+from harness import make
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from pixelref.ui import radial_menu as rm
+
+
+def pump_until(done, seconds: float = 5.0) -> bool:
+    end = time.monotonic() + seconds
+    while not done():
+        if time.monotonic() > end:
+            return False
+        QTest.qWait(10)
+    return True
+
+
+def _menu(h) -> rm.RadialMenu:
+    return rm.RadialMenu(h.app.build_context_menu(h.view), h.view, h.app.actions.key_of)
+
+
+def _where(menu, level: int, text: str) -> QPointF:
+    ring = menu.rings[level]
+    index = next(i for i, e in enumerate(ring.entries) if e.text == text)
+    return rm.polar(menu.center, sum(rm.RINGS[level]) / 2, ring.middle(index))
+
+
+def _send(menu, kind, pos: QPointF, button=Qt.NoButton) -> None:
+    QApplication.sendEvent(menu, QMouseEvent(kind, pos, QPointF(menu.mapToGlobal(pos.toPoint())), button,
+                                             Qt.NoButton, Qt.NoModifier))
+
+
+def _all_actions(entries) -> set[str]:
+    found = set()
+    for entry in entries:
+        found |= _all_actions(entry.children()) if entry.leads_on else {entry.text}
+    return found
+
+
+def test_every_menu_entry_is_in_the_rings_and_directions_stay():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+
+        def leaves(menu):
+            return {path_action[1] for path_action in menu._entries if path_action[0] != "All commands"}
+
+        for names, item, create in (([], None, "Add"), (["Img"], "Image", "Effects")):
+            h.select(names)
+            source = h.app.build_context_menu(h.view)
+            ring = rm.sectors(source, h.app.actions.key_of)
+            titles = [e.text for e in ring]
+            assert len(ring) == 8 and [titles[i] for i in (0, 2, 4, 6)] == ["View", "Edit", "Select", "File"], titles
+            assert titles[1] == create and (item is None or titles[7] == item), titles
+            expected = {rm._clean(a.text().split("\t")[0]) for a in leaves(source) if a.isVisible()}
+            assert not expected - _all_actions(ring), expected - _all_actions(ring)
+    finally:
+        h.close()
+
+
+def test_long_menus_continue_one_ring_further_out():
+    entries = [rm.Entry(str(n)) for n in range(30)]
+    shown = rm.split_overflow(entries, 12)
+    assert len(shown) == 12 and shown[-1].text == "More"
+    assert shown[:-1] + shown[-1].entries == entries
+    assert rm.split_overflow(entries[:12], 12) == entries[:12]
+
+
+def test_pointing_outward_opens_rings_and_the_middle_closes_them():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        menu = _menu(h)
+        menu.point_at(_where(menu, 0, "Arrange"))
+        menu.point_at(_where(menu, 1, "Transform"))
+        assert len(menu.rings) == 3
+        menu.point_at(_where(menu, 2, "Flip Horizontal"))
+        assert menu.current().text == "Flip Horizontal" and len(menu.rings) == 3
+        menu.point_at(_where(menu, 0, "File"))
+        assert len(menu.rings) == 2 and menu.current().text == "File"
+        menu.point_at(QPointF(menu.center))
+        assert len(menu.rings) == 1 and menu.current() is None
+        # Far outside: nothing, except while the button is held (a long flick still counts).
+        far = rm.polar(menu.center, 400, 0)
+        menu.point_at(far)
+        assert menu.current() is None
+        menu.holding = True
+        menu.point_at(far)
+        assert menu.current().text == "View"
+        menu.grab()  # paints without errors
+    finally:
+        h.close()
+
+
+def test_rings_turn_to_stay_on_the_screen():
+    h = make()
+    try:
+        menu = _menu(h)
+        menu._screen = QRectF(rm.RADIUS - 220, 0, 2000, 2000)  # little room on the left
+        menu.point_at(_where(menu, 0, "File"))
+        menu.go(1, next(i for i, e in enumerate(menu.rings[1].entries) if e.text == "More"))
+        ring = menu.rings[2]
+        for n in range(len(ring.entries)):
+            assert menu._screen.contains(rm.polar(menu.center, sum(rm.RINGS[2]) / 2, ring.middle(n))), n
+    finally:
+        h.close()
+
+
+def _during_popup(h, act) -> dict:
+    """Run ``act(menu)`` once the ring menu is open; what it returned is in ["result"]."""
+    seen: dict = {}
+
+    def look():
+        popup = QApplication.activePopupWidget()
+        if popup is None:
+            QTimer.singleShot(20, look)
+            return
+        seen["popup"] = popup
+        try:
+            seen["result"] = act(popup)
+        finally:
+            popup.close()
+
+    QTimer.singleShot(20, look)
+    return seen
+
+
+def test_hold_move_and_let_go_chooses():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.refresh()
+        at = h.view.to_viewport(QPointF(50, 25)).toPoint()
+
+        def act(menu):
+            assert menu.holding
+            for level, text in enumerate(("Arrange", "Transform", "Rotate 90° Clockwise")):
+                _send(menu, QEvent.MouseMove, _where(menu, level, text))
+            _send(menu, QEvent.MouseButtonRelease, _where(menu, 2, "Rotate 90° Clockwise"), Qt.RightButton)
+
+        seen = _during_popup(h, act)
+        h.mouse("press", at, Qt.RightButton)
+        assert pump_until(lambda: h.attr("Img", "rotate") == 90.0), seen
+        assert h.app.input.captured(h.view) is None
+    finally:
+        h.close()
+
+
+def test_click_leaves_it_open_and_typing_searches():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.refresh()
+        at = h.view.to_viewport(QPointF(50, 25)).toPoint()
+
+        def search():
+            popup = QApplication.activePopupWidget()
+            QTest.keyClicks(popup.field, "otate clockwise")
+            QTest.keyClick(popup.field, Qt.Key_Return)
+
+        def act(menu):
+            assert not menu.holding
+            QTimer.singleShot(150, search)
+            QTest.keyClicks(menu, "r")
+
+        seen = _during_popup(h, act)
+        h.mouse("press", at, Qt.RightButton)
+        h.mouse("release", at, Qt.RightButton)
+        assert isinstance(seen["popup"], rm.RadialMenu)
+        assert h.attr("Img", "rotate") == 90.0
+    finally:
+        h.close()
+
+
+def test_right_drag_still_pans():
+    h = make()
+    try:
+        before = h.view.center()
+        h.mouse("press", QPoint(200, 200), Qt.RightButton)
+        for n in range(1, 5):
+            h.mouse("move", QPoint(200 + n * 10, 200), buttons=Qt.RightButton)
+        QTest.qWait(250)
+        assert QApplication.activePopupWidget() is None
+        h.mouse("release", QPoint(240, 200), Qt.RightButton)
+        assert h.view.center() != before
+    finally:
+        h.close()
+
+
+def test_the_list_menu_can_be_chosen_and_is_remembered():
+    from pixelref.ui.command_search import CommandSearchMenu
+
+    h = make()
+    try:
+        assert h.app.actions.get("navigation.radial_menu").isChecked()
+        assert h.run("navigation.radial_menu") is False
+        assert h.app.settings.value("plugins/navigation/radial_menu", None, bool) is False
+        seen = _during_popup(h, lambda _menu: None)
+        h.mouse("press", QPoint(200, 200), Qt.RightButton)
+        h.mouse("release", QPoint(200, 200), Qt.RightButton)
+        assert isinstance(seen["popup"], CommandSearchMenu)
+    finally:
+        h.close()
