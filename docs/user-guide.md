@@ -1646,8 +1646,9 @@ data, and every other image, import as before.
 - **Recent files and the start panel.** Every save stores a small picture of
   the board in the file. On an empty board (at start-up, or after *New*) each
   canvas shows a start panel with the pixelRef version, *Open…* and your recent
-  files as cards with their thumbnails, names, folders and dates. Click a card
-  to open it.
+  files as cards with their thumbnails, names, folders and dates (the tooltip
+  has the full path and time). Click a card to open it. The panel is glass in
+  front of your latest board's picture; point at a card to see its board there.
 - **Finding the file.** *File → Copy File Path* and *Copy Folder Path* put the
   open scene's full path, or its folder's, on the clipboard; *Open Containing
   Folder* shows that folder in your system file browser. They are greyed out

@@ -3,7 +3,8 @@
 Saving a scene renders the board into a small JPEG kept in the file's
 ``thumbnail`` section (near the top of the file, so it can be read without
 loading the scene). On an empty board each canvas view shows the start panel:
-Open, and the recent files with their thumbnails, names, folders and dates.
+Open, and the recent files with their thumbnails, names, folders and dates. It is
+glass (``ui/glass.py``) in front of the last board's picture, or of the one pointed at.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QBuffer, QByteArray, QEvent, QIODevice, QObject, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -29,13 +30,16 @@ from PySide6.QtWidgets import (
 )
 
 from pixelref.plugin_api import APP_VERSION, read_thumbnail
-from pixelref.plugin_api.ui import logo_pixmap
+from pixelref.plugin_api.ui import glass, logo_pixmap
 from pixelref.ui.icons import icon_file
 
+from .start_glass import Backdrop, fitted, rounded, style
 from .workspace import path_key
 
 THUMBNAIL_SIZE = 320       # longest side of the stored thumbnail, in pixels
-CARD_THUMB = QSize(176, 110)
+CARD_THUMB = QSize(144, 86)
+RESUME_THUMB = QSize(64, 38)
+CARD_MARGIN = 5
 MAX_CARDS = 6
 CARD_ROWS_POINT = "start.card_rows"  # callables () -> (title, [file paths]) or None: rows above Recent
 
@@ -110,51 +114,75 @@ class RecentCard(QFrame):
     """One recent file: thumbnail, name, folder and date. Click to open it."""
 
     clicked = Signal(str)
+    pointed = Signal(object)  # its picture when the pointer comes, None when it leaves
 
     def __init__(self, path: str, image: QImage | None, parent: QWidget | None = None,
                  in_library: bool = False) -> None:
         super().__init__(parent)
         self.path = path
         self.in_library = in_library
+        self.image = image
         self.setObjectName("recentCard")
         self.is_open = False
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip(f"Open {path}")
-        self.setFixedWidth(CARD_THUMB.width() + 16)
+        self.setFixedWidth(CARD_THUMB.width() + 2 * CARD_MARGIN + 2)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(3)
+        layout.setContentsMargins(CARD_MARGIN, CARD_MARGIN, CARD_MARGIN, CARD_MARGIN)
+        layout.setSpacing(2)
         self.thumb = QLabel(self)
         self.thumb.setObjectName("recentThumb")
         self.thumb.setFixedSize(CARD_THUMB)
         self.thumb.setAlignment(Qt.AlignCenter)
         self.thumb.setPixmap(_card_pixmap(image, self.devicePixelRatioF()))
         file = Path(path)
-        self.name = QLabel(file.stem, self)
+        self.name = QLabel(self)
         self.name.setObjectName("recentName")
+        bold = QFont(self.font())
+        bold.setBold(True)
+        self.name.setText(QFontMetrics(bold).elidedText(file.stem, Qt.ElideRight, CARD_THUMB.width() - 2))
         self.folder = QLabel(self)
         self.folder.setObjectName("recentPath")
-        metrics = self.folder.fontMetrics()
         if in_library:  # the library's own folder says nothing: show its mark instead
-            self.folder.setText(f"<img src='{icon_file('library', 12, LIBRARY_COLOR)}'> Board Library")
+            self.folder.setText(f"<img src='{icon_file('library', 12, LIBRARY_COLOR)}'> Library")
         else:
-            self.folder.setText(metrics.elidedText(str(file.parent), Qt.ElideMiddle, CARD_THUMB.width()))
+            self.folder.setText(self.folder.fontMetrics().elidedText(
+                file.parent.name or str(file.parent), Qt.ElideMiddle, CARD_THUMB.width() // 2 - 6))
+        self.when = self.saved = ""
         try:
-            when = datetime.fromtimestamp(file.stat().st_mtime).strftime("%d %b %Y, %H:%M")
+            saved = datetime.fromtimestamp(file.stat().st_mtime)
         except OSError:
-            when = ""
-        self.when = when
-        self.date = QLabel(when, self)
+            pass
+        else:
+            now = datetime.now()
+            self.when = (saved.strftime("%H:%M") if saved.date() == now.date() else
+                         f"{saved.day} {saved:%b}" if saved.year == now.year else f"{saved:%b %Y}")
+            self.saved = saved.strftime("%d %b %Y, %H:%M")
+        self.date = QLabel(self)
         self.date.setObjectName("recentPath")
-        for widget in (self.thumb, self.name, self.folder, self.date):
-            layout.addWidget(widget)
+        layout.addWidget(self.thumb)
+        layout.addWidget(self.name)
+        line = QHBoxLayout()
+        line.setSpacing(4)
+        line.addWidget(self.folder)
+        line.addStretch(1)
+        line.addWidget(self.date)
+        layout.addLayout(line)
+        self.set_open(False)
+
+    def enterEvent(self, event: Any) -> None:  # noqa: N802
+        super().enterEvent(event)
+        self.pointed.emit(self.image)
+
+    def leaveEvent(self, event: Any) -> None:  # noqa: N802
+        super().leaveEvent(event)
+        self.pointed.emit(None)
 
     def set_open(self, is_open: bool) -> None:
         """Mark a file that is already in this window's Files list: clicking switches to it."""
         self.is_open = is_open
-        self.date.setText(f"Already open \u00b7 {self.when}" if is_open and self.when
-                          else "Already open" if is_open else self.when)
-        self.setToolTip(f"Switch to {self.path}" if is_open else f"Open {self.path}")
+        self.date.setText("Already open" if is_open else self.when)
+        self.setToolTip(f"{'Switch to' if is_open else 'Open'} {self.path}"
+                        + (f"\nSaved {self.saved}" if self.saved else ""))
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
         # Take the press: ignored, it would reach the canvas below, which would then
@@ -180,26 +208,34 @@ class ResumeCard(QFrame):
         self.setObjectName("resumeCard")
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Resume the Untitled board you were working on last")
-        self.setFixedWidth(CARD_THUMB.width() + 16)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(3)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(CARD_MARGIN, CARD_MARGIN, CARD_MARGIN, CARD_MARGIN)
+        layout.setSpacing(8)
         self.thumb = QLabel(self)
         self.thumb.setObjectName("recentThumb")
-        self.thumb.setFixedSize(CARD_THUMB)
+        self.thumb.setFixedSize(RESUME_THUMB)
         self.thumb.setAlignment(Qt.AlignCenter)
-        self.thumb.setPixmap(_card_pixmap(image, self.devicePixelRatioF()))
+        self.thumb.setPixmap(_card_pixmap(image, self.devicePixelRatioF(), RESUME_THUMB))
         self.name = QLabel("Resume Last Session", self)
         self.name.setObjectName("recentName")
         self.folder = QLabel("Untitled board · unsaved", self)
         self.folder.setObjectName("recentPath")
         self.date = QLabel(subtitle, self)
         self.date.setObjectName("recentPath")
-        for widget in (self.thumb, self.name, self.folder, self.date):
-            layout.addWidget(widget)
+        layout.addWidget(self.thumb)
+        texts = QVBoxLayout()
+        texts.setSpacing(0)
+        line = QHBoxLayout()
+        line.setSpacing(8)
+        line.addWidget(self.name)
+        line.addWidget(self.folder)
+        line.addStretch(1)
+        texts.addLayout(line)
+        texts.addWidget(self.date)
+        layout.addLayout(texts, 1)
 
     def update_content(self, image: QImage | None, subtitle: str) -> None:
-        self.thumb.setPixmap(_card_pixmap(image, self.devicePixelRatioF()))
+        self.thumb.setPixmap(_card_pixmap(image, self.devicePixelRatioF(), RESUME_THUMB))
         self.date.setText(subtitle)
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
@@ -211,45 +247,45 @@ class ResumeCard(QFrame):
             QTimer.singleShot(0, self.clicked.emit)
 
 
-def _card_pixmap(image: QImage | None, ratio: float) -> QPixmap:
+def _card_pixmap(image: QImage | None, ratio: float, size: QSize = CARD_THUMB) -> QPixmap:
     """The thumbnail fitted into the card's frame (or a placeholder)."""
-    size = CARD_THUMB * ratio
-    pixmap = QPixmap(size)
-    pixmap.setDevicePixelRatio(ratio)
-    pixmap.fill(QColor(14, 16, 20))
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
     if image is not None:
-        scaled = image.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        scaled.setDevicePixelRatio(ratio)
-        painter.drawImage((CARD_THUMB.width() - scaled.width() / ratio) / 2,
-                          (CARD_THUMB.height() - scaled.height() / ratio) / 2, scaled)
-    else:
-        painter.setPen(QColor("#5c6370"))
-        painter.drawText(0, 0, CARD_THUMB.width(), CARD_THUMB.height(), Qt.AlignCenter, "No preview")
+        return rounded(fitted(image, size, ratio), 5.0)
+    pixmap = QPixmap(size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(QColor(8, 11, 19, 150))
+    painter = QPainter(pixmap)
+    painter.setPen(QColor("#a9b6c3"))
+    painter.drawText(0, 0, size.width(), size.height(), Qt.AlignCenter, "No preview" if size.width() > 80 else "–")
     painter.end()
-    return pixmap
+    return rounded(pixmap, 5.0)
 
 
 STYLE = """
-#startPanel { background: rgba(20, 22, 27, 235); border: 1px solid #2e3240; border-radius: 12px; }
-#startPanel QLabel, #startPanel QWidget#startGrid { background: transparent; }
-#startTitle { color: #e6e9ef; font-size: 16px; font-weight: bold; }
-#startHint { color: #8a93a3; }
-#startVersion { color: #6f7787; font-size: 11px; }
-#startSection { color: #aeb4bf; font-weight: bold; margin-top: 6px; }
-#recentCard { background: transparent; border: 1px solid transparent; border-radius: 8px; }
-#recentCard:hover { background: rgba(61, 142, 240, 30); border-color: #3d8ef0; }
-#resumeCard { background: rgba(61, 142, 240, 20); border: 1px solid #3d8ef0; border-radius: 8px; }
-#resumeCard:hover { background: rgba(61, 142, 240, 55); }
-#recentThumb { border-radius: 4px; }
-#recentName { color: #e6e9ef; font-weight: bold; }
-#recentPath { color: #6f7787; font-size: 11px; }
-#resumeCheckbox { color: #aeb4bf; }
-#setupHint { color: #6f7787; font-size: 11px; }
+#startPanel { background: transparent; border: none; }
+#startPanel QLabel, #startPanel QCheckBox, #startPanel QWidget#startGrid { background: transparent; }
+#startTitle { color: #ffffff; font-size: 14px; font-weight: bold; }
+#startHint { color: #ccd5e0; font-size: 11px; }
+#startVersion { color: #b3bfcd; font-size: 11px; }
+#startSection { color: #e4eaf2; font-size: 11px; font-weight: bold; }
+#recentCard { background: rgba(255, 255, 255, 12); border: 1px solid rgba(255, 255, 255, 26); border-radius: 9px; }
+#recentCard:hover { background: rgba(@edge, 40); border-color: rgba(@edge, 230); }
+#resumeCard { background: rgba(@fill, 60); border: 1px solid rgba(@fill, 220); border-radius: 9px; }
+#resumeCard:hover { background: rgba(@fill, 110); }
+#recentName { color: #ffffff; font-weight: bold; }
+#recentPath { color: #b3bfcd; font-size: 11px; }
+#resumeCheckbox { color: #d5dce6; font-size: 11px; }
+#setupHint { color: #b3bfcd; font-size: 11px; }
+#startPanel QPushButton { color: #ffffff; background: rgba(255, 255, 255, 22); border: 1px solid rgba(255, 255, 255, 48);
+    border-radius: 6px; padding: 3px 10px; }
+#startPanel QPushButton:hover { background: rgba(@edge, 50); border-color: rgba(@edge, 220); }
+#startPanel QPushButton#startOpenButton { background: rgba(@fill, 200); border-color: rgba(@fill, 255); font-weight: bold; }
+#startPanel QPushButton#startOpenButton:hover { background: rgba(@fill, 255); border-color: rgba(255, 255, 255, 190); }
 """
-SETUP_HINT = ('<a href="setup" style="color:#7fa8e0; text-decoration:none;">{text}</a>'
-              ' &nbsp;·&nbsp; <a href="hide" style="color:#6f7787; text-decoration:none;">Hide</a>')
+RADIUS = 11.0
+HOVER_MS = 110  # pointing at a card this long shows its board behind the panel
+SETUP_HINT = ('<a href="setup" style="color:#a9cbf7; text-decoration:none;">{text}</a>'
+              ' &nbsp;·&nbsp; <a href="hide" style="color:#b3bfcd; text-decoration:none;">Hide</a>')
 
 
 class StartPanel(QFrame):
@@ -261,20 +297,27 @@ class StartPanel(QFrame):
         self.view = view
         self.cache = cache
         self.setObjectName("startPanel")
-        self.setStyleSheet(STYLE)
-        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet(style(STYLE))
+        self.backdrop = Backdrop(self, self._repaint)
+        self._latest: QImage | None = None  # the picture behind it while no card is pointed at
+        self._pointed: QImage | None = None
+        self._hover = QTimer(self)
+        self._hover.setSingleShot(True)
+        self._hover.setInterval(HOVER_MS)
+        self._hover.timeout.connect(lambda: self.backdrop.show(self._pointed or self._latest))
+        glass.look.changed.connect(self._look_changed)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(22, 18, 22, 18)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 10, 12, 9)
+        layout.setSpacing(6)
         # The panel is always exactly as big as its contents (fonts from the style
         # sheet, cards added later): a size computed once goes stale and clips.
         layout.setSizeConstraint(QLayout.SetFixedSize)
         header = QHBoxLayout()
-        header.setSpacing(12)
+        header.setSpacing(8)
         logo = QLabel(self)
-        logo.setPixmap(logo_pixmap(40, self.devicePixelRatioF()))
+        logo.setPixmap(logo_pixmap(30, self.devicePixelRatioF()))
         titles = QVBoxLayout()
-        titles.setSpacing(2)
+        titles.setSpacing(0)
         self.title = QLabel("Your board is empty", self)
         self.title.setObjectName("startTitle")
         self.hint = QLabel(self)
@@ -283,10 +326,10 @@ class StartPanel(QFrame):
         self.version.setObjectName("startVersion")
         titles.addWidget(self.title)
         titles.addWidget(self.hint)
-        titles.addWidget(self.version)
-        header.addWidget(logo, 0, Qt.AlignTop)
+        header.addWidget(logo, 0, Qt.AlignVCenter)
         header.addLayout(titles, 1)
         self.open_button = QPushButton("Open…", self)
+        self.open_button.setObjectName("startOpenButton")
         self.open_button.setFocusPolicy(Qt.NoFocus)
         self.open_button.clicked.connect(lambda: ui.app.run_command("file.open"))
         self.guide_button = QPushButton("Getting Started", self)
@@ -294,8 +337,8 @@ class StartPanel(QFrame):
         self.guide_button.setToolTip("A short tour of pixelRef: the basic and advanced features")
         self.guide_button.setFocusPolicy(Qt.NoFocus)
         self.guide_button.clicked.connect(lambda: ui.app.run_command("help.getting_started"))
-        header.addWidget(self.guide_button, 0, Qt.AlignTop)
-        header.addWidget(self.open_button, 0, Qt.AlignTop)
+        header.addWidget(self.guide_button, 0, Qt.AlignVCenter)
+        header.addWidget(self.open_button, 0, Qt.AlignVCenter)
         layout.addLayout(header)
         self.resume_checkbox = QCheckBox("Resume Last Session on Launch", self)
         self.resume_checkbox.setObjectName("resumeCheckbox")
@@ -303,7 +346,6 @@ class StartPanel(QFrame):
         self.resume_checkbox.setToolTip(
             "Reopen the files you had open, and the board you were on, next time pixelRef starts")
         self.resume_checkbox.toggled.connect(lambda checked: ui.app.run_command("file.set_resume_enabled", checked))
-        layout.addWidget(self.resume_checkbox)
         # A one-line link, shown only while a plugin (Windows Integration) says something is left to set up.
         self.setup_hint = QLabel(self)
         self.setup_hint.setObjectName("setupHint")
@@ -330,11 +372,50 @@ class StartPanel(QFrame):
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(6)
         layout.addWidget(self.grid_host)
+        footer = QHBoxLayout()
+        footer.setSpacing(12)
+        footer.addWidget(self.resume_checkbox)
+        footer.addStretch(1)
+        footer.addWidget(self.version)
+        layout.addLayout(footer)
         self.cards: list[RecentCard] = []
         self.resume_card: ResumeCard | None = None
         self._filter = _ResizeWatcher(self)
         view.viewport().installEventFilter(self._filter)
         self.hide()
+
+    # ---- The glass -----------------------------------------------------------------------------
+
+    def paintEvent(self, _event: Any) -> None:  # noqa: N802
+        painter = QPainter(self)
+        self.backdrop.paint_panel(painter, self.geometry(), RADIUS)
+        painter.end()
+
+    def paint_behind(self, painter: QPainter) -> None:
+        """Called by the view, which paints its messages on top."""
+        self.backdrop.paint(painter)
+
+    def _repaint(self) -> None:
+        if self.isVisible():
+            self.view.viewport().update()
+            self.update()
+
+    def _card_pointed(self, image: QImage | None) -> None:
+        self._pointed = image
+        self._hover.start()
+
+    def _look_changed(self) -> None:
+        self.backdrop.refresh()
+        sheet = style(STYLE)
+        if sheet != self.styleSheet():
+            self.setStyleSheet(sheet)
+
+    def hideEvent(self, event: Any) -> None:  # noqa: N802
+        super().hideEvent(event)
+        self._hover.stop()
+        self._pointed = None
+        if self.isHidden():  # (not just the view in another workspace)
+            self.backdrop.clear()
 
     # The panel is a card over the board: clicks on it never reach the canvas.
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
@@ -393,7 +474,7 @@ class StartPanel(QFrame):
         if self.resume_card is None:
             self.resume_card = ResumeCard(image, subtitle, self)
             self.resume_card.clicked.connect(lambda: self.ui.app.run_command("file.resume_last_session"))
-            self.layout().insertWidget(2, self.resume_card)  # under the header and the checkbox
+            self.layout().insertWidget(1, self.resume_card)  # under the header
         else:
             self.resume_card.update_content(image, subtitle)
 
@@ -431,6 +512,7 @@ class StartPanel(QFrame):
                 card = RecentCard(path, self.cache.get(path), line, self.ui.service("files").in_library(path))
                 card.set_open(path_key(path) in opened)
                 card.clicked.connect(self._open_card)
+                card.pointed.connect(self._card_pointed)
                 grid.addWidget(card)
                 self.extra_cards.append(card)
             grid.addStretch(1)
@@ -462,7 +544,7 @@ class StartPanel(QFrame):
         rows = 0
         if files:
             probe = RecentCard(files[0], None)
-            probe.setStyleSheet(STYLE)
+            probe.setStyleSheet(style(STYLE))
             probe.ensurePolished()
             card_height = probe.sizeHint().height()
             probe.deleteLater()
@@ -475,6 +557,7 @@ class StartPanel(QFrame):
                               self.ui.service("files").in_library(path))
             card.set_open(path_key(path) in opened)
             card.clicked.connect(self._open_card)
+            card.pointed.connect(self._card_pointed)
             self.grid.addWidget(card, index // columns, index % columns)
             # Now, not on the next event loop pass (the layout's default), so the panel's
             # size counts it straight away.
@@ -483,6 +566,11 @@ class StartPanel(QFrame):
         self.recent_title.setVisible(bool(self.cards))
         self.grid_host.setVisible(bool(self.cards))
         self.layout().activate()
+        self.backdrop.resize(viewport.size())
+        self._latest = next((card.image for card in (*self.cards, *self.extra_cards) if card.image is not None), None)
+        self._pointed = None
+        self._hover.stop()
+        self.backdrop.show(self._latest, fade=False)
         self.place()
 
     def _open_card(self, path: str) -> None:

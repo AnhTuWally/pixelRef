@@ -245,3 +245,55 @@ def test_start_panel_setup_hint_shows_until_set_up_or_hidden():
             assert panel.setup_hint.isHidden()
     finally:
         h.close()
+
+
+def test_start_panel_is_glass_in_front_of_the_board_pointed_at():
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtTest import QTest
+
+    from pixelref.ui import glass
+
+    h = make()
+    try:
+        panel = h.service("start_panel").panels["Main"]
+        backdrop = panel.backdrop
+        red, blue = (QImage(160, 100, QImage.Format_RGB32) for _ in range(2))
+        red.fill(QColor(220, 30, 30))
+        blue.fill(QColor(30, 40, 230))
+        panel._latest = red
+        backdrop.show(red, fade=False)
+
+        def beside() -> QColor:  # the glow just left of the panel
+            return h.view.render_frame().pixelColor(panel.geometry().left() - 12, panel.geometry().center().y())
+
+        assert beside().red() > beside().blue() + 40
+        plain = h.view.render_frame(overlays=False)
+        shown = h.view.render_frame()
+        assert shown.pixelColor(2, 2) == plain.pixelColor(2, 2), "the board's own background stays at the edges"
+
+        panel._card_pointed(blue)
+        QTest.qWait(700)
+        assert backdrop.image is blue and beside().blue() > beside().red() + 40
+        panel._card_pointed(None)
+        QTest.qWait(700)
+        assert backdrop.image is red, "back to the latest board"
+
+        # Readable on the clearest glass, whatever the picture.
+        white = QImage(160, 100, QImage.Format_RGB32)
+        white.fill(QColor("white"))
+        try:
+            glass.look.set(strength=100)
+            backdrop.show(white, fade=False)
+            seen = panel.grab().toImage().pixelColor(QPoint(panel.width() // 2, panel.height() - 8))
+            for text, least in (("#ffffff", 4.5), ("#b3bfcd", 3.0)):
+                contrast = (glass.luminance(QColor(text)) + 0.05) / (glass.luminance(seen) + 0.05)
+                assert contrast >= least, (text, seen.name(), contrast)
+        finally:
+            glass.look.set(strength=glass.STRENGTH)
+
+        h.add_image("Img", 0, 0, 300, 200)
+        h.refresh()
+        assert not panel.isVisible() and backdrop._now is None, "nothing kept while there is a board"
+    finally:
+        h.close()

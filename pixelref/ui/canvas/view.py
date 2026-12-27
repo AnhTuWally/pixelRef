@@ -1062,6 +1062,9 @@ class CanvasView(QGraphicsView):
         if tool is not None and tool.exclusive_overlay:
             tool.paint_overlay(self, painter)
             return
+        behind = getattr(self.welcome_widget, "paint_behind", None)
+        if behind is not None and self.welcome_widget.isVisible():
+            behind(painter)  # (messages come on top of it)
         if self._drop_hint:
             self._paint_drop_hint(painter)
         elif (tool is not None and tool.id == self.app.tools.default_id and self.app.canvas.scene_is_empty()

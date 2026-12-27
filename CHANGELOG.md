@@ -6,6 +6,7 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
+- **Glass start screen.** The start screen is glass in front of your latest board, blurred into a glow; point at a recent file and its board takes over. It follows *Glass Look*, and without recent files it glows in those colours.
 - **Glass Look.** *File ▸ Preferences ▸ Glass Look…* sets how clear the glass is, from solid to clear, and its colours: six pairs or your own. Text stays readable whatever you pick.
 - **Pop-up panels and the colour picker can be moved.** Drag a pop-up by its title row, the colour picker by its edge.
 - **Ring menu on right-click.** The canvas menu opens as glass rings around the pointer: categories first, always in the same directions, their entries one ring further out. Click your way outward. Move straight across the wheel to reach the other side of an open ring: it closes only where you stop. Right-drag still pans. Just type, or press `Ctrl+K`, to search every command: the matches show in the rings. The glass is clear and lit: colours show through it, its edges bend what is behind them, and a light follows the pointer. Pieces fan out as a ring opens, and the one you choose lights up. Every other menu, floating panels, pop-ups, the quick-edit bar, the agent prompt bar and board messages are made of the same glass. *View ▸ Radial Right-click Menu* switches back to the list for good.
