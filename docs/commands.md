@@ -96,6 +96,16 @@ the rest also work headless (batch mode, scripts).
 | `undo_info()` |  |  | The undo and redo labels, oldest first. |
 | `unload_plugin(plugin_id: str)` |  |  | Disable a plugin (remembered between sessions); its UI disappears, nodes stay. |
 
+## glass_look
+
+| Command | Alias | Undo | Description |
+| --- | --- | --- | --- |
+| `glass_look.colours(edge: str, highlight: str)` |  |  | The colour of the light on the edges, and of what is pointed at. Too dark ones are lightened so they can be read. |
+| `glass_look.info()` |  |  | The look of the glass: ``strength``, ``edge``, ``highlight`` and the ``preset`` these colours are ("" for your own). |
+| `glass_look.preset(name: str)` |  |  | One of the colour pairs: Neon, Ocean, Violet, Ember, Mint or Mono. |
+| `glass_look.reset()` |  |  | The glass as it came. |
+| `glass_look.strength(percent: int)` |  |  | How much shows through the glass: 0 is solid, 50 the usual, 100 clear. |
+
 ## kernel (UI)
 
 | Command | Alias | Undo | Description |

@@ -1152,6 +1152,15 @@ class App:
         self.run_command("help.docs", doc)
         return True
 
+    def restyle(self) -> None:
+        """Make the style sheet again (the colours of the glass changed) and give it to every window."""
+        sheet = stylesheet()
+        if sheet == self.stylesheet:
+            return
+        self.stylesheet = sheet
+        for window in (*self.panels.app_windows(), *self.panels.popups.values()):
+            window.setStyleSheet(sheet)
+
     def show_command_search(self) -> None:
         view = self.active_view()
         if view is None:

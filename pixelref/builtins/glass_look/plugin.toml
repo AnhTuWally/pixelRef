@@ -1,0 +1,5 @@
+id = "glass_look"
+name = "Glass look"
+version = "1.0.0"
+api = 1
+description = "How clear the glass of menus, panels and messages is, and the colours of its light (File > Preferences > Glass Look)."

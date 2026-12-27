@@ -1154,6 +1154,7 @@ Which built-in plugin provides each feature:
 | `webvideo` | online video nodes — YouTube and Vimeo links, played on the board in the site's embedded player |
 | `pureref` | opening and importing PureRef `.pur` boards |
 | `views` | view markers, display presets, linked views, framing guides, the built-in workspaces |
+| `glass_look` | how clear the glass of menus, panels and messages is, and its colours |
 | `window_modes` | always on top, frameless, ghost mode, click-through |
 
 ## 10. Frequently asked questions

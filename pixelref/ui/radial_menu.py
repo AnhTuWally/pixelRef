@@ -32,7 +32,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QMenu, QWidget, QWidgetAction
 
 from .command_search import CommandSearchMenu, _clean
-from .glass import CYAN, MAGENTA, composited, photograph, shine, tinted
+from .glass import composited, look, mixed, photograph, shine, tinted
 from .glass import alpha as _alpha
 from .icons import icon
 
@@ -296,8 +296,9 @@ class RadialMenu(QWidget):
 
         small = resized(sharp, RADIUS // 2)
         small.setDevicePixelRatio(1.0)
-        self._bent = tinted(resized(small, RADIUS), 1.2)
-        self._glass = tinted(resized(small, RADIUS // 4, RADIUS // 10, RADIUS // 4, RADIUS), 1.0)
+        self._bent = tinted(resized(small, RADIUS), 1.2 * look.light)
+        self._glass = tinted(resized(small, RADIUS // 4, round(RADIUS * (0.1 + 0.15 * look.clear)), RADIUS // 4, RADIUS),
+                             look.light)
         self._backdrop = None if composited() else sharp
 
     def hideEvent(self, event: Any) -> None:  # noqa: N802
@@ -624,8 +625,8 @@ class RadialMenu(QWidget):
             ring = self.rings[level]
             start = ring.start + index * ring.step
             wedge = self._wedge(*RINGS[level], start, start + ring.step)
-            painter.fillPath(wedge, _alpha(CYAN, 26))
-            painter.strokePath(wedge, QPen(_alpha(CYAN, 150), 1.0))
+            painter.fillPath(wedge, _alpha(look.edge, 26))
+            painter.strokePath(wedge, QPen(_alpha(look.edge, 150), 1.0))
         self._draw_light(painter)
         for level in levels:  # after all the glass: long names reach a little past their piece
             self._draw_layer(painter, level, 1)
@@ -657,10 +658,10 @@ class RadialMenu(QWidget):
         piece = self._pieces(level)[index]
         painter.fillPath(piece, QColor(255, 255, 255, round(190 * (1 - gone * 0.7))))
         for width, value in ((12.0, 40), (6.0, 80), (2.0, 230)):
-            painter.strokePath(piece, QPen(_alpha(CYAN, value), width))
+            painter.strokePath(piece, QPen(_alpha(look.edge, value), width))
         ring = self.rings[level]
         spread = ring.step * (0.5 + 1.5 * gone)
-        painter.setPen(QPen(_alpha(CYAN, round(220 * (1 - gone))), 3.0, Qt.SolidLine, Qt.RoundCap))
+        painter.setPen(QPen(_alpha(look.edge, round(220 * (1 - gone))), 3.0, Qt.SolidLine, Qt.RoundCap))
         self._arc(painter, RINGS[level][1] + 3 + 9 * gone, ring.middle(index) - spread, spread * 2)
 
     def _draw_layer(self, painter: QPainter, level: int, which: int) -> None:
@@ -773,9 +774,9 @@ class RadialMenu(QWidget):
         painter.setClipRect(reached, Qt.IntersectClip)
         face, edge = (QRadialGradient(self._last, LIGHT) for _ in range(2))
         for gradient, alpha in ((face, 34), (edge, 230)):
-            gradient.setColorAt(0.0, QColor(190, 240, 255, alpha))
-            gradient.setColorAt(0.45, QColor(120, 225, 255, alpha // 3))
-            gradient.setColorAt(1.0, QColor(34, 230, 255, 0))
+            gradient.setColorAt(0.0, _alpha(mixed(look.edge, QColor("white"), 0.75), alpha))
+            gradient.setColorAt(0.45, _alpha(mixed(look.edge, QColor("white"), 0.45), alpha // 3))
+            gradient.setColorAt(1.0, _alpha(look.edge, 0))
         for level in range(len(self.rings)):
             if not self._is_out(self.rings[level]):
                 continue
@@ -795,7 +796,9 @@ class RadialMenu(QWidget):
         on = on and entry.enabled
         painter.fillPath(wedge, self._bent_brush())
         painter.fillPath(face, glass)
-        tint = MAGENTA if on else CYAN
+        if look.veil:
+            painter.fillPath(wedge, QColor(9, 14, 27, look.veil))
+        tint = look.fill if on else look.edge
         sheen = QRadialGradient(self.center, outer)
         low = inner / outer
         sheen.setColorAt(low, _alpha(tint, 60 if on else 4))
@@ -804,21 +807,21 @@ class RadialMenu(QWidget):
         painter.fillPath(wedge, sheen)
         if on:
             for width, alpha in ((9.0, 26), (5.0, 50), (2.5, 90)):  # glow
-                painter.strokePath(wedge, QPen(_alpha(MAGENTA, alpha), width))
+                painter.strokePath(wedge, QPen(_alpha(look.highlight, alpha), width))
         painter.strokePath(face, QPen(QBrush(self._shine(outer, 0.3)), 1.0))
         painter.strokePath(wedge, QPen(QBrush(self._shine(outer)), 1.2))
         if entry.enabled:
             # The bright rim; its broken end is what gives the rings their machine look.
-            painter.setPen(QPen(_alpha(QColor("white") if on else CYAN, 240 if on else 190), 2.0, Qt.SolidLine,
+            painter.setPen(QPen(_alpha(QColor("white") if on else look.edge, 240 if on else 190), 2.0, Qt.SolidLine,
                                 Qt.FlatCap))
             self._arc(painter, outer - 1.5, start + ring.step * 0.14, ring.step * (0.72 if on else 0.3))
         if entry.divided and index and not on and ring is not self._home:
-            painter.setPen(QPen(_alpha(MAGENTA, 200), 2.0))
+            painter.setPen(QPen(_alpha(look.highlight, 200), 2.0))
             edge = start if not self._reversed(ring) else start + ring.step
             painter.drawLine(polar(self.center, inner + 6, edge), polar(self.center, inner + 18, edge))
         if entry.leads_on and ring is not self._home:  # (every category leads on)
             # In the corner, clear of the name.
-            self._draw_chevron(painter, start + ring.step * 0.8, outer - 7, QColor("white") if on else MAGENTA)
+            self._draw_chevron(painter, start + ring.step * 0.8, outer - 7, QColor("white") if on else look.highlight)
 
     def _draw_labels(self, painter: QPainter, level: int) -> None:
         ring = self.rings[level]
@@ -892,7 +895,7 @@ class RadialMenu(QWidget):
         if action is not None and action.isCheckable() and action.isChecked():
             painter.setPen(Qt.NoPen)
             for dot, alpha in ((4.5, 70), (2.5, 255)):
-                painter.setBrush(_alpha(CYAN, alpha))
+                painter.setBrush(_alpha(look.edge, alpha))
                 painter.drawEllipse(QPointF(at.x() + 14, y - 14), dot, dot)
         painter.setFont(font)
         for line in lines:
@@ -917,7 +920,7 @@ class RadialMenu(QWidget):
         dome.setColorAt(0.7, QColor(6, 9, 18, 185))
         dome.setColorAt(1.0, QColor(20, 60, 84, 70))
         painter.fillPath(disc, dome)
-        painter.setPen(QPen(_alpha(CYAN, 14), 1.0))  # scanlines
+        painter.setPen(QPen(_alpha(look.edge, 14), 1.0))  # scanlines
         for n in range(int(-radius) + 3, int(radius), 3):
             half = math.sqrt(max(0.0, radius * radius - n * n)) - 2
             painter.drawLine(QPointF(c.x() - half, c.y() + n), QPointF(c.x() + half, c.y() + n))
@@ -932,10 +935,10 @@ class RadialMenu(QWidget):
         painter.fillPath(gloss, shine)
         if self.path:  # the rim turns to where the pointer went
             angle = self.rings[0].middle(self.path[0])
-            painter.setPen(QPen(MAGENTA, 3.0, Qt.SolidLine, Qt.FlatCap))
+            painter.setPen(QPen(look.highlight, 3.0, Qt.SolidLine, Qt.FlatCap))
             self._arc(painter, radius - 1, angle - 22, 44)
         else:
-            painter.setPen(QPen(CYAN, 2.0, Qt.SolidLine, Qt.FlatCap))
+            painter.setPen(QPen(look.edge, 2.0, Qt.SolidLine, Qt.FlatCap))
             for angle in (-20, 100, 220):
                 self._arc(painter, radius - 1, angle, 40)
         typed = bool(self.query)
@@ -947,15 +950,15 @@ class RadialMenu(QWidget):
         room = HUB * 2 - 14
         nothing = typed and not self.rings[0].entries
         painter.setFont(font)
-        painter.setPen(MAGENTA if nothing else QColor("white") if typed else CYAN)
-        icon("search", (MAGENTA if nothing else CYAN).name()).paint(
+        painter.setPen(look.highlight if nothing else QColor("white") if typed else look.edge)
+        icon("search", (look.highlight if nothing else look.edge).name()).paint(
             painter, QRect(round(c.x()) - 6, round(c.y()) - 17, 12, 12))
         # What was typed last stays visible.
         visible = metrics.elidedText(text, Qt.ElideLeft if typed else Qt.ElideRight, room)
         painter.drawText(QRectF(c.x() - HUB, c.y() - 4, HUB * 2, 14), Qt.AlignCenter, visible)
         if self.searching:
             half = min(room, metrics.horizontalAdvance(visible)) / 2
-            painter.setPen(QPen(MAGENTA, 1.5))
+            painter.setPen(QPen(look.highlight, 1.5))
             painter.drawLine(QPointF(c.x() - half, c.y() + 12), QPointF(c.x() + half, c.y() + 12))
         if nothing:
             font.setPixelSize(8)
@@ -1010,14 +1013,14 @@ class RadialMenu(QWidget):
         shine.setColorAt(0.5, QColor(226, 246, 255, 8))
         shine.setColorAt(1.0, QColor(226, 246, 255, 0))
         painter.fillPath(shape, shine)
-        painter.strokePath(shape, QPen(_alpha(CYAN, 130), 1.0))
-        painter.fillRect(QRectF(box.left(), box.top(), 2.5, height), MAGENTA)
+        painter.strokePath(shape, QPen(_alpha(look.edge, 130), 1.0))
+        painter.fillRect(QRectF(box.left(), box.top(), 2.5, height), look.highlight)
         line = QRectF(box.left() + 10, box.top() + 3, width - 20, 17)
         painter.setFont(font)
         painter.setPen(QColor("white") if entry.enabled else DISABLED)
         painter.drawText(line, Qt.AlignVCenter | Qt.AlignLeft, entry.text)
         painter.setFont(small)
-        painter.setPen(CYAN)
+        painter.setPen(look.edge)
         painter.drawText(line, Qt.AlignVCenter | Qt.AlignRight, shortcut)
         if note:
             painter.setPen(QColor("#8fa3b5"))

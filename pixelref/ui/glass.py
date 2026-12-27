@@ -5,6 +5,8 @@ edges. A :class:`Sheet` gives a widget such a background: a pop-up window photog
 opens, a panel lying over the board asks the views below for their picture and asks again once they
 have changed and come to rest. The widget's own background must be transparent (see ``theme``).
 
+How clear it is and the colours of its light are the user's (:data:`look`, the ``glass_look`` plugin).
+
 Where colour is judged (the colour picker) there is no glass: tinted surroundings would mislead.
 """
 
@@ -14,14 +16,12 @@ import ctypes
 import time
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QTransform,
 )
 from PySide6.QtWidgets import QMenu, QWidget
 
-CYAN = QColor("#22e6ff")
-MAGENTA = QColor("#ff2e88")
 SOLID = QColor(12, 16, 26)
 # What shows through the glass is dimmed, most where it is brightest (DIM), then multiplied by GLASS, and
 # HAZE is added. However bright the board is, the names stay readable; however dark, the glass still
@@ -35,7 +35,85 @@ AROUND = 400  # how much more than itself a menu photographs: it grows while sea
 BESIDE = 80  # and a panel over the board, for while it is dragged
 QUICK = 0.006  # seconds: a picture that took longer is not taken again in the middle of a drag
 REST_MS = 120  # a panel looks again when the board has been still this long
-SHADE = 118  # how dark a sheet is on top of the glass, for the text on it
+
+# Name -> the light on the edges, and the colour of what is pointed at.
+PRESETS = {
+    "Neon": ("#22e6ff", "#ff2e88"),
+    "Ocean": ("#5ab4ff", "#2f6fed"),
+    "Violet": ("#c09cff", "#8b3dff"),
+    "Ember": ("#ffb454", "#f0562b"),
+    "Mint": ("#5cf2b8", "#12a37a"),
+    "Mono": ("#dfe8f2", "#6b7d92"),
+}
+STRENGTH = 50
+
+
+def luminance(color: QColor) -> float:
+    parts = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+             for c in (color.redF(), color.greenF(), color.blueF()))
+    return sum(weight * part for weight, part in zip((0.2126, 0.7152, 0.0722), parts))
+
+
+def mixed(color: QColor, other: QColor, share: float) -> QColor:
+    return QColor(*(round(a + (b - a) * share) for a, b in zip(color.getRgb()[:3], other.getRgb()[:3])))
+
+
+def _until(color: QColor, towards: QColor, enough: Any) -> QColor:
+    """``color``, moved ``towards`` another only as far as it takes."""
+    for step in range(21):
+        result = mixed(color, towards, step / 20)
+        if enough(luminance(result)):
+            return result
+    return towards
+
+
+class Look(QObject):
+    """How the glass looks, everywhere. ``changed`` is emitted after :meth:`set`."""
+
+    changed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.strength = STRENGTH  # how much shows through: 0 solid, 100 clear
+        self.edge, self.highlight = (QColor(name) for name in PRESETS["Neon"])
+
+    def set(self, strength: int | None = None, edge: Any = None, highlight: Any = None) -> None:
+        if strength is not None:
+            self.strength = max(0, min(100, int(strength)))
+        if edge is not None:  # (both are also written with, on dark: never too dark to read)
+            self.edge = _until(QColor(edge), QColor("white"), lambda light: light >= 0.18)
+        if highlight is not None:
+            self.highlight = _until(QColor(highlight), QColor("white"), lambda light: light >= 0.10)
+        self.changed.emit()
+
+    @property
+    def fill(self) -> QColor:
+        """The highlight as a ground for white text."""
+        return _until(self.highlight, QColor("black"), lambda light: light <= 0.30)
+
+    @property
+    def shade(self) -> int:
+        """How dark a sheet is on top of the glass (alpha), for the text on it."""
+        if self.strength <= STRENGTH:
+            return round(255 - 137 * self.strength / STRENGTH)
+        return round(118 - 60 * (self.strength - STRENGTH) / (100 - STRENGTH))
+
+    @property
+    def veil(self) -> int:
+        """The same for the rings, which have a shade behind each name already."""
+        return round(255 * (1 - min(1.0, self.strength / STRENGTH)))
+
+    @property
+    def clear(self) -> float:
+        """0 up to the usual strength, then up to 1: the glass gets lighter and blurs less."""
+        return max(0.0, (self.strength - STRENGTH) / (100 - STRENGTH))
+
+    @property
+    def light(self) -> float:
+        return 1.0 + 0.25 * self.clear
+
+
+look = Look()
 
 
 def alpha(color: QColor, value: int) -> QColor:
@@ -111,7 +189,8 @@ def tinted(picture: QPixmap, light: float = 1.0) -> QPixmap:
 
 def frosted(picture: QPixmap, width: int, height: int) -> QPixmap:
     """The glass for an area of ``width`` x ``height``, :data:`SMALL` times smaller than it."""
-    for part in (2, SMALL, SMALL * 4, SMALL * 2, SMALL):  # step by step: that averages every pixel
+    blur = round(SMALL * (4 - 2.4 * look.clear))
+    for part in (2, SMALL, blur, SMALL * 2, SMALL):  # step by step: that averages every pixel
         if part == 2 and picture.width() <= width // 2:
             continue  # came small already
         picture = picture.scaled(max(1, width // part), max(1, height // part), Qt.IgnoreAspectRatio,
@@ -128,8 +207,7 @@ def shine(start: QPointF, end: QPointF, strength: float = 1.0) -> QLinearGradien
     return light
 
 
-def paint_sheet(painter: QPainter, rect: QRectF, glass: QPixmap | None, area: QRectF, radius: float = 8.0,
-                shade: int = SHADE) -> None:
+def paint_sheet(painter: QPainter, rect: QRectF, glass: QPixmap | None, area: QRectF, radius: float = 8.0) -> None:
     """A piece of glass at ``rect``. ``glass`` is the picture behind it (:func:`frosted`), which covers
     ``area``; both in the painter's coordinates."""
     painter.save()
@@ -142,7 +220,7 @@ def paint_sheet(painter: QPainter, rect: QRectF, glass: QPixmap | None, area: QR
         painter.setClipPath(shape)
         painter.drawPixmap(area, glass, QRectF(glass.rect()))
         painter.setClipping(False)
-    painter.fillPath(shape, QColor(7, 10, 19, shade))
+    painter.fillPath(shape, QColor(7, 10, 19, look.shade))
     sheen = QLinearGradient(edge.topLeft(), QPointF(edge.left(), edge.top() + min(90.0, edge.height())))
     sheen.setColorAt(0.0, QColor(214, 240, 255, 30))
     sheen.setColorAt(1.0, QColor(214, 240, 255, 0))
@@ -150,10 +228,10 @@ def paint_sheet(painter: QPainter, rect: QRectF, glass: QPixmap | None, area: QR
     inside = QPainterPath()
     inside.addRoundedRect(edge.adjusted(2, 2, -2, -2), max(1.0, radius - 2), max(1.0, radius - 2))
     painter.strokePath(inside, QPen(QBrush(shine(edge.topLeft(), edge.bottomRight(), 0.22)), 1.0))
-    painter.strokePath(shape, QPen(alpha(CYAN, 46), 1.0))
+    painter.strokePath(shape, QPen(alpha(look.edge, 46), 1.0))
     painter.strokePath(shape, QPen(QBrush(shine(edge.topLeft(), edge.bottomRight(), 0.7)), 1.0))
     # The bright piece of rim that the rings have too.
-    painter.setPen(QPen(alpha(CYAN, 200), 2.0, Qt.SolidLine, Qt.FlatCap))
+    painter.setPen(QPen(alpha(look.edge, 200), 2.0, Qt.SolidLine, Qt.FlatCap))
     left = edge.left() + radius + 4
     painter.drawLine(QPointF(left, edge.top() + 0.5), QPointF(left + min(46.0, edge.width() * 0.3), edge.top() + 0.5))
     painter.restore()
@@ -166,12 +244,11 @@ class Sheet(QObject):
     over_board = False  # (also here: a widget being deleted still sends events, when self is empty)
 
     def __init__(self, widget: QWidget, over_board: bool = False, radius: float = 8.0,
-                 shade: int = SHADE, movable: bool = False) -> None:
+                 movable: bool = False) -> None:
         super().__init__(widget)
         self.widget = widget
         self.over_board = over_board
         self.radius = radius
-        self.shade = shade
         self.movable = movable  # a window that can be dragged: it photographs the whole screen
         self._took = 0.0
         self._glass: QPixmap | None = None
@@ -183,6 +260,7 @@ class Sheet(QObject):
         self._rest = QTimer(self)
         self._rest.setSingleShot(True)
         self._rest.timeout.connect(self.refresh)
+        look.changed.connect(self._redraw)
         widget.setProperty("glass", True)
         widget.installEventFilter(self)
 
@@ -204,6 +282,10 @@ class Sheet(QObject):
         if self.widget.isVisible():
             self._rest.start(REST_MS)
 
+    def _redraw(self) -> None:
+        self._drawn = None
+        self.widget.update()
+
     def refresh(self) -> None:
         started = time.perf_counter()
         if self.over_board:
@@ -211,8 +293,7 @@ class Sheet(QObject):
         else:
             self._look_at_screen()
         self._took = time.perf_counter() - started
-        self._drawn = None
-        self.widget.update()
+        self._redraw()
 
     def _look_at_screen(self) -> None:
         window = self.widget
@@ -274,7 +355,7 @@ class Sheet(QObject):
             painter = QPainter(self._drawn)
             if self._corners is not None:
                 painter.drawPixmap(area.topLeft(), self._corners)
-            paint_sheet(painter, QRectF(widget.rect()), self._glass, QRectF(area), self.radius, self.shade)
+            paint_sheet(painter, QRectF(widget.rect()), self._glass, QRectF(area), self.radius)
             painter.end()
             self._drawn_for = state
         painter = QPainter(widget)

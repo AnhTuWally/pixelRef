@@ -275,11 +275,11 @@ QTabBar::tab:selected { background: #1f2229; color: #d5e8ff; border-color: #2e32
 #panelSection { background-color: #17191d; border-bottom: 1px solid #22252c; }
 /* On glass (ui/glass.py paints it): plain containers let it through, lists and fields are dark panes in it. */
 #floatCard, #panelPopup { background: transparent; border: none; }
-#floatCard .QWidget, #floatCard .QFrame, #floatCard .QLabel, #floatCard .ScrubLabel, #floatCard .ValueLabel, #floatCard .QCheckBox, #floatCard .QSplitter,
-#panelPopup .QWidget, #panelPopup .QFrame, #panelPopup .QLabel, #panelPopup .ScrubLabel, #panelPopup .ValueLabel, #panelPopup .QCheckBox, #panelPopup .QSplitter {
+#floatCard .QWidget, #floatCard .QFrame, #floatCard .QLabel, #floatCard .ScrubLabel, #floatCard .ValueLabel, #floatCard .QCheckBox, #floatCard .QSplitter, #floatCard .QSlider,
+#panelPopup .QWidget, #panelPopup .QFrame, #panelPopup .QLabel, #panelPopup .ScrubLabel, #panelPopup .ValueLabel, #panelPopup .QCheckBox, #panelPopup .QSplitter, #panelPopup .QSlider {
     background-color: transparent;
 }
-#floatCard #tileHeader, #panelPopup #tileHeader { background: transparent; border-bottom: 1px solid rgba(34, 230, 255, 45); }
+#floatCard #tileHeader, #panelPopup #tileHeader { background: transparent; border-bottom: 1px solid rgba(@edge, 45); }
 #floatCard QTreeView, #floatCard QListView, #panelPopup QTreeView, #panelPopup QListView {
     background-color: rgba(8, 10, 16, 120);
 }
@@ -288,14 +288,14 @@ QMenu[glass="true"] QWidget { background: transparent; }
 QMenu[glass="true"]::icon { padding-left: 8px; }
 QMenu[glass="true"]::item { color: #f2f8ff; border-radius: 4px; }
 QMenu[glass="true"] #menuSection { color: #9fb0c2; }
-QMenu[glass="true"]::item:selected { background-color: rgba(255, 46, 136, 120); color: #ffffff; }
+QMenu[glass="true"]::item:selected { background-color: rgba(@fill, 120); color: #ffffff; }
 QMenu[glass="true"]::item:disabled { color: #93a0ae; }
-QMenu[glass="true"]::separator { background: rgba(34, 230, 255, 50); }
-QMenu[glass="true"] #commandSearch { background-color: rgba(5, 8, 15, 150); border: 1px solid rgba(34, 230, 255, 90); }
+QMenu[glass="true"]::separator { background: rgba(@edge, 50); }
+QMenu[glass="true"] #commandSearch { background-color: rgba(5, 8, 15, 150); border: 1px solid rgba(@edge, 90); }
 #quickEditBar { background: transparent; border: none; }
 #quickEditBar QWidget { background-color: transparent; }
 #quickEditBar QLabel { color: #d3deea; }
-#quickEditBar #quickEditDivider { color: rgba(34, 230, 255, 70); }
+#quickEditBar #quickEditDivider { color: rgba(@edge, 70); }
 #quickEditBar QDoubleSpinBox, #quickEditBar QLineEdit, #quickEditBar QComboBox { background-color: rgba(5, 8, 15, 170); }
 /* A drop-down's list is a separate pop-up window inside the bar: "transparent" above would show it white. */
 #quickEditBar QComboBox QAbstractItemView, #quickEditBar QComboBox QFrame {
@@ -352,10 +352,14 @@ QCheckBox:disabled { color: #6b7280; }
 
 def stylesheet() -> str:
     """The app's stylesheet, with the arrow images (needs a QGuiApplication)."""
+    from .glass import look
     from .icons import icon_file
 
     muted, bright = "#8a93a3", "#d5e8ff"
-    return STYLESHEET + _ARROWS % {
+    sheet = STYLESHEET
+    for name, color in (("@edge", look.edge), ("@fill", look.fill)):
+        sheet = sheet.replace(name, f"{color.red()}, {color.green()}, {color.blue()}")
+    return sheet + _ARROWS % {
         "down12": icon_file("chevron_down", 12, muted),
         "down10": icon_file("chevron_down", 10, muted),
         "right10": icon_file("chevron_right", 10, muted),

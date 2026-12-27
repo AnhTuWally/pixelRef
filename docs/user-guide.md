@@ -50,6 +50,10 @@ searches every command.
   opens the menu for that): the matches take over the rings, best first from
   the top, `Enter` runs the marked one and `Esc` brings the categories back. *View → Radial Right-click Menu*
   switches to the plain list. Scripts: `pxcmd.navigation.radial_menu(on=None)`.
+- **Glass:** menus, floating panels and messages are glass over your board.
+  *File → Preferences → Glass Look…* sets how clear it is (*Solid* to *Clear*)
+  and its two colours, from six pairs or your own. Scripts:
+  `pxcmd.glass_look.strength(70)`, `pxcmd.glass_look.preset("Ember")`.
 - **Select:** drag a rubber band on empty canvas; `Shift` or `Ctrl` adds to
   the selection.
 - **Transform gizmo** for one or many items: corner handles scale (`Shift`
