@@ -4,6 +4,8 @@ All notable changes to pixelRef are documented here.
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-27
+
 ### Added
 
 - **Glass start screen.** The start screen is glass in front of your latest board, blurred into a glow; point at a recent file and its board takes over. It follows *Glass Look*, and without recent files it glows in those colours.
