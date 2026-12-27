@@ -24,6 +24,16 @@ from typing import Any, Callable, Mapping
 from . import ROOT
 
 
+def split_command(text: str, windows: bool = os.name == "nt") -> list[str]:
+    """A command line as its arguments. On Windows a backslash is part of a path, not an escape."""
+    lexer = shlex.shlex(text, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if windows:
+        lexer.escape = ""
+    return list(lexer)
+
+
 def detect_agent(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Detect which coding-agent backend is available for dispatching Review Studio notes."""
     e = os.environ if env is None else env
@@ -325,7 +335,7 @@ def dispatch_to_agent(
         return False, msg
 
     if backend == "claude":
-        extra = shlex.split((e.get("PIXELREF_CLAUDE_ARGS") or "").strip())
+        extra = split_command((e.get("PIXELREF_CLAUDE_ARGS") or "").strip())
         if "--model" not in extra:
             claude_model = {"flash": "sonnet", "flash_lite": "haiku", "pro": "opus"}.get(chosen_model, chosen_model)
             extra.extend(["--model", claude_model])
@@ -341,8 +351,9 @@ def dispatch_to_agent(
                 tf.write(prompt)
                 tmp_path = Path(tf.name)
             uses_file = "{prompt_file}" in tmpl
-            formatted = tmpl.format(episode=ep_id, prompt_file=str(tmp_path), model=chosen_model)
-            cmd = shlex.split(formatted)
+            # Split before the values go in: a path keeps its backslashes and spaces.
+            cmd = [part.format(episode=ep_id, prompt_file=str(tmp_path), model=chosen_model)
+                   for part in split_command(tmpl)]
             emit(f"Starting custom agent ({chosen_model}): {cmd[0]}")
             return _run_streaming_cli(cmd, None if uses_file else prompt, emit)
         except Exception as exc:  # noqa: BLE001

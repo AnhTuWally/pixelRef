@@ -1226,6 +1226,12 @@ def test_agent_dispatch_and_send_to_agent_endpoint(monkeypatch) -> None:
         )
         assert not ok_err and "connection refused" in msg_err
 
+    # Windows paths keep their backslashes, quoted or not; elsewhere a backslash still escapes.
+    split = agent_dispatch.split_command
+    assert split(r'C:\tools\agent.exe "D:\my files\x.txt" --n 1', windows=True) == [
+        r"C:\tools\agent.exe", r"D:\my files\x.txt", "--n", "1"]
+    assert split(r"run my\ file '#1'", windows=False) == ["run", "my file", "#1"]
+
     # 3) Custom command dispatch with {prompt_file} & live stdout + error exit
     cmd_prog: list[str] = []
     ok_cmd, msg_cmd = agent_dispatch.dispatch_to_agent(
