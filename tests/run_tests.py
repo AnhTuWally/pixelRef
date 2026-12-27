@@ -12,6 +12,7 @@ files of a test, set ``PIXELREF_KEEP_TEMP=1``: the folder stays and its path is 
 
 from __future__ import annotations
 
+import contextlib
 import faulthandler
 import importlib
 import inspect
@@ -23,6 +24,7 @@ import tempfile
 import time
 import traceback
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +46,8 @@ _MISSING = object()
 
 class _MonkeyPatch:
     """The part of pytest's ``monkeypatch`` the tests use: ``setattr`` (object + name, or a dotted
-    ``"module.attr"`` string), ``setenv`` and ``delenv``; ``undo`` puts everything back."""
+    ``"module.attr"`` string), ``setenv`` and ``delenv``; ``undo`` puts everything back,
+    and ``context`` does so for what is changed inside a ``with``."""
 
     def __init__(self) -> None:
         self._attrs: list[tuple[Any, str, Any]] = []
@@ -73,6 +76,14 @@ class _MonkeyPatch:
             raise KeyError(name)
         self._env.append((name, os.environ.get(name)))  # also when absent: the test may lead to it being set
         os.environ.pop(name, None)
+
+    @contextlib.contextmanager
+    def context(self) -> Iterator[_MonkeyPatch]:
+        inner = _MonkeyPatch()
+        try:
+            yield inner
+        finally:
+            inner.undo()
 
     def undo(self) -> None:
         for target, name, old in reversed(self._attrs):
