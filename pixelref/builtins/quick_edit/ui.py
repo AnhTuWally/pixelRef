@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError, clean_tags
+from pixelref.plugin_api.ui import glass
 from pixelref.plugin_api.ui import widgets as w
 
 ENABLED_KEY = "enabled"
@@ -135,6 +136,7 @@ class QuickBar(QFrame):
         self.controller = controller
         self.view = view
         self.setObjectName("quickEditBar")
+        self.glass = glass.Sheet(self, over_board=True)
         self.setFocusPolicy(Qt.NoFocus)
         layout = QHBoxLayout(self)
         # The bar is always exactly as big as its fields need, also when their size hints

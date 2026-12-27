@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QObject, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QComboBox,
@@ -243,6 +243,34 @@ class ShortcutButton(QPushButton):
         painter.setPen(QColor("#a9c8f5") if self.isChecked() else QColor("#6f7787"))
         painter.drawText(self.rect().adjusted(0, 0, -5, 0), Qt.AlignRight | Qt.AlignVCenter, self._shortcut)
         painter.end()
+
+
+class WindowDrag(QObject):
+    """Moves a frameless ``window`` by dragging ``handle`` (a title row, or the window itself where
+    nothing in it takes the press)."""
+
+    def __init__(self, handle: QWidget, window: QWidget) -> None:
+        super().__init__(handle)
+        self.window = window
+        self._grip: QPoint | None = None
+        handle.installEventFilter(self)
+
+    def eventFilter(self, _obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        kind = event.type()
+        if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+            handle = self.window.windowHandle()
+            if QGuiApplication.platformName().startswith("wayland") and handle is not None:
+                handle.startSystemMove()  # a window can't place itself there
+            else:
+                self._grip = event.globalPosition().toPoint() - self.window.pos()
+            return True
+        if kind == QEvent.MouseMove and self._grip is not None:
+            self.window.move(event.globalPosition().toPoint() - self._grip)
+            return True
+        if kind == QEvent.MouseButtonRelease and self._grip is not None:
+            self._grip = None
+            return True
+        return False
 
 
 class ScrubLabel(QLabel):

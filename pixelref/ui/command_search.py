@@ -16,6 +16,8 @@ from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QMenu, QWidget, QWidgetAction
 
+from .glass import glass_menu
+
 MAX_RESULTS = 24
 
 
@@ -30,6 +32,7 @@ class CommandSearchMenu(QMenu):
     def __init__(self, parent: QWidget | None = None, extra_actions: Iterable[QAction] = ()) -> None:
         super().__init__(parent)
         self.setObjectName("commandMenu")
+        glass_menu(self)
         self._extra = [a for a in extra_actions if a is not None]
         self._originals: list[QAction] = []
         self._results: list[QAction] = []

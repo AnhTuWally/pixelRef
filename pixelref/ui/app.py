@@ -1104,10 +1104,8 @@ class App:
 
     # ---- Context menu & command search --------------------------------------------------------------
 
-    def show_context_menu(self, view: CanvasView, viewport_pos: QPoint, scene_pos: QPointF,
-                          hold: bool = False) -> None:
-        """The canvas menu at a point, as rings or as a list (``radial_menu``). ``hold``: the mouse
-        button is down, and letting go of it in the rings chooses."""
+    def show_context_menu(self, view: CanvasView, viewport_pos: QPoint, scene_pos: QPointF) -> None:
+        """The canvas menu at a point, as rings or as a list (``radial_menu``)."""
         item = view.node_item_at(viewport_pos)
         if item is not None:
             if item.node_name not in self.session.selection.names:
@@ -1119,24 +1117,23 @@ class App:
                 self.session.run("select", clear=True)
         self.menu_scene_pos = scene_pos
         menu = self.menus.build("canvas", view)
-        self._exec_menu(menu, view, view.viewport().mapToGlobal(viewport_pos), hold=hold)
+        self._exec_menu(menu, view, view.viewport().mapToGlobal(viewport_pos))
         QTimer.singleShot(0, lambda: setattr(self, "menu_scene_pos", None))
 
-    def _exec_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, hold: bool = False,
-                   search: bool = False) -> None:
+    def _exec_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, search: bool = False) -> None:
         try:
-            self._run_menu(menu, parent, global_pos, hold, search)
+            self._run_menu(menu, parent, global_pos, search)
         finally:
             menu.deleteLater()  # it is a child of the view: kept, every opening would slow the next ones
 
-    def _run_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, hold: bool, search: bool) -> None:
+    def _run_menu(self, menu: Any, parent: QWidget, global_pos: QPoint, search: bool) -> None:
         if not self.radial_menu:
             menu.exec(global_pos)
             return
         from .radial_menu import RadialMenu
 
         rings = RadialMenu(menu, parent, self.actions.key_of)
-        rings.exec(global_pos, hold, search)
+        rings.exec(global_pos, search)
         rings.deleteLater()
         if rings.help_action is not None:
             if menu.help_handler is not None:

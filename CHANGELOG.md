@@ -6,7 +6,8 @@ All notable changes to pixelRef are documented here.
 
 ### Added
 
-- **Ring menu on right-click.** The canvas menu opens as glass rings around the pointer: categories first, always in the same directions, their entries one ring further out. Click your way outward, or hold the right button, move and let go. Move straight across the wheel to reach the other side of an open ring: it closes only where you stop. Right-drag still pans. Just type, or press `Ctrl+K`, to search every command: the matches show in the rings. *View ▸ Radial Right-click Menu* switches back to the list for good.
+- **Pop-up panels and the colour picker can be moved.** Drag a pop-up by its title row, the colour picker by its edge.
+- **Ring menu on right-click.** The canvas menu opens as glass rings around the pointer: categories first, always in the same directions, their entries one ring further out. Click your way outward. Move straight across the wheel to reach the other side of an open ring: it closes only where you stop. Right-drag still pans. Just type, or press `Ctrl+K`, to search every command: the matches show in the rings. The glass is clear and lit: colours show through it, its edges bend what is behind them, and a light follows the pointer. Pieces fan out as a ring opens, and the one you choose lights up. Every other menu, floating panels, pop-ups, the quick-edit bar, the agent prompt bar and board messages are made of the same glass. *View ▸ Radial Right-click Menu* switches back to the list for good.
 - **Focus mode** (`F10`): only the board stays on screen, without the window's frame. Tools and shortcuts keep working, and the mouse at an edge brings up the bar that belongs there, over the board. `F10` again brings everything back as it was. It is the first entry under *Window*; *Frameless Window, Keep Bars* (`F11`) takes off only the frame.
 
 ### Fixed

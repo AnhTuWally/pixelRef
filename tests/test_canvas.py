@@ -887,6 +887,9 @@ def test_ctrl_k_opens_searchable_menu():
 
         def type_into_popup():
             popup = QApplication.activePopupWidget()
+            if popup is None:  # a busy machine: not up yet
+                QTimer.singleShot(50, type_into_popup)
+                return
             seen["popup"] = popup
             field = getattr(popup, "field", popup)  # the list has a text field, the rings take the keys themselves
             QTest.keyClicks(field, "rotate clockwise")
@@ -898,6 +901,8 @@ def test_ctrl_k_opens_searchable_menu():
         assert h.attr("Img", "rotate") == 90.0
 
         h.run("navigation.radial_menu", False)  # and the same with the list menu
+        h.window.activateWindow()  # the offscreen display may leave no window active after a popup
+        assert QTest.qWaitForWindowActive(h.window)
         QTimer.singleShot(150, type_into_popup)
         h.key(Qt.Key_K, Qt.ControlModifier)
         assert hasattr(seen["popup"], "field")

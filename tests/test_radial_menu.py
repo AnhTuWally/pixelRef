@@ -1,4 +1,4 @@
-"""The canvas right-click menu as rings: what goes where, pointing, the hold gesture, the setting."""
+"""The canvas right-click menu as rings: what goes where, pointing, searching, the setting."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ import time
 
 from harness import make
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QMouseEvent
+from PySide6.QtGui import QColor, QIcon, QMouseEvent, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from pixelref.ui import glass
 from pixelref.ui import radial_menu as rm
 
 
@@ -88,13 +89,8 @@ def test_pointing_outward_opens_rings_and_the_middle_closes_them():
         assert len(menu.rings) == 2 and menu.current().text == "File"
         menu.point_at(QPointF(menu.center))
         assert len(menu.rings) == 1 and menu.current() is None
-        # Far outside: nothing, except while the button is held (a long flick still counts).
-        far = rm.polar(menu.center, 400, 0)
-        menu.point_at(far)
-        assert menu.current() is None
-        menu.holding = True
-        menu.point_at(far)
-        assert menu.current().text == "View"
+        menu.point_at(rm.polar(menu.center, 400, 0))
+        assert menu.current() is None, "far outside: nothing"
         menu.grab()  # paints without errors
     finally:
         h.close()
@@ -133,27 +129,6 @@ def _during_popup(h, act) -> dict:
     return seen
 
 
-def test_hold_move_and_let_go_chooses():
-    h = make()
-    try:
-        h.add_image("Img", 0, 0, w=100, h=50)
-        h.refresh()
-        at = h.view.to_viewport(QPointF(50, 25)).toPoint()
-
-        def act(menu):
-            assert menu.holding
-            for level, text in enumerate(("Arrange", "Transform", "Rotate 90° Clockwise")):
-                _send(menu, QEvent.MouseMove, _where(menu, level, text))
-            _send(menu, QEvent.MouseButtonRelease, _where(menu, 2, "Rotate 90° Clockwise"), Qt.RightButton)
-
-        seen = _during_popup(h, act)
-        h.mouse("press", at, Qt.RightButton)
-        assert pump_until(lambda: h.attr("Img", "rotate") == 90.0), seen
-        assert h.app.input.captured(h.view) is None
-    finally:
-        h.close()
-
-
 def test_click_leaves_it_open_and_typing_searches():
     h = make()
     try:
@@ -162,7 +137,6 @@ def test_click_leaves_it_open_and_typing_searches():
         at = h.view.to_viewport(QPointF(50, 25)).toPoint()
 
         def act(menu):
-            assert not menu.holding
             QTest.keyClicks(menu, "rotate clockwise")
             QTest.keyClick(menu, Qt.Key_Return)
 
@@ -328,14 +302,15 @@ def test_searching_happens_in_the_rings():
         h.close()
 
 
-def test_right_drag_still_pans():
+def test_right_drag_pans_however_long_the_button_was_held():
     h = make()
     try:
         before = h.view.center()
         h.mouse("press", QPoint(200, 200), Qt.RightButton)
+        QTest.qWait(400)
+        assert QApplication.activePopupWidget() is None, "only a click opens the menu"
         for n in range(1, 5):
             h.mouse("move", QPoint(200 + n * 10, 200), buttons=Qt.RightButton)
-        QTest.qWait(250)
         assert QApplication.activePopupWidget() is None
         h.mouse("release", QPoint(240, 200), Qt.RightButton)
         assert h.view.center() != before
@@ -355,5 +330,79 @@ def test_the_list_menu_can_be_chosen_and_is_remembered():
         h.mouse("press", QPoint(200, 200), Qt.RightButton)
         h.mouse("release", QPoint(200, 200), Qt.RightButton)
         assert isinstance(seen["popup"], CommandSearchMenu)
+    finally:
+        h.close()
+
+
+def _contrast(one: QColor, other: QColor) -> float:
+    def light(color: QColor) -> float:
+        parts = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+                 for c in (color.redF(), color.greenF(), color.blueF()))
+        return sum(weight * part for weight, part in zip((0.2126, 0.7152, 0.0722), parts))
+
+    high, low = sorted((light(one), light(other)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_names_stay_readable_on_glass_over_any_board():
+    make().close()
+    for name in ("white", "#c0c0c0", "#808080", "yellow", "cyan", "magenta", "#1a1b1f", "black"):
+        picture = QPixmap(20, 20)
+        picture.fill(QColor(name))
+        pane = glass.tinted(picture).toImage().pixelColor(9, 9)
+        assert _contrast(rm.TEXT, pane) >= 4.5, (name, pane.name())
+        assert _contrast(rm.DISABLED, pane) >= 2.5, (name, pane.name())
+
+
+def test_the_light_follows_the_pointer_without_redrawing_the_glass():
+    h = make()
+    try:
+        menu = _menu(h)
+        menu.popup(h.view.mapToGlobal(h.view.rect().center()))
+        assert pump_until(lambda: not menu._ticker.isActive())
+        one = _where(menu, 0, "Edit")
+        _send(menu, QEvent.MouseMove, one)
+        assert pump_until(lambda: not menu._ticker.isActive())
+        before, kept = menu.grab().toImage(), menu.rings[0].layers
+        assert kept is not None
+        _send(menu, QEvent.MouseMove, one + QPointF(14, 0))
+        after = menu.grab().toImage()
+        assert menu.current().text == "Edit" and before != after
+        assert menu.rings[0].layers is kept
+        menu.close()
+    finally:
+        h.close()
+
+
+def test_icons_are_as_bright_as_the_names_and_swatches_keep_their_colour():
+    make().close()
+    grey, swatch = QPixmap(16, 16), QPixmap(16, 16)
+    grey.fill(QColor("#9aa0aa"))
+    swatch.fill(QColor("#e04040"))
+    assert rm._icon_picture(QIcon(grey), rm.TEXT, 1.0).toImage().pixelColor(8, 8) == rm.TEXT
+    assert rm._icon_picture(QIcon(grey), rm.DISABLED, 1.0).toImage().pixelColor(8, 8) == rm.DISABLED
+    assert rm._icon_picture(QIcon(swatch), rm.TEXT, 1.0).toImage().pixelColor(8, 8) == QColor("#e04040")
+
+
+def test_a_ring_fans_out_and_the_chosen_piece_flashes_before_it_closes():
+    h = make()
+    try:
+        h.add_image("Img", 0, 0, w=100, h=50)
+        h.select(["Img"])
+        menu = _menu(h)
+        menu.popup(h.view.mapToGlobal(h.view.rect().center()))
+        menu.point_at(_where(menu, 0, "Edit"))
+        ring = menu.rings[1]
+        names = [e.text for e in ring.entries]
+        ring.opened = time.monotonic() - rm.OPEN_SECONDS / 2
+        assert menu._progress(1, names.index("Copy")) > menu._progress(1, names.index("Delete"))
+        ring.opened = 0.0
+        assert menu._progress(1, names.index("Delete")) == 1.0
+        menu.point_at(_where(menu, 1, "Copy"))
+        menu.choose(menu.current())
+        assert menu.chosen.text() and menu.isVisible() and menu._flash.isActive()
+        _send(menu, QEvent.MouseMove, _where(menu, 1, "Delete"))
+        assert menu.current().text == "Copy", "the choice is made"
+        assert pump_until(lambda: not menu.isVisible())
     finally:
         h.close()

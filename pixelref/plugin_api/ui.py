@@ -35,7 +35,7 @@ from ..ui.canvas.items import (
 from ..ui.canvas.tools import Tool
 from ..ui.canvas.view import CanvasView, cursor_pos_in, grid_step, pattern_color
 from ..ui.icons import app_icon, icon, logo_pixmap, toggle_icon
-from ..ui import color_dialog, theme, widgets
+from ..ui import color_dialog, glass, theme, widgets
 from ..ui.wm.manager import WorkspacePreset
 from ..ui.panels import PanelType
 from ..ui.wm.widgets import ViewType
@@ -58,6 +58,7 @@ __all__ = [
     "DRAG_THRESHOLD_SETTING",
     "DeadZone",
     "drag_threshold",
+    "glass",
     "Tool",
     "UIContext",
     "PanelType",

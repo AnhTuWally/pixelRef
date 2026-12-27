@@ -347,8 +347,10 @@ class TileCache:
         keys.sort(key=lambda k: (k[0] - ci) ** 2 + (k[1] - cj) ** 2)
         return keys
 
-    def paint(self, painter: QPainter) -> None:
-        """Draw the scene (background and items) into the viewport."""
+    def paint(self, painter: QPainter, base: QTransform | None = None) -> None:
+        """Draw the scene (background and items) into the viewport, or through ``base`` (from viewport
+        coordinates) into a picture of it."""
+        base = base or QTransform()
         view = self.view
         hidden = frozenset(view.display.hidden)
         if hidden != self._hidden:  # a view filter changed what's shown
@@ -395,7 +397,7 @@ class TileCache:
                 self._render(level, now)
             deferred = [k for k in missing if k not in level.tiles]
             if deferred:
-                self._paint_fallbacks(painter, level, deferred, fallbacks)
+                self._paint_fallbacks(painter, level, deferred, fallbacks, base)
                 if not progressive:
                     self._settle.start(SETTLE_MS)
                 elif not self._settle.isActive():
@@ -406,7 +408,7 @@ class TileCache:
         dpr = level.dpr
         ox, oy = round(t.m31() * dpr), round(t.m32() * dpr)
         painter.save()
-        painter.resetTransform()
+        painter.setWorldTransform(base)
         tiles = level.tiles
         for key in visible:
             image = tiles.get(key)
@@ -445,7 +447,8 @@ class TileCache:
                 return True
         return False
 
-    def _paint_fallbacks(self, painter: QPainter, level: Level, keys: list[Key], fallbacks: list[Level]) -> None:
+    def _paint_fallbacks(self, painter: QPainter, level: Level, keys: list[Key], fallbacks: list[Level],
+                         base: QTransform) -> None:
         """Older levels' tiles, scaled, where the current level isn't rendered yet."""
         view = self.view
         t = view.viewportTransform()
@@ -460,7 +463,7 @@ class TileCache:
         painter.save()
         painter.setClipRegion(region)
         painter.fillRect(region.boundingRect(), QColor(*view.background_spec().color))
-        painter.setWorldTransform(t)
+        painter.setWorldTransform(t * base)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         for fallback in fallbacks:  # oldest first: newer levels draw over them
             span = fallback.index_range(area)

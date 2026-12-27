@@ -18,10 +18,13 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import (QAbstractAnimation, QCoreApplication, QEvent, QLineF, QMimeData, QPoint, QPointF, QRect, QRectF, QSize, Qt,
                             QTimer, QVariantAnimation, Signal)
-from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPolygonF, QTransform
+from PySide6.QtGui import (
+    QColor, QCursor, QGuiApplication, QImage, QPainter, QPainterPath, QPen, QPixmap, QPolygonF, QTransform,
+)
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsScene, QGraphicsView, QWidget
 
 from ...core import perf
+from ..glass import BESIDE, REST_MS, SMALL, frosted, paint_sheet
 from ..icons import logo_pixmap
 from ..theme import ACCENT, TEXT_LIGHT
 from ..widgets import color_from
@@ -281,6 +284,11 @@ class CanvasView(QGraphicsView):
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self._clear_toast)
         self._notice: dict[str, Any] | None = None  # top-left, kept until answered (see show_notice)
+        self._frost_timer = QTimer(self)
+        self._frost_timer.setSingleShot(True)
+        self._frost_timer.setInterval(REST_MS)
+        self._frost_timer.timeout.connect(self._frost_messages)
+        self.camera_changed.connect(self._message_moved)
         self._shortcuts: list[Any] = []
         self._camera_center = QPointF(0.0, 0.0)
         self._camera_zoom = 1.0
@@ -957,11 +965,24 @@ class CanvasView(QGraphicsView):
             painter.end()
         return image
 
-    def _paint_scene(self, painter: QPainter) -> None:
-        """Background and items, in viewport coordinates: from tiles when they apply."""
+    def render_part(self, rect: QRect, scale: float) -> QImage:
+        """The board at ``rect`` of the viewport, ``scale`` times its size, without overlays (the
+        glass of what lies over it)."""
+        image = QImage(max(1, round(rect.width() * scale)), max(1, round(rect.height() * scale)), QImage.Format_RGB32)
+        image.fill(QColor(*self.background_spec().color))
+        painter = QPainter(image)
+        painter.scale(scale, scale)
+        painter.translate(-rect.topLeft())
+        self._paint_scene(painter, painter.worldTransform())
+        painter.end()
+        return image
+
+    def _paint_scene(self, painter: QPainter, base: QTransform | None = None) -> None:
+        """Background and items, in viewport coordinates: from tiles when they apply. ``base``: the
+        transform ``painter`` has, if any."""
         if self.uses_tiles():
             self.app.canvas.scene.flush_changes()
-            self.tiles.paint(painter)
+            self.tiles.paint(painter, base)
             return
         size = self.viewport().size()
         painter.setRenderHints(self.renderHints(), True)
@@ -1173,6 +1194,7 @@ class CanvasView(QGraphicsView):
             self._toast_timer.start(duration_ms)
         else:
             self._toast_timer.stop()
+        self._frost(self._toast)
         self.viewport().update()
 
     def _clear_toast(self) -> None:
@@ -1185,6 +1207,7 @@ class CanvasView(QGraphicsView):
         clicked, and ordinary toasts don't replace it."""
         self._notice = {"text": text, "color": None, "actions": list(actions), "hits": [],
                         "dismiss": on_dismiss}
+        self._frost(self._notice, corner=True)
         self.viewport().update()
 
     def notice_text(self) -> str | None:
@@ -1210,8 +1233,28 @@ class CanvasView(QGraphicsView):
                     return True
         return False
 
-    def _paint_toast(self, painter: QPainter, toast: dict[str, Any], corner: bool = False) -> None:
-        metrics = painter.fontMetrics()
+    def _message_moved(self) -> None:
+        if self._toast is not None or self._notice is not None:
+            self._frost_timer.start()
+
+    def _frost_messages(self) -> None:
+        for message, corner in ((self._toast, False), (self._notice, True)):
+            if message is not None:
+                self._frost(message, corner)
+        self.viewport().update()
+
+    def _frost(self, toast: dict[str, Any], corner: bool = False) -> None:
+        """Take the picture behind a message, for its glass."""
+        if not self.isVisible():
+            return
+        rect = self._toast_layout(toast, self.viewport().fontMetrics(), corner)[0]
+        area = rect.toAlignedRect().adjusted(-BESIDE, -BESIDE, BESIDE, BESIDE).intersected(self.viewport().rect())
+        if not area.isEmpty():
+            part = QPixmap.fromImage(self.render_part(area, 1 / SMALL))
+            toast["glass"], toast["area"] = frosted(part, area.width(), area.height()), QRectF(area)
+
+    def _toast_layout(self, toast: dict[str, Any], metrics: Any, corner: bool) -> tuple[QRectF, list[int], int]:
+        """Where a message goes, the widths of its buttons and the room they take together."""
         has_swatch = toast["color"] is not None
         height = metrics.height() + 16
         actions = toast["actions"]
@@ -1228,10 +1271,13 @@ class CanvasView(QGraphicsView):
         else:
             rect = QRectF((self.viewport().width() - width) / 2.0, self.viewport().height() - height - 18,
                           width, height)
+        return rect, button_widths, buttons_width
+
+    def _paint_toast(self, painter: QPainter, toast: dict[str, Any], corner: bool = False) -> None:
+        rect, button_widths, buttons_width = self._toast_layout(toast, painter.fontMetrics(), corner)
+        height, actions, has_swatch = rect.height(), toast["actions"], toast["color"] is not None
         painter.save()
-        painter.setPen(QPen(ACCENT, 1.0))
-        painter.setBrush(QColor(20, 24, 32, 240))
-        painter.drawRoundedRect(rect, 7, 7)
+        paint_sheet(painter, rect, toast.get("glass"), toast.get("area", QRectF()), 7.0)
         text_rect = rect.adjusted(14, 0, -14 - buttons_width, 0)
         if has_swatch:
             swatch = QRectF(rect.left() + 10, rect.top() + 6, height - 12, height - 12)
@@ -1246,7 +1292,7 @@ class CanvasView(QGraphicsView):
         for (label, callback), bw in zip(actions, button_widths):
             button = QRectF(x, rect.top() + 5, bw, height - 10)
             painter.setPen(QPen(ACCENT, 1.0))
-            painter.setBrush(QColor(40, 48, 64))
+            painter.setBrush(QColor(30, 42, 66, 190))
             painter.drawRoundedRect(button, 4, 4)
             painter.setPen(TEXT_LIGHT)
             painter.drawText(button, Qt.AlignCenter, label)

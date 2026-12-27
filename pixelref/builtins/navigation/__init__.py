@@ -1,8 +1,8 @@
 """Navigation: camera movement on every canvas view.
 
 Input (priority 900, before tools): middle-drag or Space+drag pans,
-right-drag pans, a right click or holding the right button opens the context
-menu (as rings, or as a list: ``radial_menu``), the wheel zooms
+right-drag pans, however long the button was held first, and a right click opens
+the context menu (as rings, or as a list: ``radial_menu``), the wheel zooms
 around the cursor, and tapping Space maximises the view under the cursor
 (window-manager fullscreen). Commands: ``frame``, ``frame_all``,
 ``frame_selected``, ``view_zoom``, ``zoom_by``, ``view_pan``,
@@ -14,17 +14,14 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QWidget
-
-from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError
 from pixelref.plugin_api.ui import HANDLED, InputHandler, KeyEvent, PointerEvent, WheelEvent
 
 ZOOM_PRESETS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
 TAP_SECONDS = 0.3
-HOLD_MS = 180  # right button held still this long: the ring menu opens for one gesture
 
 
 class NavigationHandler(InputHandler):
@@ -34,21 +31,6 @@ class NavigationHandler(InputHandler):
         self.space_held = False
         self._space_pressed_at = 0.0
         self._space_dragged = False
-        self._held: tuple[Any, dict[str, Any]] | None = None
-        self._hold_timer = QTimer()
-        self._hold_timer.setSingleShot(True)
-        self._hold_timer.setInterval(HOLD_MS)
-        self._hold_timer.timeout.connect(self._open_held)
-
-    def _open_held(self) -> None:
-        view, op = self._held or (None, None)
-        self._held = None
-        if view is None or not isValid(view) or self.ops.get(id(view)) is not op or op["panning"]:
-            return
-        del self.ops[id(view)]  # the menu gets the rest of this press, the release included
-        self.ui.app.input.release_capture(view)
-        pos = op["press"]
-        self.ui.app.show_context_menu(view, pos.toPoint(), view.to_scene(pos), hold=True)
 
     def pointer(self, e: PointerEvent) -> str | None:
         view = e.view
@@ -67,9 +49,6 @@ class NavigationHandler(InputHandler):
                 return HANDLED
             if e.button == Qt.RightButton:
                 self.ops[key] = {"kind": "right", "press": e.pos, "last": e.pos, "panning": False}
-                if self.ui.app.radial_menu:
-                    self._held = (view, self.ops[key])
-                    self._hold_timer.start()
                 return HANDLED
             return None
         op = self.ops.get(key)
@@ -80,7 +59,6 @@ class NavigationHandler(InputHandler):
                 moved = e.pos - op["press"]
                 if not op["panning"] and (abs(moved.x()) > 4 or abs(moved.y()) > 4):
                     op["panning"] = True
-                    self._hold_timer.stop()
                     view.viewport().setCursor(Qt.ClosedHandCursor)
                 if op["panning"]:
                     view.pan_input(e.pos - op["last"])
@@ -96,7 +74,6 @@ class NavigationHandler(InputHandler):
                     view.viewport().setCursor(Qt.OpenHandCursor)
             elif op["kind"] == "right" and e.button == Qt.RightButton:
                 del self.ops[key]
-                self._hold_timer.stop()
                 if not op["panning"]:
                     self.ui.app.show_context_menu(view, e.pos.toPoint(), view.to_scene(e.pos))
             return HANDLED

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QInputDialog, Q
 from shiboken6 import isValid
 
 from pixelref.plugin_api import CommandError
+from pixelref.ui.glass import Sheet
 from pixelref.ui.icons import icon
 from pixelref.ui.panels import PanelType
 
@@ -1728,16 +1729,13 @@ class CanvasPromptBar(QFrame):
         self._return_focus = return_focus
         self._dismissed = False
         self.setObjectName("agentCanvasPromptBar")
+        self.glass = Sheet(self, over_board=True, radius=10.0)
         self.setStyleSheet(
-            "QFrame#agentCanvasPromptBar {"
-            "  background: rgba(24, 27, 34, 236);"
-            "  border: 1px solid rgba(110, 130, 165, 110);"
-            "  border-radius: 10px;"
-            "}"
+            "QFrame#agentCanvasPromptBar { background: transparent; border: none; }"  # (glass)
             "QLineEdit#agentCanvasPromptInput {"
-            "  background: transparent; border: none; color: #e6e9ef; padding: 4px 2px;"
+            "  background: transparent; border: none; color: #f2f8ff; padding: 4px 2px;"
             "}"
-            "QToolButton { color: #9aa3b2; border: none; padding: 2px 6px; border-radius: 5px; }"
+            "QToolButton { background: transparent; color: #c3cfdc; border: none; padding: 2px 6px; border-radius: 5px; }"
             "QToolButton:hover { color: #ffffff; background: rgba(255, 255, 255, 24); }"
         )
         row = QHBoxLayout(self)

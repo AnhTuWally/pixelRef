@@ -5,17 +5,18 @@ it without knowing about it. Eight sectors sit at fixed directions (:data:`SECTO
 selected, so that a direction can be learned. Pointing at a sector opens its entries as the next ring
 outward, and so on; entries that don't fit in a ring wait one ring further, behind *More*.
 
-Two ways to use it: a right click leaves it open for clicking, and holding the button opens it for
-one press-move-release gesture (letting go chooses). Typing searches every command: the hub shows
+A right click opens it, and it stays open for clicking. Typing searches every command: the hub shows
 what was typed and the rings the matches, best first from the top. A label beside the entry pointed
-at gives its full name, its shortcut and, for a match, where it lives. The glass is a blurred picture of what is under the menu, taken when it opens.
+at gives its full name, its shortcut and, for a match, where it lives.
+
+The glass is a picture of what is under the menu, taken when it opens: blurred through the face of a
+piece, clearer and bent along its edge. It is lit from the top left, and a light follows the pointer.
 
 Angles are in degrees, clockwise from straight up.
 """
 
 from __future__ import annotations
 
-import ctypes
 import logging
 import math
 import time
@@ -25,33 +26,39 @@ from typing import Any, Callable, Iterator
 
 from PySide6.QtCore import QEvent, QEventLoop, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
-    QAction, QBrush, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QKeySequence, QPainter,
-    QPainterPath, QPen, QPixmap, QRadialGradient, QTransform,
+    QAction, QBrush, QColor, QCursor, QFont, QFontMetricsF, QGuiApplication, QIcon, QKeySequence, QLinearGradient,
+    QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QTransform,
 )
 from PySide6.QtWidgets import QMenu, QWidget, QWidgetAction
 
 from .command_search import CommandSearchMenu, _clean
+from .glass import CYAN, MAGENTA, composited, photograph, shine, tinted
+from .glass import alpha as _alpha
 from .icons import icon
 
 logger = logging.getLogger(__name__)
 
 HUB = 31.0  # radius of the middle
-RINGS = ((35.0, 98.0), (101.0, 154.0), (157.0, 209.0), (212.0, 262.0), (265.0, 313.0), (316.0, 362.0))
-RADIUS = 400  # half the size of the window that holds the rings
-ENTRY_WIDTH = 70.0  # the room an entry gets along its ring
+RINGS = ((35.0, 102.0), (105.0, 161.0), (164.0, 219.0), (222.0, 275.0), (278.0, 329.0), (332.0, 381.0))
+RADIUS = 420  # half the size of the window that holds the rings
+ENTRY_WIDTH = 74.0  # the room an entry gets along its ring
 MOVED = 5.0  # pointer travel before the menu reacts to it
-BEYOND = 22.0  # how far outside the last ring a pointer still points at it (any distance while holding)
-OPEN_SECONDS = 0.12
+BEYOND = 22.0  # how far outside the last ring a pointer still points at it
+OPEN_SECONDS = 0.13  # how long a piece takes to come out
+FAN_SECONDS = 0.09  # and how much later the last piece of a ring starts than the first
+FLASH_MS = 90  # the chosen piece lights up this long before the menu closes
 # A pointer on its way across the rings changes nothing it passes over: what is open closes only where
 # the pointer moves less than SETTLED pixels in SETTLE_MS (or where it clicks).
 SETTLE_MS = 90
 SETTLED = 12.0
 MATCHES = 18  # what the first two rings hold
 
-CYAN = QColor("#22e6ff")
-MAGENTA = QColor("#ff2e88")
-TEXT = QColor("#e6f6ff")
-GLASS = QColor(9, 14, 27, 172)
+TEXT = QColor("#ffffff")
+DISABLED = QColor("#a9b6c3")
+ICON = 16  # pixels
+BEVEL = 4.0  # the width of a piece's edge, where the glass bends what is behind it
+BEND = 0.86
+LIGHT = 105.0  # how far the light at the pointer reaches
 SOLID = QColor(12, 16, 26)
 
 ITEM, EDIT = "Item", "Edit"
@@ -186,6 +193,8 @@ class Ring:
     opened: float = 0.0
     opener: int = 0  # the entry of the ring before it that leads here
     layers: tuple[QPixmap, QPixmap] | None = None  # the drawn glass and names, kept while it is open
+    pieces: list[QPainterPath] = field(default_factory=list)  # the outlines of its entries, kept as well
+    lit: dict[int, QPixmap] = field(default_factory=dict)  # entries drawn as pointed at
 
     def index_at(self, angle: float) -> int | None:
         index = int(((angle - self.start) % 360.0) // self.step)
@@ -193,30 +202,6 @@ class Ring:
 
     def middle(self, index: int) -> float:
         return self.start + (index + 0.5) * self.step
-
-
-def _composited() -> bool:
-    """False on an X11 desktop without a compositor, where a see-through window would be black."""
-    if QGuiApplication.platformName() != "xcb":
-        return True
-    try:
-        x11 = ctypes.CDLL("libX11.so.6")
-        x11.XOpenDisplay.restype = ctypes.c_void_p
-        x11.XInternAtom.restype = ctypes.c_ulong
-        x11.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-        x11.XGetSelectionOwner.restype = ctypes.c_ulong
-        x11.XGetSelectionOwner.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
-        x11.XDefaultScreen.argtypes = x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
-        display = x11.XOpenDisplay(None)
-        if not display:
-            return True
-        try:
-            name = f"_NET_WM_CM_S{x11.XDefaultScreen(display)}".encode()
-            return bool(x11.XGetSelectionOwner(display, x11.XInternAtom(display, name, 0)))
-        finally:
-            x11.XCloseDisplay(display)
-    except (OSError, AttributeError):
-        return True
 
 
 class RadialMenu(QWidget):
@@ -236,7 +221,6 @@ class RadialMenu(QWidget):
                              if a.property("is_section_header")), "")
         self.rings: list[Ring] = [Ring(sectors(menu, key_of), -22.5, 45.0)]
         self.path: list[int] = []  # the entry pointed at in each ring
-        self.holding = False
         self.chosen: QAction | None = None
         self.help_action: QAction | None = None
         self.searching = False
@@ -244,7 +228,6 @@ class RadialMenu(QWidget):
         self._home = self.rings[0]  # the categories, for when the search is cleared
         self._start = QPointF(self.center)  # where the pointer was when the menu opened
         self._moved = False
-        self._left_hub = False
         self._pressed = False
         self._last = QPointF(self.center)
         self._passing: tuple[int, int] | None = None  # the entry a travelling pointer is over
@@ -253,8 +236,14 @@ class RadialMenu(QWidget):
         self._settle.setSingleShot(True)
         self._settle.setInterval(SETTLE_MS)
         self._settle.timeout.connect(lambda: self.point_at(self._last))
+        self._flash = QTimer(self)
+        self._flash.setSingleShot(True)
+        self._flash.setInterval(FLASH_MS)
+        self._flash.timeout.connect(self.close)
+        self._flashed = 0.0  # when it began
         self._screen = QRectF()  # the usable screen, in the menu's coordinates
         self._glass = QPixmap()
+        self._bent = QPixmap()  # the clearer picture seen in the edges
         self._backdrop: QPixmap | None = None  # drawn behind everything when windows can't be see-through
         self._loop: QEventLoop | None = None
         self._ticker = QTimer(self)
@@ -263,23 +252,22 @@ class RadialMenu(QWidget):
 
     # ---- Opening & closing ---------------------------------------------------------------------
 
-    def exec(self, global_pos: QPoint, hold: bool = False, search: bool = False) -> None:
+    def exec(self, global_pos: QPoint, search: bool = False) -> None:
         """Show the menu around ``global_pos`` until something is chosen or it is dismissed; the
-        outcome is in ``chosen`` or ``help_action``. ``hold``: the mouse button is down, and letting
-        go chooses. ``search``: the hub asks for text from the start (typing works either way)."""
+        outcome is in ``chosen`` or ``help_action``. ``search``: the hub asks for text from the start
+        (typing works either way)."""
         self.searching = search
-        self.popup(global_pos, hold)
+        self.popup(global_pos)
         self._loop = QEventLoop()
         self._loop.exec()
         self._loop = None
 
-    def popup(self, global_pos: QPoint, hold: bool = False) -> None:
+    def popup(self, global_pos: QPoint) -> None:
         screen = QGuiApplication.screenAt(global_pos) or self.parentWidget().screen()
         usable = screen.availableGeometry()
         center = QPoint(*(self._inside(value, low, size) for value, low, size in (
             (global_pos.x(), usable.x(), usable.width()), (global_pos.y(), usable.y(), usable.height()))))
         corner = center - QPoint(RADIUS, RADIUS)
-        self.holding = hold
         self._screen = QRectF(usable.translated(-corner))
         self._take_backdrop(screen, QRect(corner, self.size()))
         if center != global_pos:  # near an edge: the pointer comes along, so directions stay true
@@ -299,35 +287,24 @@ class RadialMenu(QWidget):
 
     def _take_backdrop(self, screen: Any, area: QRect) -> None:
         """Blur what is under ``area`` (global coordinates) for the glass."""
-        ratio = screen.devicePixelRatio()
-        sharp = QPixmap(area.size() * ratio)
-        sharp.setDevicePixelRatio(ratio)
-        sharp.fill(SOLID)
-        painter = QPainter(sharp)
-        shot = QPixmap()
-        seen = area.intersected(screen.geometry())
-        if QGuiApplication.platformName() in ("xcb", "windows"):
-            local = seen.topLeft() - screen.geometry().topLeft()
-            shot = screen.grabWindow(0, local.x(), local.y(), seen.width(), seen.height())
-        if shot.isNull():  # elsewhere only our own window may be read (macOS would ask the user)
-            window = self.parentWidget().window()
-            seen = area.intersected(QRect(window.mapToGlobal(QPoint(0, 0)), window.size()))
-            if not seen.isEmpty():
-                shot = window.grab(QRect(window.mapFromGlobal(seen.topLeft()), seen.size()))
-        if not shot.isNull():
-            painter.drawPixmap(QRectF(seen.translated(-area.topLeft())), shot, QRectF(shot.rect()))
-        painter.end()
-        small = sharp
-        for size in (RADIUS // 2, RADIUS // 4, RADIUS // 10):  # shrinking step by step averages every pixel
-            small = small.scaled(size, size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        self._glass = small.scaled(RADIUS, RADIUS, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        self._glass.setDevicePixelRatio(1.0)
-        self._backdrop = None if _composited() else sharp
+        sharp = photograph(area, screen, self.parentWidget().window())
+
+        def resized(picture: QPixmap, *sizes: int) -> QPixmap:
+            for size in sizes:  # step by step: that averages every pixel
+                picture = picture.scaled(size, size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            return picture
+
+        small = resized(sharp, RADIUS // 2)
+        small.setDevicePixelRatio(1.0)
+        self._bent = tinted(resized(small, RADIUS), 1.2)
+        self._glass = tinted(resized(small, RADIUS // 4, RADIUS // 10, RADIUS // 4, RADIUS), 1.0)
+        self._backdrop = None if composited() else sharp
 
     def hideEvent(self, event: Any) -> None:  # noqa: N802
         super().hideEvent(event)
         self._ticker.stop()
         self._settle.stop()
+        self._flash.stop()
         if self._loop is not None:
             self._loop.quit()
 
@@ -367,7 +344,7 @@ class RadialMenu(QWidget):
         if radius < HUB:
             return None
         last = len(self.rings) - 1
-        if not self.holding and radius > RINGS[last][1] + BEYOND:
+        if radius > RINGS[last][1] + BEYOND:
             return None
         return next((n for n in range(last) if radius < RINGS[n + 1][0]), last)
 
@@ -391,7 +368,6 @@ class RadialMenu(QWidget):
             if self.query.strip():
                 self._point_at_best()  # what Enter chooses
         else:
-            self._left_hub = True
             level, index = self.hit(pos)
             if level is None or index is None:
                 # Beside the entries or outside: what is open stays, for when the pointer comes back.
@@ -443,13 +419,15 @@ class RadialMenu(QWidget):
     # ---- Mouse ---------------------------------------------------------------------------------
 
     def mouseMoveEvent(self, event: Any) -> None:  # noqa: N802
+        if self._flash.isActive():
+            return
         pos = event.position()
         if not self._moved:
             travel = pos - self._start
             if math.hypot(travel.x(), travel.y()) < MOVED:
                 return
             self._moved = True
-        self._last = pos
+        self._move_light(pos)
         if not self._closes_rings(pos):
             self.point_at(pos)
             return
@@ -465,6 +443,11 @@ class RadialMenu(QWidget):
             self._passing, self.path = passing, opened
             self.update()
 
+    def _move_light(self, pos: QPointF) -> None:
+        for at in (self._last, pos):
+            self.update(QRectF(at.x() - LIGHT, at.y() - LIGHT, LIGHT * 2, LIGHT * 2).toAlignedRect())
+        self._last = pos
+
     def _closes_rings(self, pos: QPointF) -> bool:
         """Whether pointing at ``pos`` would close a ring that is open."""
         if len(self.rings) == 1:
@@ -477,22 +460,22 @@ class RadialMenu(QWidget):
                 and index != self.rings[level + 1].opener)
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
+        if self._flash.isActive():
+            return
         self._pressed = self._moved = True
         self.point_at(event.position())
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802
-        held, self.holding = self.holding, False
+        if self._flash.isActive():
+            return
         pressed, self._pressed = self._pressed, False
-        if held:
-            if not self._left_hub:
-                return  # held and let go in place: stay open for clicking
-        elif not pressed:
+        if not pressed:
             return  # the end of a click that began before the menu was there
         if self._settle.isActive():
             self.point_at(event.position())
         offset = event.position() - self.center
         if math.hypot(offset.x(), offset.y()) < HUB:
-            if held or event.button() != Qt.LeftButton:
+            if event.button() != Qt.LeftButton:
                 self.close()
             else:
                 self.searching = True
@@ -508,7 +491,12 @@ class RadialMenu(QWidget):
         if entry.leads_on or not entry.enabled:
             return
         self.chosen = entry.action
-        self.close()
+        self._settle.stop()
+        self._passing = None
+        self._flashed = time.monotonic()
+        self._flash.start()  # closes the menu
+        self._ticker.start()
+        self.update()
 
     # ---- Keyboard ------------------------------------------------------------------------------
 
@@ -519,6 +507,8 @@ class RadialMenu(QWidget):
         return super().event(event)
 
     def keyPressEvent(self, event: Any) -> None:  # noqa: N802
+        if self._flash.isActive():
+            return
         key = event.key()
         entry = self.current()
         if key == Qt.Key_Escape:
@@ -559,25 +549,57 @@ class RadialMenu(QWidget):
     # ---- Drawing -------------------------------------------------------------------------------
 
     def _tick(self) -> None:
-        if time.monotonic() - max(ring.opened for ring in self.rings) > OPEN_SECONDS:
+        if not self._flash.isActive() and all(self._is_out(ring) for ring in self.rings):
             self._ticker.stop()
         self.update()
 
     @staticmethod
-    def _progress(ring: Ring) -> float:
-        t = min(1.0, (time.monotonic() - ring.opened) / OPEN_SECONDS)
-        return 1.0 - (1.0 - t) ** 3
+    def _is_out(ring: Ring) -> bool:
+        return time.monotonic() - ring.opened > OPEN_SECONDS + FAN_SECONDS
 
-    def _wedge(self, inner: float, outer: float, start: float, end: float, gap: float = 1.5) -> QPainterPath:
-        """A piece of a ring, with the same gap in pixels to its neighbours at both edges."""
-        path = QPainterPath()
-        out_gap, in_gap = math.degrees(gap / outer), math.degrees(gap / inner)
+    def _progress(self, level: int, index: int) -> float:
+        """How far a piece has come out, 0 to 1. A ring fans out from the piece straight ahead of what
+        opened it, and the categories from the top."""
+        ring = self.rings[level]
+        since = time.monotonic() - ring.opened
+        if since > OPEN_SECONDS + FAN_SECONDS:
+            return 1.0
+        count = len(ring.entries)
+        if level == 0:
+            order = min(index, count - index)
+        else:
+            towards = self.rings[level - 1].middle(ring.opener)
+            order = abs((ring.middle(index) - towards + 180.0) % 360.0 - 180.0) / ring.step
+        furthest = count / 2 if level == 0 else max(1.0, count - 1.0)
+        t = (since - FAN_SECONDS * min(1.0, order / furthest)) / OPEN_SECONDS
+        return 1.0 - (1.0 - max(0.0, min(1.0, t))) ** 3
+
+    def _wedge(self, inner: float, outer: float, start: float, end: float, inset: float = 0.0) -> QPainterPath:
+        """A piece of a ring with rounded corners, with the same gap in pixels to its neighbours at both
+        edges. ``inset``: that much smaller on every side."""
+        gap, corner = 1.5 + inset, max(1.5, 5.0 - inset)
+        inner, outer = inner + inset, outer - inset
         c = self.center
-        outer_box = QRectF(c.x() - outer, c.y() - outer, outer * 2, outer * 2)
-        inner_box = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
-        path.arcMoveTo(outer_box, 90.0 - start - out_gap)
-        path.arcTo(outer_box, 90.0 - start - out_gap, -(end - start - 2 * out_gap))
-        path.arcTo(inner_box, 90.0 - end + in_gap, end - start - 2 * in_gap)
+
+        def turn(pixels: float, radius: float) -> float:
+            return math.degrees(pixels / radius)
+
+        path = QPainterPath()
+        box = QRectF(c.x() - outer, c.y() - outer, outer * 2, outer * 2)
+        first, last = start + turn(gap, outer), end - turn(gap, outer)
+        round_off = turn(corner, outer)
+        path.arcMoveTo(box, 90.0 - first - round_off)
+        path.arcTo(box, 90.0 - first - round_off, -(last - first - 2 * round_off))
+        path.quadTo(polar(c, outer, last), polar(c, outer - corner, end - turn(gap, outer - corner)))
+        box = QRectF(c.x() - inner, c.y() - inner, inner * 2, inner * 2)
+        near_first, near_last = start + turn(gap, inner), end - turn(gap, inner)
+        round_off = turn(corner, inner)
+        path.lineTo(polar(c, inner + corner, end - turn(gap, inner + corner)))
+        path.quadTo(polar(c, inner, near_last), polar(c, inner, near_last - round_off))
+        path.arcTo(box, 90.0 - near_last + round_off, near_last - near_first - 2 * round_off)
+        path.quadTo(polar(c, inner, near_first), polar(c, inner + corner, start + turn(gap, inner + corner)))
+        path.lineTo(polar(c, outer - corner, start + turn(gap, outer - corner)))
+        path.quadTo(polar(c, outer, first), polar(c, outer, first + turn(corner, outer)))
         path.closeSubpath()
         return path
 
@@ -591,13 +613,12 @@ class RadialMenu(QWidget):
         painter.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
         if self._backdrop is not None:
             painter.drawPixmap(0, 0, self._backdrop)
-        glass = self._glass_brush()
         levels = range(len(self.rings))
         for level in reversed(levels):  # a new ring grows out from under the last
-            with self._growing(painter, self.rings[level]):
-                self._draw_layer(painter, level, 0)
-                if level < len(self.path):
-                    self._draw_piece(painter, level, self.path[level], glass, on=True)
+            self._draw_layer(painter, level, 0)
+            if level < len(self.path):
+                with self._coming_out(painter, level, self.path[level]):
+                    self._draw_lit(painter, level, self.path[level])
         if self._passing is not None:
             level, index = self._passing
             ring = self.rings[level]
@@ -605,25 +626,42 @@ class RadialMenu(QWidget):
             wedge = self._wedge(*RINGS[level], start, start + ring.step)
             painter.fillPath(wedge, _alpha(CYAN, 26))
             painter.strokePath(wedge, QPen(_alpha(CYAN, 150), 1.0))
+        self._draw_light(painter)
         for level in levels:  # after all the glass: long names reach a little past their piece
-            with self._growing(painter, self.rings[level]):
-                self._draw_layer(painter, level, 1)
-        self._draw_hub(painter, glass)
-        self._draw_readout(painter)
+            self._draw_layer(painter, level, 1)
+        self._draw_hub(painter)
+        if self._flash.isActive():
+            self._draw_flash(painter)
+        else:
+            self._draw_readout(painter)
 
     @contextmanager
-    def _growing(self, painter: QPainter, ring: Ring) -> Iterator[None]:
-        """Draws what is inside as far as ``ring`` has opened."""
-        shown = self._progress(ring)
+    def _coming_out(self, painter: QPainter, level: int, index: int) -> Iterator[None]:
+        """Draws what is inside as far as that piece has come out."""
+        shown = self._progress(level, index)
         painter.save()
         if shown < 1.0:
             painter.setOpacity(shown)
+            size = 0.8 + 0.2 * shown
             painter.translate(self.center)
-            painter.scale(0.84 + 0.16 * shown, 0.84 + 0.16 * shown)
+            painter.scale(size, size)
             painter.translate(-self.center)
             painter.setRenderHint(QPainter.SmoothPixmapTransform, False)  # not seen in motion, and slow
         yield
         painter.restore()
+
+    def _draw_flash(self, painter: QPainter) -> None:
+        """The chosen piece lights up, and a ring of light runs outward from it."""
+        level, index = len(self.path) - 1, self.path[-1]
+        gone = min(1.0, (time.monotonic() - self._flashed) * 1000 / FLASH_MS)
+        piece = self._pieces(level)[index]
+        painter.fillPath(piece, QColor(255, 255, 255, round(190 * (1 - gone * 0.7))))
+        for width, value in ((12.0, 40), (6.0, 80), (2.0, 230)):
+            painter.strokePath(piece, QPen(_alpha(CYAN, value), width))
+        ring = self.rings[level]
+        spread = ring.step * (0.5 + 1.5 * gone)
+        painter.setPen(QPen(_alpha(CYAN, round(220 * (1 - gone))), 3.0, Qt.SolidLine, Qt.RoundCap))
+        self._arc(painter, RINGS[level][1] + 3 + 9 * gone, ring.middle(index) - spread, spread * 2)
 
     def _draw_layer(self, painter: QPainter, level: int, which: int) -> None:
         """A ring's glass (0) or names (1). They are drawn once and then kept: a frame only copies
@@ -644,17 +682,108 @@ class RadialMenu(QWidget):
                 on_layer.end()
                 layers.append(layer)
             ring.layers = (layers[0], layers[1])
-        painter.drawPixmap(self.center - QPointF(half, half), ring.layers[which])
+        corner = self.center - QPointF(half, half)
+        if self._is_out(ring):
+            painter.drawPixmap(corner, ring.layers[which])
+            return
+        for index in range(len(ring.entries)):
+            if self._progress(level, index) <= 0.0:
+                continue
+            with self._coming_out(painter, level, index):
+                start = ring.start + index * ring.step
+                painter.setClipPath(self._slice(start, start + ring.step, half * 1.5))
+                painter.drawPixmap(corner, ring.layers[which])
+
+    def _slice(self, start: float, end: float, reach: float) -> QPainterPath:
+        """Everything in the directions between two angles."""
+        path = QPainterPath(self.center)
+        for angle in (start, (start + end) / 2, end):
+            path.lineTo(polar(self.center, reach, angle))
+        path.closeSubpath()
+        return path
 
     def _glass_brush(self) -> QBrush:
         glass = QBrush(self._glass)
         glass.setTransform(QTransform.fromScale(2.0, 2.0))  # kept at half size
         return glass
 
+    def _bent_brush(self) -> QBrush:
+        """The picture for the edges: drawn in towards the middle, as a lens would."""
+        bent = QBrush(self._bent)
+        c = self.center
+        bent.setTransform(QTransform.fromScale(2.0, 2.0) * QTransform.fromTranslate(-c.x(), -c.y())
+                          * QTransform.fromScale(BEND, BEND) * QTransform.fromTranslate(c.x(), c.y()))
+        return bent
+
+    def _shine(self, radius: float, strength: float = 1.0) -> QLinearGradient:
+        """The light on an edge ``radius`` from the middle: from the top left, a little coming back."""
+        reach = QPointF(radius, radius) * 0.72
+        return shine(self.center - reach, self.center + reach, strength)
+
+    def _pieces(self, level: int) -> list[QPainterPath]:
+        ring = self.rings[level]
+        if not ring.pieces:
+            starts = [ring.start + index * ring.step for index in range(len(ring.entries))]
+            ring.pieces = [self._wedge(*RINGS[level], start, start + ring.step) for start in starts]
+        return ring.pieces
+
     def _draw_glass(self, painter: QPainter, level: int) -> None:
+        pieces = QPainterPath()
+        for piece in self._pieces(level):
+            pieces.addPath(piece)
+        painter.save()  # the shadow, which falls on the ring outside this one too
+        painter.translate(0, 4)
+        for width in (14.0, 10.0, 6.5, 3.0):
+            painter.strokePath(pieces, QPen(QColor(0, 0, 0, 30), width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.restore()
         glass = self._glass_brush()
         for index in range(len(self.rings[level].entries)):
             self._draw_piece(painter, level, index, glass)
+        # Reflections: two soft streaks lying across the whole wheel.
+        reach = QPointF(RADIUS, RADIUS) * 0.7
+        streaks = QLinearGradient(self.center - reach, self.center + reach)
+        for at, alpha in ((0.0, 0), (0.22, 10), (0.36, 40), (0.365, 8), (0.42, 4), (0.56, 0), (0.6, 20),
+                          (0.64, 26), (0.645, 3), (1.0, 0)):
+            streaks.setColorAt(at, QColor(214, 240, 255, alpha))
+        painter.fillPath(pieces, streaks)
+
+    def _draw_lit(self, painter: QPainter, level: int, index: int) -> None:
+        """The entry pointed at, drawn once and then kept."""
+        ring = self.rings[level]
+        box = self._pieces(level)[index].controlPointRect().adjusted(-6, -6, 6, 6).toAlignedRect()
+        if index not in ring.lit:
+            ratio = self.devicePixelRatioF()
+            lit = QPixmap(box.size() * ratio)
+            lit.setDevicePixelRatio(ratio)
+            lit.fill(Qt.transparent)
+            on_lit = QPainter(lit)
+            on_lit.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+            on_lit.translate(-box.topLeft())
+            self._draw_piece(on_lit, level, index, self._glass_brush(), on=True)
+            on_lit.end()
+            ring.lit[index] = lit
+        painter.drawPixmap(box.topLeft(), ring.lit[index])
+
+    def _draw_light(self, painter: QPainter) -> None:
+        """The light at the pointer, on the glass and brighter in its edges."""
+        if not self._moved:
+            return
+        painter.save()
+        reached = QRectF(self._last.x() - LIGHT, self._last.y() - LIGHT, LIGHT * 2, LIGHT * 2)
+        painter.setClipRect(reached, Qt.IntersectClip)
+        face, edge = (QRadialGradient(self._last, LIGHT) for _ in range(2))
+        for gradient, alpha in ((face, 34), (edge, 230)):
+            gradient.setColorAt(0.0, QColor(190, 240, 255, alpha))
+            gradient.setColorAt(0.45, QColor(120, 225, 255, alpha // 3))
+            gradient.setColorAt(1.0, QColor(34, 230, 255, 0))
+        for level in range(len(self.rings)):
+            if not self._is_out(self.rings[level]):
+                continue
+            for piece in self._pieces(level):
+                if piece.controlPointRect().intersects(reached):
+                    painter.fillPath(piece, face)
+                    painter.strokePath(piece, QPen(QBrush(edge), 1.3))
+        painter.restore()
 
     def _draw_piece(self, painter: QPainter, level: int, index: int, glass: QBrush, on: bool = False) -> None:
         ring = self.rings[level]
@@ -662,25 +791,27 @@ class RadialMenu(QWidget):
         inner, outer = RINGS[level]
         start = ring.start + index * ring.step
         wedge = self._wedge(inner, outer, start, start + ring.step)
+        face = self._wedge(inner, outer, start, start + ring.step, BEVEL)
         on = on and entry.enabled
-        painter.fillPath(wedge, glass)
-        painter.fillPath(wedge, GLASS)
+        painter.fillPath(wedge, self._bent_brush())
+        painter.fillPath(face, glass)
+        tint = MAGENTA if on else CYAN
         sheen = QRadialGradient(self.center, outer)
         low = inner / outer
-        tint = MAGENTA if on else CYAN
-        sheen.setColorAt(low, _alpha(tint, 26 if on else 6))
-        sheen.setColorAt(low + (1 - low) * 0.72, _alpha(tint, 70 if on else 12))
-        sheen.setColorAt(1.0, _alpha(tint, 150 if on else 44))
+        sheen.setColorAt(low, _alpha(tint, 60 if on else 4))
+        sheen.setColorAt(low + (1 - low) * 0.72, _alpha(tint, 105 if on else 12))
+        sheen.setColorAt(1.0, _alpha(tint, 175 if on else 40))
         painter.fillPath(wedge, sheen)
         if on:
-            for width, alpha in ((7.0, 34), (3.5, 70)):  # glow
+            for width, alpha in ((9.0, 26), (5.0, 50), (2.5, 90)):  # glow
                 painter.strokePath(wedge, QPen(_alpha(MAGENTA, alpha), width))
-        painter.strokePath(wedge, QPen(_alpha(MAGENTA, 235) if on else _alpha(CYAN, 62), 1.0))
+        painter.strokePath(face, QPen(QBrush(self._shine(outer, 0.3)), 1.0))
+        painter.strokePath(wedge, QPen(QBrush(self._shine(outer)), 1.2))
         if entry.enabled:
             # The bright rim; its broken end is what gives the rings their machine look.
-            painter.setPen(QPen(_alpha(QColor("white") if on else CYAN, 240 if on else 170), 2.0, Qt.SolidLine,
+            painter.setPen(QPen(_alpha(QColor("white") if on else CYAN, 240 if on else 190), 2.0, Qt.SolidLine,
                                 Qt.FlatCap))
-            self._arc(painter, outer - 1.5, start + ring.step * 0.12, ring.step * (0.76 if on else 0.42))
+            self._arc(painter, outer - 1.5, start + ring.step * 0.14, ring.step * (0.72 if on else 0.3))
         if entry.divided and index and not on and ring is not self._home:
             painter.setPen(QPen(_alpha(MAGENTA, 200), 2.0))
             edge = start if not self._reversed(ring) else start + ring.step
@@ -693,8 +824,8 @@ class RadialMenu(QWidget):
         ring = self.rings[level]
         inner, outer = RINGS[level]
         radius = (inner + outer) / 2 + (2 if level == 0 else 0)
-        for index, entry in enumerate(ring.entries):
-            self._draw_label(painter, entry, polar(self.center, radius, ring.middle(index)), inner, outer, ring)
+        for index in range(len(ring.entries)):
+            self._draw_label(painter, level, index, polar(self.center, radius, ring.middle(index)))
 
     @staticmethod
     def _reversed(ring: Ring) -> bool:
@@ -707,52 +838,98 @@ class RadialMenu(QWidget):
         path.lineTo(polar(self.center, radius - 2, angle + math.degrees(5 / radius)))
         painter.strokePath(path, QPen(color, 1.6, Qt.SolidLine, Qt.FlatCap))
 
-    def _draw_label(self, painter: QPainter, entry: Entry, at: QPointF, inner: float, outer: float,
-                    ring: Ring) -> None:
-        top, step = ring.step == 45.0, ring.step
+    def _draw_label(self, painter: QPainter, level: int, index: int, at: QPointF) -> None:
+        ring = self.rings[level]
+        entry = ring.entries[index]
+        inner, outer = RINGS[level]
+        home, step = ring.step == 45.0, ring.step
+        color = TEXT if entry.enabled else DISABLED
         font = QFont(self.font())
-        font.setPixelSize(11 if ring is self._home else 10)
-        font.setBold(top)
-        text = entry.text
-        color = TEXT if entry.enabled else QColor("#7d8a99")
-        width = 54.0 if top else min(ENTRY_WIDTH - 8, math.radians(step) * (inner + outer) / 2 - 6)
-        metrics = QFontMetricsF(font)
-        lines = _lines(text, metrics, width, 3)
+        font.setPixelSize(12 if ring is self._home else 11)
+        font.setWeight(QFont.Bold if home else QFont.DemiBold)
+        # The level room at this place, clear of the bright edges: across a ring at its sides, along it
+        # at the top and bottom.
+        angle = math.radians(ring.middle(index))
+        sine, cosine = max(abs(math.sin(angle)), 0.01), max(abs(math.cos(angle)), 0.01)
+        along = math.radians(step) * (inner + outer) / 2
+        line = 20.0  # the height that must fit as well
+        room = min((outer - inner - 2 * BEVEL - line * cosine) / sine, (along - 2 * BEVEL - line * sine) / cosine)
+        widest = 60.0 if home else min(ENTRY_WIDTH - 6, along - 6)
+        for width, count, size in ((min(room, widest), 2, 0), (widest, 2, 0), (widest, 3, 10)):
+            if size:
+                font.setPixelSize(size)
+            metrics = QFontMetricsF(font)
+            lines = _lines(entry.text, metrics, width, count)
+            if " ".join(lines) == " ".join(entry.text.split()):
+                break  # all of it fits
         height = metrics.height() * 0.85
         has_icon = entry.icon is not None and not entry.icon.isNull()
-        y = at.y() - ((16.0 if has_icon else 0.0) + height * len(lines)) / 2
+        above = ICON + 1.0 if has_icon else 0.0
+        tall = above + height * len(lines)
+        y = at.y() - tall / 2
+        # A soft shade in the glass behind the name and its icon.
+        wide = max(metrics.horizontalAdvance(line) for line in lines)
+        shade = QRadialGradient(QPointF(0, 0), 1.0)
+        for stop, alpha in ((0.0, 120), (0.55, 84), (1.0, 0)):
+            shade.setColorAt(stop, QColor(3, 7, 16, alpha))
+        painter.save()
+        start = ring.start + step * index
+        painter.setClipPath(self._wedge(inner, outer, start, start + step, 1.0))
+        painter.translate(at)
+        painter.scale(max(wide, 34.0) * 0.5 + 16, tall / 2 + 12)
+        painter.fillRect(QRectF(-1, -1, 2, 2), shade)
+        painter.restore()
         if has_icon:
-            entry.icon.paint(painter, QRect(round(at.x()) - 7, round(y), 14, 14), Qt.AlignCenter,
-                             QIcon.Normal if entry.enabled else QIcon.Disabled)
-            y += 16.0
+            place = QPointF(round(at.x()) - ICON / 2, round(y))
+            picture = _icon_picture(entry.icon, color, self.devicePixelRatioF())
+            dark = _icon_picture(entry.icon, QColor(0, 4, 12), self.devicePixelRatioF(), always=True)
+            painter.setOpacity(0.55)
+            painter.drawPixmap(place + QPointF(0, 1), dark)
+            painter.setOpacity(1.0)
+            painter.drawPixmap(place, picture)
+            y += above
         action = entry.action
         if action is not None and action.isCheckable() and action.isChecked():
             painter.setPen(Qt.NoPen)
-            for radius, alpha in ((4.5, 70), (2.5, 255)):
+            for dot, alpha in ((4.5, 70), (2.5, 255)):
                 painter.setBrush(_alpha(CYAN, alpha))
-                painter.drawEllipse(QPointF(at.x() + 13, y - 13), radius, radius)
+                painter.drawEllipse(QPointF(at.x() + 14, y - 14), dot, dot)
         painter.setFont(font)
-        painter.setPen(color)
         for line in lines:
-            painter.drawText(QRectF(at.x() - width / 2 - 4, y, width + 8, height), Qt.AlignCenter, line)
+            box = QRectF(at.x() - widest / 2 - 6, y, widest + 12, height)
+            painter.setPen(QColor(0, 4, 12, 150 if entry.enabled else 70))
+            for shift in (QPointF(0, 1), QPointF(0.7, 0.4), QPointF(-0.7, 0.4)):
+                painter.drawText(box.translated(shift), Qt.AlignCenter | Qt.TextDontClip, line)
+            painter.setPen(color)
+            painter.drawText(box, Qt.AlignCenter | Qt.TextDontClip, line)
             y += height
 
-    def _draw_hub(self, painter: QPainter, glass: QBrush) -> None:
-        shown = self._progress(self.rings[0])
+    def _draw_hub(self, painter: QPainter) -> None:
+        shown = self._progress(0, 0)
         radius = HUB * (0.6 + 0.4 * shown)
         c = self.center
         disc = QPainterPath()
         disc.addEllipse(c, radius, radius)
         painter.setOpacity(shown)
-        painter.fillPath(disc, glass)
-        painter.fillPath(disc, QColor(6, 9, 18, 214))
+        painter.fillPath(disc, self._bent_brush())
+        dome = QRadialGradient(c, radius, c - QPointF(radius, radius) * 0.3)  # dark in the middle, for the text
+        dome.setColorAt(0.0, QColor(10, 16, 30, 190))
+        dome.setColorAt(0.7, QColor(6, 9, 18, 185))
+        dome.setColorAt(1.0, QColor(20, 60, 84, 70))
+        painter.fillPath(disc, dome)
         painter.setPen(QPen(_alpha(CYAN, 14), 1.0))  # scanlines
         for n in range(int(-radius) + 3, int(radius), 3):
             half = math.sqrt(max(0.0, radius * radius - n * n)) - 2
             painter.drawLine(QPointF(c.x() - half, c.y() + n), QPointF(c.x() + half, c.y() + n))
-        painter.setPen(QPen(_alpha(CYAN, 90), 1.0))
         painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QBrush(self._shine(radius)), 1.4))
         painter.drawEllipse(c, radius, radius)
+        gloss = QPainterPath()  # the reflection a dome has near its top
+        gloss.addEllipse(QPointF(c.x(), c.y() - radius * 0.52), radius * 0.7, radius * 0.38)
+        shine = QLinearGradient(c.x(), c.y() - radius * 0.92, c.x(), c.y() - radius * 0.14)
+        shine.setColorAt(0.0, QColor(226, 246, 255, 80))
+        shine.setColorAt(1.0, QColor(226, 246, 255, 0))
+        painter.fillPath(gloss, shine)
         if self.path:  # the rim turns to where the pointer went
             angle = self.rings[0].middle(self.path[0])
             painter.setPen(QPen(MAGENTA, 3.0, Qt.SolidLine, Qt.FlatCap))
@@ -825,12 +1002,19 @@ class RadialMenu(QWidget):
         shape.lineTo(box.right() - cut, box.bottom())
         shape.lineTo(box.left(), box.bottom())
         shape.closeSubpath()
-        painter.fillPath(shape, QColor(6, 9, 18, 236))
-        painter.strokePath(shape, QPen(_alpha(CYAN, 110), 1.0))
+        painter.fillPath(shape.translated(0, 3), QColor(0, 0, 0, 80))
+        painter.fillPath(shape, self._glass_brush())
+        painter.fillPath(shape, QColor(6, 9, 18, 120))
+        shine = QLinearGradient(box.topLeft(), box.bottomLeft())
+        shine.setColorAt(0.0, QColor(226, 246, 255, 46))
+        shine.setColorAt(0.5, QColor(226, 246, 255, 8))
+        shine.setColorAt(1.0, QColor(226, 246, 255, 0))
+        painter.fillPath(shape, shine)
+        painter.strokePath(shape, QPen(_alpha(CYAN, 130), 1.0))
         painter.fillRect(QRectF(box.left(), box.top(), 2.5, height), MAGENTA)
         line = QRectF(box.left() + 10, box.top() + 3, width - 20, 17)
         painter.setFont(font)
-        painter.setPen(QColor("white") if entry.enabled else QColor("#7d8a99"))
+        painter.setPen(QColor("white") if entry.enabled else DISABLED)
         painter.drawText(line, Qt.AlignVCenter | Qt.AlignLeft, entry.text)
         painter.setFont(small)
         painter.setPen(CYAN)
@@ -840,8 +1024,20 @@ class RadialMenu(QWidget):
             painter.drawText(line.translated(0, 15), Qt.AlignVCenter | Qt.AlignLeft, note)
 
 
-def _alpha(color: QColor, alpha: int) -> QColor:
-    return QColor(color.red(), color.green(), color.blue(), alpha)
+def _icon_picture(source: QIcon, color: QColor, ratio: float, always: bool = False) -> QPixmap:
+    """``source`` in ``color``. One that has colours of its own (a swatch, a thumbnail) keeps them,
+    unless ``always``."""
+    picture = source.pixmap(QSize(ICON, ICON), ratio)
+    if not always:
+        few = picture.toImage().scaled(4, 4, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        pixels = [few.pixelColor(x, y) for x in range(4) for y in range(4)]
+        if any(pixel.alpha() > 24 and pixel.hsvSaturation() > 70 for pixel in pixels):
+            return picture
+    painter = QPainter(picture)
+    painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+    painter.fillRect(QRectF(0, 0, ICON, ICON), color)
+    painter.end()
+    return picture
 
 
 def _lines(text: str, metrics: QFontMetricsF, width: float, count: int) -> list[str]:

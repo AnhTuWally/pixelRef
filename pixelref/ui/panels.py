@@ -51,7 +51,9 @@ from shiboken6 import isValid
 
 from ..core.extensions import Disposable
 from .focus import EdgeBar
+from .glass import Sheet, glass_menu
 from .icons import ICON_COLOR, icon, icon_pixmap, toggle_icon
+from .widgets import WindowDrag
 
 if TYPE_CHECKING:
     from .app import App
@@ -535,6 +537,7 @@ class FloatCard(QFrame):
         self.manager = manager
         self.ptype = ptype
         self.setObjectName("floatCard")
+        self.glass = Sheet(self, over_board=True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
@@ -824,12 +827,16 @@ class PanelPopup(QFrame):
         self.manager = manager
         self.ptype = ptype
         self.setObjectName("panelPopup")
+        self.glass = Sheet(self, movable=True)
         self.setAttribute(Qt.WA_ShowWithoutActivating, False)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(0)
         self.header = PanelHeader(ptype, self)
         self.header.arrow.hide()
+        self.header.setCursor(Qt.SizeAllCursor)
+        self.header.setToolTip("Drag to move")
+        WindowDrag(self.header, self)
         self.header.add_button("pin", "Keep it open: float it over the canvas",
                                lambda: manager.pin_popup(ptype.id))
         self.header.add_button("close", "Close (Esc)", self.close)
@@ -849,11 +856,12 @@ class PanelPopup(QFrame):
         self.manager.popup_closed(self)
 
 
-_MOUSE_PRESS = QEvent.MouseButtonPress  # (enum attribute lookups are slow per event)
+_MOUSE_PRESS, _POLISH = QEvent.MouseButtonPress, QEvent.Polish  # (enum attribute lookups are slow per event)
 
 
 class _OutsideClickFilter(QObject):
-    """Closes the open pop-up when the user clicks in a main window outside it."""
+    """Closes the open pop-up when the user clicks in a main window outside it. Being the one that
+    sees every widget anyway, it also gives each menu its glass, a plugin's and a text field's too."""
 
     def __init__(self, manager: "PanelManager") -> None:
         super().__init__()
@@ -861,6 +869,8 @@ class _OutsideClickFilter(QObject):
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
         # Sees every event of the application: test the cheap condition first.
+        if event.type() == _POLISH and isinstance(obj, QMenu):
+            glass_menu(obj)
         if self.manager.open_popup is not None and event.type() == _MOUSE_PRESS:
             popup = self.manager.open_popup
             if isinstance(obj, QWidget):

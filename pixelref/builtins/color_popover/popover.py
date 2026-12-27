@@ -341,6 +341,7 @@ class ColorPopover(QDialog):
                  eyedropper: Callable[[Callable[[QColor | None], None]], bool] | None = None) -> None:
         super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint)
         self.setObjectName("colorPopover")
+        w.WindowDrag(self, self)  # by any empty part of it
         self.setWindowTitle(title)
         self.setAttribute(Qt.WA_ShowWithoutActivating, False)
         self.alpha_enabled = alpha
