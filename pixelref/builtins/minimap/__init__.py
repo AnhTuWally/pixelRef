@@ -198,7 +198,7 @@ def activate_ui(ui: Any) -> None:
 
         def eventFilter(self, obj: Any, event: Any) -> bool:  # noqa: N802
             if obj is self.view and event.type() == QEvent.Resize and self._mode != "move":
-                QTimer.singleShot(0, self.apply_state)
+                QTimer.singleShot(0, self, self.apply_state)  # not once the view is gone
             return False
 
         # ---- Mapping between the board and the map -------------------------------------------

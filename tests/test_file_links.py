@@ -75,6 +75,15 @@ def test_named_root_and_environment_variable_tokens():
         session.shutdown()
 
 
+def test_a_file_written_twice_in_one_clock_tick_is_not_taken_for_the_first():
+    clip = _file(tmp_dir() / "clip.mp4", b"original content")
+    info = os.stat(clip)
+    before = links.fingerprint(clip)
+    _file(clip, b"other content!!!")  # the same size and, on a coarse clock, the same time
+    os.utime(clip, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert not links.same_content(before, links.fingerprint(clip))
+
+
 def test_unset_variable_falls_through_to_this_machines_memory():
     settings = MemorySettings()
     session = headless(settings)

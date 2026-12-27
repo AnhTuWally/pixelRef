@@ -545,7 +545,7 @@ class CanvasView(QGraphicsView):
         super().showEvent(event)
         if self._pending_camera is not None:
             self._apply_pending_camera(clear=False)
-            QTimer.singleShot(0, self._apply_pending_camera)
+            QTimer.singleShot(0, self, self._apply_pending_camera)  # not once the view is gone
 
     def _apply_camera(self, center: QPointF, zoom: float, rotation: float,
                       flip_x: bool = False, flip_y: bool = False) -> None:

@@ -11,6 +11,7 @@ All notable changes to pixelRef are documented here.
 
 ### Fixed
 
+- **A linked file that is rewritten right after pixelRef read it is no longer mistaken for the old one.** On Windows, a file with the same name and size but other content could be accepted as the missing one.
 - **The right-click menu no longer gets slower the longer pixelRef runs.** Every opening left its menu in memory; it is now deleted after use.
 - **Updates are no longer blocked without a word by programs still using pixelRef's folder**, such as an AI app's `pixelref-cli.exe mcp` or another pixelRef window. *Update & Restart* names them first and can close the AI connections for you. Files that are in use for only a moment are waited for, and an update that fails says why.
 - **Files you added to a version that was then undone are no longer deleted.** When an update was rolled back, the next update attempt removed the undone version's folder with everything in it. Now it stays if it holds anything of yours, in `.pixelref-update/staging`.

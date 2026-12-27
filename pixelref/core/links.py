@@ -42,6 +42,7 @@ import os
 import re
 import stat
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from .session import Session
 
 FINGERPRINT_BYTES = 64 * 1024
+FINGERPRINT_SETTLED_NS = 3_000_000_000  # (FAT counts in steps of two seconds)
 LINKS_SECTION = "links"
 PACKAGE_SECTION = "package"
 MANIFEST_NAME = "manifest.json"
@@ -115,7 +117,9 @@ def fingerprint(path: str | Path) -> dict[str, Any] | None:
     """``{"size", "qh"}`` of a file (None when it is not a readable file).
 
     ``qh`` is the SHA-1 of the first and last 64 KB. Results are cached by
-    (path, size, modification time), so asking again costs one ``stat``.
+    (path, size, modification time), so asking again costs one ``stat``. Not for a file written
+    a moment ago: written again within the same tick of the file system's clock, it would look
+    unchanged.
     """
     try:
         info = os.stat(path)
@@ -138,8 +142,9 @@ def fingerprint(path: str | Path) -> dict[str, Any] | None:
     except OSError:
         return None
     record = {"size": int(info.st_size), "qh": digest.hexdigest()}
-    with _FP_LOCK:
-        _FP_CACHE[key] = (info.st_size, info.st_mtime_ns, record)
+    if time.time_ns() - info.st_mtime_ns > FINGERPRINT_SETTLED_NS:
+        with _FP_LOCK:
+            _FP_CACHE[key] = (info.st_size, info.st_mtime_ns, record)
     return dict(record)
 
 
