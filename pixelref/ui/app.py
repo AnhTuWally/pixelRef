@@ -34,6 +34,7 @@ from .canvas.tools import ActiveToolHandler, Tool, ToolManager
 from .canvas.view import CanvasView, cursor_pos_in
 from .icons import app_icon
 from .panels import PanelManager, PanelType
+from . import collector
 from .theme import stylesheet
 from .wm.manager import WindowManager, WorkspacePreset
 from .wm.widgets import ViewType
@@ -102,6 +103,8 @@ class App:
         session.headless = False
         session.make_current()
         self.settings = session.settings
+        if interactive:  # (without a window there may be no event loop to collect in)
+            collector.install()
         self.stylesheet = stylesheet()
         self.events = EventStream()
         self.menu_scene_pos: QPointF | None = None

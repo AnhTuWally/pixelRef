@@ -42,7 +42,9 @@ def _quiet_start() -> Iterator[None]:
         yield
         gc.freeze()
     finally:
-        if was_enabled:
+        from . import collector
+
+        if was_enabled and not collector.installed():  # (else it collects, on the main thread)
             gc.enable()
 
 
