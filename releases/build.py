@@ -18,6 +18,9 @@ from pathlib import Path
 REPO = "https://github.com/AnhTuWally/pixelRef"
 
 FLAIR = {
+    "1.8.4": ("💍", "Put a Ring on It",
+              "A glass ring menu on right-click, a start screen that glows, and a focus mode with nothing but your board."),
+    "1.8.3": ("🧊", "Nobody Freeze", "Two windows stop waiting for each other, and two crashes are gone."),
     "1.8.2": ("🖼️", "Room With a View(port)",
               "Boards in several windows, pictures that share a source, and an agent that works on the board you have open."),
     "1.8.1": ("🐩", "Good Bot, Good Dog",
@@ -58,25 +61,23 @@ FIRST = {"version": "1.0.0", "date": "2026-10-20",
 
 def inline(text: str) -> str:
     """Markdown inline → HTML: code, bold, emphasis, links (repo-relative ones to GitHub)."""
-    parts = re.split(r"(`[^`]+`)", text)
-    out = []
-    for part in parts:
-        if part.startswith("`") and part.endswith("`") and len(part) > 1:
-            out.append(f"<code>{html.escape(part[1:-1])}</code>")
-            continue
-        part = html.escape(part, quote=False)
+    codes: list[str] = []
 
-        def link(m: re.Match) -> str:
-            url = m.group(2)
-            if not re.match(r"https?://", url):
-                url = f"{REPO}/blob/main/{url.lstrip('./')}"
-            return f'<a href="{html.escape(url)}" target="_blank" rel="noopener">{m.group(1)}</a>'
+    def code(m: re.Match) -> str:  # set aside, so bold and emphasis can span it but not change it
+        codes.append(f"<code>{html.escape(m.group(1))}</code>")
+        return f"\0{len(codes) - 1}\0"
 
-        part = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, part)
-        part = re.sub(r"\*\*(.+?)\*\*(?!\*)", r"<strong>\1</strong>", part)
-        part = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", part)
-        out.append(part)
-    return "".join(out)
+    def link(m: re.Match) -> str:
+        url = m.group(2)
+        if not re.match(r"https?://", url):
+            url = f"{REPO}/blob/main/{url.lstrip('./')}"
+        return f'<a href="{html.escape(url)}" target="_blank" rel="noopener">{m.group(1)}</a>'
+
+    text = html.escape(re.sub(r"`([^`]+)`", code, text), quote=False)
+    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", link, text)
+    text = re.sub(r"\*\*(.+?)\*\*(?!\*)", r"<strong>\1</strong>", text)
+    text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<em>\1</em>", text)
+    return re.sub(r"\0(\d+)\0", lambda m: codes[int(m.group(1))], text)
 
 
 def parse(changelog: str) -> list[dict]:
